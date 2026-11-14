@@ -15,7 +15,8 @@ Stand 0.4.0:
   gescannte Seiten ist im Image enthalten
 - **Überprüfungen**: Turnus und verantwortliche Person je Dokument, Erinnerung in der Anwendung und per E-Mail
 - **KI-Suche, zuschaltbar**: Bedeutungssuche, Reranking und Antworten mit Quellenangabe über drei einzeln
-  anbindbare Dienste; eine Compose-Datei für die lokale KI liegt bei ([KI.md](KI.md))
+  anbindbare Dienste; Compose-Dateien für die lokale KI liegen bei, auch für eine Antwort-KI auf einem
+  eigenen Server ([KI.md](KI.md))
 - **Verwaltung**: Benutzer, Sichtbarkeit der Quellen, Stand der Indexierung und der KI-Dienste
 
 ## Aufbau
@@ -28,7 +29,8 @@ Stand 0.4.0:
 
 Nach außen ist nur der Port der App offen (Standard 8000). Datenbank und Indexer hängen an internen Netzen
 ohne Verbindung nach außen. Die optionalen KI-Dienste (`compose.ki.yml`: Embedding, Reranker, Antwort-KI)
-laufen in eigenen Containern an einem ebenfalls internen Netz.
+laufen in eigenen Containern an einem ebenfalls internen Netz. Die Antwort-KI kann stattdessen auf einem
+eigenen Server laufen (`compose.llm.yml`); ihr Port ist dort durch einen Schlüssel geschützt.
 
 ## Schnellstart
 

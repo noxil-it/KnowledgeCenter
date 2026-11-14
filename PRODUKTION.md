@@ -11,7 +11,8 @@ es nur für x86-64. Eine Grafikkarte wird nicht benutzt; alle Angaben gelten fü
 | **Mit Bedeutungssuche und Reranker** | 8 | 16 GB | 30 GB |
 | **Mit lokaler Antwort-KI, kleines Modell** (Qwen3-4B) | 8 | 24 GB | 35 GB |
 | **Mit lokaler Antwort-KI, großes Modell** (Qwen3-30B) | 8 schnelle Kerne, dazu 4 oder mehr für Embedding und Indexer | 32 GB | 50 GB |
-| **Mit externer Antwort-KI** statt lokaler | wie die Zeile ohne Antwort-KI | wie die Zeile ohne Antwort-KI | wie die Zeile ohne Antwort-KI |
+| **Antwort-KI auf einem eigenen Server oder von einem Anbieter** | wie „Mit Bedeutungssuche und Reranker“ | wie dort | wie dort |
+| **Eigener KI-Server nur für die Antwort-KI** | 4 (kleines Modell), 8 schnelle (großes Modell) | 8 GB oder 24 GB | 10 GB oder 25 GB |
 
 Woraus sich das ergibt (gemessen auf einem Rechner mit 20 Kernen und 32 GB, 900 Dokumente, 39.000
 Abschnitte im Index):
@@ -71,8 +72,9 @@ Dann im Browser anmelden und das Kennwort des Administrators ändern. `data/uplo
 
 Wer nicht aus der Registry laden will, baut auf dem Server selbst: `docker compose up -d --build`.
 
-Weitere Ausbaustufen: [KI.md](KI.md) (KI-Suche), [ANMELDUNG.md](ANMELDUNG.md) (Microsoft 365, Active
-Directory), Abschnitt „Überprüfungen und Mitteilungen“ in der [README](README.md) (E-Mail-Versand).
+Weitere Ausbaustufen: [KI.md](KI.md) (KI-Suche, auch mit der Antwort-KI auf einem eigenen Server),
+[ANMELDUNG.md](ANMELDUNG.md) (Microsoft 365, Active Directory), Abschnitt „Überprüfungen und Mitteilungen“ in
+der [README](README.md) (E-Mail-Versand).
 
 ## Aktualisieren
 
@@ -83,7 +85,10 @@ docker compose up -d
 ```
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
-bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.4.0`).
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
+
+Von 0.4.0 kommend: Läuft die Antwort-KI auf demselben Rechner, vorher `COMPOSE_PROFILES=antwort-ki` in `.env`
+eintragen. Ohne die Zeile startet sie seit 0.5.0 nicht mehr mit.
 
 ## Woher die Images kommen
 

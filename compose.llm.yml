@@ -1,0 +1,41 @@
+# Antwort-KI auf einem eigenen Rechner: llama.cpp mit OpenAI-kompatibler Schnittstelle.
+# Läuft für sich auf dem KI-Server, nicht zusammen mit compose.yml:
+#
+#   docker compose -f compose.llm.yml up -d
+#
+# Braucht in .env auf dem KI-Server mindestens LLM_API_KEY und die Modelldatei unter MODELS_DIR
+# (scripts/fetch_models.py llm-4b oder llm-30b), siehe KI.md. Auf dem Server der Anwendung zeigt dann
+# LLM_BASE_URL auf diesen Rechner, mit demselben LLM_API_KEY.
+#
+# Der Port ist im Netz erreichbar. Ohne Schlüssel startet der Dienst deshalb nicht. Die Verbindung ist
+# unverschlüsselt: nur im eigenen Netz betreiben und den Port per Firewall auf den Server der Anwendung
+# beschränken.
+
+name: knowledgecenter-antwort-ki
+
+services:
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server-b12316
+    restart: unless-stopped
+    # --ctx-size wird auf die Slots (--parallel) aufgeteilt: 8192 / 2 = 4096 Token je Anfrage.
+    # --jinja ist nötig, damit Einstellungen der Chat-Vorlage (LLM_EXTRA_BODY der Anwendung) wirken.
+    command: >-
+      --model /models/${LLM_MODEL_FILE:-Qwen3-4B-Q4_K_M.gguf}
+      --ctx-size ${LLM_CTX_SIZE:-8192}
+      --threads ${LLM_THREADS:-4}
+      --parallel ${LLM_PARALLEL:-2}
+      --jinja --host 0.0.0.0 --port 8080
+      ${LLM_EXTRA_ARGS:-}
+    environment:
+      LLAMA_API_KEY: ${LLM_API_KEY:?LLM_API_KEY fehlt. Einen langen zufälligen Wert in .env eintragen, z. B. aus openssl rand -hex 32}
+    ports:
+      - "${LLM_BIND:-0.0.0.0}:${LLM_PORT:-8080}:8080"
+    volumes:
+      - ${MODELS_DIR:-./models}:/models:ro
+    mem_limit: ${LLM_MEM_LIMIT:-6g}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s

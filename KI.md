@@ -14,10 +14,19 @@ was die Suche für den angemeldeten Benutzer freigibt.
 Welche Dienste verbunden und erreichbar sind, zeigt die Verwaltung unter „KI-Anbindung“. Fällt ein Dienst
 aus, läuft die Suche ohne ihn weiter und sagt das unter der Trefferliste.
 
+## Wo die Dienste laufen können
+
+| Aufbau | Embedding und Reranker | Antwort-KI | Abschnitt |
+|---|---|---|---|
+| alles auf einem Rechner | `compose.ki.yml` | `compose.ki.yml` mit Profil `antwort-ki` | Lokale KI auf demselben Rechner |
+| Antwort-KI auf einem eigenen Server | `compose.ki.yml` | `compose.llm.yml` auf dem KI-Server | Antwort-KI auf einem eigenen Server |
+| Antwort-KI von einem Anbieter | `compose.ki.yml` oder keine | Adresse des Anbieters | Externe Antwort-KI |
+
 ## Lokale KI auf demselben Rechner
 
 `compose.ki.yml` bringt drei Dienste mit: zwei Mal Text Embeddings Inference (Embedding und Reranker) und
-llama.cpp als Antwort-KI. Sie hängen an einem Netz ohne Verbindung nach außen.
+llama.cpp als Antwort-KI. Sie hängen an einem Netz ohne Verbindung nach außen. Embedding und Reranker starten
+immer, die Antwort-KI nur mit dem Profil `antwort-ki`.
 
 1. Modelle laden (einmalig, von huggingface.co; jede Datei wird gegen ihre Prüfsumme geprüft):
 
@@ -33,6 +42,7 @@ llama.cpp als Antwort-KI. Sie hängen an einem Netz ohne Verbindung nach außen.
 
    ```
    COMPOSE_FILE=compose.yml:compose.ki.yml
+   COMPOSE_PROFILES=antwort-ki
    MODELS_DIR=./models
    EMBED_BASE_URL=http://embed:80
    RERANK_BASE_URL=http://rerank:80
@@ -40,6 +50,9 @@ llama.cpp als Antwort-KI. Sie hängen an einem Netz ohne Verbindung nach außen.
    LLM_MODEL_FILE=Qwen3-4B-Q4_K_M.gguf
    LLM_EXTRA_BODY='{"chat_template_kwargs": {"enable_thinking": false}}'
    ```
+
+   Ohne die Zeile `COMPOSE_PROFILES` und ohne `LLM_BASE_URL` laufen nur Bedeutungssuche und Reranker; die
+   Suche liefert dann die Trefferliste ohne ausformulierte Antwort.
 
 3. Starten: `docker compose up -d`. Die Antwort-KI braucht beim ersten Start einige Minuten zum Laden.
 
@@ -57,6 +70,70 @@ Mit `LLM_EXTRA_ARGS` lassen sich weitere Schalter an llama-server geben, etwa um
 schnellen Kerne eines Prozessors mit zwei Kernarten zu binden (`--cpu-range 0-7 --cpu-strict 1`). Mit
 `EMBED_CPUSET` und `RERANK_CPUSET` lassen sich Embedding und Reranker auf getrennte Kerne legen, damit ein
 langer Indexlauf die Suche nicht bremst.
+
+## Antwort-KI auf einem eigenen Server
+
+Die Anwendung läuft mit Embedding und Reranker auf einem Server, die Antwort-KI auf einem zweiten im selben
+Netz. Index, Rechteprüfung und Dokumente bleiben auf dem Server der Anwendung; zum KI-Server gehen je Frage
+nur die Frage und die ausgewählten Textabschnitte (Standard: drei).
+
+**Auf dem KI-Server** (Docker mit Compose v2, x86-64; Arbeitsspeicher wie oben für die Antwort-KI genannt):
+
+1. Das Repo holen und das Modell laden:
+
+   ```bash
+   git clone https://github.com/noxil-it/KnowledgeCenter.git knowledgecenter && cd knowledgecenter
+   MODELS_DIR=./models python3 scripts/fetch_models.py llm-4b      # oder llm-30b
+   ```
+
+2. Eine Datei `.env` anlegen (`chmod 600 .env`):
+
+   ```
+   LLM_API_KEY=<langer zufälliger Wert, z. B. aus: openssl rand -hex 32>
+   MODELS_DIR=./models
+   LLM_MODEL_FILE=Qwen3-4B-Q4_K_M.gguf
+   LLM_MEM_LIMIT=6g              # großes Modell: 22g
+   LLM_THREADS=4                 # höchstens die Zahl der schnellen Kerne
+   LLM_PARALLEL=2
+   #LLM_BIND=0.0.0.0             # Adresse und Port, unter denen der Dienst im Netz erreichbar ist
+   #LLM_PORT=8080
+   ```
+
+3. Starten: `docker compose -f compose.llm.yml up -d`. Ohne `LLM_API_KEY` startet der Dienst nicht.
+
+4. Den Port (Standard 8080) per Firewall nur für den Server der Anwendung öffnen.
+
+**Auf dem Server der Anwendung** in `.env`:
+
+```
+COMPOSE_FILE=compose.yml:compose.ki.yml
+MODELS_DIR=./models
+EMBED_BASE_URL=http://embed:80
+RERANK_BASE_URL=http://rerank:80
+LLM_BASE_URL=http://<KI-Server>:8080
+LLM_API_KEY=<derselbe Wert wie auf dem KI-Server>
+LLM_PARALLEL=2
+LLM_EXTRA_BODY='{"chat_template_kwargs": {"enable_thinking": false}}'
+```
+
+`COMPOSE_PROFILES` bleibt leer, damit hier keine zweite Antwort-KI startet. Vorher Embedding und Reranker
+laden (`scripts/fetch_models.py` ohne Zusatz), dann `docker compose up -d`. `LLM_PARALLEL` trägt auf beiden
+Servern denselben Wert: So viele Antworten rechnet der KI-Server gleichzeitig, und so viele schickt die
+Anwendung höchstens zugleich.
+
+Prüfen vom Server der Anwendung aus; die Verwaltung zeigt die Antwort-KI unter „KI-Anbindung“ als erreichbar:
+
+```bash
+curl -s http://<KI-Server>:8080/health
+```
+
+Die Verbindung zwischen den beiden Servern ist unverschlüsselt und nur durch den Schlüssel geschützt. Sie
+gehört deshalb ins eigene Netz. Liegt ein fremdes Netz dazwischen, einen Reverse-Proxy mit TLS vor den
+KI-Server stellen oder ein VPN nutzen; `LLM_EXTERNAL=true` setzen, wenn der KI-Server nicht im eigenen Haus
+steht.
+
+Ein anderer Dienst mit OpenAI-kompatibler Schnittstelle auf dem KI-Server geht genauso; dann zusätzlich
+`LLM_MODEL` setzen und `LLM_EXTRA_BODY` leer lassen, sofern er die Angabe nicht kennt.
 
 ## Externe Antwort-KI
 

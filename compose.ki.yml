@@ -1,9 +1,12 @@
-# Lokale KI für das KnowledgeCenter: Embedding, Reranker und Antwort-KI auf demselben Rechner.
-# Zusammen mit compose.yml starten, am einfachsten über diese Zeile in .env:
+# Lokale KI für das KnowledgeCenter auf demselben Rechner: Embedding, Reranker und auf Wunsch die Antwort-KI.
+# Zusammen mit compose.yml starten, am einfachsten über diese Zeilen in .env:
 #
 #   COMPOSE_FILE=compose.yml:compose.ki.yml
+#   COMPOSE_PROFILES=antwort-ki        # nur, wenn auch die Antwort-KI hier laufen soll
 #
-# Vorher die Modelle laden (scripts/fetch_models.py) und in .env die Adressen eintragen, siehe KI.md.
+# Ohne das Profil starten nur Embedding und Reranker; die Antwort-KI kann dann fehlen, auf einem eigenen
+# Rechner laufen (compose.llm.yml) oder von einem Anbieter kommen. Vorher die Modelle laden
+# (scripts/fetch_models.py) und in .env die Adressen eintragen, siehe KI.md.
 # Die Dienste hängen nur am Netz "ki" und sind von außen nicht erreichbar.
 
 services:
@@ -40,6 +43,7 @@ services:
     networks: [ki]
 
   llm:
+    profiles: [antwort-ki]
     image: ghcr.io/ggml-org/llama.cpp:server-b12316
     restart: unless-stopped
     # --ctx-size wird auf die Slots (--parallel) aufgeteilt: 8192 / 2 = 4096 Token je Anfrage.
