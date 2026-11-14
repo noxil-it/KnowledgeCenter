@@ -1,0 +1,110 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Alle Einstellungen kommen aus der Umgebung bzw. aus .env (siehe .env.example)."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    log_level: str = "INFO"
+    database_url: str
+
+    # Ablage für hochgeladene Dokumente und eingebundene Freigaben (Pfade im Container)
+    upload_dir: str = "/data/uploads"
+    shares_dir: str = "/data/shares"
+    upload_max_mb: int = 100
+    upload_request_max_mb: int = 1024  # ganze Anfrage, auch bei mehreren Dateien auf einmal
+    upload_allowed_exts: str = "pdf,docx,xlsx,pptx,txt,md,html,htm"
+
+    # Anmeldung
+    admin_username: str = "admin"
+    admin_password: str = ""  # nur für die Erstanlage; danach ohne Wirkung
+    password_min_length: int = 10
+    session_hours: int = 12
+    cookie_secure: bool = False  # true, sobald die Anwendung hinter HTTPS läuft
+    login_max_failures: int = 5
+    login_lock_minutes: int = 5
+
+    # Anmeldung über OpenID Connect, z. B. Microsoft 365 (Entra ID). Leerer Aussteller = aus.
+    oidc_issuer: str = ""  # z. B. https://login.microsoftonline.com/<Mandant>/v2.0
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    oidc_scopes: str = "openid profile email"
+    oidc_label: str = "Mit Microsoft anmelden"
+    oidc_groups_claim: str = "groups"  # Feld im Anmeldetoken mit den Gruppen oder Rollen des Benutzers
+    oidc_admin_groups: str = ""  # Werte, die zum Administrator machen (kommagetrennt)
+    oidc_editor_groups: str = ""
+    oidc_default_role: str = "leser"  # Rolle ohne passende Gruppe; leer: Anmeldung wird abgelehnt
+
+    # Anmeldung über Active Directory oder ein anderes LDAP-Verzeichnis. Leere Adresse = aus.
+    ldap_url: str = ""  # z. B. ldaps://dc01.firma.local:636
+    ldap_bind_dn: str = ""  # Dienstkonto zum Suchen der Benutzer
+    ldap_bind_password: str = ""
+    ldap_base_dn: str = ""
+    ldap_user_filter: str = "(&(objectClass=user)(sAMAccountName={username}))"
+    ldap_admin_groups: str = ""  # Namen (CN) der Gruppen, die zum Administrator machen (kommagetrennt)
+    ldap_editor_groups: str = ""
+    ldap_default_role: str = "leser"  # Rolle ohne passende Gruppe; leer: Anmeldung wird abgelehnt
+    ldap_tls_verify: bool = True
+    ldap_ca_file: str = ""  # Zertifikat der eigenen Zertifizierungsstelle, falls der Server keins von einer bekannten hat
+    ldap_timeout_s: float = 8.0
+
+    # Überprüfungen und Mitteilungen
+    review_notice_days: int = 14  # so viele Tage vor dem Termin kommt die Vorankündigung
+    review_overdue_repeat_days: int = 7  # Erinnerung an Überfälliges alle so viele Tage; 0: nur einmal
+    notify_interval_minutes: int = 15  # so oft werden Termine geprüft und E-Mails verschickt
+    app_base_url: str = ""  # z. B. https://wissen.example.de; steht als Link in den E-Mails
+    smtp_host: str = ""  # leer: kein E-Mail-Versand, Mitteilungen nur in der Anwendung
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+    smtp_ssl: bool = False
+    smtp_timeout_s: float = 20.0
+
+    # Suche
+    search_fulltext_k: int = 50
+    search_max_hits: int = 20
+
+    # KI-Anbindung: drei Dienste, jeder für sich zuschaltbar. Leere Adresse = aus.
+    embed_base_url: str = ""  # Bedeutungssuche (Vektoren)
+    embed_api: str = "tei"  # tei (Text Embeddings Inference) oder openai (/v1/embeddings)
+    embed_model: str = "bge-m3"  # Modellname; muss Vektoren mit 1024 Werten liefern
+    embed_api_key: str = ""
+    rerank_base_url: str = ""  # Reranker (Schnittstelle von Text Embeddings Inference)
+    llm_base_url: str = ""  # Antwort-KI, OpenAI-kompatibel (/v1/chat/completions)
+    llm_model: str = ""
+    llm_api_key: str = ""
+    llm_external: bool = False  # true: Fragen und Textabschnitte gehen an einen Anbieter außer Haus
+    llm_provider_name: str = ""  # steht in der Oberfläche neben der Antwort
+    llm_extra_body: str = ""  # zusätzliche Felder der Anfrage als JSON, z. B. für den Denkmodus
+    llm_parallel: int = 2  # so viele Antworten gleichzeitig; weitere warten
+    llm_temperature: float = 0.2
+    llm_max_tokens: int = 512
+    llm_timeout_s: float = 180.0
+    ai_timeout_s: float = 30.0  # Embedding und Reranking je Anfrage
+
+    # Suche mit KI
+    search_vector_k: int = 50
+    search_vector_exact: bool = True  # jeden Abschnitt vergleichen statt HNSW-Index
+    search_hnsw_ef_search: int = 100  # Suchbreite des Index, gilt nur mit search_vector_exact=false
+    rrf_k: int = 60
+    rerank_candidates: int = 30
+    # Nachziehen: nach dem Reranking weitere Abschnitte der besten Dokumente ebenfalls bewerten
+    search_followup_docs: int = 3  # 0 schaltet das Nachziehen ab
+    search_followup_per_doc: int = 8
+    search_followup_max: int = 20
+    top_k: int = 3  # Abschnitte für die Antwort-KI
+    min_rerank_score: float = 0.05  # darunter gilt: nichts Passendes gefunden
+
+    @property
+    def allowed_exts(self) -> frozenset[str]:
+        return frozenset(e.strip().lower().lstrip(".") for e in self.upload_allowed_exts.split(",") if e.strip())
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

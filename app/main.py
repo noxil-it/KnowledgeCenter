@@ -1,0 +1,143 @@
+import asyncio
+import logging
+import mimetypes
+from contextlib import asynccontextmanager, suppress
+from datetime import date
+from pathlib import Path
+from urllib.parse import quote
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.exceptions import HTTPException
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from app.ai.clients import AiClients
+from app.ai.queue import LlmQueue
+from app.api.health import router as health_router
+from app.auth.deps import Forbidden, NotAuthenticated, PasswordChangeRequired
+from app.auth.ldap import LdapAuthenticator
+from app.auth.oidc import OidcClient
+from app.auth.service import LoginThrottle, ensure_first_admin
+from app.config import Settings, get_settings
+from app.logsetup import RequestContextMiddleware, setup_logging
+from app.notify import Mailer, deliver_pending_mails
+from app.reviews import create_due_notifications
+from app.web.admin_pages import router as admin_router
+from app.web.auth_pages import router as auth_router
+from app.web.common import STATIC_DIR, render
+from app.web.files_pages import router as files_router
+from app.web.review_pages import router as review_router
+from app.web.search_pages import router as search_router
+
+mimetypes.add_type("font/woff2", ".woff2")  # fehlt in der Typliste von Python 3.12
+log = logging.getLogger("kc.app")
+
+
+async def notifier_loop(app: FastAPI) -> None:
+    """Im Hintergrund: fällige Überprüfungen melden und wartende E-Mails verschicken."""
+    settings: Settings = app.state.settings
+    await asyncio.sleep(20)
+    while True:
+        try:
+            async with app.state.engine.begin() as conn:
+                created = await create_due_notifications(
+                    conn, today=date.today(), notice_days=settings.review_notice_days,
+                    repeat_days=settings.review_overdue_repeat_days)
+            mails = await deliver_pending_mails(app.state.engine, app.state.mailer, settings)
+            if created or mails["sent"] or mails["failed"]:
+                log.info("Mitteilungen", extra={"neu": created, **mails})
+        except Exception as exc:  # die Schleife darf nicht enden
+            log.error("Fehler beim Prüfen der Termine", exc_info=exc)
+        await asyncio.sleep(max(1, settings.notify_interval_minutes) * 60)
+
+
+def read_version() -> str:
+    path = Path(__file__).resolve().parent.parent / "VERSION"
+    return path.read_text(encoding="utf-8").strip() if path.exists() else "unbekannt"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings: Settings = app.state.settings
+    if getattr(app.state, "engine", None) is None:  # Tests setzen ihre eigene Verbindung
+        app.state.engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+    app.state.has_users = await ensure_first_admin(app.state.engine, settings)
+    notifier = asyncio.create_task(notifier_loop(app))
+    try:
+        yield
+    finally:
+        notifier.cancel()
+        with suppress(asyncio.CancelledError):
+            await notifier
+        await app.state.http.aclose()
+        await app.state.engine.dispose()
+
+
+def _wants_json(request: Request) -> bool:
+    return request.url.path.startswith("/api/")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    setup_logging(settings.log_level)
+
+    app = FastAPI(title="NOXIL KnowledgeCenter", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.settings = settings
+    app.state.version = read_version()
+    app.state.engine = None
+    app.state.has_users = True
+    app.state.throttle = LoginThrottle(settings.login_max_failures, settings.login_lock_minutes)
+    app.state.mailer = Mailer(settings)
+    app.state.http = httpx.AsyncClient()
+    app.state.ai = AiClients.from_settings(app.state.http, settings)
+    app.state.llm_queue = LlmQueue(settings.llm_parallel)
+    app.state.oidc = OidcClient(app.state.http, settings)
+    app.state.ldap = LdapAuthenticator(settings)
+    app.add_middleware(RequestContextMiddleware)
+
+    @app.exception_handler(NotAuthenticated)
+    async def not_authenticated(request: Request, exc: NotAuthenticated):
+        if _wants_json(request):
+            return JSONResponse({"detail": "Nicht angemeldet"}, status_code=401)
+        target = request.url.path if request.method == "GET" else "/"
+        return RedirectResponse(f"/anmelden?weiter={quote(target)}", status_code=303)
+
+    @app.exception_handler(PasswordChangeRequired)
+    async def password_change_required(request: Request, exc: PasswordChangeRequired):
+        if _wants_json(request):
+            return JSONResponse({"detail": "Bitte zuerst das Kennwort ändern"}, status_code=403)
+        return RedirectResponse("/konto", status_code=303)
+
+    @app.exception_handler(Forbidden)
+    async def forbidden(request: Request, exc: Forbidden):
+        if _wants_json(request):
+            return JSONResponse({"detail": exc.message}, status_code=403)
+        return render(request, "error.html", {"title": "Kein Zugriff", "message": exc.message},
+                      session=getattr(request.state, "session", None), status_code=403)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        if _wants_json(request):
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+        title = "Nicht gefunden" if exc.status_code == 404 else "Das hat nicht geklappt"
+        return render(request, "error.html", {"title": title, "message": str(exc.detail)},
+                      session=getattr(request.state, "session", None), status_code=exc.status_code)
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        return response
+
+    app.include_router(health_router)
+    app.include_router(auth_router)
+    app.include_router(search_router)
+    app.include_router(files_router)
+    app.include_router(review_router)
+    app.include_router(admin_router)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    return app

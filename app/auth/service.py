@@ -1,0 +1,233 @@
+"""Benutzer, Kennwörter und Sitzungen.
+
+Kennwörter werden mit Argon2id gespeichert. Der Sitzungs-Cookie enthält einen Zufallswert; in der
+Datenbank steht nur dessen SHA-256, ein Abzug der Tabelle reicht also nicht zum Anmelden.
+"""
+
+import hashlib
+import logging
+import secrets
+import time
+from dataclasses import dataclass
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from app.config import Settings
+
+log = logging.getLogger("kc.auth")
+
+ROLES = ("leser", "redakteur", "admin")  # aufsteigend: jede Rolle darf, was die vorherige darf
+ROLE_LABELS = {"leser": "Leser", "redakteur": "Redakteur", "admin": "Administrator"}
+
+_hasher = PasswordHasher()
+# Gleicher Aufwand, wenn es den Benutzer nicht gibt: sonst verrät die Antwortzeit gültige Namen
+_DUMMY_HASH = _hasher.hash("kein-benutzer")
+
+
+@dataclass(frozen=True)
+class User:
+    id: int
+    username: str
+    display_name: str
+    role: str
+    must_change_password: bool = False
+    auth_provider: str = "local"  # local | oidc | ldap
+    groups: tuple[str, ...] = ()  # Gruppen aus dem Verzeichnis, klein geschrieben
+
+    def has(self, role: str) -> bool:
+        return ROLES.index(self.role) >= ROLES.index(role)
+
+    @property
+    def roles(self) -> tuple[str, ...]:
+        """Alle Rollen, die dieser Benutzer erfüllt (für die Sichtbarkeit von Quellen)."""
+        return ROLES[: ROLES.index(self.role) + 1]
+
+
+@dataclass(frozen=True)
+class Session:
+    user: User
+    csrf_token: str
+    token_hash: str
+    unread: int = 0  # ungelesene Mitteilungen, für die Marke in der Seitenleiste
+
+
+def hash_password(password: str) -> str:
+    return _hasher.hash(password)
+
+
+def verify_password(password_hash: str | None, password: str) -> bool:
+    try:
+        return _hasher.verify(password_hash or _DUMMY_HASH, password) and password_hash is not None
+    except (VerificationError, InvalidHashError):
+        return False
+
+
+def password_problem(password: str, settings: Settings) -> str | None:
+    if len(password) < settings.password_min_length:
+        return f"Das Kennwort braucht mindestens {settings.password_min_length} Zeichen."
+    if len(password) > 200:
+        return "Das Kennwort ist zu lang (höchstens 200 Zeichen)."
+    return None
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class LoginThrottle:
+    """Sperrt einen Benutzernamen nach mehreren Fehlversuchen für einige Minuten.
+
+    Der Zähler liegt im Arbeitsspeicher des App-Prozesses; nach einem Neustart beginnt er neu.
+    """
+
+    def __init__(self, max_failures: int, lock_minutes: int):
+        self.max_failures = max_failures
+        self.lock_seconds = lock_minutes * 60
+        self._failures: dict[str, tuple[int, float]] = {}
+
+    def locked(self, username: str) -> bool:
+        count, since = self._failures.get(username, (0, 0.0))
+        if count >= self.max_failures and time.monotonic() - since < self.lock_seconds:
+            return True
+        if count and time.monotonic() - since >= self.lock_seconds:
+            self._failures.pop(username, None)
+        return False
+
+    def failed(self, username: str) -> None:
+        count, _ = self._failures.get(username, (0, 0.0))
+        self._failures[username] = (count + 1, time.monotonic())
+        if len(self._failures) > 10_000:  # begrenzt den Speicher bei massenhaft erfundenen Namen
+            self._failures.clear()
+
+    def succeeded(self, username: str) -> None:
+        self._failures.pop(username, None)
+
+
+_USER_COLUMNS = "u.id, u.username, u.display_name, u.role, u.must_change_password, u.auth_provider, u.groups"
+
+
+def user_from_row(row) -> User:
+    return User(row.id, row.username, row.display_name, row.role, row.must_change_password, row.auth_provider,
+                tuple(row.groups or ()))
+
+
+async def authenticate(conn: AsyncConnection, username: str, password: str) -> User | None:
+    row = (
+        await conn.execute(
+            text(f"SELECT {_USER_COLUMNS}, u.password_hash FROM users u "
+                 "WHERE u.username = :username AND u.active AND u.auth_provider = 'local'"),
+            {"username": username.strip().lower()},
+        )
+    ).one_or_none()
+    if not verify_password(row.password_hash if row else None, password):
+        return None
+    if _hasher.check_needs_rehash(row.password_hash):
+        await conn.execute(text("UPDATE users SET password_hash = :h WHERE id = :id"),
+                           {"h": hash_password(password), "id": row.id})
+    await conn.execute(text("UPDATE users SET last_login_at = now() WHERE id = :id"), {"id": row.id})
+    return user_from_row(row)
+
+
+async def create_session(conn: AsyncConnection, user_id: int, hours: int) -> str:
+    """Legt eine Sitzung an und liefert den Wert für den Cookie."""
+    token = secrets.token_urlsafe(32)
+    await conn.execute(
+        text("INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at) "
+             "VALUES (:t, :u, :c, now() + make_interval(hours => :h))"),
+        {"t": token_hash(token), "u": user_id, "c": secrets.token_urlsafe(32), "h": hours},
+    )
+    await conn.execute(text("DELETE FROM sessions WHERE expires_at < now()"))
+    return token
+
+
+async def load_session(conn: AsyncConnection, token: str, hours: int) -> Session | None:
+    hashed = token_hash(token)
+    row = (
+        await conn.execute(
+            text(f"SELECT {_USER_COLUMNS}, s.csrf_token, s.last_seen_at < now() - interval '5 minutes' AS stale, "
+                 "(SELECT count(*) FROM notifications n WHERE n.user_id = u.id AND n.read_at IS NULL) AS unread "
+                 "FROM sessions s JOIN users u ON u.id = s.user_id "
+                 "WHERE s.token_hash = :t AND s.expires_at > now() AND u.active"),
+            {"t": hashed},
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    if row.stale:  # Ablauf gleitet mit der Nutzung; nicht bei jeder Anfrage schreiben
+        await conn.execute(
+            text("UPDATE sessions SET last_seen_at = now(), expires_at = now() + make_interval(hours => :h) "
+                 "WHERE token_hash = :t"),
+            {"t": hashed, "h": hours},
+        )
+    return Session(user_from_row(row), row.csrf_token, hashed, row.unread)
+
+
+async def delete_session(conn: AsyncConnection, hashed: str) -> None:
+    await conn.execute(text("DELETE FROM sessions WHERE token_hash = :t"), {"t": hashed})
+
+
+async def delete_user_sessions(conn: AsyncConnection, user_id: int, keep: str | None = None) -> None:
+    await conn.execute(text("DELETE FROM sessions WHERE user_id = :u AND token_hash IS DISTINCT FROM :keep"),
+                       {"u": user_id, "keep": keep})
+
+
+def username_problem(username: str) -> str | None:
+    if not 2 <= len(username) <= 64:
+        return "Der Benutzername braucht 2 bis 64 Zeichen."
+    if not all(ch.isalnum() or ch in "._-@" for ch in username):
+        return "Im Benutzernamen sind nur Buchstaben, Ziffern und . _ - @ erlaubt."
+    return None
+
+
+async def create_user(conn: AsyncConnection, *, username: str, display_name: str, email: str | None, role: str,
+                      password: str, must_change_password: bool, settings: Settings) -> int:
+    """Legt einen lokalen Benutzer an. Bei ungültigen Angaben ValueError mit einer Meldung für die Oberfläche."""
+    username = username.strip().lower()
+    problem = username_problem(username) or password_problem(password, settings)
+    if role not in ROLES:
+        problem = problem or "Unbekannte Rolle."
+    if problem:
+        raise ValueError(problem)
+    try:
+        async with conn.begin_nested():
+            return (
+                await conn.execute(
+                    text("INSERT INTO users (username, display_name, email, role, password_hash, must_change_password) "
+                         "VALUES (:username, :display_name, :email, :role, :hash, :must) RETURNING id"),
+                    {"username": username, "display_name": display_name.strip() or username,
+                     "email": (email or "").strip() or None, "role": role, "hash": hash_password(password),
+                     "must": must_change_password},
+                )
+            ).scalar_one()
+    except IntegrityError:
+        raise ValueError("Diesen Benutzernamen gibt es schon.") from None
+
+
+async def set_password(conn: AsyncConnection, user_id: int, password: str, must_change_password: bool) -> None:
+    await conn.execute(
+        text("UPDATE users SET password_hash = :h, must_change_password = :must WHERE id = :id"),
+        {"h": hash_password(password), "must": must_change_password, "id": user_id},
+    )
+
+
+async def ensure_first_admin(engine: AsyncEngine, settings: Settings) -> bool:
+    """Legt beim ersten Start den Administrator aus .env an. Liefert, ob es danach Benutzer gibt."""
+    async with engine.begin() as conn:
+        if (await conn.execute(text("SELECT count(*) FROM users"))).scalar_one():
+            return True
+        if not settings.admin_password:
+            log.warning("Noch kein Benutzer angelegt: ADMIN_PASSWORD in .env setzen und die App neu starten")
+            return False
+        try:
+            await create_user(conn, username=settings.admin_username, display_name="Administrator", email=None,
+                              role="admin", password=settings.admin_password, must_change_password=True,
+                              settings=settings)
+        except ValueError as exc:
+            log.error("Administrator aus .env nicht angelegt: %s", exc)
+            return False
+        log.info("Ersten Administrator angelegt", extra={"username": settings.admin_username.lower()})
+        return True

@@ -1,0 +1,182 @@
+"""Ablage: Ordnerbaum ansehen (alle), hochladen und ordnen (Redakteure)."""
+
+import logging
+from datetime import date
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from sqlalchemy import text
+
+from app import files, reviews, storage
+from app.auth.deps import csrf_protect, current_session, require
+from app.auth.service import Session, User
+from app.web.common import redirect, render
+
+router = APIRouter(include_in_schema=False)
+log = logging.getLogger("kc.files")
+EDITOR = Depends(require("redakteur"))
+
+
+async def limit_body(request: Request) -> None:
+    """Zu große Anfragen ablehnen, bevor der Server sie entgegennimmt und zwischenspeichert."""
+    limit = request.app.state.settings.upload_request_max_mb << 20
+    length = request.headers.get("content-length")
+    if length is None or not length.isdigit():
+        raise HTTPException(411, "Die Anfrage nennt ihre Größe nicht")
+    if int(length) > limit:
+        raise HTTPException(413, f"Die Anfrage ist größer als {limit >> 20} MB")
+
+
+UPLOAD_GUARDS = [Depends(limit_body), Depends(csrf_protect)]
+
+
+def _folder_url(folder_id: int) -> str:
+    return f"/ablage?ordner={folder_id}"
+
+
+@router.get("/ablage")
+async def files_page(request: Request, ordner: int | None = None, user: User = Depends(require("leser")),
+                     session: Session = Depends(current_session)):
+    async with request.app.state.engine.connect() as conn:
+        root, by_id = await files.folder_tree(conn)
+        current = by_id.get(ordner) or root
+        documents = (
+            await conn.execute(
+                text("SELECT d.id, d.filename, d.ext, d.size_bytes, d.mtime, d.version, d.status, d.error, "
+                     "u.display_name AS uploaded_by, r.interval_months, r.next_due, r.responsible_id, "
+                     "ru.display_name AS review_responsible FROM documents d "
+                     "LEFT JOIN users u ON u.id = d.uploaded_by LEFT JOIN reviews r ON r.document_id = d.id "
+                     "LEFT JOIN users ru ON ru.id = r.responsible_id "
+                     "WHERE d.folder_id = :f ORDER BY lower(d.filename)"),
+                {"f": current.id},
+            )
+        ).mappings().all()
+        people = []
+        if user.has("redakteur"):
+            people = (await conn.execute(
+                text("SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))).mappings().all()
+    today = date.today()
+    notice_days = request.app.state.settings.review_notice_days
+    documents = [
+        {**doc, "review_status": reviews.status_of(doc["next_due"], today, notice_days) if doc["next_due"] else None}
+        for doc in documents
+    ]
+    trail = files.breadcrumb(by_id, current.id)
+    settings = request.app.state.settings
+    return render(
+        request, "files.html",
+        {"root": root, "current": current, "trail": trail, "open_ids": {f.id for f in trail}, "documents": documents,
+         "all_folders": sorted(((files.breadcrumb(by_id, f.id), f) for f in by_id.values()),
+                               key=lambda item: [x.name.lower() for x in item[0]]),
+         "can_edit": user.has("redakteur"), "people": people, "me": user.id, "today": today.isoformat(),
+         "max_mb": settings.upload_max_mb,
+         "allowed_exts": sorted(settings.allowed_exts)},
+        session=session, active="files",
+    )
+
+
+@router.post("/ablage/ordner", dependencies=[Depends(csrf_protect)])
+async def create_folder(request: Request, parent_id: int = Form(...), name: str = Form(""), user: User = EDITOR):
+    try:
+        async with request.app.state.engine.begin() as conn:
+            folder_id = await files.create_folder(conn, parent_id, name, user.id)
+    except files.FilesError as exc:
+        return redirect(_folder_url(parent_id), error=str(exc))
+    return redirect(_folder_url(folder_id), ok="Ordner angelegt.")
+
+
+@router.post("/ablage/ordner/{folder_id}/umbenennen", dependencies=[Depends(csrf_protect)])
+async def rename_folder(request: Request, folder_id: int, name: str = Form(""), user: User = EDITOR):
+    try:
+        async with request.app.state.engine.begin() as conn:
+            await files.rename_folder(conn, folder_id, name)
+    except files.FilesError as exc:
+        return redirect(_folder_url(folder_id), error=str(exc))
+    return redirect(_folder_url(folder_id), ok="Ordner umbenannt.")
+
+
+@router.post("/ablage/ordner/{folder_id}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_folder(request: Request, folder_id: int, user: User = EDITOR):
+    try:
+        async with request.app.state.engine.begin() as conn:
+            parent_id = await files.delete_folder(conn, folder_id)
+    except files.FilesError as exc:
+        return redirect(_folder_url(folder_id), error=str(exc))
+    return redirect(_folder_url(parent_id), ok="Ordner gelöscht.")
+
+
+@router.post("/ablage/hochladen", dependencies=UPLOAD_GUARDS)
+async def upload(request: Request, folder_id: int = Form(...), dateien: list[UploadFile] = File(default=[]),
+                 user: User = EDITOR):
+    settings = request.app.state.settings
+    base = Path(settings.upload_dir)
+    done, problems = 0, []
+    for item in dateien or []:
+        if not item.filename:
+            continue
+        key = None
+        try:
+            key, filename, size, sha256 = await storage.save_upload(
+                item, base, settings.upload_max_mb << 20, settings.allowed_exts)
+            async with request.app.state.engine.begin() as conn:
+                await files.add_document(conn, folder_id=folder_id, key=key, filename=filename, size=size,
+                                         sha256=sha256, user_id=user.id)
+            done += 1
+        except (storage.UploadError, files.FilesError) as exc:
+            if key:
+                storage.remove(base, key)
+            problems.append(str(exc))
+    if not done and not problems:
+        problems.append("Es wurde keine Datei ausgewählt.")
+    log.info("Upload", extra={"user_id": user.id, "folder_id": folder_id, "angenommen": done, "abgelehnt": len(problems)})
+    ok = f"{done} {'Dokument' if done == 1 else 'Dokumente'} hochgeladen. Die Indexierung läuft im Hintergrund." if done else None
+    if problems:
+        text_ = " ".join(problems[:5]) + (f" (und {len(problems) - 5} weitere)" if len(problems) > 5 else "")
+        return redirect(_folder_url(folder_id), error=(f"{ok} Nicht angenommen: " if ok else "") + text_)
+    return redirect(_folder_url(folder_id), ok=ok)
+
+
+@router.post("/ablage/dokument/{document_id}/ersetzen", dependencies=UPLOAD_GUARDS)
+async def replace(request: Request, document_id: int, folder_id: int = Form(...), datei: UploadFile | None = File(None),
+                  user: User = EDITOR):
+    settings = request.app.state.settings
+    base = Path(settings.upload_dir)
+    if datei is None or not datei.filename:
+        return redirect(_folder_url(folder_id), error="Es wurde keine Datei ausgewählt.")
+    key = None
+    try:
+        key, filename, size, sha256 = await storage.save_upload(
+            datei, base, settings.upload_max_mb << 20, settings.allowed_exts)
+        async with request.app.state.engine.begin() as conn:
+            version = await files.replace_document(conn, document_id=document_id, key=key, filename=filename,
+                                                   size=size, sha256=sha256, user_id=user.id)
+    except (storage.UploadError, files.FilesError) as exc:
+        if key:
+            storage.remove(base, key)
+        return redirect(_folder_url(folder_id), error=str(exc))
+    return redirect(_folder_url(folder_id), ok=f"„{filename}“ ist jetzt Version {version}.")
+
+
+@router.post("/ablage/dokument/{document_id}/verschieben", dependencies=[Depends(csrf_protect)])
+async def move(request: Request, document_id: int, folder_id: int = Form(...), ziel: int = Form(...),
+               user: User = EDITOR):
+    try:
+        async with request.app.state.engine.begin() as conn:
+            await files.move_document(conn, document_id, ziel)
+    except files.FilesError as exc:
+        return redirect(_folder_url(folder_id), error=str(exc))
+    return redirect(_folder_url(folder_id), ok="Dokument verschoben.")
+
+
+@router.post("/ablage/dokument/{document_id}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete(request: Request, document_id: int, folder_id: int = Form(...), user: User = EDITOR):
+    try:
+        async with request.app.state.engine.begin() as conn:
+            keys = await files.delete_document(conn, document_id)
+    except files.FilesError as exc:
+        return redirect(_folder_url(folder_id), error=str(exc))
+    base = Path(request.app.state.settings.upload_dir)
+    for key in keys:  # erst nach dem Commit: lieber eine verwaiste Datei als ein Dokument ohne Datei
+        storage.remove(base, key)
+    log.info("Dokument gelöscht", extra={"user_id": user.id, "document_id": document_id})
+    return redirect(_folder_url(folder_id), ok="Dokument gelöscht.")

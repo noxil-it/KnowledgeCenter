@@ -1,0 +1,116 @@
+"""Mitteilungen an Benutzer: in der Anwendung und, wenn ein Mailserver eingetragen ist, per E-Mail.
+
+Eine Mitteilung entsteht immer in der Datenbank. Der E-Mail-Versand läuft danach getrennt
+(deliver_pending_mails) und vermerkt sein Ergebnis an der Mitteilung; schlägt er fehl, bleibt die
+Mitteilung in der Anwendung sichtbar.
+"""
+
+import asyncio
+import logging
+import smtplib
+import ssl
+from email.message import EmailMessage
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from app.config import Settings
+
+log = logging.getLogger("kc.notify")
+
+
+async def add_notification(conn: AsyncConnection, user_id: int, kind: str, title: str, body: str = "",
+                           link: str | None = None) -> int:
+    return (
+        await conn.execute(
+            text("INSERT INTO notifications (user_id, kind, title, body, link) VALUES (:u, :k, :t, :b, :l) RETURNING id"),
+            {"u": user_id, "k": kind, "t": title, "b": body, "l": link},
+        )
+    ).scalar_one()
+
+
+async def list_notifications(conn: AsyncConnection, user_id: int, limit: int = 100) -> list:
+    result = await conn.execute(
+        text("SELECT id, kind, title, body, link, created_at, read_at FROM notifications WHERE user_id = :u "
+             "ORDER BY (read_at IS NULL) DESC, created_at DESC, id DESC LIMIT :limit"),
+        {"u": user_id, "limit": limit},
+    )
+    return result.mappings().all()
+
+
+async def mark_read(conn: AsyncConnection, user_id: int, notification_id: int | None = None) -> None:
+    """Eine Mitteilung oder (ohne ID) alle Mitteilungen des Benutzers als gelesen vermerken."""
+    await conn.execute(
+        text("UPDATE notifications SET read_at = now() WHERE user_id = :u AND read_at IS NULL "
+             "AND (CAST(:id AS bigint) IS NULL OR id = :id)"),
+        {"u": user_id, "id": notification_id},
+    )
+
+
+class Mailer:
+    """Versand über SMTP. Ohne SMTP_HOST ist der Versand aus."""
+
+    def __init__(self, settings: Settings):
+        self.settings = settings
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.settings.smtp_host and self.settings.smtp_from)
+
+    def send(self, to: str, subject: str, body: str) -> None:
+        s = self.settings
+        message = EmailMessage()
+        message["From"], message["To"], message["Subject"] = s.smtp_from, to, subject
+        message.set_content(body)
+        context = ssl.create_default_context()
+        if s.smtp_ssl:
+            server = smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=s.smtp_timeout_s, context=context)
+        else:
+            server = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=s.smtp_timeout_s)
+        with server:
+            if not s.smtp_ssl and s.smtp_starttls:
+                server.starttls(context=context)
+            if s.smtp_user:
+                server.login(s.smtp_user, s.smtp_password)
+            server.send_message(message)
+
+
+def mail_text(settings: Settings, title: str, body: str, link: str | None) -> str:
+    lines = [title, ""]
+    if body:
+        lines += [body, ""]
+    if link:
+        base = settings.app_base_url.rstrip("/")
+        lines += [f"Zur Anwendung: {base}{link}" if base else f"In der Anwendung unter: {link}", ""]
+    lines.append("Diese Nachricht kommt vom NOXIL KnowledgeCenter.")
+    return "\n".join(lines)
+
+
+async def deliver_pending_mails(engine: AsyncEngine, mailer: Mailer, settings: Settings) -> dict[str, int]:
+    """Für Mitteilungen ohne Versandvermerk eine E-Mail schicken. Liefert die Zahl je Ergebnis."""
+    counts = {"sent": 0, "failed": 0, "skipped": 0}
+    async with engine.connect() as conn:
+        pending = (
+            await conn.execute(
+                text("SELECT n.id, n.title, n.body, n.link, u.email, u.active FROM notifications n "
+                     "JOIN users u ON u.id = n.user_id WHERE n.mail_status IS NULL ORDER BY n.id LIMIT 200")
+            )
+        ).all()
+    for row in pending:
+        if not mailer.enabled or not row.email or not row.active:
+            status = "skipped"
+        else:
+            try:
+                await asyncio.to_thread(mailer.send, row.email, f"KnowledgeCenter: {row.title}",
+                                        mail_text(settings, row.title, row.body, row.link))
+                status = "sent"
+            except Exception as exc:  # Empfänger und Inhalt gehören nicht ins Log
+                log.warning("E-Mail nicht verschickt", extra={"notification_id": row.id, "error_type": type(exc).__name__})
+                status = "failed"
+        counts[status] += 1
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE notifications SET mail_status = :s, mailed_at = now() WHERE id = :id AND mail_status IS NULL"),
+                {"s": status, "id": row.id},
+            )
+    return counts

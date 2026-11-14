@@ -1,0 +1,121 @@
+# KI-Anbindung
+
+Das KnowledgeCenter läuft ohne KI. Drei Dienste lassen sich einzeln zuschalten; jeder verbessert die Suche
+um eine Stufe. Der Index und die Rechteprüfung bleiben immer in der Anwendung: Ein KI-Dienst bekommt nur,
+was die Suche für den angemeldeten Benutzer freigibt.
+
+| verbunden | Suche |
+|---|---|
+| nichts | Volltext über Inhalt und Dateiname |
+| Embedding | zusätzlich Bedeutungssuche: findet auch sinngleiche Formulierungen |
+| Embedding und Reranker | zusätzlich Reihenfolge nach Passung zur Frage; weitere Abschnitte der besten Dokumente werden nachgezogen |
+| dazu Antwort-KI | zusätzlich eine Antwort in ganzen Sätzen, jede Aussage mit Quellennummer |
+
+Welche Dienste verbunden und erreichbar sind, zeigt die Verwaltung unter „KI-Anbindung“. Fällt ein Dienst
+aus, läuft die Suche ohne ihn weiter und sagt das unter der Trefferliste.
+
+## Lokale KI auf demselben Rechner
+
+`compose.ki.yml` bringt drei Dienste mit: zwei Mal Text Embeddings Inference (Embedding und Reranker) und
+llama.cpp als Antwort-KI. Sie hängen an einem Netz ohne Verbindung nach außen.
+
+1. Modelle laden (einmalig, von huggingface.co; jede Datei wird gegen ihre Prüfsumme geprüft):
+
+   ```bash
+   MODELS_DIR=./models python3 scripts/fetch_models.py           # Embedding und Reranker
+   MODELS_DIR=./models python3 scripts/fetch_models.py llm-4b    # Antwort-KI, klein
+   ```
+
+   `llm-30b` lädt stattdessen das große Modell: deutlich bessere Antworten, braucht aber rund 20 GB
+   Arbeitsspeicher.
+
+2. In `.env` eintragen:
+
+   ```
+   COMPOSE_FILE=compose.yml:compose.ki.yml
+   MODELS_DIR=./models
+   EMBED_BASE_URL=http://embed:80
+   RERANK_BASE_URL=http://rerank:80
+   LLM_BASE_URL=http://llm:8080
+   LLM_MODEL_FILE=Qwen3-4B-Q4_K_M.gguf
+   LLM_EXTRA_BODY='{"chat_template_kwargs": {"enable_thinking": false}}'
+   ```
+
+3. Starten: `docker compose up -d`. Die Antwort-KI braucht beim ersten Start einige Minuten zum Laden.
+
+4. Der Indexer rechnet für alle vorhandenen Abschnitte Vektoren nach. Den Fortschritt zeigt die Verwaltung;
+   bis dahin findet die Bedeutungssuche nur, was schon einen Vektor hat.
+
+Arbeitsspeicher der Dienste: Embedding bis 4 GB, Reranker bis 3 GB, Antwort-KI 6 GB (kleines Modell) oder
+20 GB (großes Modell). Ohne Grafikkarte rechnet alles auf der CPU.
+
+Anhaltswerte von einem Mini-PC mit 20 Kernen und 32 GB Arbeitsspeicher, rund 39.000 Abschnitte im Index:
+Die Trefferliste braucht 1,2 s (davon 1,0 s Reranking), das erste Wort der Antwort kommt mit dem großen
+Modell nach etwa 13 s.
+
+Mit `LLM_EXTRA_ARGS` lassen sich weitere Schalter an llama-server geben, etwa um die Rechen-Threads an die
+schnellen Kerne eines Prozessors mit zwei Kernarten zu binden (`--cpu-range 0-7 --cpu-strict 1`). Mit
+`EMBED_CPUSET` und `RERANK_CPUSET` lassen sich Embedding und Reranker auf getrennte Kerne legen, damit ein
+langer Indexlauf die Suche nicht bremst.
+
+## Externe Antwort-KI
+
+Jeder Anbieter mit OpenAI-kompatibler Schnittstelle (`/v1/chat/completions`) lässt sich eintragen:
+
+```
+LLM_BASE_URL=https://api.anbieter.example
+LLM_MODEL=modellname
+LLM_API_KEY=...
+LLM_EXTERNAL=true
+LLM_PROVIDER_NAME=Name des Anbieters
+```
+
+**Dann verlassen bei jeder Frage die Frage selbst und die ausgewählten Textabschnitte (Standard: drei) das
+Haus.** Die Oberfläche zeigt neben jeder Antwort „extern erzeugt“ an, die Verwaltung markiert den Dienst.
+Ob das für die eigenen Dokumente zulässig ist, entscheidet der Betreiber; die Sichtbarkeit je Quelle und
+die Auswahl der Quellen in der Suche begrenzen, was hinausgehen kann.
+
+Embedding und Reranker können dabei lokal bleiben oder fehlen.
+
+## Externes Embedding
+
+Möglich mit `EMBED_API=openai` für Dienste mit der Schnittstelle `/v1/embeddings`. Das Modell muss Vektoren
+mit 1024 Werten liefern.
+
+```
+EMBED_BASE_URL=https://api.anbieter.example
+EMBED_API=openai
+EMBED_MODEL=modellname
+EMBED_API_KEY=...
+KI_NETWORK_INTERNAL=false
+```
+
+**Dann verlässt der gesamte Text aller indexierten Dokumente das Haus**, denn jeder Abschnitt wird zum
+Rechnen seines Vektors an den Dienst geschickt, dazu jede Suchanfrage. `KI_NETWORK_INTERNAL=false` gibt dem
+Indexer die dafür nötige Verbindung nach außen.
+
+Wird `EMBED_MODEL` geändert, verwirft der Indexer alle vorhandenen Vektoren und rechnet sie neu: Vektoren
+verschiedener Modelle sind nicht vergleichbar.
+
+Der Reranker spricht nur die Schnittstelle von Text Embeddings Inference.
+
+## Einstellungen der Suche mit KI
+
+| Einstellung | Wirkung |
+|---|---|
+| `SEARCH_VECTOR_EXACT` | `true`: die Frage wird mit jedem Abschnitt verglichen. `false` nutzt den HNSW-Index: schneller bei sehr großem Bestand, findet aber nur ungefähr die nächsten Abschnitte. |
+| `RERANK_CANDIDATES` | so viele Abschnitte bewertet der Reranker (Standard 30) |
+| `SEARCH_FOLLOWUP_DOCS`, `_PER_DOC`, `_MAX` | Nachziehen: aus den besten Dokumenten weitere Abschnitte bewerten. Hilft, wenn die Suche ein Dokument über den Abschnitt mit dem Kundennamen findet, die Antwort aber im Abschnitt daneben steht. `0` schaltet es ab. |
+| `TOP_K` | so viele Abschnitte bekommt die Antwort-KI als Quellen (Standard 3). Mehr Quellen verlängern die Wartezeit spürbar. |
+| `MIN_RERANK_SCORE` | bewertet der Reranker den besten Abschnitt darunter, gibt es keine KI-Antwort, sondern den Hinweis, dass nichts gefunden wurde |
+| `LLM_PARALLEL` | so viele Antworten entstehen gleichzeitig; weitere Benutzer sehen ihre Position in der Warteschlange |
+
+## Grenzen
+
+- Die Antwort-KI stützt sich nur auf die übergebenen Abschnitte. Steht die Antwort in einem Abschnitt, den
+  die Suche nicht unter die besten bringt, antwortet sie „in den Quellen nicht angegeben“ oder zieht einen
+  falschen Schluss. Jede Aussage trägt deshalb eine Quellennummer zum Nachprüfen; nennt eine Antwort keine,
+  warnt die Oberfläche.
+- Fragen nach einem Überblick über ein langes Dokument lassen sich mit wenigen Abschnitten nicht vollständig
+  beantworten.
+- Bei gleichen Quellen kann die Formulierung der Antwort von Mal zu Mal abweichen.

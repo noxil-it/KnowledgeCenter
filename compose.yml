@@ -1,0 +1,173 @@
+# NOXIL KnowledgeCenter: Anwendung, Datenbank und Indexer.
+# Einstellungen stehen in .env (Vorlage: .env.example).
+name: knowledgecenter
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kc}
+      POSTGRES_USER: ${POSTGRES_USER:-kc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD in .env setzen}
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: ${DB_MEM_LIMIT:-2g}
+    shm_size: ${DB_SHM_SIZE:-256m}   # für den parallelen Aufbau von Indexen
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+
+  app:
+    image: ghcr.io/noxil-it/knowledgecenter-app:${KC_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+      target: runtime
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-kc}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kc}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      PASSWORD_MIN_LENGTH: ${PASSWORD_MIN_LENGTH:-10}
+      SESSION_HOURS: ${SESSION_HOURS:-12}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-5}
+      LOGIN_LOCK_MINUTES: ${LOGIN_LOCK_MINUTES:-5}
+      UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-100}
+      UPLOAD_REQUEST_MAX_MB: ${UPLOAD_REQUEST_MAX_MB:-1024}
+      UPLOAD_ALLOWED_EXTS: ${UPLOAD_ALLOWED_EXTS:-pdf,docx,xlsx,pptx,txt,md,html,htm}
+      SEARCH_MAX_HITS: ${SEARCH_MAX_HITS:-20}
+      REVIEW_NOTICE_DAYS: ${REVIEW_NOTICE_DAYS:-14}
+      REVIEW_OVERDUE_REPEAT_DAYS: ${REVIEW_OVERDUE_REPEAT_DAYS:-7}
+      NOTIFY_INTERVAL_MINUTES: ${NOTIFY_INTERVAL_MINUTES:-15}
+      APP_BASE_URL: ${APP_BASE_URL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      SMTP_SSL: ${SMTP_SSL:-false}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_SCOPES: ${OIDC_SCOPES:-openid profile email}
+      OIDC_LABEL: ${OIDC_LABEL:-Mit Microsoft anmelden}
+      OIDC_GROUPS_CLAIM: ${OIDC_GROUPS_CLAIM:-groups}
+      OIDC_ADMIN_GROUPS: ${OIDC_ADMIN_GROUPS:-}
+      OIDC_EDITOR_GROUPS: ${OIDC_EDITOR_GROUPS:-}
+      OIDC_DEFAULT_ROLE: ${OIDC_DEFAULT_ROLE:-leser}
+      LDAP_URL: ${LDAP_URL:-}
+      LDAP_BIND_DN: ${LDAP_BIND_DN:-}
+      LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:-}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-}
+      LDAP_USER_FILTER: ${LDAP_USER_FILTER:-(&(objectClass=user)(sAMAccountName={username}))}
+      LDAP_ADMIN_GROUPS: ${LDAP_ADMIN_GROUPS:-}
+      LDAP_EDITOR_GROUPS: ${LDAP_EDITOR_GROUPS:-}
+      LDAP_DEFAULT_ROLE: ${LDAP_DEFAULT_ROLE:-leser}
+      LDAP_TLS_VERIFY: ${LDAP_TLS_VERIFY:-true}
+      LDAP_CA_FILE: ${LDAP_CA_FILE:-}
+      EMBED_BASE_URL: ${EMBED_BASE_URL:-}
+      EMBED_API: ${EMBED_API:-tei}
+      EMBED_MODEL: ${EMBED_MODEL:-bge-m3}
+      EMBED_API_KEY: ${EMBED_API_KEY:-}
+      RERANK_BASE_URL: ${RERANK_BASE_URL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_EXTERNAL: ${LLM_EXTERNAL:-false}
+      LLM_PROVIDER_NAME: ${LLM_PROVIDER_NAME:-}
+      LLM_EXTRA_BODY: ${LLM_EXTRA_BODY:-}
+      LLM_PARALLEL: ${LLM_PARALLEL:-2}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-512}
+      LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-180}
+      SEARCH_VECTOR_EXACT: ${SEARCH_VECTOR_EXACT:-true}
+      SEARCH_HNSW_EF_SEARCH: ${SEARCH_HNSW_EF_SEARCH:-100}
+      RERANK_CANDIDATES: ${RERANK_CANDIDATES:-30}
+      SEARCH_FOLLOWUP_DOCS: ${SEARCH_FOLLOWUP_DOCS:-3}
+      SEARCH_FOLLOWUP_PER_DOC: ${SEARCH_FOLLOWUP_PER_DOC:-8}
+      SEARCH_FOLLOWUP_MAX: ${SEARCH_FOLLOWUP_MAX:-20}
+      TOP_K: ${TOP_K:-3}
+      MIN_RERANK_SCORE: ${MIN_RERANK_SCORE:-0.05}
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - ${UPLOAD_DIR:-./data/uploads}:/data/uploads
+      # rslave: Freigaben, die erst nach dem Start unterhalb von SHARES_DIR eingehängt werden, sind sichtbar
+      - type: bind
+        source: ${SHARES_DIR:-./data/shares}
+        target: /data/shares
+        read_only: true
+        bind:
+          propagation: rslave
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 20s
+    networks: [backend, ki, frontend]
+
+  indexer:
+    image: ghcr.io/noxil-it/knowledgecenter-indexer:${KC_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: indexer/Dockerfile
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-kc}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kc}
+      SCAN_INTERVAL_MINUTES: ${SCAN_INTERVAL_MINUTES:-60}
+      OCR_ENABLED: ${OCR_ENABLED:-true}
+      OCR_LANGS: ${OCR_LANGS:-deu,eng}
+      INDEXER_THREADS: ${INDEXER_THREADS:-4}
+      PARSE_TIMEOUT_S: ${PARSE_TIMEOUT_S:-600}
+      CHUNK_MAX_TOKENS: ${CHUNK_MAX_TOKENS:-420}
+      CHUNK_MIN_TOKENS: ${CHUNK_MIN_TOKENS:-120}
+      CHUNK_OVERLAP_TOKENS: ${CHUNK_OVERLAP_TOKENS:-50}
+      REUSE_IDENTICAL_FILES: ${REUSE_IDENTICAL_FILES:-true}
+      EMBED_BASE_URL: ${EMBED_BASE_URL:-}
+      EMBED_API: ${EMBED_API:-tei}
+      EMBED_MODEL: ${EMBED_MODEL:-bge-m3}
+      EMBED_API_KEY: ${EMBED_API_KEY:-}
+      EMBED_BATCH_SIZE: ${EMBED_BATCH_SIZE:-8}
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - ${UPLOAD_DIR:-./data/uploads}:/data/uploads:ro
+      - type: bind
+        source: ${SHARES_DIR:-./data/shares}
+        target: /data/shares
+        read_only: true
+        bind:
+          propagation: rslave
+    cpuset: ${INDEXER_CPUSET:-}
+    mem_limit: ${INDEXER_MEM_LIMIT:-6g}
+    depends_on:
+      app:
+        condition: service_healthy   # die App legt das Datenbankschema an
+    networks: [backend, ki]
+
+volumes:
+  pgdata:
+
+networks:
+  backend:
+    internal: true
+  # Netz zu den KI-Diensten. Ohne Verbindung nach außen, solange alle KI-Dienste lokal laufen. Liegt der
+  # Embedding-Dienst außer Haus, muss der Indexer hinaus dürfen: KI_NETWORK_INTERNAL=false in .env.
+  ki:
+    internal: ${KI_NETWORK_INTERNAL:-true}
+  frontend: {}

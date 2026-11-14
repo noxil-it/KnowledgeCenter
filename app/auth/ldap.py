@@ -1,0 +1,84 @@
+"""Anmeldung über Active Directory oder ein anderes LDAP-Verzeichnis.
+
+Ablauf: mit dem Dienstkonto den Benutzer suchen, dann mit dessen eigenem Eintrag und dem eingegebenen
+Kennwort anmelden. Das Kennwort wird nie gespeichert.
+"""
+
+import logging
+
+from app.auth.external import ExternalIdentity
+from app.config import Settings
+
+log = logging.getLogger("kc.auth")
+
+ATTRIBUTES = ["displayName", "mail", "memberOf", "objectGUID", "sAMAccountName", "userPrincipalName", "cn"]
+
+
+def group_name(dn: str) -> str:
+    """Name einer Gruppe aus ihrem Eintrag: "CN=KC-Admins,OU=Gruppen,DC=firma,DC=local" -> "kc-admins"."""
+    first = dn.split(",", 1)[0]
+    return first.split("=", 1)[-1].strip().lower()
+
+
+class LdapAuthenticator:
+    def __init__(self, settings: Settings, connect=None):
+        self.settings = settings
+        self._connect = connect or self._default_connect
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.settings.ldap_url and self.settings.ldap_base_dn)
+
+    def _default_connect(self, user: str, password: str):
+        import ssl
+
+        from ldap3 import Connection, Server, Tls
+
+        s = self.settings
+        tls = Tls(validate=ssl.CERT_REQUIRED if s.ldap_tls_verify else ssl.CERT_NONE,
+                  ca_certs_file=s.ldap_ca_file or None)
+        server = Server(s.ldap_url, use_ssl=s.ldap_url.lower().startswith("ldaps://"), tls=tls,
+                        connect_timeout=s.ldap_timeout_s)
+        return Connection(server, user=user, password=password, receive_timeout=s.ldap_timeout_s, raise_exceptions=False)
+
+    def authenticate(self, username: str, password: str) -> ExternalIdentity | None:
+        """Liefert den Benutzer, wenn Name und Kennwort stimmen, sonst None. Blockiert (Netzwerk)."""
+        from ldap3.utils.conv import escape_filter_chars
+
+        s = self.settings
+        # Ohne Kennwort meldet LDAP "anonym" an und hätte Erfolg; das darf nie als Anmeldung gelten
+        if not username.strip() or not password:
+            return None
+        search = self._connect(s.ldap_bind_dn, s.ldap_bind_password)
+        try:
+            if not search.bind():
+                raise RuntimeError("Anmeldung des Dienstkontos am Verzeichnis fehlgeschlagen")
+            search.search(s.ldap_base_dn, s.ldap_user_filter.format(username=escape_filter_chars(username.strip())),
+                          attributes=ATTRIBUTES, size_limit=2)
+            if len(search.entries) != 1:  # unbekannt oder nicht eindeutig
+                return None
+            entry = search.entries[0]
+            attributes = entry.entry_attributes_as_dict
+            dn = entry.entry_dn
+        finally:
+            search.unbind()
+
+        check = self._connect(dn, password)
+        try:
+            if not check.bind():
+                return None
+        finally:
+            check.unbind()
+
+        def first(name: str) -> str | None:
+            value = attributes.get(name) or []
+            return str(value[0]) if value else None
+
+        return ExternalIdentity(
+            provider="ldap",
+            external_id=first("objectGUID") or dn.lower(),
+            username=first("sAMAccountName") or first("userPrincipalName") or first("cn") or username,
+            display_name=first("displayName") or first("cn") or username,
+            email=first("mail"),
+            groups=tuple(sorted({group_name(str(g)) for g in attributes.get("memberOf") or []})),
+        )

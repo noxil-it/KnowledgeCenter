@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Mein Konto{% endblock %}
+{% block content %}
+<div class="max-w-xl">
+  <p class="eyebrow">&lt;konto /&gt;</p>
+  <h1 class="page-title">Mein Konto</h1>
+  {% if user.must_change_password %}
+  <p class="notice notice-error mt-6">Bitte vergeben Sie zuerst ein eigenes Kennwort. Bis dahin sind die anderen Seiten gesperrt.</p>
+  {% endif %}
+  {% if not is_local %}
+  <p class="notice mt-6 border-line text-muted">Sie sind über den Anmeldedienst Ihres Unternehmens angemeldet. Name, Rolle und Kennwort werden dort verwaltet.</p>
+  {% else %}
+  <form method="post" action="/konto/kennwort" class="card mt-6 space-y-5 p-6">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label class="field-label" for="current">Bisheriges Kennwort</label>
+      <input class="input" id="current" name="current" type="password" autocomplete="current-password" required autofocus>
+    </div>
+    <div>
+      <label class="field-label" for="new">Neues Kennwort</label>
+      <input class="input" id="new" name="new" type="password" autocomplete="new-password" minlength="{{ min_length }}" required aria-describedby="new-hint">
+      <p id="new-hint" class="mt-1 text-sm text-muted">Mindestens {{ min_length }} Zeichen.</p>
+    </div>
+    <div>
+      <label class="field-label" for="repeat">Neues Kennwort wiederholen</label>
+      <input class="input" id="repeat" name="repeat" type="password" autocomplete="new-password" minlength="{{ min_length }}" required>
+    </div>
+    <button type="submit" class="btn btn-primary">Kennwort ändern</button>
+  </form>
+  {% endif %}
+
+  {% if not user.must_change_password %}
+  <form method="post" action="/konto/email" class="card mt-6 space-y-4 p-6">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label class="field-label" for="email">E-Mail-Adresse für Mitteilungen</label>
+      <input class="input" id="email" name="email" type="email" value="{{ email }}" autocomplete="email" aria-describedby="email-hint">
+      <p id="email-hint" class="mt-1 text-sm text-muted">
+        {% if mail_enabled %}An diese Adresse gehen Erinnerungen an Überprüfungen. Ohne Adresse erscheinen sie nur in der Anwendung.
+        {% else %}Der E-Mail-Versand ist auf diesem Server nicht eingerichtet; Mitteilungen erscheinen nur in der Anwendung.{% endif %}
+      </p>
+    </div>
+    <button type="submit" class="btn btn-quiet">Speichern</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

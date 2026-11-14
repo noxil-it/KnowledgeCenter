@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Suchen{% endblock %}
+{% block content %}
+<div x-data='kcSearch({{ sources | tojson }}, {{ ai | tojson }})' :data-state="busy ? 'busy' : (searched ? 'done' : 'idle')">
+  <p class="eyebrow">&lt;wissen /&gt;</p>
+  <h1 class="page-title">{{ "Was möchten Sie wissen?" if ai.llm else "Was suchen Sie?" }}</h1>
+  <p class="mt-3 max-w-4xl text-[1.05rem] text-muted">
+    {% if ai.llm %}Fragen Sie in eigenen Worten. Durchsucht werden die Ablage und die eingebundenen Freigaben; die Antwort nennt zu jeder Aussage die Quelle.
+    {% else %}Durchsucht werden die Dokumente der Ablage und der eingebundenen Freigaben, nach Inhalt und Dateiname.{% endif %}
+  </p>
+
+  {# Einzeiliges Feld in einem Formular: Enter startet die Suche #}
+  <form @submit.prevent="submit" role="search" class="card mt-7 flex items-center gap-2 p-2 pl-4 focus-within:border-accent sm:pl-6">
+    <label for="frage" class="sr-only">{{ "Ihre Frage" if ai.llm else "Suchbegriffe" }}</label>
+    <input id="frage" type="text" x-model="question" maxlength="1000" autofocus autocomplete="off" enterkeyhint="search"
+           placeholder="{{ 'z. B. Wie beantrage ich einen VPN-Zugang?' if ai.llm else 'z. B. Antrag VPN Zugang' }}"
+           class="min-h-12 min-w-0 flex-1 bg-transparent text-lg text-fg outline-none placeholder:text-muted">
+    <button type="button" class="btn btn-quiet" x-show="phase === 'answering'" x-cloak @click="stop">Abbrechen</button>
+    <button type="submit" class="btn btn-primary min-h-12 rounded-xl px-7 text-base" :disabled="busy || !question.trim()">{{ "Fragen" if ai.llm else "Suchen" }}</button>
+  </form>
+
+  <div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Quellen eingrenzen" x-show="sources.length > 1" x-cloak>
+    <button type="button" class="chip" :class="!active.length && 'chip-on'" :aria-pressed="(!active.length).toString()" @click="active = []; rerun()">Alle Quellen</button>
+    <template x-for="source in sources" :key="source.id">
+      <button type="button" class="chip" :class="active.includes(source.id) && 'chip-on'" :aria-pressed="active.includes(source.id).toString()"
+              @click="toggle(source.id)" x-text="source.name"></button>
+    </template>
+  </div>
+
+  <div class="mt-8 grid items-start gap-8 {{ 'lg:grid-cols-[minmax(0,1fr)_minmax(20rem,36%)]' if ai.llm else 'max-w-5xl' }}">
+
+    {% if ai.llm %}
+    {# --- KI-Antwort ------------------------------------------------------------ #}
+    <section aria-labelledby="antwort-titel" class="card p-5 md:p-8">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 id="antwort-titel" class="rounded-full bg-accent-surface px-3 py-1 text-sm font-bold text-link">KI-Antwort</h2>
+        <span class="text-sm text-muted" x-show="answerSources.length" x-cloak
+              x-text="`aus ${documentCount} ${documentCount === 1 ? 'Dokument' : 'Dokumenten'} · ${ai.external ? 'extern erzeugt' + (ai.provider ? ' bei ' + ai.provider : '') : 'lokal erzeugt'}`"></span>
+      </div>
+
+      <div aria-live="polite" class="mt-5 space-y-4">
+        <p x-show="phase === 'idle'" class="text-muted">Stellen Sie oben eine Frage. Die gefundenen Dokumente erscheinen sofort, die Antwort kurz danach.</p>
+        <p x-show="phase === 'searching'" x-cloak class="text-muted">Suche in den Dokumenten …</p>
+        <p x-show="phase === 'answering' && queuePosition > 0" x-cloak class="text-muted">
+          Die KI ist gerade beschäftigt. Position in der Warteschlange: <strong class="text-fg" x-text="queuePosition"></strong>
+        </p>
+        <p x-show="phase === 'answering' && queuePosition === 0 && !answer" x-cloak class="text-muted">Die KI liest die Quellen …</p>
+        <p x-show="message" x-cloak class="rounded-xl bg-accent-surface px-4 py-3" x-text="message"></p>
+        <p x-show="answerError" x-cloak role="alert" class="notice notice-error" x-text="answerError"></p>
+
+        <p x-show="answer" x-cloak class="whitespace-pre-wrap text-lg leading-8" :class="phase === 'answering' && 'cursor-blink'"><template
+            x-for="(segment, index) in segments" :key="index"><span><template x-if="segment.cite && sourceByNumber(segment.cite)"><a
+                class="cite" target="_blank" rel="noopener" :href="openUrl(sourceByNumber(segment.cite).document_id)"
+                :title="sourceByNumber(segment.cite).filename" x-text="segment.text"></a></template><template
+              x-if="!(segment.cite && sourceByNumber(segment.cite))"><span :class="segment.bold && 'font-semibold'" x-text="segment.text"></span></template></span></template></p>
+
+        <p x-show="phase === 'done' && answer && uncited" x-cloak class="notice notice-error">
+          Diese Antwort nennt keine Quellennummer. Bitte prüfen Sie sie anhand der Quellen unten.
+        </p>
+      </div>
+
+      <div x-show="answerSources.length" x-cloak class="mt-7 border-t border-line pt-6">
+        <h3 class="label-caps">Quellen</h3>
+        <ol class="mt-3 space-y-1">
+          <template x-for="source in answerSources" :key="source.n">
+            <li>
+              <a class="group flex min-h-11 items-center gap-4 rounded-lg py-1.5" target="_blank" rel="noopener" :href="openUrl(source.document_id)">
+                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-surface font-mono text-sm font-semibold text-link" x-text="source.n"></span>
+                <span class="min-w-0 break-words">
+                  <strong class="font-semibold group-hover:text-link" x-text="source.filename"></strong><span class="text-muted"><span x-show="source.location"> · <span x-text="source.location"></span></span><span x-show="source.page"> · Seite <span x-text="source.page"></span></span><span x-show="source.heading_path"> · <span x-text="source.heading_path"></span></span></span>
+                </span>
+              </a>
+            </li>
+          </template>
+        </ol>
+      </div>
+
+      <div x-show="phase === 'done' && answer && !answerError" x-cloak class="mt-5 flex flex-wrap items-center gap-3">
+        <span class="text-muted" x-show="!feedback">War die Antwort hilfreich?</span>
+        <button type="button" class="btn btn-quiet" x-show="!feedback" @click="sendFeedback(1)">Ja</button>
+        <button type="button" class="btn btn-quiet" x-show="!feedback" @click="sendFeedback(-1)">Nein</button>
+        <span class="text-success" x-show="feedback" role="status">Danke für die Rückmeldung.</span>
+      </div>
+
+      <p x-show="timings.total" x-cloak class="mt-4 text-xs text-muted">
+        Erstes Wort nach <span x-text="seconds(timings.first)"></span> · Antwort gesamt <span x-text="seconds(timings.total)"></span>
+      </p>
+    </section>
+    {% endif %}
+
+    {# --- Gefundene Dokumente ------------------------------------------------------ #}
+    <section aria-labelledby="treffer-titel">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="treffer-titel" class="heading text-xl">Gefundene Dokumente</h2>
+        <span class="text-sm text-muted" x-show="searched" x-cloak x-text="`${hits.length} Treffer · ${seconds(elapsed)}`"></span>
+      </div>
+      <div aria-live="polite">
+        <p x-show="!searched && phase === 'idle'" class="mt-4 text-muted">Noch keine Suche.</p>
+        <p x-show="phase === 'searching'" x-cloak class="mt-4 text-muted">Suche läuft …</p>
+        <p x-show="error" x-cloak role="alert" class="notice notice-error mt-4" x-text="error"></p>
+        <p x-show="degraded.length" x-cloak class="mt-4 text-sm text-muted">Ein KI-Dienst war bei dieser Suche nicht erreichbar; die Treffer stammen aus der einfacheren Suche.</p>
+        <p x-show="searched && !hits.length && !error" x-cloak class="mt-4 text-muted">Dazu wurde in den freigegebenen Dokumenten nichts gefunden.</p>
+      </div>
+      <ul class="mt-4 space-y-4">
+        <template x-for="hit in visibleHits" :key="hit.document_id">
+          <li class="card p-5">
+            <div class="flex items-start gap-3">
+              <span class="badge mt-0.5" :class="badgeClass(hit.ext)" x-text="hit.ext"></span>
+              <a class="min-w-0 font-semibold leading-snug text-fg underline-offset-2 [overflow-wrap:anywhere] hover:text-link hover:underline"
+                 target="_blank" rel="noopener" :href="openUrl(hit.document_id)" x-text="hit.filename"></a>
+            </div>
+            <p class="mt-2.5 break-words leading-relaxed" x-show="hit.snippet_html" x-html="hit.snippet_html"></p>
+            <p class="mt-2.5 break-words text-sm text-muted">
+              <span x-text="hit.source_kind === 'upload' ? hit.location : hit.source_name + (hit.location ? ' · ' + hit.location : '')"></span><span x-show="hit.page"> · Seite <span x-text="hit.page"></span></span>
+              · geändert <span x-text="formatDate(hit.mtime)"></span><span x-show="hit.match === 'name'"> · Treffer im Dateinamen</span>
+            </p>
+          </li>
+        </template>
+      </ul>
+      <button type="button" class="btn btn-quiet mt-4 w-full" x-show="hits.length > shownHits && !showAllHits" x-cloak
+              @click="showAllHits = true" x-text="`Weitere ${hits.length - shownHits} Treffer anzeigen`"></button>
+    </section>
+  </div>
+</div>
+{% endblock %}

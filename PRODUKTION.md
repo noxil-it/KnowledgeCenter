@@ -1,0 +1,129 @@
+# Betrieb
+
+## Serverausstattung
+
+Voraussetzungen in jedem Ausbau: Linux auf x86-64 mit Docker Engine und Docker Compose v2. Die Images gibt
+es nur für x86-64. Eine Grafikkarte wird nicht benutzt; alle Angaben gelten für reinen CPU-Betrieb.
+
+| Ausbau | Kerne | Arbeitsspeicher | Platte (ohne Dokumente) |
+|---|---|---|---|
+| **Ohne KI:** Anmeldung, Ablage, Volltextsuche, Indexer mit Texterkennung | 2, besser 4 | 4 GB, besser 8 GB | 20 GB |
+| **Mit Bedeutungssuche und Reranker** | 8 | 16 GB | 30 GB |
+| **Mit lokaler Antwort-KI, kleines Modell** (Qwen3-4B) | 8 | 24 GB | 35 GB |
+| **Mit lokaler Antwort-KI, großes Modell** (Qwen3-30B) | 8 schnelle Kerne, dazu 4 oder mehr für Embedding und Indexer | 32 GB | 50 GB |
+| **Mit externer Antwort-KI** statt lokaler | wie die Zeile ohne Antwort-KI | wie die Zeile ohne Antwort-KI | wie die Zeile ohne Antwort-KI |
+
+Woraus sich das ergibt (gemessen auf einem Rechner mit 20 Kernen und 32 GB, 900 Dokumente, 39.000
+Abschnitte im Index):
+
+| Dienst | Arbeitsspeicher | Bemerkung |
+|---|---|---|
+| App | 0,1 bis 0,2 GB | |
+| Datenbank | 0,5 GB, Grenze 2 GB | wächst mit dem Index |
+| Indexer | 0,4 GB im Leerlauf, Grenze 6 GB | die Grenze wird beim Lesen großer PDF mit Texterkennung gebraucht; `INDEXER_MEM_LIMIT` |
+| Embedding | 4 GB | nur mit lokaler KI |
+| Reranker | 2 bis 3 GB | nur mit lokaler KI; der Prozessor braucht AVX2 |
+| Antwort-KI | 6 GB (kleines Modell) oder 20 GB (großes Modell) | nur mit lokaler KI |
+
+Platte:
+
+- Images: App 0,4 GB, Indexer 4,4 GB, Datenbank 0,7 GB; mit lokaler KI zusätzlich 2,1 GB.
+- Modelle der lokalen KI: Embedding und Reranker 2,4 GB, Antwort-KI 2,5 GB (klein) oder 18,6 GB (groß).
+- Index in der Datenbank: rund 12 MB je 1.000 Abschnitte mit Vektoren, rund 4 MB ohne. Die 900 Dokumente
+  der Messung belegen 450 MB.
+- Dazu die hochgeladenen Dokumente selbst (mit allen Versionen) und Platz für Sicherungen. Eingebundene
+  Freigaben belegen keinen Platz; sie bleiben auf dem Dateiserver.
+
+Geschwindigkeit auf dem Messrechner, als Anhalt:
+
+- Volltextsuche ohne KI: unter 20 ms.
+- Trefferliste mit Bedeutungssuche und Reranker: 1,2 s. Mehrere gleichzeitige Suchen werden beim Reranking
+  nacheinander bedient; bei drei gleichzeitigen Benutzern waren es rund 2 s.
+- Antwort der großen lokalen KI: erstes Wort nach etwa 13 s, zwei Antworten gleichzeitig, weitere warten.
+  Das kleine Modell ist auf diesem Rechner im Produkt nicht gemessen.
+- Indexieren: eine gescannte Seite mit Texterkennung 8 s; Vektoren rechnet das Embedding mit etwa
+  2 Abschnitten je Sekunde. Ein großer Bestand braucht beim ersten Mal Stunden bis Tage; gesucht werden kann
+  währenddessen.
+
+Netz: Nach außen offen ist nur der Port der App (Standard 8000). Hinaus muss der Server zur Registry
+`ghcr.io` (Images), je nach Ausbau zu `huggingface.co` (einmalig für die Modelle), zum Mailserver, zum
+Anmeldedienst und zum Domänencontroller. Für den Zugriff von außerhalb des eigenen Netzes und für die
+Anmeldung über Microsoft 365 gehört ein Reverse-Proxy mit TLS davor.
+
+Läuft Docker in einem Linux-Container (LXC, etwa unter Proxmox), muss für den Container die Verschachtelung
+(„nesting“) eingeschaltet sein. SMB-Freigaben lassen sich in einem unprivilegierten Container meist nicht
+selbst einhängen; dann auf dem Host einhängen und in den Container durchreichen.
+
+## Erste Installation
+
+```bash
+git clone https://github.com/noxil-it/KnowledgeCenter.git knowledgecenter
+cd knowledgecenter
+cp .env.example .env && chmod 600 .env        # POSTGRES_PASSWORD und ADMIN_PASSWORD setzen
+mkdir -p data/uploads data/shares
+docker login ghcr.io                           # Benutzername und ein Token, das Pakete nur lesen darf
+docker compose pull
+docker compose up -d
+```
+
+Dann im Browser anmelden und das Kennwort des Administrators ändern. `data/uploads` muss dem Benutzer aus
+`PUID`/`PGID` gehören.
+
+Wer nicht aus der Registry laden will, baut auf dem Server selbst: `docker compose up -d --build`.
+
+Weitere Ausbaustufen: [KI.md](KI.md) (KI-Suche), [ANMELDUNG.md](ANMELDUNG.md) (Microsoft 365, Active
+Directory), Abschnitt „Überprüfungen und Mitteilungen“ in der [README](README.md) (E-Mail-Versand).
+
+## Aktualisieren
+
+```bash
+git pull
+docker compose pull
+docker compose up -d
+```
+
+Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.4.0`).
+
+## Woher die Images kommen
+
+Der Workflow `.github/workflows/docker-publish.yml` baut bei jedem Push auf `main`, bei Tags `v*` und von
+Hand die Images für App und Indexer und legt sie in der Registry ab, angemeldet mit dem Secret `GHCR_PAT`
+(ersatzweise `GITHUB_TOKEN`).
+
+| Auslöser | Tags der Images |
+|---|---|
+| Push auf `main` | `latest`, `<Version aus VERSION>`, `main` |
+| Git-Tag `vX.Y.Z` | `X.Y.Z`, `X.Y` |
+
+Images: `ghcr.io/noxil-it/knowledgecenter-app` und `ghcr.io/noxil-it/knowledgecenter-indexer`.
+
+## Sichern
+
+Zwei Dinge gehören in die Sicherung:
+
+```bash
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > kc-$(date +%F).dump
+tar czf kc-uploads-$(date +%F).tar.gz -C data uploads
+```
+
+Dazu die Datei `.env`. Freigaben werden nicht gesichert; sie liegen auf dem Dateiserver.
+
+Zurückspielen in eine leere Installation:
+
+```bash
+docker compose up -d db
+docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < kc-JJJJ-MM-TT.dump
+tar xzf kc-uploads-JJJJ-MM-TT.tar.gz -C data
+docker compose up -d
+```
+
+## Nachsehen, ob alles läuft
+
+```bash
+docker compose ps
+curl -s http://localhost:8000/api/health
+docker compose logs --tail 50 indexer
+```
+
+Die Logs sind JSON-Zeilen mit Request-ID. Suchanfragen und Dokumentinhalte stehen dort nicht.

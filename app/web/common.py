@@ -1,0 +1,77 @@
+"""Gemeinsames für die serverseitig gerenderten Seiten: Vorlagen, Filter, Meldungen, Weiterleitungen."""
+
+import json
+import time
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote, unquote
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from app.auth.service import ROLE_LABELS, ROLES, Session
+
+WEB_DIR = Path(__file__).parent
+STATIC_DIR = WEB_DIR / "static"
+STATIC_VERSION = str(int(time.time()))  # hängt an den Asset-URLs, damit Browser nach einem Update neu laden
+FLASH_COOKIE = "kc_flash"
+
+templates = Jinja2Templates(directory=WEB_DIR / "templates")
+
+
+def format_filesize(size: int | None) -> str:
+    if size is None:
+        return "–"
+    for unit, factor in (("GB", 1 << 30), ("MB", 1 << 20), ("KB", 1 << 10)):
+        if size >= factor:
+            return f"{size / factor:.1f}".replace(".", ",") + f" {unit}"
+    return f"{size} Bytes"
+
+
+def format_datetime(value: datetime | None) -> str:
+    return value.astimezone().strftime("%d.%m.%Y %H:%M") if value else "–"
+
+
+BADGE_CLASSES = {"pdf": "badge-pdf", "xlsx": "badge-sheet", "docx": "badge-doc", "pptx": "badge-slide"}
+STATUS_LABELS = {"pending": "wird indexiert", "ok": "durchsuchbar", "error": "Fehler", "skipped": "ohne Text"}
+
+templates.env.filters["dt"] = format_datetime
+templates.env.filters["date"] = lambda value: value.astimezone().strftime("%d.%m.%Y") if value else "–"
+templates.env.filters["filesize"] = format_filesize
+templates.env.filters["thousands"] = lambda value: f"{value:,}".replace(",", ".")
+templates.env.globals["badge_class"] = lambda ext: BADGE_CLASSES.get(ext, "")
+templates.env.globals["role_labels"] = ROLE_LABELS
+templates.env.globals["roles"] = ROLES
+templates.env.globals["status_labels"] = STATUS_LABELS
+
+
+def render(request: Request, name: str, context: dict | None = None, *, session: Session | None = None,
+           active: str = "", status_code: int = 200) -> HTMLResponse:
+    """Seite rendern. Eine wartende Meldung (siehe redirect) wird angezeigt und danach verworfen."""
+    flash = None
+    raw = request.cookies.get(FLASH_COOKIE)
+    if raw:
+        try:
+            flash = json.loads(unquote(raw))
+        except ValueError:
+            flash = None
+    values = {
+        "active": active, "v": STATIC_VERSION, "version": request.app.state.version, "flash": flash,
+        "user": session.user if session else None, "csrf_token": session.csrf_token if session else "",
+        "unread": session.unread if session else 0,
+        **(context or {}),
+    }
+    response = templates.TemplateResponse(request, name, values, status_code=status_code)
+    if raw:
+        response.delete_cookie(FLASH_COOKIE)
+    return response
+
+
+def redirect(url: str, *, ok: str | None = None, error: str | None = None) -> RedirectResponse:
+    """Nach einem Formular zurück auf eine Seite (POST-Redirect-GET), optional mit einer Meldung."""
+    response = RedirectResponse(url, status_code=303)
+    if ok or error:
+        value = quote(json.dumps({"kind": "ok" if ok else "error", "text": ok or error}))
+        response.set_cookie(FLASH_COOKIE, value, max_age=60, httponly=True, samesite="lax")
+    return response

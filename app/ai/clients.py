@@ -1,0 +1,138 @@
+"""Anbindung der KI-Dienste über HTTP: Embedding, Reranker, Antwort-KI.
+
+Jeder Dienst ist optional. Ist keine Adresse eingetragen, gibt es den Client nicht, und die Suche
+arbeitet ohne ihn.
+"""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+
+import httpx
+
+from app.config import Settings
+
+
+def openai_base(base_url: str) -> str:
+    """Adresse einer OpenAI-kompatiblen API: mit oder ohne "/v1" am Ende eingetragen, immer mit zurückgegeben."""
+    base = base_url.rstrip("/")
+    return base if base.endswith("/v1") else base + "/v1"
+
+
+def _auth(api_key: str) -> dict:
+    return {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+
+class EmbedClient:
+    """Vektor einer Suchanfrage. Zwei Schnittstellen: Text Embeddings Inference und OpenAI-kompatibel."""
+
+    def __init__(self, http: httpx.AsyncClient, base_url: str, api: str, model: str, api_key: str, timeout: float):
+        self._http, self._api, self._model, self._timeout = http, api, model, timeout
+        self._headers = _auth(api_key)
+        self._url = f"{openai_base(base_url)}/embeddings" if api == "openai" else f"{base_url.rstrip('/')}/embed"
+
+    async def embed_query(self, query: str) -> list[float]:
+        if self._api == "openai":
+            payload = {"input": [query], "model": self._model}
+        else:
+            payload = {"inputs": [query], "normalize": True, "truncate": True}
+        response = await self._http.post(self._url, json=payload, headers=self._headers, timeout=self._timeout)
+        response.raise_for_status()
+        data = response.json()
+        return data["data"][0]["embedding"] if self._api == "openai" else data[0]
+
+
+class RerankClient:
+    """Reranking über Text Embeddings Inference."""
+
+    def __init__(self, http: httpx.AsyncClient, base_url: str, timeout: float):
+        self._http, self._url, self._timeout = http, f"{base_url.rstrip('/')}/rerank", timeout
+        self._lock = asyncio.Lock()
+
+    async def rerank(self, query: str, texts: list[str]) -> list[float]:
+        """Relevanz je Text (0 bis 1), in der Reihenfolge der Eingabe.
+
+        Jeder Text geht einzeln und nacheinander an den Dienst. In einem gemeinsamen Stapel hängt der Score
+        bei 8-Bit-Modellen davon ab, mit welchen anderen Texten ein Abschnitt zusammen gerechnet wird;
+        einzeln ist er wiederholbar. Die Sperre hält gleichzeitige Suchen auseinander, sonst mischt der
+        Dienst ihre Anfragen wieder zu Stapeln.
+        """
+        scores: list[float] = []
+        async with self._lock:
+            for candidate in texts:
+                response = await self._http.post(
+                    self._url, json={"query": query, "texts": [candidate], "truncate": True, "raw_scores": False},
+                    timeout=self._timeout,
+                )
+                response.raise_for_status()
+                scores.append(response.json()[0]["score"])
+        return scores
+
+
+@dataclass(frozen=True)
+class Token:
+    text: str
+
+
+@dataclass(frozen=True)
+class Usage:
+    prompt_tokens: int | None
+    completion_tokens: int | None
+
+
+class LlmClient:
+    """Gestreamte Antwort über eine OpenAI-kompatible API (lokal etwa llama.cpp, extern ein Anbieter)."""
+
+    def __init__(self, http: httpx.AsyncClient, settings: Settings):
+        self._http = http
+        self._url = f"{openai_base(settings.llm_base_url)}/chat/completions"
+        self._headers = _auth(settings.llm_api_key)
+        self._payload = {
+            "temperature": settings.llm_temperature, "max_tokens": settings.llm_max_tokens, "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if settings.llm_model:
+            self._payload["model"] = settings.llm_model
+        if settings.llm_extra_body.strip():
+            self._payload.update(json.loads(settings.llm_extra_body))
+        # read gilt zwischen zwei Datenpaketen, also auch für die Verarbeitung der Eingabe vor dem ersten Wort
+        self._timeout = httpx.Timeout(settings.llm_timeout_s, connect=10.0)
+
+    async def stream_chat(self, messages: list[dict]) -> AsyncIterator[Token | Usage]:
+        usage = Usage(None, None)
+        async with self._http.stream("POST", self._url, json={**self._payload, "messages": messages},
+                                     headers=self._headers, timeout=self._timeout) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                event = json.loads(data)
+                if event.get("usage"):
+                    usage = Usage(event["usage"].get("prompt_tokens"), event["usage"].get("completion_tokens"))
+                for choice in event.get("choices") or []:
+                    text = (choice.get("delta") or {}).get("content")
+                    if text:
+                        yield Token(text)
+        yield usage
+
+
+@dataclass
+class AiClients:
+    """Die verbundenen Dienste; None heißt: nicht eingetragen."""
+
+    embed: EmbedClient | None = None
+    rerank: RerankClient | None = None
+    llm: LlmClient | None = None
+
+    @classmethod
+    def from_settings(cls, http: httpx.AsyncClient, settings: Settings) -> "AiClients":
+        return cls(
+            embed=EmbedClient(http, settings.embed_base_url, settings.embed_api, settings.embed_model,
+                              settings.embed_api_key, settings.ai_timeout_s) if settings.embed_base_url else None,
+            rerank=RerankClient(http, settings.rerank_base_url, settings.ai_timeout_s) if settings.rerank_base_url else None,
+            llm=LlmClient(http, settings) if settings.llm_base_url else None,
+        )

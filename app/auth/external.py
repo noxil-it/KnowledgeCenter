@@ -1,0 +1,83 @@
+"""Benutzer aus einem Verzeichnisdienst (OpenID Connect oder LDAP) anlegen und aktuell halten."""
+
+import logging
+from dataclasses import dataclass
+
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app.auth.service import ROLES, User, user_from_row
+
+log = logging.getLogger("kc.auth")
+
+
+class LoginRefused(Exception):
+    """Die Anmeldung am Verzeichnis war erfolgreich, aber der Benutzer darf die Anwendung nicht nutzen.
+    Die Meldung ist für die Anmeldeseite bestimmt."""
+
+
+@dataclass(frozen=True)
+class ExternalIdentity:
+    provider: str  # oidc | ldap
+    external_id: str  # unveränderliche Kennung im Verzeichnis
+    username: str
+    display_name: str
+    email: str | None
+    groups: tuple[str, ...]  # klein geschrieben
+
+
+def split_values(value: str) -> set[str]:
+    return {item.strip().lower() for item in value.split(",") if item.strip()}
+
+
+def map_role(groups: tuple[str, ...], admin_groups: str, editor_groups: str, default_role: str) -> str | None:
+    """Rolle aus den Gruppen des Benutzers; None heißt: keine Berechtigung für die Anwendung."""
+    member = set(groups)
+    if member & split_values(admin_groups):
+        return "admin"
+    if member & split_values(editor_groups):
+        return "redakteur"
+    default_role = default_role.strip().lower()
+    return default_role if default_role in ROLES else None
+
+
+def clean_username(value: str) -> str:
+    """Benutzername für die Anwendung: klein, nur erlaubte Zeichen, höchstens 64 Zeichen."""
+    name = "".join(ch if ch.isalnum() or ch in "._-@" else "_" for ch in value.strip().lower())[:64]
+    return name if len(name) >= 2 else (name + "__")[:2]
+
+
+async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str | None) -> User:
+    """Benutzer zur Anmeldung aus dem Verzeichnis finden oder anlegen; Name, Gruppen und Rolle folgen dem
+    Verzeichnis bei jeder Anmeldung."""
+    if role is None:
+        raise LoginRefused("Ihr Konto ist für diese Anwendung nicht freigeschaltet. Bitte wenden Sie sich an die Verwaltung.")
+    values = {"p": identity.provider, "x": identity.external_id, "n": identity.display_name or identity.username,
+              "e": identity.email, "r": role, "g": list(identity.groups)}
+    row = (
+        await conn.execute(
+            text("UPDATE users SET display_name = :n, email = COALESCE(:e, email), role = :r, groups = :g, "
+                 "last_login_at = now() WHERE auth_provider = :p AND external_id = :x "
+                 "RETURNING id, username, display_name, role, must_change_password, auth_provider, groups, active"),
+            values,
+        )
+    ).one_or_none()
+    if row is None:
+        try:
+            async with conn.begin_nested():
+                row = (
+                    await conn.execute(
+                        text("INSERT INTO users (username, display_name, email, role, auth_provider, external_id, groups, "
+                             "last_login_at) VALUES (:u, :n, :e, :r, :p, :x, :g, now()) "
+                             "RETURNING id, username, display_name, role, must_change_password, auth_provider, groups, active"),
+                        {**values, "u": clean_username(identity.username)},
+                    )
+                ).one()
+        except IntegrityError:
+            raise LoginRefused("Zu Ihrem Benutzernamen gibt es in der Anwendung schon ein anderes Konto. "
+                               "Bitte wenden Sie sich an die Verwaltung.") from None
+        log.info("Benutzer aus dem Verzeichnis angelegt", extra={"provider": identity.provider, "role": role})
+    if not row.active:
+        raise LoginRefused("Ihr Konto ist in dieser Anwendung gesperrt.")
+    return user_from_row(row)

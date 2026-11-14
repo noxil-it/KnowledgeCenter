@@ -1,0 +1,244 @@
+"""Suche (Startseite), Such-API, Antwort der KI und das Öffnen von Dokumenten."""
+
+import json
+import logging
+import re
+import time
+from collections.abc import AsyncIterator
+from contextlib import aclosing
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import text
+
+from app.ai.clients import Token, Usage
+from app.ai.prompt import build_messages
+from app.auth.deps import csrf_protect, current_session, require
+from app.auth.service import Session, User
+from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
+from app.search.hybrid import ChunkRow, load_chunks
+from app.search.service import run_search
+from app.storage import UploadError, resolve
+from app.web.common import render
+
+router = APIRouter(include_in_schema=False)
+log = logging.getLogger("kc.search")
+
+# Im Browser angezeigt wird nur, was dort keinen Code ausführen kann; alles andere wird heruntergeladen.
+INLINE_TYPES = {"pdf": "application/pdf", "txt": "text/plain; charset=utf-8", "md": "text/plain; charset=utf-8"}
+NOTHING_FOUND = "Dazu habe ich in den freigegebenen Dokumenten nichts gefunden."
+_CITATION = re.compile(r"\[(\d{1,2})\]")
+
+
+def ai_info(request: Request) -> dict:
+    """Welche KI-Dienste verbunden sind und wo die Antwort entsteht (für die Oberfläche)."""
+    ai, settings = request.app.state.ai, request.app.state.settings
+    return {
+        "embed": ai.embed is not None, "rerank": ai.rerank is not None, "llm": ai.llm is not None,
+        "external": settings.llm_external, "provider": settings.llm_provider_name,
+    }
+
+
+@router.get("/")
+async def search_page(request: Request, user: User = Depends(require("leser")),
+                      session: Session = Depends(current_session)):
+    where, params = scope_sql(AccessScope.of(user))
+    async with request.app.state.engine.connect() as conn:
+        sources = (
+            await conn.execute(
+                text(f"SELECT s.id, s.name, s.kind FROM sources s WHERE {where} AND "
+                     "EXISTS (SELECT 1 FROM documents d WHERE d.source_id = s.id) ORDER BY s.kind DESC, lower(s.name)"),
+                params,
+            )
+        ).mappings().all()
+    return render(request, "search.html", {"sources": [dict(s) for s in sources], "ai": ai_info(request)},
+                  session=session, active="search")
+
+
+class SearchRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    source_ids: list[int] = Field(default_factory=list, max_length=100)
+
+    @field_validator("question")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Frage ist leer")
+        return value
+
+
+class HitOut(BaseModel):
+    document_id: int
+    filename: str
+    ext: str
+    source_name: str
+    source_kind: str
+    location: str
+    mtime: datetime
+    match: str
+    page: int | None
+    heading_path: str | None
+    snippet_html: str | None
+
+
+class SearchResponse(BaseModel):
+    query_id: int
+    hits: list[HitOut]
+    t_search_ms: int
+    t_rerank_ms: int
+    mode: str
+    answerable: bool  # es gibt Quellen für eine KI-Antwort
+    context_chunk_ids: list[int]
+    message: str | None
+    degraded: list[str]
+
+
+@router.post("/api/search", response_model=SearchResponse, dependencies=[Depends(csrf_protect)])
+async def api_search(request: Request, body: SearchRequest, user: User = Depends(require("leser"))) -> SearchResponse:
+    state = request.app.state
+    outcome = await run_search(engine=state.engine, ai=state.ai, settings=state.settings, question=body.question,
+                               scope=AccessScope.of(user), source_ids=body.source_ids or None, user_id=user.id)
+    with_answer = bool(outcome.context_chunk_ids)
+    return SearchResponse(
+        query_id=outcome.query_id, hits=[HitOut(**hit.__dict__) for hit in outcome.hits],
+        t_search_ms=outcome.t_search_ms, t_rerank_ms=outcome.t_rerank_ms, mode=outcome.mode,
+        answerable=with_answer, context_chunk_ids=outcome.context_chunk_ids,
+        message=NOTHING_FOUND if state.ai.llm is not None and not with_answer else None,
+        degraded=outcome.degraded,
+    )
+
+
+class AnswerRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    chunk_ids: list[int] = Field(min_length=1, max_length=10)
+    query_id: int | None = None
+
+
+class FeedbackRequest(BaseModel):
+    query_id: int
+    value: int
+
+    @field_validator("value")
+    @classmethod
+    def plus_or_minus_one(cls, value: int) -> int:
+        if value not in (1, -1):
+            raise ValueError("value muss 1 oder -1 sein")
+        return value
+
+
+def sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def source_entry(number: int, chunk: ChunkRow) -> dict:
+    return {"n": number, "chunk_id": chunk.id, "document_id": chunk.document_id, "filename": chunk.filename,
+            "ext": chunk.ext, "location": chunk.location, "page": chunk.page, "heading_path": chunk.heading_path}
+
+
+def cited_numbers(answer: str, n_sources: int) -> list[int]:
+    return sorted({int(n) for n in _CITATION.findall(answer) if 1 <= int(n) <= n_sources})
+
+
+@router.post("/api/answer", dependencies=[Depends(csrf_protect)])
+async def api_answer(request: Request, body: AnswerRequest, user: User = Depends(require("leser"))) -> StreamingResponse:
+    """Antwort der KI aus den übergebenen Abschnitten, als Ereignisstrom (queue, sources, token, done, error)."""
+    state = request.app.state
+    if state.ai.llm is None:
+        raise HTTPException(404, "Es ist keine Antwort-KI verbunden.")
+    async with state.engine.connect() as conn:
+        rows = await load_chunks(conn, body.chunk_ids, AccessScope.of(user))
+    # Reihenfolge des Clients behalten; Abschnitte ohne Leserecht fehlen in rows
+    chunks = [rows[i] for i in dict.fromkeys(body.chunk_ids) if i in rows]
+    if not chunks:
+        raise HTTPException(404, "Keine der Quellen ist verfügbar.")
+    messages = build_messages(body.question, chunks)
+
+    async def stream() -> AsyncIterator[str]:
+        started = time.perf_counter()
+        holding_slot = False
+        first_token_ms = None
+        usage = Usage(None, None)
+        parts: list[str] = []
+        try:
+            async with aclosing(state.llm_queue.acquire()) as positions:
+                async for position in positions:
+                    yield sse("queue", {"position": position})
+            holding_slot = True
+            yield sse("sources", {"sources": [source_entry(n, c) for n, c in enumerate(chunks, start=1)]})
+            async for event in state.ai.llm.stream_chat(messages):
+                if isinstance(event, Token):
+                    if first_token_ms is None:
+                        first_token_ms = round((time.perf_counter() - started) * 1000)
+                    parts.append(event.text)
+                    yield sse("token", {"text": event.text})
+                else:
+                    usage = event
+            total_ms = round((time.perf_counter() - started) * 1000)
+            cited = cited_numbers("".join(parts), len(chunks))
+            if body.query_id is not None:
+                async with state.engine.begin() as conn:
+                    await conn.execute(
+                        text("UPDATE query_log SET t_first_token_ms = :first, t_total_ms = :total, prompt_tokens = :pt, "
+                             "completion_tokens = :ct, source_ids = CAST(:src AS bigint[]), model = :model "
+                             "WHERE id = :id AND user_id = :u"),
+                        {"first": first_token_ms, "total": total_ms, "pt": usage.prompt_tokens,
+                         "ct": usage.completion_tokens, "src": [c.id for c in chunks],
+                         "model": state.settings.llm_model or None, "id": body.query_id, "u": user.id},
+                    )
+            yield sse("done", {"query_id": body.query_id, "t_first_token_ms": first_token_ms, "t_total_ms": total_ms,
+                               "prompt_tokens": usage.prompt_tokens, "completion_tokens": usage.completion_tokens,
+                               "cited": cited, "uncited": not cited})
+        except Exception as exc:  # Fehler der Antwort-KI gehen als Ereignis an den Client
+            log.error("Antwort fehlgeschlagen", extra={"error_type": type(exc).__name__}, exc_info=exc)
+            yield sse("error", {"message": "Die KI-Antwort konnte nicht erzeugt werden."})
+        finally:
+            if holding_slot:
+                state.llm_queue.release()
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.post("/api/feedback", status_code=204, dependencies=[Depends(csrf_protect)])
+async def api_feedback(request: Request, body: FeedbackRequest, user: User = Depends(require("leser"))) -> None:
+    async with request.app.state.engine.begin() as conn:
+        done = await conn.execute(
+            text("UPDATE query_log SET feedback = :v WHERE id = :id AND user_id = :u"),
+            {"v": body.value, "id": body.query_id, "u": user.id},
+        )
+    if done.rowcount == 0:
+        raise HTTPException(404, "Anfrage nicht gefunden.")
+
+
+@router.get("/dokumente/{document_id}/oeffnen")
+async def open_document(request: Request, document_id: int, user: User = Depends(require("leser"))):
+    """Dokument ausliefern. Der Rechtefilter gilt wie in der Suche; ohne Recht heißt es „nicht gefunden“."""
+    settings = request.app.state.settings
+    where, params = scope_sql(AccessScope.of(user))
+    async with request.app.state.engine.connect() as conn:
+        doc = (
+            await conn.execute(
+                text(f"SELECT d.path, d.filename, d.ext, s.kind, s.root FROM {FROM_DOCUMENTS} "
+                     f"WHERE d.id = :id AND {where}"),
+                {**params, "id": document_id},
+            )
+        ).one_or_none()
+    if doc is None:
+        raise HTTPException(404, "Dokument nicht gefunden")
+    base = Path(settings.upload_dir) if doc.kind == "upload" else Path(settings.shares_dir) / doc.root
+    try:
+        path = resolve(base, doc.path)
+    except UploadError:
+        raise HTTPException(404, "Dokument nicht gefunden") from None
+    if not path.is_file():
+        raise HTTPException(404, "Die Datei ist am Speicherort nicht mehr vorhanden")
+    inline = doc.ext in INLINE_TYPES
+    return FileResponse(
+        path, filename=doc.filename, media_type=INLINE_TYPES.get(doc.ext, "application/octet-stream"),
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store"},
+    )

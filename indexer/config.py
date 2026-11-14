@@ -1,0 +1,41 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class IndexerSettings(BaseSettings):
+    """Einstellungen des Indexers (siehe .env.example)."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    log_level: str = "INFO"
+    database_url: str
+    upload_dir: str = "/data/uploads"
+    shares_dir: str = "/data/shares"
+
+    poll_seconds: float = 2.0
+    max_attempts: int = 2  # so oft wird ein Auftrag begonnen, bevor er als fehlgeschlagen gilt
+    # Freigaben regelmäßig abgleichen; 0 schaltet den Zeitplan ab (dann nur auf Knopfdruck)
+    scan_interval_minutes: int = 60
+    # Ordnernamen, die beim Abgleich ausgelassen werden (kommagetrennt), zusätzlich zu versteckten Ordnern
+    scan_exclude_dirs: str = "#recycle,@eaDir,$RECYCLE.BIN,System Volume Information"
+
+    # Tokenizer zum Zählen der Abschnittslänge; liegt im Image
+    tokenizer_file: str = "/opt/tokenizer.json"
+    chunk_max_tokens: int = 420
+    chunk_min_tokens: int = 120
+    chunk_overlap_tokens: int = 50
+
+    # Embedding (optional): leer = keine Vektoren, die Suche läuft über Volltext
+    embed_base_url: str = ""
+    embed_api: str = "tei"  # tei oder openai
+    embed_model: str = "bge-m3"  # auch Kennung des Bestands: ändert sie sich, werden alle Vektoren neu gerechnet
+    embed_api_key: str = ""
+    embed_batch_size: int = 8
+    embed_timeout_s: float = 300.0
+
+    docling_artifacts_path: str | None = "/opt/docling"
+    indexer_threads: int = 4
+    ocr_enabled: bool = True
+    ocr_langs: str = "deu,eng"  # Tesseract-Sprachen, kommagetrennt
+    parse_timeout_s: float = 600.0
+    # Gleiche Datei an zweitem Ort (Prüfsumme und Name gleich): Abschnitte übernehmen statt neu rechnen
+    reuse_identical_files: bool = True

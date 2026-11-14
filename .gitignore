@@ -1,0 +1,10 @@
+# Zugangsdaten, Dokumente und Modelle gehören nie ins Repo
+.env
+/data/
+/models/
+*.gguf
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.local.*

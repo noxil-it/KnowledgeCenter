@@ -1,0 +1,207 @@
+/* Quelle für Tailwind. Wird beim Image-Build zu app.css kompiliert (app/Dockerfile). */
+@import "tailwindcss";
+@source "../../templates";
+@source "../js";
+
+@font-face {
+  font-family: "Inter";
+  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/static/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+/* Design-Tokens: Farben für hellen und dunklen Modus */
+:root {
+  --nkc-bg: #f5f6fa;
+  --nkc-surface: #ffffff;
+  --nkc-sidebar: #1a1a2e;
+  --nkc-line: #e2e5ee;
+  --nkc-fg: #1a1a2e;
+  --nkc-muted: #5a6078;
+  --nkc-accent: #7c3aed;
+  --nkc-accent-dark: #6b21a8;
+  --nkc-link: #6b21a8;
+  --nkc-accent-surface: #f3ebff;
+  --nkc-success: #1e6b44;
+  --nkc-danger: #b42318;
+  /* Dateityp-Marken der Trefferliste: Hintergrund / Schrift */
+  --nkc-pdf-bg: #fee2e2;
+  --nkc-pdf-fg: #b91c1c;
+  --nkc-sheet-bg: #dcfce7;
+  --nkc-sheet-fg: #166534;
+  --nkc-doc-bg: #dbeafe;
+  --nkc-doc-fg: #1d4ed8;
+  --nkc-slide-bg: #ffedd5;
+  --nkc-slide-fg: #c2410c;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --nkc-bg: #0f0f0f;
+  --nkc-surface: #16162a;
+  --nkc-line: #2d2d5e;
+  --nkc-fg: #f1f5f9;
+  --nkc-muted: #94a3b8;
+  --nkc-link: #b56efa;
+  --nkc-accent-surface: #2a1f4a;
+  --nkc-success: #7fd6a4;
+  --nkc-danger: #ff9b8f;
+  --nkc-pdf-bg: #4a1d24;
+  --nkc-pdf-fg: #fca5a5;
+  --nkc-sheet-bg: #14432a;
+  --nkc-sheet-fg: #86efac;
+  --nkc-doc-bg: #172e4d;
+  --nkc-doc-fg: #93c5fd;
+  --nkc-slide-bg: #4a2b12;
+  --nkc-slide-fg: #fdba74;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--nkc-bg);
+  --color-surface: var(--nkc-surface);
+  --color-sidebar: var(--nkc-sidebar);
+  --color-line: var(--nkc-line);
+  --color-fg: var(--nkc-fg);
+  --color-muted: var(--nkc-muted);
+  --color-accent: var(--nkc-accent);
+  --color-accent-dark: var(--nkc-accent-dark);
+  --color-link: var(--nkc-link);
+  --color-accent-surface: var(--nkc-accent-surface);
+  --color-success: var(--nkc-success);
+  --color-danger: var(--nkc-danger);
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  body {
+    background: var(--nkc-bg);
+    color: var(--nkc-fg);
+  }
+  :focus-visible {
+    outline: 2px solid var(--nkc-link);
+    outline-offset: 2px;
+  }
+  [x-cloak] {
+    display: none !important;
+  }
+}
+
+@layer components {
+  /* Klickflächen mindestens 44 px */
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold;
+  }
+  .btn-primary {
+    @apply bg-accent text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-quiet {
+    @apply border border-line bg-surface text-fg hover:border-link;
+  }
+  .card {
+    @apply rounded-2xl border border-line bg-surface;
+  }
+  .chip {
+    @apply inline-flex min-h-11 cursor-pointer items-center rounded-full border border-line bg-surface px-[1.1rem] text-[0.95rem] text-fg hover:border-link;
+  }
+  .chip-on {
+    @apply border-accent bg-accent-surface font-medium text-link;
+  }
+  .heading {
+    @apply font-mono font-semibold tracking-tight;
+  }
+  /* Seitenkopf wie in der Vorlage: kleine Marke in Code-Schreibweise, darunter die Überschrift */
+  .eyebrow {
+    @apply font-mono text-sm text-link;
+  }
+  .page-title {
+    @apply mt-2 font-mono text-3xl font-bold tracking-tight md:text-[2.4rem] md:leading-tight;
+  }
+  .label-caps {
+    @apply text-sm font-semibold uppercase tracking-[0.12em] text-muted;
+  }
+  .cite {
+    @apply px-0.5 font-mono text-[0.8em] font-bold text-link underline-offset-2 hover:underline;
+  }
+  .badge {
+    @apply shrink-0 rounded-md px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wide;
+    background: var(--nkc-accent-surface);
+    color: var(--nkc-link);
+  }
+  .badge-pdf {
+    background: var(--nkc-pdf-bg);
+    color: var(--nkc-pdf-fg);
+  }
+  .badge-sheet {
+    background: var(--nkc-sheet-bg);
+    color: var(--nkc-sheet-fg);
+  }
+  .badge-doc {
+    background: var(--nkc-doc-bg);
+    color: var(--nkc-doc-fg);
+  }
+  .badge-slide {
+    background: var(--nkc-slide-bg);
+    color: var(--nkc-slide-fg);
+  }
+  .btn-small {
+    @apply min-h-9 px-3;
+  }
+  .btn-danger {
+    @apply border border-danger bg-surface text-danger hover:bg-danger hover:text-white;
+  }
+  .input {
+    @apply min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-fg placeholder:text-muted;
+  }
+  .field-label {
+    @apply mb-1 block text-sm font-medium;
+  }
+  .data-table {
+    @apply w-full border-collapse text-left text-sm;
+  }
+  .data-table th {
+    @apply border-b border-line px-3 py-2 text-xs font-semibold uppercase tracking-wider text-muted;
+  }
+  .data-table td {
+    @apply border-b border-line px-3 py-2.5 align-top;
+  }
+  .notice {
+    @apply rounded-xl border px-4 py-3 text-sm;
+  }
+  .notice-ok {
+    @apply border-success text-success;
+  }
+  .notice-error {
+    @apply border-danger text-danger;
+  }
+  .tree-link {
+    @apply flex min-h-9 items-center gap-2 rounded-lg px-2 text-[0.95rem] hover:bg-accent-surface;
+  }
+  .tree-link-on {
+    @apply bg-accent-surface font-semibold text-link;
+  }
+  mark {
+    background: var(--nkc-accent-surface);
+    color: var(--nkc-link);
+    font-weight: 600;
+    border-radius: 3px;
+    padding: 0 2px;
+  }
+  .cursor-blink::after {
+    content: "▍";
+    color: var(--nkc-link);
+    animation: nkc-blink 1s steps(2) infinite;
+  }
+}
+
+@keyframes nkc-blink {
+  50% {
+    opacity: 0;
+  }
+}

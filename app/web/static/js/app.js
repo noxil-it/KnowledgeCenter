@@ -1,0 +1,204 @@
+// Verhalten der Oberfläche. Alpine wird danach geladen und findet die Komponenten über alpine:init.
+
+/** Liest einen Ereignisstrom (SSE) aus fetch() und ruft onEvent(name, daten) je Ereignis auf. */
+async function readEventStream(response, onEvent) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let end;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      let name = "message";
+      let data = "";
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event: ")) name = line.slice(7);
+        else if (line.startsWith("data: ")) data += line.slice(6);
+      }
+      if (data) onEvent(name, JSON.parse(data));
+    }
+  }
+}
+
+/** Zerlegt den Antworttext in Textstücke, Quellenverweise [n] und fett gesetzte Stellen (**so**). */
+function splitAnswer(text) {
+  return text
+    .split(/(\[\d{1,2}\]|\*\*[^*\n]+\*\*)/)
+    .filter((part) => part !== "")
+    .map((part) => {
+      const cite = /^\[(\d{1,2})\]$/.exec(part);
+      if (cite) return { cite: Number(cite[1]), bold: false, text: part };
+      const bold = /^\*\*([^*\n]+)\*\*$/.exec(part);
+      return bold ? { cite: null, bold: true, text: bold[1] } : { cite: null, bold: false, text: part };
+    });
+}
+
+function csrfHeaders() {
+  return {
+    "Content-Type": "application/json",
+    "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content,
+  };
+}
+
+document.addEventListener("alpine:init", () => {
+  Alpine.data("kcTheme", () => ({
+    dark: window.nkcTheme.current() === "dark",
+    toggle() {
+      this.dark = window.nkcTheme.toggle() === "dark";
+    },
+  }));
+
+  Alpine.data("kcSearch", (sources, ai) => ({
+    sources,
+    ai,
+    active: [],
+    question: "",
+    lastQuestion: "",
+    phase: "idle", // idle | searching | answering | done
+    hits: [],
+    showAllHits: false,
+    elapsed: 0,
+    searched: false,
+    error: "",
+    degraded: [],
+    // Antwort der KI
+    message: "",
+    answer: "",
+    answerError: "",
+    answerSources: [],
+    queuePosition: 0,
+    queryId: null,
+    feedback: 0,
+    uncited: false,
+    timings: {},
+    controller: null,
+
+    get busy() {
+      return this.phase === "searching" || this.phase === "answering";
+    },
+    /** Neben einer KI-Antwort zeigt die Liste zuerst die besten sechs Treffer. */
+    get shownHits() {
+      return this.ai.llm ? 6 : this.hits.length;
+    },
+    get visibleHits() {
+      return this.showAllHits ? this.hits : this.hits.slice(0, this.shownHits);
+    },
+    get segments() {
+      return splitAnswer(this.answer);
+    },
+    get documentCount() {
+      return new Set(this.answerSources.map((s) => s.document_id)).size;
+    },
+    sourceByNumber(n) {
+      return this.answerSources.find((s) => s.n === n);
+    },
+    openUrl(documentId) {
+      return `/dokumente/${documentId}/oeffnen`;
+    },
+    toggle(id) {
+      this.active = this.active.includes(id) ? this.active.filter((x) => x !== id) : [...this.active, id];
+      this.rerun();
+    },
+    rerun() {
+      if (this.searched && this.lastQuestion && !this.busy) this.run(this.lastQuestion);
+    },
+    submit() {
+      const question = this.question.trim();
+      if (question && !this.busy) this.run(question);
+    },
+    stop() {
+      if (this.controller) this.controller.abort();
+      this.phase = "done";
+    },
+
+    async run(question) {
+      if (this.controller) this.controller.abort();
+      this.controller = new AbortController();
+      Object.assign(this, {
+        phase: "searching", lastQuestion: question, error: "", degraded: [], showAllHits: false, message: "", answer: "",
+        answerError: "", answerSources: [], queuePosition: 0, queryId: null, feedback: 0, uncited: false, timings: {},
+      });
+      try {
+        const response = await fetch("/api/search", {
+          method: "POST",
+          headers: csrfHeaders(),
+          body: JSON.stringify({ question, source_ids: this.active }),
+          signal: this.controller.signal,
+        });
+        if (response.status === 401) {
+          window.location.href = "/anmelden";
+          return;
+        }
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || "Die Suche ist fehlgeschlagen.");
+        const result = await response.json();
+        this.hits = result.hits;
+        this.elapsed = result.t_search_ms + result.t_rerank_ms;
+        this.degraded = result.degraded;
+        this.queryId = result.query_id;
+        this.searched = true;
+        if (!this.ai.llm) return;
+        if (!result.answerable) {
+          this.message = result.message || "";
+          return;
+        }
+        await this.streamAnswer(question, result);
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        if (this.searched) this.answerError = "Die KI-Antwort konnte nicht erzeugt werden.";
+        else {
+          this.hits = [];
+          this.error = typeof err.message === "string" && err.message ? err.message : "Die Suche ist fehlgeschlagen.";
+        }
+      } finally {
+        this.phase = "done";
+        this.searched = true;
+      }
+    },
+
+    async streamAnswer(question, result) {
+      this.phase = "answering";
+      const response = await fetch("/api/answer", {
+        method: "POST",
+        headers: csrfHeaders(),
+        body: JSON.stringify({ question, chunk_ids: result.context_chunk_ids, query_id: result.query_id }),
+        signal: this.controller.signal,
+      });
+      if (!response.ok) throw new Error("answer");
+      await readEventStream(response, (name, data) => {
+        if (name === "queue") this.queuePosition = data.position;
+        else if (name === "sources") {
+          this.queuePosition = 0;
+          this.answerSources = data.sources;
+        } else if (name === "token") this.answer += data.text;
+        else if (name === "done") {
+          this.uncited = data.uncited;
+          this.timings = { first: data.t_first_token_ms, total: data.t_total_ms };
+        } else if (name === "error") this.answerError = data.message;
+      });
+    },
+
+    async sendFeedback(value) {
+      if (!this.queryId || this.feedback) return;
+      const response = await fetch("/api/feedback", {
+        method: "POST",
+        headers: csrfHeaders(),
+        body: JSON.stringify({ query_id: this.queryId, value }),
+      });
+      if (response.ok) this.feedback = value;
+    },
+
+    seconds(ms) {
+      return ms == null ? "–" : (ms / 1000).toFixed(ms < 10000 ? 2 : 1).replace(".", ",") + " s";
+    },
+    formatDate(value) {
+      return new Date(value).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+    },
+    badgeClass(ext) {
+      return { pdf: "badge-pdf", xlsx: "badge-sheet", docx: "badge-doc", pptx: "badge-slide" }[ext] || "";
+    },
+  }));
+});
