@@ -19,6 +19,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}Suchen{% endblock %} – NOXIL Knowledge Center</title>
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/img/icon-32.png">
+  <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <meta name="theme-color" content="#1a1a2e">
   <script src="/static/js/theme.js?v={{ v }}"></script>
   <link rel="stylesheet" href="/static/css/app.css?v={{ v }}">
   <script defer src="/static/js/app.js?v={{ v }}"></script>
@@ -30,9 +35,12 @@
 
     {# Seitenleiste: in beiden Farbmodi dunkel; auf Handybreite steht sie über dem Inhalt #}
     <aside class="flex flex-col gap-4 bg-sidebar p-4 text-[#F1F5F9] md:sticky md:top-0 md:h-screen md:w-64 md:shrink-0 md:gap-7 md:px-4 md:py-7">
-      <a href="/" class="block rounded px-2" aria-label="NOXIL Knowledge Center, Startseite">
-        <span class="block font-mono text-[1.6rem] font-bold leading-none text-[#8B5CF6]">&lt;.NOXIL&gt;</span>
-        <span class="mt-2 block font-mono text-[0.68rem] tracking-[0.3em] text-[#94A3B8]">KNOWLEDGE CENTER</span>
+      <a href="/" class="flex items-center gap-3 rounded px-2" aria-label="NOXIL Knowledge Center, Startseite">
+        <img src="/static/img/logo-96.png" alt="" width="44" height="44" class="h-11 w-11 shrink-0">
+        <span>
+          <span class="block font-mono text-[1.6rem] font-bold leading-none text-[#8B5CF6]">&lt;.NOXIL&gt;</span>
+          <span class="mt-2 block whitespace-nowrap font-mono text-[0.68rem] tracking-[0.2em] text-[#94A3B8]">KNOWLEDGE CENTER</span>
+        </span>
       </a>
 
       {% if user %}

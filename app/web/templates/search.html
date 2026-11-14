@@ -2,7 +2,6 @@
 {% block title %}Suchen{% endblock %}
 {% block content %}
 <div x-data='kcSearch({{ sources | tojson }}, {{ ai | tojson }})' :data-state="busy ? 'busy' : (searched ? 'done' : 'idle')">
-  <p class="eyebrow">&lt;wissen /&gt;</p>
   <h1 class="page-title">{{ "Was möchten Sie wissen?" if ai.llm else "Was suchen Sie?" }}</h1>
   <p class="mt-3 max-w-4xl text-[1.05rem] text-muted">
     {% if ai.llm %}Fragen Sie in eigenen Worten. Durchsucht werden die Ablage und die eingebundenen Freigaben; die Antwort nennt zu jeder Aussage die Quelle.

@@ -119,12 +119,8 @@
   .heading {
     @apply font-mono font-semibold tracking-tight;
   }
-  /* Seitenkopf wie in der Vorlage: kleine Marke in Code-Schreibweise, darunter die Überschrift */
-  .eyebrow {
-    @apply font-mono text-sm text-link;
-  }
   .page-title {
-    @apply mt-2 font-mono text-3xl font-bold tracking-tight md:text-[2.4rem] md:leading-tight;
+    @apply font-mono text-3xl font-bold tracking-tight md:text-[2.4rem] md:leading-tight;
   }
   .label-caps {
     @apply text-sm font-semibold uppercase tracking-[0.12em] text-muted;

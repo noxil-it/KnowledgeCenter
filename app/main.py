@@ -9,7 +9,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import HTTPException
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -31,6 +31,7 @@ from app.web.settings_pages import router as settings_router
 from shared.secretbox import SecretBox
 
 mimetypes.add_type("font/woff2", ".woff2")  # fehlt in der Typliste von Python 3.12
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 log = logging.getLogger("kc.app")
 
 
@@ -129,6 +130,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         return response
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon():
+        # Browser fragen danach auch ohne Verweis in der Seite; ohne Anmeldung, wie alles unter /static
+        return FileResponse(STATIC_DIR / "img" / "favicon.ico", media_type="image/x-icon",
+                            headers={"Cache-Control": "public, max-age=86400"})
 
     app.include_router(health_router)
     app.include_router(auth_router)

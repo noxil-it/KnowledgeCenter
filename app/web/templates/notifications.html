@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Mitteilungen{% endblock %}
 {% block content %}
-<p class="eyebrow">&lt;mitteilungen /&gt;</p>
 <h1 class="page-title">Mitteilungen</h1>
 
 {% if items | selectattr("read_at", "none") | list %}
