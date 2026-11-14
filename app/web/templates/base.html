@@ -37,7 +37,7 @@
 
       {% if user %}
       <nav aria-label="Hauptnavigation" class="-mx-1 flex gap-1 overflow-x-auto px-1 md:mx-0 md:flex-col md:gap-1.5 md:overflow-visible md:px-0">
-        {% set nav_items = [("search", "/", "Suchen", "leser"), ("files", "/ablage", "Ablage", "leser"), ("reviews", "/ueberpruefungen", "Überprüfungen", "leser"), ("notifications", "/mitteilungen", "Mitteilungen", "leser"), ("admin", "/verwaltung", "Verwaltung", "admin")] %}
+        {% set nav_items = [("search", "/", "Suchen", "leser"), ("files", "/ablage", "Ablage", "leser"), ("reviews", "/ueberpruefungen", "Überprüfungen", "leser"), ("notifications", "/mitteilungen", "Mitteilungen", "leser")] %}
         {% for key, href, label, role in nav_items if user.has(role) %}
         <a href="{{ href }}" {% if active == key %}aria-current="page"{% endif %}
            class="flex min-h-11 shrink-0 items-center gap-3 rounded-xl border px-3.5 text-[0.95rem] {{ 'border-[#3D3D7A] bg-[#2D2D5E] font-semibold text-white' if active == key else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">
@@ -45,6 +45,22 @@
           {% if key == "notifications" and unread %}<span class="ml-auto rounded-full bg-[#7C3AED] px-2 py-0.5 text-xs font-semibold text-white" aria-label="{{ unread }} ungelesen">{{ unread }}</span>{% endif %}
         </a>
         {% endfor %}
+        {% if user.has("admin") %}
+        {% set admin_active = active.startswith("admin") %}
+        {% set admin_items = [("admin", "/verwaltung", "Übersicht"), ("admin-users", "/verwaltung/benutzer", "Benutzer"), ("admin-connections", "/verwaltung/anbindungen", "Anbindungen")] %}
+        <details class="group shrink-0" {{ "open" if admin_active }}>
+          <summary class="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl border px-3.5 text-[0.95rem] [&::-webkit-details-marker]:hidden {{ 'border-[#3D3D7A] bg-[#2D2D5E] font-semibold text-white' if admin_active else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">
+            {{ icon("admin") }}<span>Verwaltung</span>
+            <svg class="ml-auto h-4 w-4 shrink-0 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="mt-1 flex gap-1 md:ml-5 md:flex-col md:border-l md:border-white/10 md:pl-3">
+            {% for key, href, label in admin_items %}
+            <a href="{{ href }}" {% if active == key %}aria-current="page"{% endif %}
+               class="flex min-h-10 shrink-0 items-center rounded-lg px-3 text-sm {{ 'bg-white/10 font-semibold text-white' if active == key else 'text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">{{ label }}</a>
+            {% endfor %}
+          </div>
+        </details>
+        {% endif %}
       </nav>
       {% endif %}
 

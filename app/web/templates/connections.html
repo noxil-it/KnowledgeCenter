@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block title %}Anbindungen{% endblock %}
+{% block content %}
+<p class="eyebrow">&lt;verwaltung /&gt;</p>
+<h1 class="page-title">Anbindungen</h1>
+<p class="mt-3 max-w-4xl text-muted">Freigaben, Anmeldung über das Verzeichnis, E-Mail und KI. Was hier gespeichert wird, gilt sofort und statt der Werte aus der Datei <span class="font-mono">.env</span>; „Werte aus .env“ nimmt die Änderungen eines Bereichs zurück. Kennwörter und Schlüssel werden verschlüsselt gespeichert und nie wieder angezeigt. Ob alles erreichbar ist, zeigt die <a class="text-link" href="/verwaltung">Übersicht</a>.</p>
+
+{% if not box_enabled %}
+<div class="card mt-6 border-danger p-4" role="alert">
+  <p class="font-medium text-danger">Kennwörter und Schlüssel lassen sich noch nicht speichern.</p>
+  <p class="mt-1 text-sm">{{ box_problem }} Einen Schlüssel mit <span class="font-mono">openssl rand -hex 32</span> erzeugen, als <span class="font-mono">SETTINGS_KEY</span> in <span class="font-mono">.env</span> eintragen und die Anwendung neu starten (<span class="font-mono">docker compose up -d</span>). Alle übrigen Einstellungen lassen sich schon speichern.</p>
+</div>
+{% endif %}
+
+<nav aria-label="Bereiche" class="mt-6 flex flex-wrap gap-2">
+  <a class="btn btn-quiet btn-small" href="#freigaben">Freigaben</a>
+  {% for area in areas %}<a class="btn btn-quiet btn-small" href="#{{ area.key }}">{{ area.title.split(" (")[0] }}</a>{% endfor %}
+</nav>
+
+{# --- Freigaben ----------------------------------------------------------------------------------- #}
+<section id="freigaben" aria-labelledby="freigaben-titel" class="mt-10 scroll-mt-6">
+  <h2 id="freigaben-titel" class="heading text-2xl">Freigaben und Sichtbarkeit</h2>
+  <p class="mt-2 max-w-4xl text-muted">Die Ablage und die eingebundenen Freigaben. „Sichtbar für“ legt fest, ab welcher Rolle Treffer aus der Quelle in der Suche erscheinen.</p>
+  <div class="card relative mt-4 overflow-x-auto">
+    <table class="data-table">
+      <thead><tr><th>Quelle</th><th>Dokumente</th><th>Letzter Abgleich</th><th>Sichtbar für</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+      <tbody>
+        {% for source in sources %}
+        <tr>
+          <td>
+            <span class="font-medium">{{ source.name }}</span>
+            <p class="text-xs text-muted">{% if source.kind == "upload" %}Ablage der Anwendung{% elif source.access == "smb" %}Freigabe über SMB · <span class="font-mono [overflow-wrap:anywhere]">{{ source.location }}</span>{% else %}Freigabe · eingehängter Ordner{% endif %}{% if not source.enabled %} · ausgeschaltet{% endif %}</p>
+            {% if source.kind == "share" %}
+            <details class="mt-1 text-sm">
+              <summary class="cursor-pointer text-link">Zugang</summary>
+              <form method="post" action="/verwaltung/quellen/{{ source.id }}/verbindung" class="mt-2 grid w-80 max-w-full gap-2" autocomplete="off" x-data="kcSettingsTest('/verwaltung/smb/test')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="source_id" value="{{ source.id }}">
+                <fieldset class="flex flex-wrap gap-3 text-sm">
+                  <legend class="sr-only">Zugriff</legend>
+                  <label class="flex items-center gap-1.5"><input type="radio" name="access" value="smb" {{ "checked" if source.access == "smb" }}> direkt über SMB</label>
+                  <label class="flex items-center gap-1.5"><input type="radio" name="access" value="mount" {{ "checked" if source.access != "smb" }}> eingehängter Ordner</label>
+                </fieldset>
+                <div><label class="field-label" for="ort-{{ source.id }}">Pfad (für SMB)</label><input class="input" id="ort-{{ source.id }}" name="location" value="{{ source.location }}" placeholder="\\server\freigabe" spellcheck="false"></div>
+                <div><label class="field-label" for="smb-user-{{ source.id }}">Benutzer</label><input class="input" id="smb-user-{{ source.id }}" name="smb_user" value="{{ source.smb_user }}" spellcheck="false" autocapitalize="none"></div>
+                <div><label class="field-label" for="smb-domain-{{ source.id }}">Domäne (optional)</label><input class="input" id="smb-domain-{{ source.id }}" name="smb_domain" value="{{ source.smb_domain }}" spellcheck="false" autocapitalize="none"></div>
+                <div><label class="field-label" for="smb-pw-{{ source.id }}">Kennwort</label><input class="input" id="smb-pw-{{ source.id }}" name="smb_password" type="password" autocomplete="new-password" placeholder="{{ 'gespeichert – leer lassen, um es zu behalten' if source.smb_has_password else '' }}"></div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
+                  <button type="button" class="btn btn-quiet btn-small" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
+                </div>
+                <ul class="space-y-1 text-sm" aria-live="polite" x-show="checks.length" x-cloak>
+                  <template x-for="check in checks" :key="check.label"><li :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></li></template>
+                </ul>
+              </form>
+            </details>
+            {% endif %}
+          </td>
+          <td>
+            {{ source.documents | thousands }}
+            <p class="text-xs text-muted">{{ source.ok | thousands }} durchsuchbar{% if source.pending %} · {{ source.pending | thousands }} in Arbeit{% endif %}{% if source.empty %} · {{ source.empty | thousands }} ohne Text{% endif %}{% if source.errors %} · <span class="text-danger">{{ source.errors | thousands }} Fehler</span>{% endif %}</p>
+          </td>
+          <td class="whitespace-nowrap">{% if source.kind == "share" %}{{ "läuft gerade" if source.scanning else (source.last_scan | dt) }}{% else %}–{% endif %}</td>
+          <td>
+            <form method="post" action="/verwaltung/quellen/{{ source.id }}" class="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <label class="sr-only" for="rolle-{{ source.id }}">Sichtbar für</label>
+              <select class="input w-auto" id="rolle-{{ source.id }}" name="min_role">
+                {% for role in roles %}<option value="{{ role }}" {{ "selected" if role == source.min_role }}>{{ "alle Angemeldeten" if role == "leser" else ("Redakteure und Administratoren" if role == "redakteur" else "nur Administratoren") }}</option>{% endfor %}
+              </select>
+              {% if status.oidc or status.ldap or source.allowed_groups %}
+              <label class="sr-only" for="gruppen-{{ source.id }}">Zusätzlich für Gruppen</label>
+              <input class="input w-56" id="gruppen-{{ source.id }}" name="allowed_groups" value="{{ source.allowed_groups | join(', ') }}" placeholder="zusätzlich für Gruppen" title="Mitglieder dieser Verzeichnisgruppen sehen die Quelle unabhängig von der Rolle. Mehrere mit Komma trennen.">
+              {% endif %}
+              {% if source.kind == "share" %}
+              <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" name="enabled" {{ "checked" if source.enabled }}> eingeschaltet</label>
+              {% endif %}
+              <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
+            </form>
+          </td>
+          <td>
+            {% if source.kind == "share" and source.enabled %}
+            <form method="post" action="/verwaltung/quellen/{{ source.id }}/abgleich">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-quiet btn-small" {{ "disabled" if source.scanning }}>Jetzt abgleichen</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" action="/verwaltung/smb" class="card mt-4 grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3" autocomplete="off" x-data="kcSettingsTest('/verwaltung/smb/test')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h3 class="label-caps sm:col-span-2 xl:col-span-3">Freigabe über SMB aufnehmen</h3>
+    <p class="text-sm text-muted sm:col-span-2 xl:col-span-3">Die Anwendung meldet sich selbst am Dateiserver an und liest nur. Am besten ein eigenes Konto mit Leserechten verwenden.</p>
+    <div><label class="field-label" for="smb-ort">Pfad</label><input class="input" id="smb-ort" name="location" placeholder="\\server\freigabe\ordner" spellcheck="false" required></div>
+    <div><label class="field-label" for="smb-name">Name in der Anwendung (optional)</label><input class="input" id="smb-name" name="name" placeholder="wie die Freigabe"></div>
+    <div><label class="field-label" for="smb-rolle">Sichtbar für</label>
+      <select class="input" id="smb-rolle" name="min_role"><option value="admin" selected>nur Administratoren</option><option value="redakteur">Redakteure und Administratoren</option><option value="leser">alle Angemeldeten</option></select></div>
+    <div><label class="field-label" for="smb-user">Benutzer</label><input class="input" id="smb-user" name="smb_user" spellcheck="false" autocapitalize="none" required></div>
+    <div><label class="field-label" for="smb-domain">Domäne (optional)</label><input class="input" id="smb-domain" name="smb_domain" spellcheck="false" autocapitalize="none"></div>
+    <div><label class="field-label" for="smb-pw">Kennwort</label><input class="input" id="smb-pw" name="smb_password" type="password" autocomplete="new-password" required></div>
+    <div class="flex flex-wrap items-center gap-2 sm:col-span-2 xl:col-span-3">
+      <button type="submit" class="btn btn-primary" {{ "disabled" if not box_enabled }}>Aufnehmen und abgleichen</button>
+      <button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
+      {% if not box_enabled %}<span class="text-sm text-danger">Zum Speichern von Kennwörtern fehlt SETTINGS_KEY in .env.</span>{% endif %}
+    </div>
+    <ul class="space-y-1 text-sm sm:col-span-2 xl:col-span-3" aria-live="polite" x-show="checks.length" x-cloak>
+      <template x-for="check in checks" :key="check.label"><li :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></li></template>
+    </ul>
+  </form>
+  {% if new_shares %}
+  <form method="post" action="/verwaltung/quellen" class="card mt-4 flex flex-wrap items-end gap-3 p-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label class="field-label" for="neue-freigabe">Eingehängten Ordner aufnehmen</label>
+      <select class="input" id="neue-freigabe" name="root">{% for name in new_shares %}<option>{{ name }}</option>{% endfor %}</select>
+    </div>
+    <div>
+      <label class="field-label" for="neue-freigabe-rolle">Sichtbar für</label>
+      <select class="input" id="neue-freigabe-rolle" name="min_role">
+        <option value="admin" selected>nur Administratoren</option><option value="redakteur">Redakteure und Administratoren</option><option value="leser">alle Angemeldeten</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary">Aufnehmen und abgleichen</button>
+  </form>
+  {% else %}
+  <p class="mt-3 text-sm text-muted">Alternativ zu SMB: Ordner, die auf dem Server unterhalb des Freigaben-Ordners eingehängt sind, erscheinen hier zum Aufnehmen.</p>
+  {% endif %}
+</section>
+
+{% for area in areas %}
+<section id="{{ area.key }}" aria-labelledby="{{ area.key }}-titel" class="mt-10 scroll-mt-6" x-data="kcSettingsTest('/verwaltung/anbindungen/{{ area.key }}/test')">
+  <div class="flex flex-wrap items-baseline gap-3">
+    <h2 id="{{ area.key }}-titel" class="heading text-2xl">{{ area.title }}</h2>
+    {% if area.key in status %}<span class="text-sm {{ 'text-success' if status[area.key] else 'text-muted' }}">{{ "eingerichtet" if status[area.key] else "aus" }}</span>{% endif %}
+  </div>
+  <p class="mt-2 max-w-4xl text-muted">{{ area.intro }}</p>
+  {% if area.key == "oidc" %}
+  <p class="mt-2 text-sm">Rückkehradresse für die App-Registrierung:
+    {% if redirect_uri %}<span class="font-mono [overflow-wrap:anywhere]">{{ redirect_uri }}</span>{% else %}<span class="text-muted">entsteht, sobald oben die Adresse der Anwendung steht.</span>{% endif %}</p>
+  {% endif %}
+  <form method="post" action="/verwaltung/anbindungen/{{ area.key }}" class="card mt-4 grid gap-4 p-4 sm:grid-cols-2" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for f in area.fields %}
+    {% set st = state[f.key] %}
+    {% set fid = "e-" ~ f.key %}
+    <div class="{{ 'sm:col-span-2' if f.kind == 'bool' or area.fields | length == 1 }}">
+      {% if f.kind == "bool" %}
+      <label class="flex items-center gap-2"><input type="checkbox" name="{{ f.key }}" id="{{ fid }}" {{ "checked" if st.value == "true" }}> {{ f.label }}</label>
+      {% else %}
+      <label class="field-label" for="{{ fid }}">{{ f.label }}</label>
+      {% if f.kind == "select" %}
+      <select class="input" id="{{ fid }}" name="{{ f.key }}">
+        {% for value, label in f.options %}<option value="{{ value }}" {{ "selected" if value == st.value }}>{{ label }}</option>{% endfor %}
+      </select>
+      {% elif f.kind == "password" %}
+      <input class="input" id="{{ fid }}" name="{{ f.key }}" type="password" autocomplete="new-password" spellcheck="false"
+             placeholder="{{ 'gespeichert – leer lassen, um es zu behalten' if st.is_set else 'nicht gesetzt' }}">
+      {% if st.is_set %}<label class="mt-1 flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" name="{{ f.key }}__loeschen"> löschen</label>{% endif %}
+      {% elif f.kind == "int" %}
+      <input class="input" id="{{ fid }}" name="{{ f.key }}" type="number" inputmode="numeric" value="{{ st.value }}">
+      {% else %}
+      <input class="input" id="{{ fid }}" name="{{ f.key }}" type="text" value="{{ st.value }}" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">
+      {% endif %}
+      {% endif %}
+      {% if f.help %}<p class="mt-1 text-xs text-muted">{{ f.help }}</p>{% endif %}
+      {% if st.source == "Verwaltung" %}<p class="mt-1 text-xs text-muted">hier geändert am {{ st.updated_at | dt }}</p>{% endif %}
+    </div>
+    {% endfor %}
+    <div class="flex flex-wrap items-center gap-2 sm:col-span-2">
+      <button type="submit" class="btn btn-primary">Speichern</button>
+      {% if area.testable %}<button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>{% endif %}
+      <button type="submit" class="btn btn-quiet" formaction="/verwaltung/anbindungen/{{ area.key }}/zuruecksetzen" formnovalidate>Werte aus .env</button>
+      {% if area.key == "email" %}<button type="submit" class="btn btn-quiet" formaction="/verwaltung/testmail" formnovalidate title="Legt eine Mitteilung an Sie an; mit eingerichtetem Versand kommt sie auch per E-Mail.">Testmitteilung an mich</button>{% endif %}
+    </div>
+    {% if area.testable %}
+    <ul class="space-y-1 text-sm sm:col-span-2" aria-live="polite" x-show="checks.length" x-cloak>
+      <template x-for="check in checks" :key="check.label">
+        <li><span class="font-medium" x-text="check.label + ': '"></span><span :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></span></li>
+      </template>
+    </ul>
+    {% endif %}
+  </form>
+</section>
+{% endfor %}
+
+<section id="protokoll" aria-labelledby="protokoll-titel" class="mt-10 scroll-mt-6">
+  <h2 id="protokoll-titel" class="heading text-2xl">Letzte Änderungen</h2>
+  <div class="card relative mt-4 overflow-x-auto">
+    {% if log %}
+    <table class="data-table">
+      <thead><tr><th>Zeitpunkt</th><th>Wer</th><th>Bereich</th><th>Einstellungen</th></tr></thead>
+      <tbody>
+        {% for row in log %}
+        <tr><td class="whitespace-nowrap">{{ row.changed_at | dt }}</td><td>{{ row.username or "–" }}</td><td>{{ row.area }}</td><td class="font-mono text-xs [overflow-wrap:anywhere]">{{ row["keys"] | join(", ") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="p-4 text-muted">Noch keine Änderungen in der Verwaltung; es gelten die Werte aus .env.</p>{% endif %}
+  </div>
+</section>
+{% endblock %}

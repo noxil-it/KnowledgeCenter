@@ -1,9 +1,12 @@
 """Verwaltung: Benutzer, Freigaben und Stand der Indexierung (nur Administratoren)."""
 
+import asyncio
+import json
 import logging
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -11,37 +14,27 @@ from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import ROLES, Session, User, create_user, delete_user_sessions, password_problem, set_password
 from app.files import enqueue_index
 from app.notify import add_notification
+from app.status import service_status
 from app.web.common import redirect, render
+from shared import smb
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.admin")
 ADMIN = Depends(require("admin"))
 JOB_PRIORITY_SCAN = 5
+SOURCES = "/verwaltung/anbindungen#freigaben"
 
 
-async def _reachable(http, base_url: str) -> bool:
-    """Antwortet der Dienst überhaupt? Jede HTTP-Antwort zählt; nur ein Verbindungsfehler heißt nein."""
-    try:
-        response = await http.get(base_url.rstrip("/") + "/health", timeout=2.0)
-        return response.status_code < 500
-    except Exception:
-        return False
-
-
-async def ai_status(request: Request) -> list[dict]:
-    settings, http = request.app.state.settings, request.app.state.http
-    services = [
-        ("Bedeutungssuche (Embedding)", settings.embed_base_url, settings.embed_model, False),
-        ("Reranker", settings.rerank_base_url, "", False),
-        ("Antwort-KI", settings.llm_base_url, settings.llm_model, settings.llm_external),
-    ]
-    status = []
-    for label, url, model, external in services:
-        entry = {"label": label, "configured": bool(url), "model": model, "external": external, "reachable": None}
-        if url and not external:
-            entry["reachable"] = await _reachable(http, url)
-        status.append(entry)
-    return status
+def _source_view(row) -> dict:
+    """Quelle für die Seite; vom SMB-Zugang nur, was angezeigt werden darf (nie das Kennwort)."""
+    view = {k: v for k, v in dict(row).items() if k != "smb"}
+    raw = row["smb"] or {}
+    view["smb_set"] = bool(raw)
+    view["location"] = smb.SmbTarget(raw["server"], raw["share"], raw.get("path") or "").location if raw else ""
+    view["smb_user"] = raw.get("username") or ""
+    view["smb_domain"] = raw.get("domain") or ""
+    view["smb_has_password"] = bool(raw.get("password"))
+    return view
 
 
 def _share_dirs(shares_dir: str) -> list[str]:
@@ -53,27 +46,35 @@ def _share_dirs(shares_dir: str) -> list[str]:
         return []
 
 
+async def load_sources(conn) -> list[dict]:
+    """Quellen mit Zahlen für die Seite Anbindungen."""
+    rows = (await conn.execute(text(
+        "SELECT s.id, s.kind, s.name, s.root, s.min_role, s.enabled, s.allowed_groups, s.access, s.smb, "
+        "count(d.id) AS documents, count(d.id) FILTER (WHERE d.status = 'ok') AS ok, "
+        "count(d.id) FILTER (WHERE d.status = 'pending') AS pending, "
+        "count(d.id) FILTER (WHERE d.status = 'error') AS errors, "
+        "count(d.id) FILTER (WHERE d.status = 'skipped') AS empty, "
+        "(SELECT max(r.finished_at) FROM index_runs r WHERE r.source_id = s.id AND r.status = 'ok') AS last_scan, "
+        "EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'scan' AND j.source_id = s.id AND j.status IN ('queued', 'running')) AS scanning "
+        "FROM sources s LEFT JOIN documents d ON d.source_id = s.id GROUP BY s.id ORDER BY s.kind DESC, lower(s.name)"
+    ))).mappings().all()
+    return [_source_view(row) for row in rows]
+
+
+def new_share_dirs(settings, sources: list[dict]) -> list[str]:
+    known_roots = {s["root"] for s in sources if s["kind"] == "share"}
+    return [d for d in _share_dirs(settings.shares_dir) if d not in known_roots]
+
+
 @router.get("/verwaltung")
 async def admin_page(request: Request, user: User = ADMIN, session: Session = Depends(current_session)):
-    settings = request.app.state.settings
+    """Übersicht: Stand der verbundenen Dienste und der Indexierung."""
     async with request.app.state.engine.connect() as conn:
-        users = (await conn.execute(text(
-            "SELECT id, username, display_name, email, role, active, must_change_password, auth_provider, groups, last_login_at "
-            "FROM users ORDER BY lower(username)"))).mappings().all()
-        sources = (await conn.execute(text(
-            "SELECT s.id, s.kind, s.name, s.root, s.min_role, s.enabled, s.allowed_groups, "
-            "count(d.id) AS documents, count(d.id) FILTER (WHERE d.status = 'ok') AS ok, "
-            "count(d.id) FILTER (WHERE d.status = 'pending') AS pending, "
-            "count(d.id) FILTER (WHERE d.status = 'error') AS errors, "
-            "count(d.id) FILTER (WHERE d.status = 'skipped') AS empty, "
-            "(SELECT max(r.finished_at) FROM index_runs r WHERE r.source_id = s.id AND r.status = 'ok') AS last_scan, "
-            "EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'scan' AND j.source_id = s.id AND j.status IN ('queued', 'running')) AS scanning "
-            "FROM sources s LEFT JOIN documents d ON d.source_id = s.id GROUP BY s.id ORDER BY s.kind DESC, lower(s.name)"
-        ))).mappings().all()
         totals = (await conn.execute(text(
             "SELECT (SELECT count(*) FROM documents) AS documents, (SELECT count(*) FROM chunks) AS chunks, "
             "(SELECT count(*) FROM jobs WHERE status = 'queued') AS queued, "
-            "(SELECT count(*) FROM jobs WHERE status = 'running') AS running"))).mappings().one()
+            "(SELECT count(*) FROM jobs WHERE status = 'running') AS running, "
+            "(SELECT count(*) FROM users WHERE active) AS users"))).mappings().one()
         errors = (await conn.execute(text(
             "SELECT d.id, d.filename, d.error, d.indexed_at, s.name AS source_name FROM documents d "
             "JOIN sources s ON s.id = d.source_id WHERE d.status = 'error' ORDER BY d.indexed_at DESC NULLS LAST LIMIT 25"
@@ -84,21 +85,29 @@ async def admin_page(request: Request, user: User = ADMIN, session: Session = De
             "ORDER BY r.id DESC LIMIT 10"))).mappings().all()
         vectors = (await conn.execute(text(
             "SELECT count(*) AS chunks, count(embedding) AS embedded FROM chunks"))).mappings().one()
-        mail_failed = (await conn.execute(text(
-            "SELECT count(*) FROM notifications WHERE mail_status = 'failed' AND mailed_at > now() - interval '7 days'"
-        ))).scalar_one()
-    known_roots = {s["root"] for s in sources if s["kind"] == "share"}
+    services = await service_status(request.app)
     return render(
         request, "admin.html",
-        {"users": users, "sources": sources, "totals": totals, "errors": errors, "runs": runs,
-         "new_shares": [d for d in _share_dirs(settings.shares_dir) if d not in known_roots],
-         "min_length": settings.password_min_length, "mail_enabled": request.app.state.mailer.enabled,
-         "smtp_host": settings.smtp_host, "mail_failed": mail_failed, "ai_status": await ai_status(request),
-         "vectors": vectors,
-         "signin": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
-                    "redirect_uri": request.app.state.oidc.redirect_uri if settings.app_base_url else "",
-                    "oidc_label": settings.oidc_label}},
+        {"totals": totals, "errors": errors, "runs": runs, "vectors": vectors, "services": services,
+         "problems": sum(1 for s in services if s.state == "fehler"),
+         "embed_enabled": bool(request.app.state.settings.embed_base_url)},
         session=session, active="admin",
+    )
+
+
+@router.get("/verwaltung/benutzer")
+async def users_page(request: Request, user: User = ADMIN, session: Session = Depends(current_session)):
+    settings = request.app.state.settings
+    async with request.app.state.engine.connect() as conn:
+        users = (await conn.execute(text(
+            "SELECT id, username, display_name, email, role, active, must_change_password, auth_provider, groups, last_login_at "
+            "FROM users ORDER BY lower(username)"))).mappings().all()
+    return render(
+        request, "users.html",
+        {"users": users, "min_length": settings.password_min_length,
+         "signin": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
+                    "oidc_label": settings.oidc_label}},
+        session=session, active="admin-users",
     )
 
 
@@ -112,20 +121,20 @@ async def add_user(request: Request, username: str = Form(""), display_name: str
             await create_user(conn, username=username, display_name=display_name, email=email, role=role,
                               password=password, must_change_password=True, settings=request.app.state.settings)
     except ValueError as exc:
-        return redirect("/verwaltung#benutzer", error=str(exc))
+        return redirect("/verwaltung/benutzer", error=str(exc))
     log.info("Benutzer angelegt", extra={"by": user.id, "role": role})
-    return redirect("/verwaltung#benutzer", ok="Benutzer angelegt. Beim ersten Anmelden muss das Kennwort geändert werden.")
+    return redirect("/verwaltung/benutzer", ok="Benutzer angelegt. Beim ersten Anmelden muss das Kennwort geändert werden.")
 
 
 @router.post("/verwaltung/benutzer/{user_id}", dependencies=[Depends(csrf_protect)])
 async def update_user(request: Request, user_id: int, role: str = Form(...), active: str = Form(""),
                       email: str = Form(""), user: User = ADMIN):
     if role not in ROLES:
-        return redirect("/verwaltung#benutzer", error="Unbekannte Rolle.")
+        return redirect("/verwaltung/benutzer", error="Unbekannte Rolle.")
     is_active = active == "on"
     async with request.app.state.engine.begin() as conn:
         if user_id == user.id and (role != "admin" or not is_active):
-            return redirect("/verwaltung#benutzer", error="Das eigene Konto lässt sich nicht herabstufen oder sperren.")
+            return redirect("/verwaltung/benutzer", error="Das eigene Konto lässt sich nicht herabstufen oder sperren.")
         done = await conn.execute(
             text("UPDATE users SET role = :r, active = :a, email = NULLIF(:e, '') WHERE id = :id"),
             {"r": role, "a": is_active, "e": email.strip(), "id": user_id},
@@ -133,22 +142,22 @@ async def update_user(request: Request, user_id: int, role: str = Form(...), act
         if not is_active:
             await delete_user_sessions(conn, user_id)
     if done.rowcount == 0:
-        return redirect("/verwaltung#benutzer", error="Diesen Benutzer gibt es nicht mehr.")
+        return redirect("/verwaltung/benutzer", error="Diesen Benutzer gibt es nicht mehr.")
     log.info("Benutzer geändert", extra={"by": user.id, "user_id": user_id, "role": role, "active": is_active})
-    return redirect("/verwaltung#benutzer", ok="Benutzer gespeichert.")
+    return redirect("/verwaltung/benutzer", ok="Benutzer gespeichert.")
 
 
 @router.post("/verwaltung/benutzer/{user_id}/kennwort", dependencies=[Depends(csrf_protect)])
 async def reset_password(request: Request, user_id: int, password: str = Form(""), user: User = ADMIN):
     problem = password_problem(password, request.app.state.settings)
     if problem:
-        return redirect("/verwaltung#benutzer", error=problem)
+        return redirect("/verwaltung/benutzer", error=problem)
     async with request.app.state.engine.begin() as conn:
         await set_password(conn, user_id, password, must_change_password=user_id != user.id)
         await delete_user_sessions(conn, user_id, keep=None if user_id != user.id else
                                    (await current_session(request)).token_hash)
     log.info("Kennwort zurückgesetzt", extra={"by": user.id, "user_id": user_id})
-    return redirect("/verwaltung#benutzer", ok="Kennwort gesetzt. Der Benutzer muss es beim nächsten Anmelden ändern.")
+    return redirect("/verwaltung/benutzer", ok="Kennwort gesetzt. Der Benutzer muss es beim nächsten Anmelden ändern.")
 
 
 # --- Freigaben --------------------------------------------------------------------------------------
@@ -156,7 +165,7 @@ async def reset_password(request: Request, user_id: int, password: str = Form(""
 @router.post("/verwaltung/quellen", dependencies=[Depends(csrf_protect)])
 async def add_source(request: Request, root: str = Form(""), min_role: str = Form("admin"), user: User = ADMIN):
     if root not in _share_dirs(request.app.state.settings.shares_dir) or min_role not in ROLES:
-        return redirect("/verwaltung#quellen", error="Diesen Ordner gibt es unterhalb der Freigaben nicht.")
+        return redirect(SOURCES, error="Diesen Ordner gibt es unterhalb der Freigaben nicht.")
     try:
         async with request.app.state.engine.begin() as conn:
             source_id = (await conn.execute(
@@ -165,16 +174,16 @@ async def add_source(request: Request, root: str = Form(""), min_role: str = For
             await conn.execute(text("INSERT INTO jobs (kind, source_id, priority) VALUES ('scan', :s, :p)"),
                                {"s": source_id, "p": JOB_PRIORITY_SCAN})
     except IntegrityError:
-        return redirect("/verwaltung#quellen", error="Diese Freigabe ist schon aufgenommen.")
+        return redirect(SOURCES, error="Diese Freigabe ist schon aufgenommen.")
     log.info("Freigabe aufgenommen", extra={"by": user.id, "source_id": source_id})
-    return redirect("/verwaltung#quellen", ok=f"Freigabe „{root}“ aufgenommen. Der erste Abgleich läuft im Hintergrund.")
+    return redirect(SOURCES, ok=f"Freigabe „{root}“ aufgenommen. Der erste Abgleich läuft im Hintergrund.")
 
 
 @router.post("/verwaltung/quellen/{source_id}", dependencies=[Depends(csrf_protect)])
 async def update_source(request: Request, source_id: int, min_role: str = Form(...), enabled: str = Form(""),
                         allowed_groups: str = Form(""), user: User = ADMIN):
     if min_role not in ROLES:
-        return redirect("/verwaltung#quellen", error="Unbekannte Rolle.")
+        return redirect(SOURCES, error="Unbekannte Rolle.")
     groups = sorted({g.strip().lower() for g in allowed_groups.split(",") if g.strip()})[:50]
     async with request.app.state.engine.begin() as conn:
         # die Ablage bleibt immer eingeschaltet; ihre Sichtbarkeit lässt sich ändern
@@ -183,7 +192,7 @@ async def update_source(request: Request, source_id: int, min_role: str = Form(.
             {"r": min_role, "e": enabled == "on", "g": groups, "id": source_id},
         )
     log.info("Quelle geändert", extra={"by": user.id, "source_id": source_id, "min_role": min_role})
-    return redirect("/verwaltung#quellen", ok="Quelle gespeichert.")
+    return redirect(SOURCES, ok="Quelle gespeichert.")
 
 
 @router.post("/verwaltung/quellen/{source_id}/abgleich", dependencies=[Depends(csrf_protect)])
@@ -195,7 +204,115 @@ async def scan_source(request: Request, source_id: int, user: User = ADMIN):
                  "(SELECT 1 FROM jobs j WHERE j.kind = 'scan' AND j.source_id = s.id AND j.status IN ('queued', 'running'))"),
             {"s": source_id, "p": JOB_PRIORITY_SCAN},
         )
-    return redirect("/verwaltung#quellen", ok="Der Abgleich ist vorgemerkt.")
+    return redirect(SOURCES, ok="Der Abgleich ist vorgemerkt.")
+
+
+# --- Freigaben über SMB -----------------------------------------------------------------------------
+
+async def _smb_from_form(request: Request, form, stored: dict | None) -> tuple[smb.SmbTarget, str]:
+    """Zugang aus dem Formular. Ein leeres Kennwortfeld übernimmt das gespeicherte. Liefert (Zugang, verschlüsselt)."""
+    server, share, path = smb.SmbTarget.parse_location(str(form.get("location", "")))
+    username = str(form.get("smb_user", "")).strip()
+    domain = str(form.get("smb_domain", "")).strip()
+    if not username:
+        raise smb.SmbError("Bitte einen Benutzer angeben, mit dem die Anwendung auf die Freigabe zugreift.")
+    if len(username) > 200 or len(domain) > 200 or any(c in username + domain for c in "\r\n\t"):
+        raise smb.SmbError("Benutzer oder Domäne sind ungültig.")
+    box = request.app.state.box
+    password = str(form.get("smb_password", ""))
+    if password:
+        if not box.enabled:
+            raise smb.SmbError(f"Kennwörter lassen sich erst speichern, wenn SETTINGS_KEY in .env steht. {box.problem}")
+        encrypted = box.encrypt(password)
+    elif stored and stored.get("password"):
+        encrypted = stored["password"]
+        password = smb.target_from_stored(stored, box).password
+    else:
+        raise smb.SmbError("Bitte das Kennwort angeben.")
+    return smb.SmbTarget(server, share, path, username, password, domain), encrypted
+
+
+async def _stored_smb(request: Request, source_id: int | None) -> dict | None:
+    if not source_id:
+        return None
+    async with request.app.state.engine.connect() as conn:
+        return (await conn.execute(text("SELECT smb FROM sources WHERE id = :id AND kind = 'share'"),
+                                   {"id": source_id})).scalar_one_or_none()
+
+
+@router.post("/verwaltung/smb/test", dependencies=[Depends(csrf_protect)])
+async def test_smb(request: Request, user: User = ADMIN):
+    """Zugang mit den eingegebenen Werten prüfen, ohne zu speichern."""
+    form = await request.form()
+    try:
+        source_id = int(form.get("source_id") or 0)
+        target, _ = await _smb_from_form(request, form, await _stored_smb(request, source_id))
+        message = await asyncio.to_thread(smb.check, target)
+        ok = True
+    except (smb.SmbError, ValueError) as exc:
+        message, ok = str(exc), False
+    log.info("Freigabe getestet", extra={"by": user.id, "ok": ok})
+    return JSONResponse({"checks": [{"label": "Freigabe", "ok": ok, "message": message}]})
+
+
+@router.post("/verwaltung/smb", dependencies=[Depends(csrf_protect)])
+async def add_smb_source(request: Request, user: User = ADMIN):
+    form = await request.form()
+    min_role = str(form.get("min_role", "admin"))
+    try:
+        target, encrypted = await _smb_from_form(request, form, None)
+        name = " ".join(str(form.get("name", "")).split()) or (target.path.rsplit("/", 1)[-1] or target.share)
+        if len(name) > 100 or min_role not in ROLES:
+            raise smb.SmbError("Name oder Sichtbarkeit sind ungültig.")
+        await asyncio.to_thread(smb.check, target)  # nur aufnehmen, was erreichbar ist
+    except smb.SmbError as exc:
+        return redirect(SOURCES, error=f"Freigabe nicht aufgenommen: {exc}")
+    try:
+        async with request.app.state.engine.begin() as conn:
+            source_id = (await conn.execute(
+                text("INSERT INTO sources (kind, name, root, min_role, access, smb) "
+                     "VALUES ('share', :n, :n, :r, 'smb', CAST(:smb AS jsonb)) RETURNING id"),
+                {"n": name, "r": min_role, "smb": json.dumps(target.as_dict(encrypted))})).scalar_one()
+            await conn.execute(text("INSERT INTO jobs (kind, source_id, priority) VALUES ('scan', :s, :p)"),
+                               {"s": source_id, "p": JOB_PRIORITY_SCAN})
+            await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, :a, '{}')"),
+                               {"u": user.id, "a": f"Freigabe „{name}“ aufgenommen"})
+    except IntegrityError:
+        return redirect(SOURCES, error=f"Eine Quelle „{name}“ gibt es schon. Bitte einen anderen Namen wählen.")
+    log.info("Freigabe über SMB aufgenommen", extra={"by": user.id, "source_id": source_id})
+    return redirect(SOURCES, ok=f"Freigabe „{name}“ aufgenommen. Der erste Abgleich läuft im Hintergrund.")
+
+
+@router.post("/verwaltung/quellen/{source_id}/verbindung", dependencies=[Depends(csrf_protect)])
+async def update_connection(request: Request, source_id: int, user: User = ADMIN):
+    """Zugang einer Freigabe ändern oder zwischen eingehängtem Ordner und SMB wechseln. Der Index bleibt erhalten,
+    solange unter dem neuen Zugang dieselben Dateien liegen."""
+    form = await request.form()
+    access = str(form.get("access", "smb"))
+    async with request.app.state.engine.connect() as conn:
+        source = (await conn.execute(text("SELECT name, root, smb FROM sources WHERE id = :id AND kind = 'share'"),
+                                     {"id": source_id})).one_or_none()
+    if source is None:
+        return redirect(SOURCES, error="Diese Freigabe gibt es nicht mehr.")
+    if access == "mount":
+        if source.root not in _share_dirs(request.app.state.settings.shares_dir):
+            return redirect(SOURCES, error=f"Unter dem Freigaben-Ordner ist kein Ordner „{source.root}“ "
+                                                          "eingehängt.")
+        values = {"access": "mount", "smb": None}
+    else:
+        try:
+            target, encrypted = await _smb_from_form(request, form, source.smb)
+            await asyncio.to_thread(smb.check, target)
+        except smb.SmbError as exc:
+            return redirect(SOURCES, error=f"Nicht gespeichert: {exc}")
+        values = {"access": "smb", "smb": json.dumps(target.as_dict(encrypted))}
+    async with request.app.state.engine.begin() as conn:
+        await conn.execute(text("UPDATE sources SET access = :access, smb = CAST(:smb AS jsonb) WHERE id = :id"),
+                           {**values, "id": source_id})
+        await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, :a, '{}')"),
+                           {"u": user.id, "a": f"Zugang zur Freigabe „{source.name}“ geändert"})
+    log.info("Zugang einer Freigabe geändert", extra={"by": user.id, "source_id": source_id, "access": access})
+    return redirect(SOURCES, ok=f"Zugang zu „{source.name}“ gespeichert. „Jetzt abgleichen“ prüft den Bestand.")
 
 
 @router.post("/verwaltung/dokumente/{document_id}/neu", dependencies=[Depends(csrf_protect)])
@@ -217,5 +334,5 @@ async def test_mail(request: Request, user: User = ADMIN):
                                "Wenn Sie diese Nachricht auch per E-Mail bekommen, ist der Versand richtig eingerichtet.",
                                "/mitteilungen")
     minutes = request.app.state.settings.notify_interval_minutes
-    return redirect("/verwaltung#mitteilungen",
+    return redirect("/verwaltung/anbindungen#email",
                     ok=f"Testmitteilung angelegt. Die E-Mail geht beim nächsten Durchlauf hinaus (alle {minutes} Minuten).")

@@ -10,6 +10,8 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
     database_url: str
+    # Schlüssel für Kennwörter, die in der Verwaltung gespeichert werden (mindestens 32 Zeichen, nur in .env)
+    settings_key: str = ""
 
     # Ablage für hochgeladene Dokumente und eingebundene Freigaben (Pfade im Container)
     upload_dir: str = "/data/uploads"

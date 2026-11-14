@@ -10,7 +10,7 @@ Stand 0.4.0:
   drei Rollen (Leser, Redakteur, Administrator), bei Verzeichnisbenutzern aus Gruppen ([ANMELDUNG.md](ANMELDUNG.md))
 - **Suche** als Startseite: Volltext über Inhalt und Dateiname, mit Fundstelle und Sprung zum Dokument
 - **Ablage**: eigene Ordnergliederung, Hochladen, Ersetzen mit Versionsstand, Verschieben, Löschen
-- **Freigaben**: SMB-Freigaben oder andere Ordner des Servers nur lesend einbinden und durchsuchen
+- **Freigaben**: SMB-Freigaben direkt in der Verwaltung eintragen (oder Ordner des Servers) und nur lesend durchsuchen
 - **Indexer** als Dienst: liest PDF, Word, Excel, PowerPoint, Text, Markdown und HTML; Texterkennung für
   gescannte Seiten ist im Image enthalten
 - **Überprüfungen**: Turnus und verantwortliche Person je Dokument, Erinnerung in der Anwendung und per E-Mail
@@ -38,7 +38,7 @@ Voraussetzung: Docker mit Compose.
 
 ```bash
 cp .env.example .env && chmod 600 .env
-# in .env mindestens POSTGRES_PASSWORD und ADMIN_PASSWORD setzen
+# in .env mindestens POSTGRES_PASSWORD, ADMIN_PASSWORD und SETTINGS_KEY setzen
 mkdir -p data/uploads data/shares
 docker compose up -d --build
 ```
@@ -76,8 +76,9 @@ Redakteuren und Administratoren alle, nach Termin geordnet.
   nächste Termin ist das Datum der Überprüfung plus Turnus. Jede Überprüfung steht im Protokoll.
 - Gibt es die verantwortliche Person nicht mehr oder ist sie gesperrt, gehen die Mitteilungen an alle
   Administratoren.
-- Mitteilungen erscheinen immer in der Anwendung. Ist in `.env` ein Mailserver eingetragen (`SMTP_HOST`,
-  `SMTP_FROM`) und hat der Benutzer eine E-Mail-Adresse, gehen sie zusätzlich per E-Mail hinaus. Die Adresse
+- Mitteilungen erscheinen immer in der Anwendung. Ist ein Mailserver eingetragen (Verwaltung › Anbindungen
+  oder `SMTP_HOST`/`SMTP_FROM` in `.env`) und hat der Benutzer eine E-Mail-Adresse, gehen sie zusätzlich per
+  E-Mail hinaus. Die Adresse
   trägt jeder unter „Mein Konto“ selbst ein; in der Verwaltung lässt sich der Versand mit einer
   Testmitteilung prüfen.
 
@@ -85,8 +86,13 @@ Redakteuren und Administratoren alle, nach Termin geordnet.
 
 ## Freigaben einbinden
 
-Jeder Unterordner von `SHARES_DIR` kann in der Verwaltung als Freigabe aufgenommen werden. Eine SMB-Freigabe
-wird auf dem Server nur lesend dorthin eingehängt, zum Beispiel über `/etc/fstab`:
+Am einfachsten wird eine SMB-Freigabe unter Verwaltung › Anbindungen bei „Freigabe über SMB aufnehmen“ eingetragen: Pfad
+(`\\server\freigabe\ordner`), Benutzer, Domäne und Kennwort. App und Indexer melden sich dann selbst am
+Dateiserver an und lesen nur; das Kennwort liegt verschlüsselt in der Datenbank (Schlüssel: `SETTINGS_KEY`).
+Aufgenommen wird nur, was sich verbinden lässt. Unter „Zugang“ lassen sich die Angaben später ändern.
+
+Alternativ kann jeder Unterordner von `SHARES_DIR` aufgenommen werden, etwa eine Freigabe, die auf dem Server
+nur lesend eingehängt ist, zum Beispiel über `/etc/fstab`:
 
 ```
 //dateiserver/Freigabe  /pfad/zu/shares/Freigabe  cifs  ro,credentials=/root/.smb-zugang,iocharset=utf8,file_mode=0444,dir_mode=0555,nofail,_netdev  0  0
@@ -96,7 +102,11 @@ Die Zugangsdaten liegen in einer Datei mit Rechten 600 außerhalb des Repos. Die
 eine Freigabe. Freigaben sind über die Suche erreichbar, nicht über den Ordnerbaum der Ablage.
 
 Fehlen bei einem Abgleich plötzlich mehr als 20 % der bekannten Dateien (und mehr als 20), löscht der Indexer nichts und
-meldet einen Fehler: So räumt eine nicht eingehängte Freigabe den Index nicht leer.
+meldet einen Fehler: So räumt eine nicht eingehängte Freigabe den Index nicht leer. Ist der Dateiserver nicht
+erreichbar oder das Kennwort falsch, endet der Abgleich mit einer Meldung und ändert ebenfalls nichts.
+
+Eine eingehängte Freigabe lässt sich unter „Zugang“ auf SMB umstellen. Liegen dort dieselben Dateien, bleibt
+der Index erhalten; nichts wird neu gelesen.
 
 ## Indexer
 
@@ -114,6 +124,8 @@ meldet einen Fehler: So räumt eine nicht eingehängte Freigabe den Index nicht 
 - Bei Anmeldung über das Verzeichnis sieht oder speichert die Anwendung kein Kennwort (OpenID Connect) bzw.
   speichert es nicht (LDAP)
 - CSRF-Schutz für alle schreibenden Anfragen
+- Kennwörter und Schlüssel aus der Verwaltung (Freigaben, Verzeichnis, E-Mail, KI) liegen verschlüsselt in der
+  Datenbank und werden nie wieder angezeigt; das Änderungsprotokoll enthält nur die Namen der Einstellungen
 - Sperre nach wiederholten Fehlversuchen bei der Anmeldung
 - Hochgeladene und eingebundene HTML-Dateien werden nie im Browser gerendert, sondern heruntergeladen
 - Suchanfragen stehen nur in der Tabelle `query_log`, nicht in den Container-Logs

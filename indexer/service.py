@@ -9,8 +9,10 @@ Start im Container:  python -m indexer.service
 
 import json
 import logging
+import shutil
 import signal
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,12 +23,17 @@ from sqlalchemy.engine import Connection, Engine
 from indexer.chunk import Chunk, chunk_blocks
 from indexer.config import IndexerSettings
 from indexer.parse import PLAIN_TEXT_EXTS, DoclingParser, markdown_to_blocks, read_text_file
-from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, scan
+from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, scan, scan_smb, sha256_file, sha256_stream
+from shared import smb
+from shared.overrides import apply, decode_rows
+from shared.secretbox import SecretBox
 
 log = logging.getLogger("kc.indexer")
 
 PRIORITY_SHARE_INDEX = 0
 PRIORITY_SCAN = 5
+# Einstellungen, die der Indexer aus der Verwaltung übernimmt (Tabelle settings)
+EMBED_KEYS = frozenset({"embed_base_url", "embed_api", "embed_model", "embed_api_key"})
 UNFINISHED = "Verarbeitung nicht abgeschlossen (der Indexer ist an dieser Datei abgestürzt oder wurde beendet)"
 
 
@@ -94,13 +101,40 @@ class Embedder:
 
 class Indexer:
     def __init__(self, settings: IndexerSettings, engine: Engine, count_tokens, parser=None, embedder=None):
-        self.settings = settings
+        self.base_settings = settings  # aus .env
+        self.settings = settings  # mit den Einstellungen aus der Verwaltung
+        self.box = SecretBox(settings.settings_key)
+        self._settings_seen: tuple | None = None
+        self._settings_checked = 0.0
         self.engine = engine
         self.count_tokens = count_tokens
         self.embedder = embedder  # None: keine KI verbunden, Abschnitte bleiben ohne Vektor
         self._parser = parser  # Tests geben einen eigenen Parser mit; sonst Docling beim ersten Bedarf
         self._docling: DoclingParser | None = None
         self._last_schedule = 0.0
+
+    # --- Einstellungen aus der Verwaltung ----------------------------------------------------------
+    def refresh_settings(self, force: bool = False) -> bool:
+        """Geänderte Embedding-Einstellungen übernehmen, ohne Neustart. True, wenn sich etwas geändert hat."""
+        if not force and time.monotonic() - self._settings_checked < self.base_settings.settings_check_seconds:
+            return False
+        self._settings_checked = time.monotonic()
+        with self.engine.connect() as conn:
+            rows = [tuple(r) for r in conn.execute(
+                text("SELECT key, value, secret FROM settings WHERE key = ANY(:k) ORDER BY key"),
+                {"k": sorted(EMBED_KEYS)}).all()]
+        if rows == self._settings_seen:
+            return False
+        self._settings_seen = rows
+        settings = apply(self.base_settings, decode_rows(rows, self.box, EMBED_KEYS))
+        changed = [k for k in sorted(EMBED_KEYS) if getattr(settings, k) != getattr(self.settings, k)]
+        self.settings = settings
+        if not changed:
+            return False
+        self.embedder = Embedder(settings) if settings.embed_base_url else None
+        log.info("Einstellungen aus der Verwaltung übernommen", extra={"keys": changed, "embedding": bool(self.embedder)})
+        self.check_embedding_model()
+        return True
 
     # --- Auftragsliste ------------------------------------------------------------------------------
     def recover(self) -> None:
@@ -186,6 +220,14 @@ class Indexer:
             raise ValueError("Pfad führt aus der Quelle heraus")
         return target
 
+    def _parse_remote(self, target: smb.SmbTarget, relative: str):
+        """Datei vom Dateiserver in einen temporären Ordner holen und dort lesen; danach wird sie gelöscht."""
+        with tempfile.TemporaryDirectory(prefix="kc-smb-") as folder:
+            local = Path(folder) / ("datei" + Path(relative).suffix.lower())
+            with smb.open_read(target, relative) as source, local.open("wb") as copy:
+                shutil.copyfileobj(source, copy, 1 << 20)
+            return self.parse(local)
+
     def parse(self, path: Path):
         if self._parser is not None:
             return self._parser(path)
@@ -245,7 +287,7 @@ class Indexer:
         """Fehler an der Datei bleiben auf das Dokument begrenzt und stehen danach in documents.error."""
         with self.engine.connect() as conn:
             doc = conn.execute(
-                text("SELECT d.path, d.filename, d.sha256, s.kind, s.root, s.enabled FROM documents d "
+                text("SELECT d.path, d.filename, d.sha256, s.kind, s.root, s.enabled, s.access, s.smb FROM documents d "
                      "JOIN sources s ON s.id = d.source_id WHERE d.id = :id"),
                 {"id": document_id},
             ).one_or_none()
@@ -254,15 +296,24 @@ class Indexer:
         if not doc.enabled:
             return {"status": "quelle aus", "chunks": 0}
         try:
-            path = self._file_path(doc.kind, doc.root, doc.path)
-            if not path.is_file():
-                raise FileNotFoundError("Datei am Speicherort nicht gefunden")
+            remote = smb.target_from_stored(doc.smb, self.box) if doc.kind == "share" and doc.access == "smb" else None
+            if remote is not None:
+                if not smb.is_file(remote, doc.path):
+                    raise FileNotFoundError("Datei auf dem Dateiserver nicht gefunden")
+            else:
+                path = self._file_path(doc.kind, doc.root, doc.path)
+                if not path.is_file():
+                    raise FileNotFoundError("Datei am Speicherort nicht gefunden")
             with self.engine.begin() as conn:
                 copied = self._reuse_twin(conn, document_id, doc.sha256, doc.filename)
             if copied:
                 return {"status": "ok", "chunks": copied, "uebernommen": True}
             s = self.settings
-            chunks = chunk_blocks(self.parse(path), self.count_tokens, s.chunk_max_tokens, s.chunk_min_tokens,
+            if remote is not None:
+                blocks = self._parse_remote(remote, doc.path)
+            else:
+                blocks = self.parse(path)
+            chunks = chunk_blocks(blocks, self.count_tokens, s.chunk_max_tokens, s.chunk_min_tokens,
                                   s.chunk_overlap_tokens)
             vectors = None
             if chunks and self.embedder is not None:
@@ -328,7 +379,7 @@ class Indexer:
     def scan_source(self, source_id: int, allow_mass_delete: bool = False) -> dict:
         with self.engine.begin() as conn:
             source = conn.execute(
-                text("SELECT id, root, enabled FROM sources WHERE id = :id AND kind = 'share'"), {"id": source_id}
+                text("SELECT id, root, enabled, access, smb FROM sources WHERE id = :id AND kind = 'share'"), {"id": source_id}
             ).one_or_none()
             if source is None or not source.enabled:
                 return {"status": "entfällt"}
@@ -338,11 +389,23 @@ class Indexer:
         summary = {"files_found": 0, "files_skipped": 0, "files_unchanged": 0, "files_queued": 0, "files_deleted": 0}
         status, error = "error", None
         try:
-            root = Path(self.settings.shares_dir) / source.root
-            if not root.is_dir():
-                raise RuntimeError("Der Ordner der Freigabe ist nicht erreichbar")
             excluded = frozenset(n.strip() for n in self.settings.scan_exclude_dirs.split(",") if n.strip())
-            files, summary["files_skipped"] = scan(root, excluded)
+            if source.access == "smb":
+                target = smb.target_from_stored(source.smb, self.box)
+                try:
+                    files, summary["files_skipped"] = scan_smb(target, excluded)
+                except Exception as exc:
+                    raise RuntimeError(smb.describe(exc)) from exc
+
+                def hasher(relative):
+                    with smb.open_read(target, str(relative)) as handle:
+                        return sha256_stream(handle)
+            else:
+                root = Path(self.settings.shares_dir) / source.root
+                if not root.is_dir():
+                    raise RuntimeError("Der Ordner der Freigabe ist nicht erreichbar")
+                files, summary["files_skipped"] = scan(root, excluded)
+                hasher = sha256_file
             summary["files_found"] = len(files)
             with self.engine.connect() as conn:
                 rows = conn.execute(
@@ -350,7 +413,7 @@ class Indexer:
                     {"s": source_id},
                 ).all()
             known = {r.path: KnownDocument(r.size_bytes, r.mtime, r.sha256, r.status) for r in rows}
-            plan = make_plan(files, known)
+            plan = make_plan(files, known, hasher=hasher)
             if mass_delete_blocked(len(plan.deleted), len(known)) and not allow_mass_delete:
                 raise RuntimeError(f"{len(plan.deleted)} von {len(known)} bekannten Dateien fehlen. Ist die Freigabe "
                                    "eingehängt? Es wurde nichts gelöscht.")
@@ -445,12 +508,15 @@ def main() -> None:
     embedder = Embedder(settings) if settings.embed_base_url else None
     indexer = Indexer(settings, engine, load_token_counter(settings.tokenizer_file), embedder=embedder)
     indexer.recover()
+    indexer.refresh_settings(force=True)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
     indexer.check_embedding_model()
     log.info("Indexer bereit", extra={"ocr": settings.ocr_enabled, "threads": settings.indexer_threads,
-                                      "abgleich_minuten": settings.scan_interval_minutes, "embedding": bool(embedder)})
+                                      "abgleich_minuten": settings.scan_interval_minutes,
+                                      "embedding": bool(indexer.embedder)})
     backfill_pause_until = 0.0
     while not stop:
         try:
+            indexer.refresh_settings()
             indexer.schedule_scans()
             if indexer.run_one():
                 continue

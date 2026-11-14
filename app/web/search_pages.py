@@ -1,5 +1,6 @@
 """Suche (Startseite), Such-API, Antwort der KI und das Öffnen von Dokumenten."""
 
+import asyncio
 import json
 import logging
 import re
@@ -8,11 +9,13 @@ from collections.abc import AsyncIterator
 from contextlib import aclosing
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
+from starlette.concurrency import iterate_in_threadpool
 
 from app.ai.clients import Token, Usage
 from app.ai.prompt import build_messages
@@ -23,6 +26,7 @@ from app.search.hybrid import ChunkRow, load_chunks
 from app.search.service import run_search
 from app.storage import UploadError, resolve
 from app.web.common import render
+from shared import smb
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.search")
@@ -222,13 +226,17 @@ async def open_document(request: Request, document_id: int, user: User = Depends
     async with request.app.state.engine.connect() as conn:
         doc = (
             await conn.execute(
-                text(f"SELECT d.path, d.filename, d.ext, s.kind, s.root FROM {FROM_DOCUMENTS} "
+                text(f"SELECT d.path, d.filename, d.ext, s.kind, s.root, s.access, s.smb FROM {FROM_DOCUMENTS} "
                      f"WHERE d.id = :id AND {where}"),
                 {**params, "id": document_id},
             )
         ).one_or_none()
     if doc is None:
         raise HTTPException(404, "Dokument nicht gefunden")
+    inline = doc.ext in INLINE_TYPES
+    headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store"}
+    if doc.kind == "share" and doc.access == "smb":
+        return await _open_remote(request, doc, inline, headers)
     base = Path(settings.upload_dir) if doc.kind == "upload" else Path(settings.shares_dir) / doc.root
     try:
         path = resolve(base, doc.path)
@@ -236,9 +244,25 @@ async def open_document(request: Request, document_id: int, user: User = Depends
         raise HTTPException(404, "Dokument nicht gefunden") from None
     if not path.is_file():
         raise HTTPException(404, "Die Datei ist am Speicherort nicht mehr vorhanden")
-    inline = doc.ext in INLINE_TYPES
     return FileResponse(
         path, filename=doc.filename, media_type=INLINE_TYPES.get(doc.ext, "application/octet-stream"),
-        content_disposition_type="inline" if inline else "attachment",
-        headers={"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store"},
+        content_disposition_type="inline" if inline else "attachment", headers=headers,
     )
+
+
+async def _open_remote(request: Request, doc, inline: bool, headers: dict) -> StreamingResponse:
+    """Datei einer SMB-Freigabe vom Dateiserver durchreichen, ohne sie zwischenzuspeichern."""
+    try:
+        target = smb.target_from_stored(doc.smb, request.app.state.box)
+        exists = await asyncio.to_thread(smb.is_file, target, doc.path)
+    except Exception as exc:
+        log.warning("Dateiserver nicht erreichbar", extra={"error": smb.describe(exc)})
+        raise HTTPException(503, "Der Dateiserver ist gerade nicht erreichbar.") from None
+    if not exists:
+        raise HTTPException(404, "Die Datei ist am Speicherort nicht mehr vorhanden")
+    disposition = "inline" if inline else "attachment"
+    quoted = quote(doc.filename)
+    headers = {**headers, "Content-Disposition": f'{disposition}; filename="{doc.filename}"' if quoted == doc.filename
+               else f"{disposition}; filename*=utf-8''{quoted}"}
+    return StreamingResponse(iterate_in_threadpool(smb.iter_chunks(target, doc.path)),
+                             media_type=INLINE_TYPES.get(doc.ext, "application/octet-stream"), headers=headers)

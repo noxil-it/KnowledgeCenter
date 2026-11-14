@@ -1,0 +1,104 @@
+"""Verwaltung › Anbindungen: Freigaben, Adresse der Anwendung, Anmeldung über das Verzeichnis, E-Mail und KI."""
+
+import logging
+from dataclasses import asdict
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+
+from app.admin_settings import (
+    AREAS,
+    AREAS_BY_KEY,
+    SettingsError,
+    candidate,
+    check_area,
+    page_state,
+    read_form,
+    reload_settings,
+    reset_area,
+    save_area,
+)
+from app.auth.deps import csrf_protect, current_session, require
+from app.auth.oidc import CALLBACK_PATH
+from app.auth.service import Session, User
+from app.web.admin_pages import load_sources, new_share_dirs
+from app.web.common import redirect, render
+
+router = APIRouter(include_in_schema=False)
+log = logging.getLogger("kc.admin")
+ADMIN = Depends(require("admin"))
+PAGE = "/verwaltung/anbindungen"
+
+
+def _area(key: str):
+    area = AREAS_BY_KEY.get(key)
+    if area is None:
+        raise HTTPException(404, "Diesen Bereich gibt es nicht.")
+    return area
+
+
+@router.get("/verwaltung/einstellungen")
+async def old_settings_page():
+    return RedirectResponse(PAGE, status_code=301)
+
+
+@router.get(PAGE)
+async def settings_page(request: Request, user: User = ADMIN, session: Session = Depends(current_session)):
+    settings = request.app.state.settings
+    async with request.app.state.engine.connect() as conn:
+        state = await page_state(conn, settings)
+        sources = await load_sources(conn)
+    box = request.app.state.box
+    return render(
+        request, "connections.html",
+        {"areas": AREAS, "state": state["values"], "log": state["log"], "box_enabled": box.enabled,
+         "sources": sources, "new_shares": new_share_dirs(settings, sources),
+         "box_problem": box.problem,
+         "redirect_uri": settings.app_base_url.rstrip("/") + CALLBACK_PATH if settings.app_base_url else "",
+         "status": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
+                    "email": request.app.state.mailer.enabled}},
+        session=session, active="admin-connections",
+    )
+
+
+@router.post(PAGE + "/{area_key}", dependencies=[Depends(csrf_protect)])
+async def save_settings(request: Request, area_key: str, user: User = ADMIN):
+    area = _area(area_key)
+    settings = request.app.state.settings
+    try:
+        values = read_form(area, await request.form(), settings)
+        async with request.app.state.engine.begin() as conn:
+            result = await save_area(conn, area, values, settings, request.app.state.box, user.id)
+    except SettingsError as exc:
+        return redirect(f"{PAGE}#{area.key}", error=str(exc))
+    if not result.changed:
+        return redirect(f"{PAGE}#{area.key}", ok="Nichts geändert.")
+    await reload_settings(request.app)
+    log.info("Einstellungen geändert", extra={"by": user.id, "bereich": area.key, "keys": result.changed})
+    return redirect(f"{PAGE}#{area.key}", ok=f"{area.title}: gespeichert. Die Änderung gilt ab sofort.")
+
+
+@router.post(PAGE + "/{area_key}/zuruecksetzen", dependencies=[Depends(csrf_protect)])
+async def reset_settings(request: Request, area_key: str, user: User = ADMIN):
+    area = _area(area_key)
+    async with request.app.state.engine.begin() as conn:
+        removed = await reset_area(conn, area, user.id)
+    if not removed:
+        return redirect(f"{PAGE}#{area.key}", ok="Hier gelten schon die Werte aus .env.")
+    await reload_settings(request.app)
+    log.info("Einstellungen auf .env zurückgesetzt", extra={"by": user.id, "bereich": area.key, "keys": removed})
+    return redirect(f"{PAGE}#{area.key}", ok=f"{area.title}: Es gelten wieder die Werte aus .env.")
+
+
+@router.post(PAGE + "/{area_key}/test", dependencies=[Depends(csrf_protect)])
+async def test_settings(request: Request, area_key: str, user: User = ADMIN):
+    """Verbindung mit den eingegebenen, noch nicht gespeicherten Werten prüfen. Leere Kennwortfelder: gespeicherter Wert."""
+    area = _area(area_key)
+    settings = request.app.state.settings
+    try:
+        values = read_form(area, await request.form(), settings)
+    except SettingsError as exc:
+        return JSONResponse({"checks": [{"label": area.title, "ok": False, "message": str(exc)}]})
+    checks = await check_area(area, candidate(settings, values), request.app.state.http)
+    log.info("Verbindung getestet", extra={"by": user.id, "bereich": area.key, "ok": all(c.ok for c in checks)})
+    return JSONResponse({"checks": [asdict(c) for c in checks]})

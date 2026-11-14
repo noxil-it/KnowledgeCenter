@@ -103,7 +103,9 @@ nur die Frage und die ausgewählten Textabschnitte (Standard: drei).
 
 4. Den Port (Standard 8080) per Firewall nur für den Server der Anwendung öffnen.
 
-**Auf dem Server der Anwendung** in `.env`:
+**Auf dem Server der Anwendung** in `.env` (Adressen, Modell und Schlüssel lassen sich stattdessen auch in der
+Verwaltung unter „Anbindungen › KI-Anbindung“ eintragen und testen; `COMPOSE_FILE` und `MODELS_DIR` gehören
+immer in `.env`):
 
 ```
 COMPOSE_FILE=compose.yml:compose.ki.yml

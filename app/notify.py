@@ -57,22 +57,36 @@ class Mailer:
     def enabled(self) -> bool:
         return bool(self.settings.smtp_host and self.settings.smtp_from)
 
-    def send(self, to: str, subject: str, body: str) -> None:
+    def _open(self) -> smtplib.SMTP:
+        """Verbinden, verschlüsseln und anmelden, wie eingestellt."""
         s = self.settings
-        message = EmailMessage()
-        message["From"], message["To"], message["Subject"] = s.smtp_from, to, subject
-        message.set_content(body)
         context = ssl.create_default_context()
         if s.smtp_ssl:
             server = smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=s.smtp_timeout_s, context=context)
         else:
             server = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=s.smtp_timeout_s)
-        with server:
+        try:
             if not s.smtp_ssl and s.smtp_starttls:
                 server.starttls(context=context)
             if s.smtp_user:
                 server.login(s.smtp_user, s.smtp_password)
+        except Exception:
+            server.close()
+            raise
+        return server
+
+    def send(self, to: str, subject: str, body: str) -> None:
+        s = self.settings
+        message = EmailMessage()
+        message["From"], message["To"], message["Subject"] = s.smtp_from, to, subject
+        message.set_content(body)
+        with self._open() as server:
             server.send_message(message)
+
+    def check(self) -> None:
+        """Verbinden und anmelden, ohne etwas zu verschicken (Verbindungstest in der Verwaltung)."""
+        with self._open() as server:
+            server.noop()
 
 
 def mail_text(settings: Settings, title: str, body: str, link: str | None) -> str:

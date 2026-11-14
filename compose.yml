@@ -33,6 +33,7 @@ services:
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-kc}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kc}
+      SETTINGS_KEY: ${SETTINGS_KEY:-}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PASSWORD_MIN_LENGTH: ${PASSWORD_MIN_LENGTH:-10}
@@ -130,6 +131,7 @@ services:
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-kc}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kc}
+      SETTINGS_KEY: ${SETTINGS_KEY:-}
       SCAN_INTERVAL_MINUTES: ${SCAN_INTERVAL_MINUTES:-60}
       OCR_ENABLED: ${OCR_ENABLED:-true}
       OCR_LANGS: ${OCR_LANGS:-deu,eng}
@@ -158,7 +160,7 @@ services:
     depends_on:
       app:
         condition: service_healthy   # die App legt das Datenbankschema an
-    networks: [backend, ki]
+    networks: [backend, ki, dateien]
 
 volumes:
   pgdata:
@@ -171,3 +173,7 @@ networks:
   ki:
     internal: ${KI_NETWORK_INTERNAL:-true}
   frontend: {}
+  # Netz zu den Dateiservern: Der Indexer liest Freigaben, die in der Verwaltung per SMB eingetragen sind, selbst.
+  # Werden nur eingehängte Ordner genutzt, kann es geschlossen werden: DATEIEN_NETWORK_INTERNAL=true in .env.
+  dateien:
+    internal: ${DATEIEN_NETWORK_INTERNAL:-false}

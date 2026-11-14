@@ -20,6 +20,7 @@ COPY requirements.txt .
 RUN pip install --require-hashes -r requirements.txt
 COPY alembic.ini VERSION ./
 COPY app ./app
+COPY shared ./shared
 COPY --from=css /build/app/web/static/css/app.css ./app/web/static/css/app.css
 
 FROM base AS runtime

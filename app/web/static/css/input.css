@@ -30,6 +30,7 @@
   --nkc-accent-surface: #f3ebff;
   --nkc-success: #1e6b44;
   --nkc-danger: #b42318;
+  --nkc-warning: #8a4b00;
   /* Dateityp-Marken der Trefferliste: Hintergrund / Schrift */
   --nkc-pdf-bg: #fee2e2;
   --nkc-pdf-fg: #b91c1c;
@@ -51,6 +52,7 @@
   --nkc-accent-surface: #2a1f4a;
   --nkc-success: #7fd6a4;
   --nkc-danger: #ff9b8f;
+  --nkc-warning: #f5c26b;
   --nkc-pdf-bg: #4a1d24;
   --nkc-pdf-fg: #fca5a5;
   --nkc-sheet-bg: #14432a;
@@ -75,6 +77,7 @@
   --color-accent-surface: var(--nkc-accent-surface);
   --color-success: var(--nkc-success);
   --color-danger: var(--nkc-danger);
+  --color-warning: var(--nkc-warning);
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }

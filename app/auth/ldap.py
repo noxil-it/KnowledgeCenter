@@ -41,6 +41,20 @@ class LdapAuthenticator:
                         connect_timeout=s.ldap_timeout_s)
         return Connection(server, user=user, password=password, receive_timeout=s.ldap_timeout_s, raise_exceptions=False)
 
+    def check(self) -> str:
+        """Verbindungstest: mit dem Dienstkonto anmelden und die Suchbasis lesen. Blockiert (Netzwerk)."""
+        s = self.settings
+        conn = self._connect(s.ldap_bind_dn, s.ldap_bind_password)
+        try:
+            if not conn.bind():
+                raise RuntimeError("Das Dienstkonto wurde abgelehnt (Name oder Kennwort falsch, oder der Server ist "
+                                   "nicht erreichbar).")
+            if not conn.search(s.ldap_base_dn, "(objectClass=*)", search_scope="BASE", attributes=["objectClass"]):
+                raise RuntimeError("Die Suchbasis gibt es nicht oder das Dienstkonto darf sie nicht lesen.")
+        finally:
+            conn.unbind()
+        return "Dienstkonto angemeldet, Suchbasis gefunden."
+
     def authenticate(self, username: str, password: str) -> ExternalIdentity | None:
         """Liefert den Benutzer, wenn Name und Kennwort stimmen, sonst None. Blockiert (Netzwerk)."""
         from ldap3.utils.conv import escape_filter_chars

@@ -5,7 +5,7 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
 
 SUPPORTED_EXTS = {".pdf", ".docx", ".xlsx", ".pptx", ".txt", ".md", ".html", ".htm"}
 # Papierkörbe und Verwaltungsordner von NAS-Systemen und Windows
@@ -15,7 +15,7 @@ DEFAULT_EXCLUDED_DIRS = frozenset({"#recycle", "@eaDir", "$RECYCLE.BIN", "System
 @dataclass(frozen=True)
 class FileInfo:
     path: str  # relativ zum Korpus, mit "/"
-    abs_path: Path
+    abs_path: PurePath  # eingehängter Ordner: Pfad auf der Platte; SMB: der relative Pfad
     size_bytes: int
     mtime: datetime
 
@@ -78,6 +78,23 @@ def scan(
             )
     files.sort(key=lambda f: f.path)
     return files, skipped
+
+
+def scan_smb(target, excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS,
+             only: tuple[str, ...] = ()) -> tuple[list[FileInfo], int]:
+    """Wie scan(), aber direkt über SMB (shared.smb)."""
+    from shared import smb
+
+    remote, skipped = smb.walk(target, excluded_dirs, only,
+                               accept=lambda name: not _is_ignored(name) and PurePosixPath(name).suffix.lower() in SUPPORTED_EXTS)
+    return [FileInfo(f.path, PurePosixPath(f.path), f.size_bytes, f.mtime) for f in remote], skipped
+
+
+def sha256_stream(handle) -> str:
+    digest = hashlib.sha256()
+    while chunk := handle.read(1 << 20):
+        digest.update(chunk)
+    return digest.hexdigest()
 
 
 def sha256_file(path: Path) -> str:

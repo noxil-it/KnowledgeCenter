@@ -1,0 +1,157 @@
+"""Stand der verbundenen Dienste für die Übersicht der Verwaltung.
+
+Alle Prüfungen laufen gleichzeitig und jede höchstens CHECK_TIMEOUT_S Sekunden, damit die Seite auch dann zügig
+lädt, wenn ein Dienst hängt. Geprüft wird nur lesend: anmelden, auflisten, nachfragen, nie etwas ändern.
+"""
+
+import asyncio
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from fastapi import FastAPI
+from sqlalchemy import text
+
+from app.auth.ldap import LdapAuthenticator
+from app.auth.oidc import OidcClient
+from app.config import Settings
+from shared import smb
+
+CHECK_TIMEOUT_S = 5.0
+CONNECTIONS = "/verwaltung/anbindungen"
+
+
+@dataclass
+class Status:
+    group: str
+    label: str
+    state: str  # ok, fehler, aus, hinweis
+    message: str
+    link: str = ""
+
+
+async def _timed(coro, timeout: float = CHECK_TIMEOUT_S):
+    """Liefert (ok, Ergebnis oder Fehlermeldung)."""
+    try:
+        return True, await asyncio.wait_for(coro, timeout)
+    except TimeoutError:
+        return False, f"keine Antwort nach {timeout:.0f} Sekunden"
+    except Exception as exc:
+        return False, smb.describe(exc) if isinstance(exc, smb.SmbError) else f"{type(exc).__name__}: {str(exc)[:160]}"
+
+
+async def _http_alive(http, base_url: str) -> str:
+    """Antwortet der Dienst? Jede HTTP-Antwort unter 500 zählt."""
+    response = await http.get(base_url.rstrip("/") + "/health", timeout=CHECK_TIMEOUT_S)
+    if response.status_code >= 500:
+        raise RuntimeError(f"meldet Fehler {response.status_code}")
+    return "erreichbar"
+
+
+async def _tcp_alive(host: str, port: int) -> str:
+    _, writer = await asyncio.open_connection(host, port)
+    writer.close()
+    await writer.wait_closed()
+    return "Server erreichbar"
+
+
+def _mount_alive(path: Path) -> str:
+    entries = os.listdir(path)
+    return f"eingehängter Ordner lesbar ({len(entries)} Einträge oben)"
+
+
+async def _source_status(app: FastAPI, source) -> Status:
+    link = CONNECTIONS + "#freigaben"
+    label = source.name
+    if not source.enabled:
+        return Status("Freigaben", label, "aus", "ausgeschaltet", link)
+    if source.access == "smb":
+        try:
+            target = smb.target_from_stored(source.smb, app.state.box)
+        except smb.SmbError as exc:
+            return Status("Freigaben", label, "fehler", str(exc), link)
+        ok, result = await _timed(asyncio.to_thread(smb.check, target))
+        message = f"{target.location}: " + ("erreichbar" if ok else result)
+    else:
+        ok, result = await _timed(asyncio.to_thread(_mount_alive, Path(app.state.settings.shares_dir) / source.root))
+        message = result if ok else "eingehängter Ordner nicht erreichbar"
+    if ok and source.last_status == "error":
+        return Status("Freigaben", label, "hinweis", f"{message} · letzter Abgleich mit Fehler: {source.last_error}", link)
+    return Status("Freigaben", label, "ok" if ok else "fehler", message, link)
+
+
+async def _ai_status(app: FastAPI, s: Settings) -> list[Status]:
+    link = CONNECTIONS + "#ki"
+    http = app.state.http
+    entries = []
+    for label, url, model, external in (("Bedeutungssuche", s.embed_base_url, s.embed_model, False),
+                                        ("Reranker", s.rerank_base_url, "", False),
+                                        ("Antwort-KI", s.llm_base_url, s.llm_model, s.llm_external)):
+        if not url:
+            entries.append(Status("KI", label, "aus", "nicht verbunden; die Suche läuft ohne diesen Dienst", link))
+        elif external:
+            entries.append(Status("KI", label, "hinweis", f"{model} außer Haus; Fragen und Textabschnitte gehen an den "
+                                                          "Anbieter (wird hier nicht geprüft)", link))
+        else:
+            ok, result = await _timed(_http_alive(http, url))
+            detail = f"{model} · " if model else ""
+            entries.append(Status("KI", label, "ok" if ok else "fehler", detail + (result if ok else f"nicht erreichbar ({result})"), link))
+    return entries
+
+
+async def _oidc_status(app: FastAPI, s: Settings) -> Status:
+    link = CONNECTIONS + "#oidc"
+    if not (s.oidc_issuer and s.oidc_client_id):
+        return Status("Anmeldung", "Microsoft 365", "aus", "nicht eingerichtet", link)
+    ok, result = await _timed(OidcClient(app.state.http, s).metadata())
+    if not ok:
+        return Status("Anmeldung", "Microsoft 365", "fehler", f"Anbieter nicht erreichbar ({result})", link)
+    if not s.app_base_url:
+        return Status("Anmeldung", "Microsoft 365", "hinweis", "Anbieter erreichbar, aber die Adresse der Anwendung fehlt; "
+                                                               "die Anmeldung bleibt aus", CONNECTIONS + "#allgemein")
+    return Status("Anmeldung", "Microsoft 365", "ok", "Anbieter erreichbar, Anmeldung eingeschaltet", link)
+
+
+async def _ldap_status(s: Settings) -> Status:
+    link = CONNECTIONS + "#ldap"
+    if not (s.ldap_url and s.ldap_base_dn):
+        return Status("Anmeldung", "Active Directory", "aus", "nicht eingerichtet", link)
+    ok, result = await _timed(asyncio.to_thread(LdapAuthenticator(s).check))
+    return Status("Anmeldung", "Active Directory", "ok" if ok else "fehler", result if ok else f"{result}", link)
+
+
+async def _mail_status(app: FastAPI, s: Settings) -> Status:
+    link = CONNECTIONS + "#email"
+    if not app.state.mailer.enabled:
+        return Status("Mitteilungen", "E-Mail-Versand", "aus", "nicht eingerichtet; Mitteilungen nur in der Anwendung", link)
+    ok, result = await _timed(_tcp_alive(s.smtp_host, s.smtp_port))
+    if not ok:
+        return Status("Mitteilungen", "E-Mail-Versand", "fehler", f"{s.smtp_host}: nicht erreichbar ({result})", link)
+    async with app.state.engine.connect() as conn:
+        failed = (await conn.execute(text(
+            "SELECT count(*) FROM notifications WHERE mail_status = 'failed' AND mailed_at > now() - interval '7 days'"
+        ))).scalar_one()
+    if failed:
+        return Status("Mitteilungen", "E-Mail-Versand", "hinweis",
+                      f"{s.smtp_host} erreichbar, aber {failed} E-Mails sind in den letzten sieben Tagen nicht "
+                      "hinausgegangen (Einzelheiten im Log der App)", link)
+    return Status("Mitteilungen", "E-Mail-Versand", "ok", f"{s.smtp_host} erreichbar", link)
+
+
+async def service_status(app: FastAPI) -> list[Status]:
+    s: Settings = app.state.settings
+    async with app.state.engine.connect() as conn:
+        sources = (await conn.execute(text(
+            "SELECT s.id, s.name, s.root, s.enabled, s.access, s.smb, r.status AS last_status, r.error AS last_error "
+            "FROM sources s LEFT JOIN LATERAL (SELECT status, error FROM index_runs WHERE source_id = s.id "
+            "ORDER BY id DESC LIMIT 1) r ON true WHERE s.kind = 'share' ORDER BY lower(s.name)"))).all()
+    results = await asyncio.gather(
+        *(_source_status(app, source) for source in sources),
+        _ai_status(app, s), _oidc_status(app, s), _ldap_status(s), _mail_status(app, s),
+    )
+    flat: list[Status] = []
+    for item in results:
+        flat.extend(item if isinstance(item, list) else [item])
+    if not sources:
+        flat.insert(0, Status("Freigaben", "Freigaben", "aus", "keine Freigabe eingebunden", CONNECTIONS + "#freigaben"))
+    return flat

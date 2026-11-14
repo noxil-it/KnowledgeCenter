@@ -13,16 +13,13 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.ai.clients import AiClients
-from app.ai.queue import LlmQueue
+from app.admin_settings import rebuild_services, reload_settings
 from app.api.health import router as health_router
 from app.auth.deps import Forbidden, NotAuthenticated, PasswordChangeRequired
-from app.auth.ldap import LdapAuthenticator
-from app.auth.oidc import OidcClient
 from app.auth.service import LoginThrottle, ensure_first_admin
 from app.config import Settings, get_settings
 from app.logsetup import RequestContextMiddleware, setup_logging
-from app.notify import Mailer, deliver_pending_mails
+from app.notify import deliver_pending_mails
 from app.reviews import create_due_notifications
 from app.web.admin_pages import router as admin_router
 from app.web.auth_pages import router as auth_router
@@ -30,6 +27,8 @@ from app.web.common import STATIC_DIR, render
 from app.web.files_pages import router as files_router
 from app.web.review_pages import router as review_router
 from app.web.search_pages import router as search_router
+from app.web.settings_pages import router as settings_router
+from shared.secretbox import SecretBox
 
 mimetypes.add_type("font/woff2", ".woff2")  # fehlt in der Typliste von Python 3.12
 log = logging.getLogger("kc.app")
@@ -37,9 +36,9 @@ log = logging.getLogger("kc.app")
 
 async def notifier_loop(app: FastAPI) -> None:
     """Im Hintergrund: fällige Überprüfungen melden und wartende E-Mails verschicken."""
-    settings: Settings = app.state.settings
     await asyncio.sleep(20)
     while True:
+        settings: Settings = app.state.settings  # kann sich in der Verwaltung ändern
         try:
             async with app.state.engine.begin() as conn:
                 created = await create_due_notifications(
@@ -64,6 +63,7 @@ async def lifespan(app: FastAPI):
     if getattr(app.state, "engine", None) is None:  # Tests setzen ihre eigene Verbindung
         app.state.engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     app.state.has_users = await ensure_first_admin(app.state.engine, settings)
+    await reload_settings(app)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
     notifier = asyncio.create_task(notifier_loop(app))
     try:
         yield
@@ -84,17 +84,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     setup_logging(settings.log_level)
 
     app = FastAPI(title="NOXIL KnowledgeCenter", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.settings = settings
+    app.state.base_settings = settings  # Werte aus .env
+    app.state.box = SecretBox(settings.settings_key)
     app.state.version = read_version()
     app.state.engine = None
     app.state.has_users = True
     app.state.throttle = LoginThrottle(settings.login_max_failures, settings.login_lock_minutes)
-    app.state.mailer = Mailer(settings)
     app.state.http = httpx.AsyncClient()
-    app.state.ai = AiClients.from_settings(app.state.http, settings)
-    app.state.llm_queue = LlmQueue(settings.llm_parallel)
-    app.state.oidc = OidcClient(app.state.http, settings)
-    app.state.ldap = LdapAuthenticator(settings)
+    rebuild_services(app, settings)  # Mailer, KI, Anmeldung; nach dem Start mit den Werten aus der Datenbank
     app.add_middleware(RequestContextMiddleware)
 
     @app.exception_handler(NotAuthenticated)
@@ -139,5 +136,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(files_router)
     app.include_router(review_router)
     app.include_router(admin_router)
+    app.include_router(settings_router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

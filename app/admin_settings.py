@@ -1,0 +1,380 @@
+"""Einstellungen, die Administratoren in der Verwaltung ändern: Adresse der Anwendung, Anmeldung über das
+Unternehmensverzeichnis, E-Mail-Versand und KI-Anbindung.
+
+.env liefert die Startwerte. Gespeichertes steht in der Tabelle settings und gilt danach statt .env; Kennwörter
+und Schlüssel liegen dort verschlüsselt (shared.secretbox). Nach dem Speichern baut die App die betroffenen
+Dienste neu auf, ein Neustart ist nicht nötig.
+"""
+
+import asyncio
+import json
+import logging
+from dataclasses import dataclass, field
+
+from fastapi import FastAPI
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from app.ai.clients import AiClients
+from app.ai.queue import LlmQueue
+from app.auth.ldap import LdapAuthenticator
+from app.auth.oidc import OidcClient
+from app.config import Settings
+from app.notify import Mailer
+from shared.overrides import apply, coerce, decode_rows
+from shared.secretbox import SecretBox
+
+log = logging.getLogger("kc.settings")
+
+ROLE_CHOICES = (("leser", "Leser"), ("redakteur", "Redakteur"), ("admin", "Administrator"),
+                ("", "keine – Anmeldung ablehnen"))
+
+
+@dataclass(frozen=True)
+class Field:
+    key: str
+    label: str
+    kind: str = "text"  # text, url, password, bool, int, select
+    help: str = ""
+    placeholder: str = ""
+    options: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def secret(self) -> bool:
+        return self.kind == "password"
+
+
+@dataclass(frozen=True)
+class Area:
+    key: str
+    title: str
+    intro: str
+    fields: tuple[Field, ...]
+    testable: bool = True
+
+    @property
+    def keys(self) -> list[str]:
+        return [f.key for f in self.fields]
+
+
+AREAS: tuple[Area, ...] = (
+    Area("allgemein", "Adresse der Anwendung",
+         "Unter dieser Adresse erreichen die Benutzer die Anwendung. Sie steht als Link in den E-Mails und ergibt "
+         "die Rückkehradresse für die Anmeldung über Microsoft.",
+         (Field("app_base_url", "Adresse", "url", placeholder="https://wissen.firma.de"),), testable=False),
+    Area("oidc", "Anmeldung über Microsoft 365 (OpenID Connect)",
+         "Für Microsoft 365 eine App-Registrierung in Entra ID anlegen und als Rückkehradresse die unten genannte "
+         "eintragen. Aus ist die Anmeldung, solange Aussteller oder Client-ID fehlen.",
+         (Field("oidc_issuer", "Aussteller", "url", placeholder="https://login.microsoftonline.com/<Mandant>/v2.0"),
+          Field("oidc_client_id", "Client-ID (Anwendungs-ID)"),
+          Field("oidc_client_secret", "Geheimer Clientschlüssel", "password"),
+          Field("oidc_label", "Beschriftung der Schaltfläche"),
+          Field("oidc_scopes", "Bereiche (scopes)"),
+          Field("oidc_groups_claim", "Feld mit den Gruppen im Token", help="Bei Entra ID „groups“ oder „roles“."),
+          Field("oidc_admin_groups", "Gruppen für Administratoren", help="Kommagetrennt, bei Entra ID die Objekt-IDs."),
+          Field("oidc_editor_groups", "Gruppen für Redakteure", help="Kommagetrennt."),
+          Field("oidc_default_role", "Rolle ohne passende Gruppe", "select", options=ROLE_CHOICES))),
+    Area("ldap", "Anmeldung über Active Directory (LDAP)",
+         "Die Anwendung sucht den Benutzer mit dem Dienstkonto und meldet ihn dann mit seinem eigenen Kennwort an. "
+         "Aus ist die Anmeldung, solange Adresse oder Basis fehlen.",
+         (Field("ldap_url", "Adresse des Servers", "url", placeholder="ldaps://dc01.firma.local:636"),
+          Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
+          Field("ldap_bind_password", "Kennwort des Dienstkontos", "password"),
+          Field("ldap_base_dn", "Suchbasis", placeholder="DC=firma,DC=local"),
+          Field("ldap_user_filter", "Filter für Benutzer", help="{username} steht für den eingegebenen Namen."),
+          Field("ldap_admin_groups", "Gruppen für Administratoren", help="Namen (CN), kommagetrennt."),
+          Field("ldap_editor_groups", "Gruppen für Redakteure", help="Namen (CN), kommagetrennt."),
+          Field("ldap_default_role", "Rolle ohne passende Gruppe", "select", options=ROLE_CHOICES),
+          Field("ldap_tls_verify", "Zertifikat des Servers prüfen", "bool",
+                help="Nur zum Testen ausschalten. Ein Zertifikat der eigenen Zertifizierungsstelle wird in .env "
+                     "eingetragen (LDAP_CA_FILE)."))),
+    Area("email", "E-Mail-Versand",
+         "Über diesen Server gehen die Mitteilungen auch per E-Mail hinaus. Ohne Server und Absender erscheinen sie "
+         "nur in der Anwendung.",
+         (Field("smtp_host", "Server", placeholder="smtp.firma.de"),
+          Field("smtp_port", "Port", "int"),
+          Field("smtp_starttls", "Verschlüsselung mit STARTTLS (meist Port 587)", "bool"),
+          Field("smtp_ssl", "Verschlüsselung von Anfang an (SSL/TLS, meist Port 465)", "bool"),
+          Field("smtp_user", "Benutzer", help="Leer, wenn der Server ohne Anmeldung annimmt."),
+          Field("smtp_password", "Kennwort", "password"),
+          Field("smtp_from", "Absender", placeholder="wissen@firma.de"))),
+    Area("ki", "KI-Anbindung",
+         "Jeder Dienst ist für sich zuschaltbar; eine leere Adresse schaltet ihn aus. Welche KI-Dienste auf diesem "
+         "Server selbst laufen, legt .env fest (COMPOSE_FILE); hier steht, welche die Anwendung nutzt.",
+         (Field("embed_base_url", "Bedeutungssuche (Embedding): Adresse", "url", placeholder="http://embed:80"),
+          Field("embed_api", "Bedeutungssuche: Schnittstelle", "select",
+                options=(("tei", "Text Embeddings Inference"), ("openai", "OpenAI-kompatibel (/v1/embeddings)"))),
+          Field("embed_model", "Bedeutungssuche: Modell",
+                help="Muss Vektoren mit 1024 Werten liefern. Ein anderes Modell lässt alle Vektoren neu rechnen."),
+          Field("embed_api_key", "Bedeutungssuche: Schlüssel", "password"),
+          Field("rerank_base_url", "Reranker: Adresse", "url", placeholder="http://rerank:80"),
+          Field("llm_base_url", "Antwort-KI: Adresse", "url", placeholder="http://ki-server:8080"),
+          Field("llm_model", "Antwort-KI: Modell"),
+          Field("llm_api_key", "Antwort-KI: Schlüssel", "password"),
+          Field("llm_external", "Antwort-KI läuft außer Haus", "bool",
+                help="Die Oberfläche weist dann darauf hin, dass Fragen und Textabschnitte an den Anbieter gehen."),
+          Field("llm_provider_name", "Antwort-KI: Name des Anbieters", help="Steht neben der Antwort."),
+          Field("llm_extra_body", "Antwort-KI: zusätzliche Felder (JSON)",
+                placeholder='{"chat_template_kwargs": {"enable_thinking": false}}'),
+          Field("llm_parallel", "Antwort-KI: Antworten gleichzeitig", "int"))),
+)
+AREAS_BY_KEY = {area.key: area for area in AREAS}
+FIELDS = {f.key: f for area in AREAS for f in area.fields}
+EDITABLE_KEYS = set(FIELDS)
+
+
+class SettingsError(ValueError):
+    """Ungültige Eingabe, mit einer Meldung für die Oberfläche."""
+
+
+# --- Laden und anwenden ---------------------------------------------------------------------------
+
+async def stored_rows(conn: AsyncConnection) -> list:
+    return (await conn.execute(text("SELECT key, value, secret, updated_at FROM settings ORDER BY key"))).all()
+
+
+async def effective_settings(engine: AsyncEngine, base: Settings, box: SecretBox) -> Settings:
+    async with engine.connect() as conn:
+        rows = await stored_rows(conn)
+    return apply(base, decode_rows([(r.key, r.value, r.secret) for r in rows], box, EDITABLE_KEYS))
+
+
+def rebuild_services(app: FastAPI, settings: Settings) -> None:
+    """Dienste, die Einstellungen beim Anlegen übernehmen, mit den neuen Werten neu anlegen."""
+    state = app.state
+    previous = getattr(state, "settings", None)
+    state.settings = settings
+    state.mailer = Mailer(settings)
+    state.ai = AiClients.from_settings(state.http, settings)
+    state.oidc = OidcClient(state.http, settings)
+    state.ldap = LdapAuthenticator(settings)
+    if previous is None or previous.llm_parallel != settings.llm_parallel or not hasattr(state, "llm_queue"):
+        state.llm_queue = LlmQueue(settings.llm_parallel)
+
+
+async def reload_settings(app: FastAPI) -> Settings:
+    settings = await effective_settings(app.state.engine, app.state.base_settings, app.state.box)
+    rebuild_services(app, settings)
+    return settings
+
+
+# --- Anzeige --------------------------------------------------------------------------------------
+
+def display_value(settings: Settings, key: str) -> str:
+    value = getattr(settings, key)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return "" if value is None else str(value)
+
+
+async def page_state(conn: AsyncConnection, settings: Settings) -> dict:
+    """Je Einstellung: Wert für das Formular (nie bei Kennwörtern), ob gesetzt und woher er kommt."""
+    stored = {r.key: r for r in await stored_rows(conn)}
+    values = {}
+    for key, f in FIELDS.items():
+        current = display_value(settings, key)
+        values[key] = {
+            "value": "" if f.secret else current,
+            "is_set": bool(current),
+            "source": "Verwaltung" if key in stored else ".env",
+            "updated_at": stored[key].updated_at if key in stored else None,
+        }
+    log_rows = (await conn.execute(text(
+        "SELECT l.changed_at, l.area, l.keys, u.username FROM settings_log l LEFT JOIN users u ON u.id = l.changed_by "
+        "ORDER BY l.id DESC LIMIT 15"))).mappings().all()
+    return {"values": values, "log": log_rows}
+
+
+# --- Prüfen und speichern -------------------------------------------------------------------------
+
+def _check_value(f: Field, value, settings: Settings) -> None:
+    if f.kind == "url" and value:
+        schemes = ("ldap://", "ldaps://") if f.key == "ldap_url" else ("http://", "https://")
+        if not value.lower().startswith(schemes) or any(c.isspace() for c in value):
+            raise SettingsError(f"{f.label}: Die Adresse muss mit {' oder '.join(schemes)} beginnen.")
+    if f.kind == "select" and value not in {o[0] for o in f.options}:
+        raise SettingsError(f"{f.label}: unbekannte Auswahl.")
+    if f.key == "smtp_port" and not 1 <= value <= 65535:
+        raise SettingsError("Port: Bitte eine Zahl von 1 bis 65535.")
+    if f.key == "llm_parallel" and not 1 <= value <= 16:
+        raise SettingsError("Antworten gleichzeitig: Bitte eine Zahl von 1 bis 16.")
+    if f.key == "llm_extra_body" and value:
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            raise SettingsError("Zusätzliche Felder: Das ist kein gültiges JSON.") from None
+        if not isinstance(parsed, dict):
+            raise SettingsError("Zusätzliche Felder: Erwartet wird ein JSON-Objekt in geschweiften Klammern.")
+    if f.key == "ldap_user_filter" and value and "{username}" not in value:
+        raise SettingsError("Filter für Benutzer: {username} fehlt.")
+
+
+def read_form(area: Area, form, settings: Settings) -> dict[str, str]:
+    """Formularwerte des Bereichs als Text, geprüft. Leere Kennwortfelder heißen: unverändert lassen."""
+    values: dict[str, str] = {}
+    for f in area.fields:
+        if f.secret:
+            if form.get(f"{f.key}__loeschen") == "on":
+                values[f.key] = ""
+            elif form.get(f.key):
+                values[f.key] = str(form.get(f.key))
+            continue
+        if f.kind == "bool":
+            raw = "true" if form.get(f.key) == "on" else "false"
+        else:
+            raw = str(form.get(f.key, "")).strip()
+        try:
+            typed = coerce(Settings, f.key, raw)
+        except ValueError:
+            raise SettingsError(f"{f.label}: ungültiger Wert.") from None
+        _check_value(f, typed, settings)
+        values[f.key] = raw
+    if area.key == "email" and values.get("smtp_ssl") == "true" and values.get("smtp_starttls") == "true":
+        raise SettingsError("Bitte nur eine Art der Verschlüsselung wählen: STARTTLS oder SSL/TLS.")
+    return values
+
+
+def candidate(settings: Settings, values: dict[str, str]) -> Settings:
+    """Die Einstellungen, wie sie mit den Formularwerten wären (zum Testen vor dem Speichern)."""
+    return apply(settings, values)
+
+
+@dataclass
+class SaveResult:
+    changed: list[str] = field(default_factory=list)
+
+
+async def save_area(conn: AsyncConnection, area: Area, values: dict[str, str], settings: Settings, box: SecretBox,
+                    user_id: int) -> SaveResult:
+    """Geänderte Werte speichern und die Änderung (ohne Werte) protokollieren."""
+    result = SaveResult()
+    for key, value in values.items():
+        f = FIELDS[key]
+        if display_value(settings, key) == value and not f.secret:
+            continue
+        if f.secret and value and not box.enabled:
+            raise SettingsError(f"{f.label}: Kennwörter und Schlüssel lassen sich erst speichern, wenn SETTINGS_KEY "
+                                f"in .env steht. {box.problem}")
+        stored = box.encrypt(value) if f.secret and value else value
+        await conn.execute(
+            text("INSERT INTO settings (key, value, secret, updated_at, updated_by) VALUES (:k, :v, :s, now(), :u) "
+                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, secret = EXCLUDED.secret, "
+                 "updated_at = now(), updated_by = EXCLUDED.updated_by"),
+            {"k": key, "v": stored, "s": f.secret, "u": user_id},
+        )
+        result.changed.append(key)
+    if result.changed:
+        await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, :a, :k)"),
+                           {"u": user_id, "a": area.key, "k": result.changed})
+    return result
+
+
+async def reset_area(conn: AsyncConnection, area: Area, user_id: int) -> list[str]:
+    """Gespeicherte Werte des Bereichs löschen: Danach gilt wieder .env."""
+    removed = list((await conn.execute(text("DELETE FROM settings WHERE key = ANY(:k) RETURNING key"),
+                                       {"k": area.keys})).scalars())
+    if removed:
+        await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, :a, :k)"),
+                           {"u": user_id, "a": f"{area.key} (auf .env zurück)", "k": sorted(removed)})
+    return removed
+
+
+# --- Verbindungen testen --------------------------------------------------------------------------
+
+@dataclass
+class Check:
+    label: str
+    ok: bool
+    message: str
+
+
+async def check_area(area: Area, s: Settings, http) -> list[Check]:
+    """Mit den (noch nicht gespeicherten) Werten eine Verbindung aufbauen. Nichts wird verändert."""
+    if area.key == "oidc":
+        return [await _test_oidc(s, http)]
+    if area.key == "ldap":
+        return [await _test_ldap(s)]
+    if area.key == "email":
+        return [await _test_smtp(s)]
+    if area.key == "ki":
+        return await _test_ai(s, http)
+    return []
+
+
+async def _test_oidc(s: Settings, http) -> Check:
+    label = "Microsoft 365 (OpenID Connect)"
+    if not (s.oidc_issuer and s.oidc_client_id):
+        return Check(label, False, "Aussteller und Client-ID eintragen.")
+    try:
+        meta = await OidcClient(http, s).metadata()
+    except Exception as exc:
+        return Check(label, False, f"Der Anbieter antwortet nicht wie erwartet ({type(exc).__name__}: {str(exc)[:160]}).")
+    note = "" if s.app_base_url else " Die Adresse der Anwendung fehlt noch; ohne sie bleibt die Anmeldung aus."
+    if not s.oidc_client_secret:
+        note += " Der geheime Clientschlüssel fehlt."
+    return Check(label, not note, f"Anbieter gefunden ({meta.get('issuer')}).{note} Ob Client-ID und Schlüssel "
+                                  "stimmen, zeigt erst eine Anmeldung.")
+
+
+async def _test_ldap(s: Settings) -> Check:
+    label = "Active Directory (LDAP)"
+    if not (s.ldap_url and s.ldap_base_dn):
+        return Check(label, False, "Adresse und Suchbasis eintragen.")
+    try:
+        message = await asyncio.to_thread(LdapAuthenticator(s).check)
+    except Exception as exc:
+        return Check(label, False, str(exc)[:240] or type(exc).__name__)
+    return Check(label, True, message)
+
+
+async def _test_smtp(s: Settings) -> Check:
+    label = "E-Mail-Server"
+    if not (s.smtp_host and s.smtp_from):
+        return Check(label, False, "Server und Absender eintragen.")
+    try:
+        await asyncio.to_thread(Mailer(s).check)
+    except Exception as exc:
+        return Check(label, False, f"Keine Verbindung ({type(exc).__name__}: {str(exc)[:160]}).")
+    return Check(label, True, "Verbindung und Anmeldung in Ordnung. Eine E-Mail schickt „Testmitteilung an mich“.")
+
+
+async def _test_ai(s: Settings, http) -> list[Check]:
+    clients = AiClients.from_settings(http, s)
+    checks = []
+    if clients.embed is None:
+        checks.append(Check("Bedeutungssuche", True, "aus (keine Adresse)"))
+    else:
+        try:
+            vector = await clients.embed.embed_query("Prüfung der Verbindung")
+            ok = len(vector) == 1024
+            checks.append(Check("Bedeutungssuche", ok, f"antwortet, Vektor mit {len(vector)} Werten"
+                                + ("" if ok else " (erwartet: 1024)")))
+        except Exception as exc:
+            checks.append(Check("Bedeutungssuche", False, f"nicht erreichbar ({type(exc).__name__})"))
+    if clients.rerank is None:
+        checks.append(Check("Reranker", True, "aus (keine Adresse)"))
+    else:
+        try:
+            await clients.rerank.rerank("Prüfung", ["Prüfung der Verbindung"])
+            checks.append(Check("Reranker", True, "antwortet"))
+        except Exception as exc:
+            checks.append(Check("Reranker", False, f"nicht erreichbar ({type(exc).__name__})"))
+    if clients.llm is None:
+        checks.append(Check("Antwort-KI", True, "aus (keine Adresse)"))
+    else:
+        try:
+            await asyncio.wait_for(_first_token(clients.llm), timeout=60)
+            checks.append(Check("Antwort-KI", True, "antwortet"))
+        except Exception as exc:
+            reason = "Schlüssel abgelehnt" if "401" in str(exc) or "403" in str(exc) else type(exc).__name__
+            checks.append(Check("Antwort-KI", False, f"nicht erreichbar ({reason})"))
+    return checks
+
+
+async def _first_token(llm) -> None:
+    stream = llm.stream_chat([{"role": "user", "content": "Antworte nur mit: ok"}])
+    try:
+        async for _ in stream:
+            return
+    finally:
+        await stream.aclose()

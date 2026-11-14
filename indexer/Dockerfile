@@ -21,5 +21,6 @@ ADD --checksum=sha256:21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba278
 ENV HF_HUB_OFFLINE=1
 COPY VERSION ./
 COPY indexer ./indexer
+COPY shared ./shared
 USER 10001
 CMD ["python", "-m", "indexer.service"]

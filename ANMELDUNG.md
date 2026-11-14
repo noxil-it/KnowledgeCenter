@@ -4,6 +4,11 @@ Neben lokalen Benutzern kennt das KnowledgeCenter zwei Wege zur Anmeldung mit de
 sich einzeln einschalten und gleichzeitig mit lokalen Konten betreiben; ein lokaler Administrator bleibt
 als Zugang für den Notfall sinnvoll.
 
+Alle Angaben unten lassen sich in der Verwaltung unter **Anbindungen** eintragen und mit „Verbindung testen“
+prüfen; sie gelten dann sofort, ohne Neustart. Die Einträge in `.env` sind die Alternative für eine Einrichtung
+ohne Oberfläche. Was in der Verwaltung gespeichert ist, gilt statt `.env`. Nur `COOKIE_SECURE` und
+`LDAP_CA_FILE` stehen ausschließlich in `.env`.
+
 | Weg | Anmeldung | Einsatz |
 |---|---|---|
 | OpenID Connect | Schaltfläche auf der Anmeldeseite, Anmeldung beim Anbieter | Microsoft 365 (Entra ID) und andere OpenID-Anbieter |
@@ -42,12 +47,12 @@ eine Quelle sieht, findet alle Dokumente darin.
 1. Im Entra Admin Center unter „App-Registrierungen“ eine neue Registrierung anlegen: Kontotyp „Nur Konten
    in diesem Organisationsverzeichnis“, Plattform „Web“, Umleitungs-URI
    `https://<Adresse der Anwendung>/anmelden/oidc/callback`. Die genaue Adresse zeigt die Verwaltung unter
-   „Benutzer“, sobald `APP_BASE_URL` gesetzt ist.
+   „Anbindungen“, sobald die Adresse der Anwendung (`APP_BASE_URL`) eingetragen ist.
 2. Unter „Zertifikate & Geheimnisse“ einen geheimen Clientschlüssel anlegen.
 3. Für Rollen aus Gruppen: unter „Tokenkonfiguration“ den Anspruch „Gruppen“ hinzufügen
    (Sicherheitsgruppen). Im Token stehen dann die Objekt-IDs der Gruppen; diese IDs gehören in die
    Einstellungen und in die Gruppenliste der Quellen.
-4. In `.env` eintragen:
+4. In der Verwaltung unter „Anbindungen“ eintragen oder in `.env`:
 
    ```
    APP_BASE_URL=https://wissen.example.de

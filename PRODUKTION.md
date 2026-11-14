@@ -52,15 +52,15 @@ Anmeldedienst und zum Domänencontroller. Für den Zugriff von außerhalb des ei
 Anmeldung über Microsoft 365 gehört ein Reverse-Proxy mit TLS davor.
 
 Läuft Docker in einem Linux-Container (LXC, etwa unter Proxmox), muss für den Container die Verschachtelung
-(„nesting“) eingeschaltet sein. SMB-Freigaben lassen sich in einem unprivilegierten Container meist nicht
-selbst einhängen; dann auf dem Host einhängen und in den Container durchreichen.
+(„nesting“) eingeschaltet sein. SMB-Freigaben werden in der Verwaltung direkt eingetragen; App und Indexer
+melden sich dann selbst am Dateiserver an (Port 445), einhängen ist nicht nötig.
 
 ## Erste Installation
 
 ```bash
 git clone https://github.com/noxil-it/KnowledgeCenter.git knowledgecenter
 cd knowledgecenter
-cp .env.example .env && chmod 600 .env        # POSTGRES_PASSWORD und ADMIN_PASSWORD setzen
+cp .env.example .env && chmod 600 .env        # POSTGRES_PASSWORD, ADMIN_PASSWORD und SETTINGS_KEY setzen
 mkdir -p data/uploads data/shares
 docker login ghcr.io                           # Benutzername und ein Token, das Pakete nur lesen darf
 docker compose pull
@@ -69,6 +69,21 @@ docker compose up -d
 
 Dann im Browser anmelden und das Kennwort des Administrators ändern. `data/uploads` muss dem Benutzer aus
 `PUID`/`PGID` gehören.
+
+Alles Weitere wird in der Oberfläche eingerichtet. Die **Verwaltung** in der Seitenleiste klappt auf:
+
+- **Übersicht**: Stand aller verbundenen Dienste (Freigaben, KI, Microsoft 365, Active Directory, E-Mail),
+  beim Laden der Seite geprüft, dazu Indexierung und Dokumente mit Fehler.
+- **Benutzer**: anlegen, sperren, Rollen vergeben, Kennwörter zurücksetzen.
+- **Anbindungen**: Freigaben über SMB aufnehmen (Pfad `\\server\freigabe`, Benutzer, Kennwort; am besten ein
+  eigenes Konto, das nur lesen darf) und ihre Sichtbarkeit festlegen; Adresse der Anwendung, Anmeldung über
+  Microsoft 365 oder Active Directory, E-Mail-Versand und KI-Anbindung. Jeweils mit „Verbindung testen“. Was
+  dort gespeichert ist, gilt sofort und statt der Werte in `.env`; „Werte aus .env“ nimmt es zurück. Wer wann
+  was geändert hat, steht unten auf der Seite.
+
+Kennwörter und Schlüssel aus der Oberfläche liegen verschlüsselt in der Datenbank. Der Schlüssel dazu ist
+`SETTINGS_KEY` in `.env` (`openssl rand -hex 32`). Ohne ihn lassen sich Kennwörter nicht speichern; geht er
+verloren oder wird er geändert, müssen sie neu eingegeben werden.
 
 Wer nicht aus der Registry laden will, baut auf dem Server selbst: `docker compose up -d --build`.
 
@@ -86,6 +101,10 @@ docker compose up -d
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
 bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
+
+Von 0.5.0 kommend: `SETTINGS_KEY` in `.env` eintragen (`openssl rand -hex 32`), damit sich Kennwörter in der
+Verwaltung speichern lassen. Eingehängte Freigaben laufen weiter; unter „Zugang“ lassen sie sich auf SMB
+umstellen, ohne neu zu indexieren.
 
 Von 0.4.0 kommend: Läuft die Antwort-KI auf demselben Rechner, vorher `COMPOSE_PROFILES=antwort-ki` in `.env`
 eintragen. Ohne die Zeile startet sie seit 0.5.0 nicht mehr mit.
@@ -112,7 +131,8 @@ docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"'
 tar czf kc-uploads-$(date +%F).tar.gz -C data uploads
 ```
 
-Dazu die Datei `.env`. Freigaben werden nicht gesichert; sie liegen auf dem Dateiserver.
+Dazu die Datei `.env`, vor allem `SETTINGS_KEY`: Ohne ihn sind die in der Verwaltung gespeicherten Kennwörter
+in der Sicherung nicht lesbar. Freigaben werden nicht gesichert; sie liegen auf dem Dateiserver.
 
 Zurückspielen in eine leere Installation:
 

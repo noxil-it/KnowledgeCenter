@@ -45,6 +45,29 @@ function csrfHeaders() {
 }
 
 document.addEventListener("alpine:init", () => {
+  // Verwaltung: Verbindung mit den eingegebenen Werten prüfen, ohne zu speichern
+  Alpine.data("kcSettingsTest", (url) => ({
+    busy: false,
+    checks: [],
+    async run(form) {
+      this.busy = true;
+      this.checks = [];
+      try {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content },
+          body: new FormData(form),
+        });
+        const data = await response.json();
+        this.checks = response.ok ? data.checks : [{ label: "Prüfung", ok: false, message: data.detail || "fehlgeschlagen" }];
+      } catch (error) {
+        this.checks = [{ label: "Prüfung", ok: false, message: "Keine Antwort von der Anwendung." }];
+      } finally {
+        this.busy = false;
+      }
+    },
+  }));
+
   Alpine.data("kcTheme", () => ({
     dark: window.nkcTheme.current() === "dark",
     toggle() {

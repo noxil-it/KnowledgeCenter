@@ -8,6 +8,8 @@ class IndexerSettings(BaseSettings):
 
     log_level: str = "INFO"
     database_url: str
+    settings_key: str = ""  # entschlüsselt in der Verwaltung gespeicherte Kennwörter (SMB, Embedding)
+    settings_check_seconds: float = 15.0  # so oft wird geprüft, ob sich Einstellungen in der Verwaltung geändert haben
     upload_dir: str = "/data/uploads"
     shares_dir: str = "/data/shares"
 
