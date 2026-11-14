@@ -21,6 +21,7 @@ from app.admin_settings import (
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.oidc import CALLBACK_PATH
 from app.auth.service import Session, User
+from app.m365 import M365Error, cancel_setup, list_groups, secret_days_left, setup_problem, start_setup
 from app.web.admin_pages import load_sources, new_share_dirs
 from app.web.common import redirect, render
 
@@ -49,16 +50,47 @@ async def settings_page(request: Request, user: User = ADMIN, session: Session =
         state = await page_state(conn, settings)
         sources = await load_sources(conn)
     box = request.app.state.box
+    flow = getattr(request.app.state, "m365_flow", None)
+    m365 = {"problem": setup_problem(settings, box), "configured": bool(settings.m365_app_object_id),
+            "expires": settings.m365_secret_expires, "days_left": secret_days_left(settings),
+            "flow": flow.as_dict() if flow is not None and flow.active else None,
+            "groups": await list_groups(request.app)}
     return render(
         request, "connections.html",
         {"areas": AREAS, "state": state["values"], "log": state["log"], "box_enabled": box.enabled,
          "sources": sources, "new_shares": new_share_dirs(settings, sources),
-         "box_problem": box.problem,
+         "box_problem": box.problem, "m365": m365,
          "redirect_uri": settings.app_base_url.rstrip("/") + CALLBACK_PATH if settings.app_base_url else "",
          "status": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
                     "email": request.app.state.mailer.enabled}},
         session=session, active="admin-connections",
     )
+
+
+# --- Microsoft 365 per Anmeldung einrichten ----------------------------------------------------------
+
+@router.post(PAGE + "/m365/start", dependencies=[Depends(csrf_protect)])
+async def m365_start(request: Request, user: User = ADMIN):
+    try:
+        await start_setup(request.app, user.id)
+    except M365Error as exc:
+        return redirect(f"{PAGE}#oidc", error=f"Microsoft 365: {exc}")
+    except Exception as exc:
+        log.warning("Gerätecode nicht erhalten", extra={"error_type": type(exc).__name__})
+        return redirect(f"{PAGE}#oidc", error="Microsoft 365: Microsoft ist nicht erreichbar.")
+    return redirect(f"{PAGE}#oidc")
+
+
+@router.get(PAGE + "/m365/stand")
+async def m365_state(request: Request, user: User = ADMIN):
+    flow = getattr(request.app.state, "m365_flow", None)
+    return JSONResponse(flow.as_dict() if flow is not None else {"state": "keiner"})
+
+
+@router.post(PAGE + "/m365/abbrechen", dependencies=[Depends(csrf_protect)])
+async def m365_cancel(request: Request, user: User = ADMIN):
+    await cancel_setup(request.app)
+    return redirect(f"{PAGE}#oidc", ok="Einrichtung abgebrochen.")
 
 
 @router.post(PAGE + "/{area_key}", dependencies=[Depends(csrf_protect)])

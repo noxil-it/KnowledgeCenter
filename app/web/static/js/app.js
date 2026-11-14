@@ -68,6 +68,29 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Verwaltung: Einrichtung von Microsoft 365 verfolgen, solange der Gerätecode gilt
+  Alpine.data("kcM365Setup", (url, flow) => ({
+    flow,
+    init() {
+      if (this.active()) this.poll();
+    },
+    active() {
+      return this.flow && (this.flow.state === "warten" || this.flow.state === "arbeitet");
+    },
+    async poll() {
+      while (this.active()) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        try {
+          const response = await fetch(url, { headers: { Accept: "application/json" } });
+          if (response.ok) this.flow = await response.json();
+        } catch (error) {
+          // Netz kurz weg: beim nächsten Durchlauf wieder versuchen
+        }
+      }
+      if (this.flow && this.flow.state === "fertig") window.location.reload();
+    },
+  }));
+
   Alpine.data("kcTheme", () => ({
     dark: window.nkcTheme.current() === "dark",
     toggle() {

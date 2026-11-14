@@ -140,6 +140,7 @@
   {% if area.key == "oidc" %}
   <p class="mt-2 text-sm">Rückkehradresse für die App-Registrierung:
     {% if redirect_uri %}<span class="font-mono [overflow-wrap:anywhere]">{{ redirect_uri }}</span>{% else %}<span class="text-muted">entsteht, sobald oben die Adresse der Anwendung steht.</span>{% endif %}</p>
+  {% include "m365_setup.html" %}
   {% endif %}
   <form method="post" action="/verwaltung/anbindungen/{{ area.key }}" class="card mt-4 grid gap-4 p-4 sm:grid-cols-2" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -147,7 +148,23 @@
     {% set st = state[f.key] %}
     {% set fid = "e-" ~ f.key %}
     <div class="{{ 'sm:col-span-2' if f.kind == 'bool' or area.fields | length == 1 }}">
-      {% if f.kind == "bool" %}
+      {% if f.key in ("oidc_admin_groups", "oidc_editor_groups") and m365.groups is not none %}
+      {% set chosen = st.value.split(",") | map("trim") | reject("equalto", "") | list %}
+      {% set known = m365.groups | map(attribute=0) | list %}
+      <fieldset>
+        <legend class="field-label">{{ f.label }}</legend>
+        <input type="hidden" name="{{ f.key }}__liste" value="1">
+        <div class="mt-1 max-h-48 overflow-y-auto rounded-lg border border-line p-2">
+          {% for group_id, name in m365.groups %}
+          <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="{{ f.key }}" value="{{ group_id }}" {{ "checked" if group_id in chosen }}> {{ name }}</label>
+          {% else %}<p class="text-sm text-muted">Keine Sicherheitsgruppen gefunden.</p>{% endfor %}
+          {% for group_id in chosen if group_id not in known %}
+          <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="{{ f.key }}" value="{{ group_id }}" checked> <span class="font-mono text-xs">{{ group_id }}</span> <span class="text-muted">(nicht gefunden)</span></label>
+          {% endfor %}
+        </div>
+        <p class="mt-1 text-xs text-muted">Sicherheitsgruppen aus Microsoft 365.</p>
+      </fieldset>
+      {% elif f.kind == "bool" %}
       <label class="flex items-center gap-2"><input type="checkbox" name="{{ f.key }}" id="{{ fid }}" {{ "checked" if st.value == "true" }}> {{ f.label }}</label>
       {% else %}
       <label class="field-label" for="{{ fid }}">{{ f.label }}</label>
@@ -165,7 +182,7 @@
       <input class="input" id="{{ fid }}" name="{{ f.key }}" type="text" value="{{ st.value }}" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">
       {% endif %}
       {% endif %}
-      {% if f.help %}<p class="mt-1 text-xs text-muted">{{ f.help }}</p>{% endif %}
+      {% if f.help and not (f.key in ("oidc_admin_groups", "oidc_editor_groups") and m365.groups is not none) %}<p class="mt-1 text-xs text-muted">{{ f.help }}</p>{% endif %}
       {% if st.source == "Verwaltung" %}<p class="mt-1 text-xs text-muted">hier geändert am {{ st.updated_at | dt }}</p>{% endif %}
     </div>
     {% endfor %}

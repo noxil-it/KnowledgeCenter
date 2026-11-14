@@ -39,6 +39,7 @@ STATUS_LABELS = {"pending": "wird indexiert", "ok": "durchsuchbar", "error": "Fe
 templates.env.filters["dt"] = format_datetime
 templates.env.filters["date"] = lambda value: value.astimezone().strftime("%d.%m.%Y") if value else "–"
 templates.env.filters["filesize"] = format_filesize
+templates.env.filters["isodate"] = lambda value: f"{value[8:10]}.{value[5:7]}.{value[:4]}" if value and len(value) >= 10 else "–"
 templates.env.filters["thousands"] = lambda value: f"{value:,}".replace(",", ".")
 templates.env.globals["badge_class"] = lambda ext: BADGE_CLASSES.get(ext, "")
 templates.env.globals["role_labels"] = ROLE_LABELS

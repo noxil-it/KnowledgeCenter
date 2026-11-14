@@ -1,0 +1,388 @@
+"""Microsoft 365 per Anmeldung einrichten.
+
+Ablauf: Die Anwendung holt bei Microsoft einen Gerätecode für die Einrichtungs-App von NOXIL
+(M365_SETUP_CLIENT_ID, mehrinstanzenfähig, ohne Geheimnis). Ein Administrator des Kunden meldet sich damit auf
+microsoft.com/devicelogin an. Mit dem so erhaltenen Zugriff legt die Anwendung über Microsoft Graph im Mandanten
+des Kunden ihre eigene App-Registrierung an (Rückkehradresse, Gruppen im Token, geheimer Schlüssel,
+Administratorzustimmung) und trägt Aussteller, Client-ID und Schlüssel in die Einstellungen ein.
+
+Der Zugriff des Administrators wird nur für diesen einen Vorgang genutzt und nirgends gespeichert. Erneuern
+eines ablaufenden Schlüssels läuft genauso, nur an der vorhandenen App-Registrierung.
+"""
+
+import asyncio
+import logging
+import secrets
+import time
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from urllib.parse import urlparse
+
+import httpx
+import jwt
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app.auth.oidc import CALLBACK_PATH
+from app.config import Settings
+from shared.secretbox import SecretBox
+
+log = logging.getLogger("kc.m365")
+
+LOGIN = "https://login.microsoftonline.com"
+GRAPH = "https://graph.microsoft.com/v1.0"
+GRAPH_APP_ID = "00000003-0000-0000-c000-000000000000"  # Microsoft Graph, in jedem Mandanten gleich
+SETUP_SCOPES = " ".join(f"https://graph.microsoft.com/{s}" for s in (
+    "Application.ReadWrite.All", "DelegatedPermissionGrant.ReadWrite.All", "AppRoleAssignment.ReadWrite.All"))
+LOGIN_SCOPES = ("openid", "profile", "email", "User.Read")  # was die Anmeldung braucht (delegiert)
+GROUP_ROLE = "Group.Read.All"  # Anwendungsberechtigung: Gruppen zur Auswahl in der Verwaltung lesen
+REMIND_DAYS = 28  # so lange vor Ablauf des Schlüssels erinnert die Anwendung die Administratoren
+REMIND_EVERY_DAYS = 7
+STATE_KEYS = ("m365_tenant_id", "m365_app_object_id", "m365_secret_key_id", "m365_secret_expires")
+
+
+class M365Error(Exception):
+    """Einrichtung nicht möglich oder fehlgeschlagen, mit einer Meldung für die Oberfläche."""
+
+
+def setup_problem(settings: Settings, box: SecretBox) -> str:
+    """Warum die Einrichtung nicht starten kann; leer, wenn alles bereit ist."""
+    if not settings.m365_setup_client_id:
+        return "Zuerst unten die Anwendungs-ID der Einrichtungs-App eintragen und speichern."
+    url = urlparse(settings.app_base_url or "")
+    if not url.netloc:
+        return "Zuerst oben die Adresse der Anwendung eintragen."
+    if url.scheme != "https" and url.hostname not in ("localhost", "127.0.0.1"):
+        return ("Microsoft nimmt als Rückkehradresse nur https:// an. Die Anwendung braucht dafür einen Reverse-Proxy "
+                "mit Zertifikat, und die Adresse der Anwendung muss mit https:// beginnen.")
+    if not box.enabled:
+        return f"Der Schlüssel lässt sich erst speichern, wenn SETTINGS_KEY in .env steht. {box.problem}"
+    return ""
+
+
+def secret_days_left(settings: Settings, today: date | None = None) -> int | None:
+    if not settings.m365_secret_expires:
+        return None
+    try:
+        expires = date.fromisoformat(settings.m365_secret_expires[:10])
+    except ValueError:
+        return None
+    return (expires - (today or date.today())).days
+
+
+# --- Microsoft Graph --------------------------------------------------------------------------------
+
+class Graph:
+    """Kleine Hülle um Graph-Aufrufe mit dem Zugriff des Administrators."""
+
+    def __init__(self, http: httpx.AsyncClient, token: str, pause: float = 2.0):
+        self._http, self._headers, self.pause = http, {"Authorization": f"Bearer {token}"}, pause
+
+    async def call(self, method: str, path: str, body: dict | None = None, *, retries: int = 0) -> dict:
+        """retries: Neu angelegte Objekte sind bei Microsoft nicht sofort überall sichtbar; dann kurz warten."""
+        for attempt in range(retries + 1):
+            response = await self._http.request(method, GRAPH + path, json=body, headers=self._headers, timeout=30)
+            if response.status_code < 300:
+                return response.json() if response.content else {}
+            if attempt < retries and response.status_code in (400, 404):
+                await asyncio.sleep(self.pause * (attempt + 1))
+                continue
+            raise M365Error(_graph_message(response))
+        return {}
+
+
+def _graph_message(response: httpx.Response) -> str:
+    try:
+        error = response.json().get("error", {})
+        code, message = error.get("code", ""), error.get("message", "")
+    except ValueError:
+        code, message = "", response.text[:200]
+    if response.status_code == 403 or code == "Authorization_RequestDenied":
+        return ("Microsoft hat den Zugriff abgelehnt. Die Anmeldung braucht ein Konto mit der Rolle "
+                "Anwendungsadministrator oder Globaler Administrator.")
+    return f"Microsoft Graph meldet {response.status_code} {code}: {message[:200]}".strip()
+
+
+@dataclass
+class Registration:
+    tenant_id: str
+    app_id: str
+    object_id: str
+    secret: str
+    key_id: str
+    expires: date
+
+
+def _app_name(base_url: str) -> str:
+    host = urlparse(base_url).hostname or ""
+    return f"NOXIL KnowledgeCenter ({host})" if host else "NOXIL KnowledgeCenter"
+
+
+async def provision(http: httpx.AsyncClient, token: str, settings: Settings, *, pause: float = 2.0) -> Registration:
+    """App-Registrierung im Mandanten anlegen oder (bei vorhandener) nachziehen und einen neuen Schlüssel holen."""
+    claims = jwt.decode(token, options={"verify_signature": False})
+    tenant_id = claims.get("tid")
+    if not tenant_id:
+        raise M365Error("Die Anmeldung hat keinen Mandanten geliefert (privates Microsoft-Konto?).")
+    graph = Graph(http, token, pause)
+    base = settings.app_base_url.rstrip("/")
+    redirect_uri = base + CALLBACK_PATH
+
+    ms_graph = await graph.call("GET", f"/servicePrincipals(appId='{GRAPH_APP_ID}')?$select=id,appRoles,oauth2PermissionScopes")
+    scope_ids = {s["value"]: s["id"] for s in ms_graph.get("oauth2PermissionScopes", [])}
+    role_ids = {r["value"]: r["id"] for r in ms_graph.get("appRoles", [])}
+    missing = [s for s in LOGIN_SCOPES if s not in scope_ids] + ([GROUP_ROLE] if GROUP_ROLE not in role_ids else [])
+    if missing:
+        raise M365Error(f"Microsoft Graph kennt diese Berechtigungen nicht: {', '.join(missing)}")
+    manifest = {
+        "web": {"redirectUris": [redirect_uri], "homePageUrl": base},
+        "groupMembershipClaims": "SecurityGroup",
+        "requiredResourceAccess": [{"resourceAppId": GRAPH_APP_ID, "resourceAccess": [
+            *({"id": scope_ids[s], "type": "Scope"} for s in LOGIN_SCOPES),
+            {"id": role_ids[GROUP_ROLE], "type": "Role"}]}],
+    }
+
+    application = None
+    if settings.m365_app_object_id and settings.m365_tenant_id == tenant_id:
+        try:
+            application = await graph.call("GET", f"/applications/{settings.m365_app_object_id}?$select=id,appId,web")
+        except M365Error:
+            application = None  # im Mandanten gelöscht: neu anlegen
+    if application is None:
+        application = await graph.call("POST", "/applications", {
+            "displayName": _app_name(base), "signInAudience": "AzureADMyOrg", **manifest})
+    else:
+        uris = sorted({*(application.get("web") or {}).get("redirectUris", []), redirect_uri})
+        await graph.call("PATCH", f"/applications/{application['id']}",
+                         {**manifest, "web": {"redirectUris": uris, "homePageUrl": base}})
+
+    found = await graph.call("GET", f"/servicePrincipals?$filter=appId eq '{application['appId']}'&$select=id", retries=5)
+    principal = (found.get("value") or [None])[0] or await graph.call(
+        "POST", "/servicePrincipals", {"appId": application["appId"]}, retries=5)
+
+    # Zustimmung für alle Benutzer: Anmeldung und Profil (delegiert) und Gruppen lesen (Anwendung)
+    grants = await graph.call("GET", f"/oauth2PermissionGrants?$filter=clientId eq '{principal['id']}' and "
+                                     f"resourceId eq '{ms_graph['id']}'", retries=5)
+    scope = " ".join(LOGIN_SCOPES)
+    existing = [g for g in grants.get("value", []) if g.get("consentType") == "AllPrincipals"]
+    if existing:
+        await graph.call("PATCH", f"/oauth2PermissionGrants/{existing[0]['id']}", {"scope": scope})
+    else:
+        await graph.call("POST", "/oauth2PermissionGrants", {
+            "clientId": principal["id"], "consentType": "AllPrincipals", "resourceId": ms_graph["id"], "scope": scope},
+            retries=5)
+    assigned = await graph.call("GET", f"/servicePrincipals/{principal['id']}/appRoleAssignments", retries=5)
+    if not any(a.get("appRoleId") == role_ids[GROUP_ROLE] for a in assigned.get("value", [])):
+        await graph.call("POST", f"/servicePrincipals/{ms_graph['id']}/appRoleAssignedTo", {
+            "principalId": principal["id"], "resourceId": ms_graph["id"], "appRoleId": role_ids[GROUP_ROLE]},
+            retries=5)
+
+    months = max(1, min(24, settings.m365_secret_months))
+    end = datetime.now(UTC).replace(microsecond=0) + timedelta(days=months * 30 - 1)
+    password = await graph.call("POST", f"/applications/{application['id']}/addPassword", {
+        "passwordCredential": {"displayName": "KnowledgeCenter", "endDateTime": end.isoformat().replace("+00:00", "Z")}})
+    old_key = settings.m365_secret_key_id
+    if old_key and application["id"] == settings.m365_app_object_id and old_key != password["keyId"]:
+        try:  # den alten Schlüssel zurückziehen; schlägt das fehl, läuft er eben von selbst ab
+            await graph.call("POST", f"/applications/{application['id']}/removePassword", {"keyId": old_key})
+        except M365Error as exc:
+            log.warning("Alter Schlüssel nicht entfernt", extra={"grund": str(exc)})
+    expires = datetime.fromisoformat(password["endDateTime"].replace("Z", "+00:00")).date()
+    return Registration(tenant_id, application["appId"], application["id"], password["secretText"],
+                        password["keyId"], expires)
+
+
+async def store_registration(conn: AsyncConnection, reg: Registration, box: SecretBox, user_id: int) -> None:
+    values = {
+        "oidc_issuer": (f"{LOGIN}/{reg.tenant_id}/v2.0", False),
+        "oidc_client_id": (reg.app_id, False),
+        "oidc_client_secret": (box.encrypt(reg.secret), True),
+        "oidc_groups_claim": ("groups", False),
+        "m365_tenant_id": (reg.tenant_id, False),
+        "m365_app_object_id": (reg.object_id, False),
+        "m365_secret_key_id": (reg.key_id, False),
+        "m365_secret_expires": (reg.expires.isoformat(), False),
+    }
+    for key, (value, secret) in values.items():
+        await conn.execute(
+            text("INSERT INTO settings (key, value, secret, updated_at, updated_by) VALUES (:k, :v, :s, now(), :u) "
+                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, secret = EXCLUDED.secret, "
+                 "updated_at = now(), updated_by = EXCLUDED.updated_by"),
+            {"k": key, "v": value, "s": secret, "u": user_id})
+    await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, :a, :k)"),
+                       {"u": user_id, "a": "oidc (Einrichtung über Microsoft)", "k": sorted(values)})
+    await conn.execute(text("DELETE FROM meta WHERE key = 'm365_secret_reminded'"))
+
+
+# --- Anmeldung per Gerätecode -----------------------------------------------------------------------
+
+@dataclass
+class SetupFlow:
+    """Ein laufender Einrichtungsvorgang. Lebt nur im Arbeitsspeicher der App; der Zugriff wird nie gespeichert."""
+
+    id: str
+    user_id: int
+    renew: bool
+    user_code: str = ""
+    verification_uri: str = ""
+    expires_at: float = 0.0
+    state: str = "warten"  # warten, arbeitet, fertig, fehler, abgebrochen
+    message: str = ""
+    task: asyncio.Task | None = None
+
+    def as_dict(self) -> dict:
+        return {"state": self.state, "message": self.message, "user_code": self.user_code,
+                "verification_uri": self.verification_uri, "renew": self.renew,
+                "seconds_left": max(0, int(self.expires_at - time.time()))}
+
+    @property
+    def active(self) -> bool:
+        return self.state in ("warten", "arbeitet")
+
+
+async def start_setup(app, user_id: int) -> SetupFlow:
+    """Gerätecode holen und im Hintergrund auf die Anmeldung warten. Läuft schon einer, wird er weitergeführt."""
+    current: SetupFlow | None = getattr(app.state, "m365_flow", None)
+    if current is not None and current.active:
+        return current
+    s: Settings = app.state.settings
+    problem = setup_problem(s, app.state.box)
+    if problem:
+        raise M365Error(problem)
+    response = await app.state.http.post(f"{LOGIN}/organizations/oauth2/v2.0/devicecode", timeout=15,
+                                         data={"client_id": s.m365_setup_client_id, "scope": SETUP_SCOPES})
+    if response.status_code != 200:
+        raise M365Error(f"Microsoft hat keinen Code ausgegeben ({_token_error(response)}).")
+    code = response.json()
+    flow = SetupFlow(id=secrets.token_urlsafe(8), user_id=user_id, renew=bool(s.m365_app_object_id),
+                     user_code=code["user_code"], verification_uri=code["verification_uri"],
+                     expires_at=time.time() + int(code.get("expires_in", 900)))
+    app.state.m365_flow = flow
+    flow.task = asyncio.create_task(_run(app, flow, code["device_code"], float(code.get("interval", 5))))
+    log.info("Einrichtung von Microsoft 365 gestartet", extra={"by": user_id, "erneuern": flow.renew})
+    return flow
+
+
+def _token_error(response: httpx.Response) -> str:
+    try:
+        return response.json().get("error", str(response.status_code))
+    except ValueError:
+        return str(response.status_code)
+
+
+async def _run(app, flow: SetupFlow, device_code: str, interval: float) -> None:
+    from app.admin_settings import reload_settings  # hier, damit es keinen Import-Kreis gibt
+
+    s: Settings = app.state.settings
+    try:
+        token = None
+        while token is None:
+            if time.time() > flow.expires_at:
+                raise M365Error("Der Code ist abgelaufen. Bitte die Einrichtung neu starten.")
+            await asyncio.sleep(interval)
+            response = await app.state.http.post(f"{LOGIN}/organizations/oauth2/v2.0/token", timeout=15, data={
+                "grant_type": "urn:ietf:params:oauth:grant-type:device_code", "client_id": s.m365_setup_client_id,
+                "device_code": device_code})
+            if response.status_code == 200:
+                token = response.json()["access_token"]
+                break
+            error = _token_error(response)
+            if error == "slow_down":
+                interval += 5
+            elif error != "authorization_pending":
+                messages = {"authorization_declined": "Die Anmeldung wurde abgelehnt.",
+                            "expired_token": "Der Code ist abgelaufen. Bitte die Einrichtung neu starten."}
+                raise M365Error(messages.get(error, f"Anmeldung fehlgeschlagen ({error})."))
+        flow.state, flow.message = "arbeitet", "Angemeldet. Die App-Registrierung wird eingerichtet …"
+        registration = await provision(app.state.http, token, s, pause=getattr(app.state, "m365_pause", 2.0))
+        del token
+        async with app.state.engine.begin() as conn:
+            await store_registration(conn, registration, app.state.box, flow.user_id)
+        await reload_settings(app)
+        app.state.m365_groups = None
+        flow.state = "fertig"
+        flow.message = (f"Eingerichtet. Der Schlüssel gilt bis {registration.expires:%d.%m.%Y}. "
+                        "Die Anmeldung mit Microsoft ist jetzt eingeschaltet.")
+        log.info("Microsoft 365 eingerichtet", extra={"by": flow.user_id, "erneuert": flow.renew,
+                                                      "gueltig_bis": registration.expires.isoformat()})
+    except asyncio.CancelledError:
+        flow.state, flow.message = "abgebrochen", "Abgebrochen."
+        raise
+    except M365Error as exc:
+        flow.state, flow.message = "fehler", str(exc)
+        log.warning("Einrichtung von Microsoft 365 fehlgeschlagen", extra={"grund": str(exc)})
+    except Exception as exc:
+        flow.state, flow.message = "fehler", f"Unerwarteter Fehler ({type(exc).__name__})."
+        log.error("Einrichtung von Microsoft 365 fehlgeschlagen", exc_info=exc)
+
+
+async def cancel_setup(app) -> None:
+    flow: SetupFlow | None = getattr(app.state, "m365_flow", None)
+    if flow is not None and flow.active and flow.task is not None:
+        flow.task.cancel()
+        try:
+            await flow.task
+        except asyncio.CancelledError:
+            pass
+
+
+# --- Gruppen zur Auswahl ----------------------------------------------------------------------------
+
+GROUPS_CACHE_S = 300
+
+
+async def list_groups(app) -> list[tuple[str, str]] | None:
+    """Sicherheitsgruppen des Mandanten (ID, Name), über die eigene App-Registrierung. None: nicht verfügbar."""
+    s: Settings = app.state.settings
+    if not (s.m365_tenant_id and s.oidc_client_id and s.oidc_client_secret):
+        return None
+    cached = getattr(app.state, "m365_groups", None)
+    if cached and cached[0] == s.oidc_client_id and time.monotonic() - cached[1] < GROUPS_CACHE_S:
+        return cached[2]
+    http: httpx.AsyncClient = app.state.http
+    try:
+        response = await http.post(f"{LOGIN}/{s.m365_tenant_id}/oauth2/v2.0/token", timeout=5, data={
+            "grant_type": "client_credentials", "client_id": s.oidc_client_id, "client_secret": s.oidc_client_secret,
+            "scope": "https://graph.microsoft.com/.default"})
+        response.raise_for_status()
+        headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+        url = f"{GRAPH}/groups?$filter=securityEnabled eq true&$select=id,displayName&$top=999"
+        groups: list[tuple[str, str]] = []
+        for _ in range(5):  # höchstens 5000 Gruppen
+            page = await http.get(url, headers=headers, timeout=5)
+            page.raise_for_status()
+            data = page.json()
+            groups += [(g["id"], g.get("displayName") or g["id"]) for g in data.get("value", [])]
+            url = data.get("@odata.nextLink")
+            if not url:
+                break
+    except Exception as exc:
+        log.warning("Gruppen aus Microsoft 365 nicht abrufbar", extra={"error_type": type(exc).__name__})
+        return None
+    groups.sort(key=lambda g: g[1].lower())
+    app.state.m365_groups = (s.oidc_client_id, time.monotonic(), groups)
+    return groups
+
+
+# --- Erinnerung vor Ablauf des Schlüssels -----------------------------------------------------------
+
+async def remind_secret_expiry(conn: AsyncConnection, settings: Settings, today: date) -> int:
+    """Administratoren erinnern, wenn der Schlüssel bald abläuft (höchstens einmal je Woche). Liefert die Zahl."""
+    from app.notify import add_notification
+
+    days = secret_days_left(settings, today)
+    if days is None or days > REMIND_DAYS:
+        return 0
+    last = (await conn.execute(text("SELECT value FROM meta WHERE key = 'm365_secret_reminded'"))).scalar_one_or_none()
+    if last and (today - date.fromisoformat(last)).days < REMIND_EVERY_DAYS:
+        return 0
+    title = ("Der Schlüssel für die Anmeldung mit Microsoft ist abgelaufen" if days < 0 else
+             f"Der Schlüssel für die Anmeldung mit Microsoft läuft in {days} Tagen ab")
+    body = ("Unter Verwaltung › Anbindungen › Microsoft 365 „Schlüssel erneuern“ wählen und mit einem "
+            "Administratorkonto bei Microsoft anmelden. Danach gilt er wieder zwei Jahre.")
+    admins = (await conn.execute(text("SELECT id FROM users WHERE role = 'admin' AND active"))).scalars().all()
+    for admin in admins:
+        await add_notification(conn, admin, "m365", title, body, "/verwaltung/anbindungen#oidc")
+    await conn.execute(text("INSERT INTO meta (key, value) VALUES ('m365_secret_reminded', :d) "
+                            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"d": today.isoformat()})
+    return len(admins)

@@ -44,6 +44,38 @@ eine Quelle sieht, findet alle Dokumente darin.
 
 ## Microsoft 365 (Entra ID)
 
+### Einrichtung per Anmeldung
+
+Voraussetzungen: Die Anwendung ist über HTTPS erreichbar (Reverse-Proxy mit Zertifikat; Microsoft nimmt als
+Rückkehradresse nur `https://` an), unter „Anbindungen“ steht die Adresse der Anwendung mit `https://`,
+`SETTINGS_KEY` ist gesetzt, und unter Microsoft 365 ist die Anwendungs-ID der Einrichtungs-App eingetragen
+(von NOXIL; eine eigene mehrinstanzenfähige App mit „Öffentliche Clientflows zulassen“ und den delegierten
+Graph-Berechtigungen `Application.ReadWrite.All`, `DelegatedPermissionGrant.ReadWrite.All` und
+`AppRoleAssignment.ReadWrite.All` geht ebenso).
+
+1. Verwaltung › Anbindungen › Microsoft 365 › **Mit Microsoft einrichten**.
+2. Die Seite zeigt einen Code. Auf `microsoft.com/devicelogin` (auch auf einem anderen Gerät) den Code eingeben
+   und mit einem Konto anmelden, das Anwendungsadministrator oder Globaler Administrator ist. Der
+   Einrichtungs-App „NOXIL KnowledgeCenter Einrichtung“ zustimmen.
+3. Die Anwendung legt die App-Registrierung „NOXIL KnowledgeCenter (Adresse)“ an: nur für diesen Mandanten,
+   mit Rückkehradresse, Sicherheitsgruppen im Token, Zustimmung für alle Benutzer (Anmelden, Profil) und der
+   Berechtigung, Gruppen zu lesen. Dazu einen geheimen Schlüssel für 24 Monate. Aussteller, Client-ID und
+   Schlüssel trägt sie selbst ein; die Anmeldung mit Microsoft ist danach eingeschaltet.
+4. Unter „Gruppen für Administratoren/Redakteure“ erscheinen die Sicherheitsgruppen des Mandanten zum Ankreuzen.
+
+Der Zugriff des Administrators wird nur für diesen Vorgang genutzt und nicht gespeichert. Die Einrichtungs-App
+bleibt danach unter „Unternehmensanwendungen“ stehen und kann dort gelöscht werden; beim Erneuern wird sie
+wieder angelegt.
+
+Vier Wochen vor Ablauf des Schlüssels bekommen alle Administratoren wöchentlich eine Mitteilung, und die
+Übersicht der Verwaltung zeigt einen Hinweis. **Schlüssel erneuern** läuft wie die Einrichtung, an derselben
+App-Registrierung; der alte Schlüssel wird dabei zurückgezogen.
+
+Hat ein Benutzer mehr als 200 Gruppen, schreibt Microsoft keine Gruppen ins Token; er bekommt dann die
+„Rolle ohne passende Gruppe“.
+
+### Einrichtung von Hand
+
 1. Im Entra Admin Center unter „App-Registrierungen“ eine neue Registrierung anlegen: Kontotyp „Nur Konten
    in diesem Organisationsverzeichnis“, Plattform „Web“, Umleitungs-URI
    `https://<Adresse der Anwendung>/anmelden/oidc/callback`. Die genaue Adresse zeigt die Verwaltung unter

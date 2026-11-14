@@ -40,6 +40,16 @@ class Settings(BaseSettings):
     oidc_editor_groups: str = ""
     oidc_default_role: str = "leser"  # Rolle ohne passende Gruppe; leer: Anmeldung wird abgelehnt
 
+    # Microsoft 365 per Anmeldung einrichten (Verwaltung › Anbindungen). Kennung der Einrichtungs-App von NOXIL;
+    # sie ist kein Geheimnis und wird in der Verwaltung eingetragen. Leer: Einrichtung nur von Hand.
+    m365_setup_client_id: str = ""
+    m365_secret_months: int = 24  # Gültigkeit des geheimen Schlüssels; Microsoft erlaubt höchstens 24 Monate
+    # Von der Einrichtung gespeichert (Tabelle settings), nicht von Hand zu ändern
+    m365_tenant_id: str = ""
+    m365_app_object_id: str = ""
+    m365_secret_key_id: str = ""
+    m365_secret_expires: str = ""  # Datum (JJJJ-MM-TT), an dem der Schlüssel abläuft
+
     # Anmeldung über Active Directory oder ein anderes LDAP-Verzeichnis. Leere Adresse = aus.
     ldap_url: str = ""  # z. B. ldaps://dc01.firma.local:636
     ldap_bind_dn: str = ""  # Dienstkonto zum Suchen der Benutzer

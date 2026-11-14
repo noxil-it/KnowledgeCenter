@@ -9,6 +9,7 @@ Dienste neu auf, ein Neustart ist nicht nötig.
 import asyncio
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 
 from fastapi import FastAPI
@@ -63,9 +64,14 @@ AREAS: tuple[Area, ...] = (
          "die Rückkehradresse für die Anmeldung über Microsoft.",
          (Field("app_base_url", "Adresse", "url", placeholder="https://wissen.firma.de"),), testable=False),
     Area("oidc", "Anmeldung über Microsoft 365 (OpenID Connect)",
-         "Für Microsoft 365 eine App-Registrierung in Entra ID anlegen und als Rückkehradresse die unten genannte "
-         "eintragen. Aus ist die Anmeldung, solange Aussteller oder Client-ID fehlen.",
-         (Field("oidc_issuer", "Aussteller", "url", placeholder="https://login.microsoftonline.com/<Mandant>/v2.0"),
+         "Am einfachsten über „Mit Microsoft einrichten“. Von Hand: in Entra ID eine App-Registrierung anlegen, als "
+         "Rückkehradresse die unten genannte eintragen und die Felder ausfüllen. Aus ist die Anmeldung, solange "
+         "Aussteller oder Client-ID fehlen.",
+         (Field("m365_setup_client_id", "Einrichtungs-App: Anwendungs-ID",
+                help="Für „Mit Microsoft einrichten“: Kennung der mehrinstanzenfähigen App „NOXIL KnowledgeCenter "
+                     "Einrichtung“. Kein Geheimnis. Für die Einrichtung von Hand nicht nötig.",
+                placeholder="00000000-0000-0000-0000-000000000000"),
+          Field("oidc_issuer", "Aussteller", "url", placeholder="https://login.microsoftonline.com/<Mandant>/v2.0"),
           Field("oidc_client_id", "Client-ID (Anwendungs-ID)"),
           Field("oidc_client_secret", "Geheimer Clientschlüssel", "password"),
           Field("oidc_label", "Beschriftung der Schaltfläche"),
@@ -121,6 +127,13 @@ AREAS: tuple[Area, ...] = (
 AREAS_BY_KEY = {area.key: area for area in AREAS}
 FIELDS = {f.key: f for area in AREAS for f in area.fields}
 EDITABLE_KEYS = set(FIELDS)
+# Von der Einrichtung über Microsoft gespeichert; werden mit geladen, aber nicht im Formular geändert
+M365_STATE_KEYS = ("m365_tenant_id", "m365_app_object_id", "m365_secret_key_id", "m365_secret_expires")
+LOADED_KEYS = EDITABLE_KEYS | set(M365_STATE_KEYS)
+GROUP_PICKER_KEYS = ("oidc_admin_groups", "oidc_editor_groups")
+
+
+GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
 class SettingsError(ValueError):
@@ -136,7 +149,7 @@ async def stored_rows(conn: AsyncConnection) -> list:
 async def effective_settings(engine: AsyncEngine, base: Settings, box: SecretBox) -> Settings:
     async with engine.connect() as conn:
         rows = await stored_rows(conn)
-    return apply(base, decode_rows([(r.key, r.value, r.secret) for r in rows], box, EDITABLE_KEYS))
+    return apply(base, decode_rows([(r.key, r.value, r.secret) for r in rows], box, LOADED_KEYS))
 
 
 def rebuild_services(app: FastAPI, settings: Settings) -> None:
@@ -205,6 +218,8 @@ def _check_value(f: Field, value, settings: Settings) -> None:
             raise SettingsError("Zusätzliche Felder: Das ist kein gültiges JSON.") from None
         if not isinstance(parsed, dict):
             raise SettingsError("Zusätzliche Felder: Erwartet wird ein JSON-Objekt in geschweiften Klammern.")
+    if f.key == "m365_setup_client_id" and value and not GUID.fullmatch(value):
+        raise SettingsError(f"{f.label}: Erwartet wird eine Kennung wie 00000000-0000-0000-0000-000000000000.")
     if f.key == "ldap_user_filter" and value and "{username}" not in value:
         raise SettingsError("Filter für Benutzer: {username} fehlt.")
 
@@ -221,6 +236,9 @@ def read_form(area: Area, form, settings: Settings) -> dict[str, str]:
             continue
         if f.kind == "bool":
             raw = "true" if form.get(f.key) == "on" else "false"
+        elif f.key in GROUP_PICKER_KEYS and form.get(f"{f.key}__liste"):
+            # Auswahl aus den Gruppen von Microsoft 365: je Gruppe ein Kästchen mit der Objekt-ID
+            raw = ",".join(dict.fromkeys(str(v).strip() for v in form.getlist(f.key) if str(v).strip()))
         else:
             raw = str(form.get(f.key, "")).strip()
         try:
@@ -271,8 +289,9 @@ async def save_area(conn: AsyncConnection, area: Area, values: dict[str, str], s
 
 async def reset_area(conn: AsyncConnection, area: Area, user_id: int) -> list[str]:
     """Gespeicherte Werte des Bereichs löschen: Danach gilt wieder .env."""
+    keys = area.keys + (list(M365_STATE_KEYS) if area.key == "oidc" else [])
     removed = list((await conn.execute(text("DELETE FROM settings WHERE key = ANY(:k) RETURNING key"),
-                                       {"k": area.keys})).scalars())
+                                       {"k": keys})).scalars())
     if removed:
         await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, :a, :k)"),
                            {"u": user_id, "a": f"{area.key} (auf .env zurück)", "k": sorted(removed)})

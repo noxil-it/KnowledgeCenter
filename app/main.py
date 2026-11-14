@@ -19,6 +19,7 @@ from app.auth.deps import Forbidden, NotAuthenticated, PasswordChangeRequired
 from app.auth.service import LoginThrottle, ensure_first_admin
 from app.config import Settings, get_settings
 from app.logsetup import RequestContextMiddleware, setup_logging
+from app.m365 import remind_secret_expiry
 from app.notify import deliver_pending_mails
 from app.reviews import create_due_notifications
 from app.web.admin_pages import router as admin_router
@@ -45,6 +46,7 @@ async def notifier_loop(app: FastAPI) -> None:
                 created = await create_due_notifications(
                     conn, today=date.today(), notice_days=settings.review_notice_days,
                     repeat_days=settings.review_overdue_repeat_days)
+                created += await remind_secret_expiry(conn, settings, date.today())
             mails = await deliver_pending_mails(app.state.engine, app.state.mailer, settings)
             if created or mails["sent"] or mails["failed"]:
                 log.info("Mitteilungen", extra={"neu": created, **mails})

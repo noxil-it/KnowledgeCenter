@@ -15,6 +15,7 @@ from sqlalchemy import text
 from app.auth.ldap import LdapAuthenticator
 from app.auth.oidc import OidcClient
 from app.config import Settings
+from app.m365 import secret_days_left
 from shared import smb
 
 CHECK_TIMEOUT_S = 5.0
@@ -109,7 +110,14 @@ async def _oidc_status(app: FastAPI, s: Settings) -> Status:
     if not s.app_base_url:
         return Status("Anmeldung", "Microsoft 365", "hinweis", "Anbieter erreichbar, aber die Adresse der Anwendung fehlt; "
                                                                "die Anmeldung bleibt aus", CONNECTIONS + "#allgemein")
-    return Status("Anmeldung", "Microsoft 365", "ok", "Anbieter erreichbar, Anmeldung eingeschaltet", link)
+    days = secret_days_left(s)
+    if days is not None and days < 0:
+        return Status("Anmeldung", "Microsoft 365", "fehler", "Der geheime Schlüssel ist abgelaufen; „Schlüssel erneuern“", link)
+    if days is not None and days <= 28:
+        return Status("Anmeldung", "Microsoft 365", "hinweis",
+                      f"Anmeldung eingeschaltet; der Schlüssel läuft in {days} Tagen ab („Schlüssel erneuern“)", link)
+    until = f", Schlüssel gültig bis {s.m365_secret_expires[8:10]}.{s.m365_secret_expires[5:7]}.{s.m365_secret_expires[:4]}" if days is not None else ""
+    return Status("Anmeldung", "Microsoft 365", "ok", f"Anbieter erreichbar, Anmeldung eingeschaltet{until}", link)
 
 
 async def _ldap_status(s: Settings) -> Status:
