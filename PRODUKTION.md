@@ -103,7 +103,9 @@ Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei
 bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
 
 Von 0.5.0 kommend: `SETTINGS_KEY` in `.env` eintragen (`openssl rand -hex 32`), damit sich Kennwörter in der
-Verwaltung speichern lassen. Eingehängte Freigaben laufen weiter; unter „Zugang“ lassen sie sich auf SMB
+Verwaltung speichern lassen. Erst die `compose.yml` ab 0.6.0 reicht ihn an App und Indexer weiter: also vorher
+`git pull`, sonst meldet die Verwaltung trotz Eintrag „SETTINGS_KEY fehlt“. Die Zeile nur einmal eintragen; die
+leere Zeile `SETTINGS_KEY=` aus `.env.example` darf nicht zusätzlich darin stehen (es gilt die letzte). Eingehängte Freigaben laufen weiter; unter „Zugang“ lassen sie sich auf SMB
 umstellen, ohne neu zu indexieren.
 
 Von 0.4.0 kommend: Läuft die Antwort-KI auf demselben Rechner, vorher `COMPOSE_PROFILES=antwort-ki` in `.env`

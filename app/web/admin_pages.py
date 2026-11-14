@@ -209,8 +209,10 @@ async def scan_source(request: Request, source_id: int, user: User = ADMIN):
 
 # --- Freigaben über SMB -----------------------------------------------------------------------------
 
-async def _smb_from_form(request: Request, form, stored: dict | None) -> tuple[smb.SmbTarget, str]:
-    """Zugang aus dem Formular. Ein leeres Kennwortfeld übernimmt das gespeicherte. Liefert (Zugang, verschlüsselt)."""
+async def _smb_from_form(request: Request, form, stored: dict | None, *, saving: bool = True) -> tuple[smb.SmbTarget, str]:
+    """Zugang aus dem Formular. Ein leeres Kennwortfeld übernimmt das gespeicherte. Liefert (Zugang, verschlüsselt).
+
+    saving=False (Verbindungstest): Nichts wird gespeichert, deshalb geht es auch ohne SETTINGS_KEY."""
     server, share, path = smb.SmbTarget.parse_location(str(form.get("location", "")))
     username = str(form.get("smb_user", "")).strip()
     domain = str(form.get("smb_domain", "")).strip()
@@ -221,9 +223,12 @@ async def _smb_from_form(request: Request, form, stored: dict | None) -> tuple[s
     box = request.app.state.box
     password = str(form.get("smb_password", ""))
     if password:
-        if not box.enabled:
+        if not saving:
+            encrypted = ""
+        elif not box.enabled:
             raise smb.SmbError(f"Kennwörter lassen sich erst speichern, wenn SETTINGS_KEY in .env steht. {box.problem}")
-        encrypted = box.encrypt(password)
+        else:
+            encrypted = box.encrypt(password)
     elif stored and stored.get("password"):
         encrypted = stored["password"]
         password = smb.target_from_stored(stored, box).password
@@ -246,7 +251,7 @@ async def test_smb(request: Request, user: User = ADMIN):
     form = await request.form()
     try:
         source_id = int(form.get("source_id") or 0)
-        target, _ = await _smb_from_form(request, form, await _stored_smb(request, source_id))
+        target, _ = await _smb_from_form(request, form, await _stored_smb(request, source_id), saving=False)
         message = await asyncio.to_thread(smb.check, target)
         ok = True
     except (smb.SmbError, ValueError) as exc:
