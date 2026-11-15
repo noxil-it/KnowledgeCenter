@@ -71,8 +71,9 @@
     {% for folder in cards %}
     {% set is_root = folder.id == root.id %}
     {% set open = (is_root and at_root) or (not is_root and top and top.id == folder.id) %}
-    <div class="card p-0">
-      <a {% if is_root %}id="ordner-{{ root.id }}" {% endif %}href="/dokumente?ordner={{ folder.id }}#ordner-{{ folder.id }}" class="flex min-h-14 scroll-mt-24 items-center gap-2 px-4 py-3 hover:text-link" aria-expanded="{{ 'true' if open else 'false' }}">
+    <div id="karte-{{ folder.id }}" class="card scroll-mt-24 p-0">
+      {# eine offene Karte klappt beim Klick auf ihren Kopf wieder zu #}
+      <a {% if is_root %}id="ordner-{{ root.id }}" {% endif %}href="{{ '/dokumente#karte-' ~ folder.id if open else '/dokumente?ordner=' ~ folder.id ~ '#ordner-' ~ folder.id }}" class="flex min-h-14 scroll-mt-24 items-center gap-2 px-4 py-3 hover:text-link" aria-expanded="{{ 'true' if open else 'false' }}">
         {{ chevron(open) }}{{ icon("files") }}<span class="font-medium [overflow-wrap:anywhere]">{{ "Ohne Ordner" if is_root else folder.name }}</span>
       </a>
       {% if open %}
@@ -113,7 +114,7 @@
     {% for source in sources %}
     {% set open = chosen and chosen.id == source.id %}
     <div id="quelle-{{ source.id }}" class="card scroll-mt-6 p-0">
-      <a href="/dokumente?quelle={{ source.id }}#quelle-{{ source.id }}" class="flex min-h-14 flex-wrap items-center gap-2 px-4 py-3 hover:text-link" aria-expanded="{{ 'true' if open else 'false' }}">
+      <a href="/dokumente{{ '' if open else '?quelle=' ~ source.id }}#quelle-{{ source.id }}" class="flex min-h-14 flex-wrap items-center gap-2 px-4 py-3 hover:text-link" aria-expanded="{{ 'true' if open else 'false' }}">
         {{ chevron(open) }}{{ icon("files") }}<span class="font-medium [overflow-wrap:anywhere]">{{ source.name }}</span>
         <span class="text-xs text-muted">{{ "Microsoft 365" if source.kind == "m365" else "Freigabe" }} · {{ source.documents | thousands }} Dokumente</span>
       </a>
