@@ -5,11 +5,13 @@
 <svg class="h-4 w-4 shrink-0 text-muted transition-transform {{ 'rotate-90' if open }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
 {%- endmacro %}
 
-{# Ordnerbaum der Ablage innerhalb einer Karte #}
+{# Ordnerbaum der Ablage innerhalb einer Karte: ein Klick wählt den Ordner und klappt ihn auf, ein offener klappt zu #}
 {% macro ablage_tree(folder, depth=0) %}
+{% set is_open = folder.children and folder.id in open_ids %}
 <li>
-  <a id="ordner-{{ folder.id }}" href="/dokumente?ordner={{ folder.id }}#ordner-{{ folder.id }}"
+  <a id="ordner-{{ folder.id }}" href="/dokumente?ordner={{ folder.id }}{% if is_open %}&amp;zu=1{% endif %}#ordner-{{ folder.id }}"
      class="tree-link scroll-mt-24 {{ 'tree-link-on' if current and folder.id == current.id }}" style="padding-left: {{ 0.4 + depth * 1.1 }}rem"
+     {% if folder.children %}aria-expanded="{{ 'true' if is_open else 'false' }}"{% endif %}
      {% if current and folder.id == current.id %}aria-current="page"{% endif %}>
     {% if folder.children %}{{ chevron(folder.id in open_ids) }}{% else %}<span class="w-4 shrink-0"></span>{% endif %}
     {{ icon("files") }}<span class="min-w-0 break-words">{{ folder.name }}</span>
@@ -25,8 +27,9 @@
 {% macro source_tree(nodes, depth=0) %}
 {% for node in nodes %}
 <li>
-  <a href="/dokumente?quelle={{ chosen.id }}&amp;pfad={{ node.path | urlencode }}#quelle-{{ chosen.id }}"
+  <a href="/dokumente?quelle={{ chosen.id }}&amp;pfad={{ node.path | urlencode }}{% if node.open %}&amp;zu=1{% endif %}#quelle-{{ chosen.id }}"
      class="tree-link {{ 'tree-link-on' if node.path == pfad }}" style="padding-left: {{ 0.4 + depth * 1.1 }}rem"
+     aria-expanded="{{ 'true' if node.open else 'false' }}"
      {% if node.path == pfad %}aria-current="page"{% endif %}>
     {{ chevron(node.open) }}{{ icon("files") }}<span class="min-w-0 break-words">{{ node.name }}</span>
   </a>

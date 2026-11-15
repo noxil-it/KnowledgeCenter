@@ -81,14 +81,16 @@ async def files_in(conn: AsyncConnection, scope: AccessScope, source: Source, pa
     return [Entry(r.id, r.filename, r.ext, unc_of_stored(smb, r.path) if smb else None) for r in rows], total
 
 
-async def folder_tree(conn: AsyncConnection, scope: AccessScope, source_id: int, path: str) -> list[Node]:
-    """Baum für die linke Spalte: die oberste Ebene, und entlang des gewählten Pfads die Unterordner."""
+async def folder_tree(conn: AsyncConnection, scope: AccessScope, source_id: int, path: str,
+                      closed: bool = False) -> list[Node]:
+    """Baum für die linke Spalte: die oberste Ebene, und entlang des gewählten Pfads die Unterordner.
+    closed: der gewählte Ordner selbst bleibt zugeklappt."""
     parts = [p for p in path.split("/") if p]
     top = [Node(name, name) for name in await subfolders(conn, scope, source_id, "")]
     level = top
     for depth in range(len(parts)):
         current = next((n for n in level if n.name == parts[depth]), None)
-        if current is None:
+        if current is None or (closed and depth == len(parts) - 1):
             break
         current.open = True
         current.children = [Node(name, f"{current.path}/{name}")

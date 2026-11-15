@@ -46,9 +46,9 @@ async def old_files_page(ordner: int | None = None):
 
 @router.get("/dokumente")
 async def documents_page(request: Request, ordner: int | None = None, quelle: int | None = None, pfad: str = "",
-                         user: User = Depends(require("leser")), session: Session = Depends(current_session)):
+                         zu: int = 0, user: User = Depends(require("leser")), session: Session = Depends(current_session)):
     """Alle Quellen zum Durchblättern: oben die Ablage (Ordner der Anwendung, für alle sichtbar), darunter Freigaben
-    und Microsoft 365 mit dem Rechtefilter der Suche."""
+    und Microsoft 365 mit dem Rechtefilter der Suche. zu=1: der gewählte Ordner ist gewählt, aber zugeklappt."""
     scope = AccessScope.of(user)
     pfad = "/".join(p for p in pfad.split("/") if p not in ("", ".", ".."))[:1000]
     async with request.app.state.engine.connect() as conn:
@@ -78,7 +78,7 @@ async def documents_page(request: Request, ordner: int | None = None, quelle: in
         chosen = next((s for s in sources if s.id == quelle), None)
         tree, entries, total = [], [], 0
         if chosen is not None:
-            tree = await browse.folder_tree(conn, scope, chosen.id, pfad)
+            tree = await browse.folder_tree(conn, scope, chosen.id, pfad, closed=bool(zu))
             entries, total = await browse.files_in(conn, scope, chosen, pfad)
     today = date.today()
     notice_days = request.app.state.settings.review_notice_days
@@ -93,7 +93,7 @@ async def documents_page(request: Request, ordner: int | None = None, quelle: in
         folder_unc = unc_of_stored(chosen.smb, pfad)
     return render(
         request, "documents.html",
-        {"root": root, "current": current, "trail": trail, "open_ids": {f.id for f in trail},
+        {"root": root, "current": current, "trail": trail, "open_ids": {f.id for f in (trail[:-1] if zu else trail)},
          "top": trail[1] if len(trail) > 1 else None, "documents": documents, "root_documents": root_documents,
          "all_folders": sorted(((files.breadcrumb(by_id, f.id), f) for f in by_id.values()),
                                key=lambda item: [x.name.lower() for x in item[0]]),

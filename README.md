@@ -94,7 +94,8 @@ Dokumenten.
   bietet Hochladen, Unterordner, Umbenennen, Löschen und je Dokument Ersetzen, Verschieben, Überprüfung und
   Löschen. Die alte Adresse `/ablage` leitet hierher.
 - **Freigaben und Microsoft 365** darunter, je Quelle eine Karte mit Ordnerbaum; ein Klick auf den Kopf einer
-  offenen Karte klappt sie wieder zu (auch in der Ablage). Die Ordner ergeben sich aus den
+  offenen Karte klappt sie wieder zu (auch in der Ablage), ein Klick auf einen offenen Ordner im Baum ebenso.
+  Die Ordner ergeben sich aus den
   indexierten Dateien (bei Microsoft 365: Seite / Bibliothek / Ordner bzw. OneDrive). Es erscheinen nur Quellen,
   Ordner und Dateien, die der Benutzer auch in der Suche fände; je Ordner höchstens 500 Dateien, die Suche
   findet alle. Bei SMB-Freigaben steht der Pfad des Ordners zum Kopieren dabei.
