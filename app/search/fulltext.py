@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.auth.service import User
+from shared.smb import unc_of_stored
 
 HIT_START, HIT_STOP = "[[kc-hit]]", "[[/kc-hit]]"
 # Bezug der Abfragen: documents d JOIN sources s ON s.id = d.source_id
@@ -65,6 +66,7 @@ class Hit:
     page: int | None = None
     heading_path: str | None = None
     snippet_html: str | None = None
+    unc: str | None = None  # Freigabe über SMB: Pfad wie im Windows-Explorer, zum Kopieren
 
 
 async def _chunk_hits(conn: AsyncConnection, tsquery: str, limit: int, where: str, params: dict) -> list:
@@ -186,7 +188,7 @@ async def assemble_hits(conn: AsyncConnection, query: str, ranked_chunks: list[t
         row.id: row
         for row in await conn.execute(
             text(f"SELECT d.id, d.filename, d.ext, d.path, d.folder_id, d.mtime, d.location, s.name AS source_name, "
-                 f"s.kind AS source_kind FROM {FROM_DOCUMENTS} "
+                 f"s.kind AS source_kind, s.access, s.smb FROM {FROM_DOCUMENTS} "
                  f"WHERE d.id = ANY(CAST(:ids AS bigint[])) AND {where}"),
             {**params, "ids": order},
         )
@@ -235,5 +237,6 @@ async def assemble_hits(conn: AsyncConnection, query: str, ranked_chunks: list[t
             match="name" if document_id in name_matches else "inhalt",
             page=snippet.page if snippet else None, heading_path=snippet.heading_path if snippet else None,
             snippet_html=render_snippet(snippet.headline) if snippet else None,
+            unc=unc_of_stored(doc.smb, doc.path) if doc.source_kind == "share" and doc.access == "smb" else None,
         ))
     return hits

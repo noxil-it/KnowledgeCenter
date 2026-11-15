@@ -93,7 +93,7 @@
             <td class="min-w-[14rem]">
               <div class="flex items-start gap-2.5">
                 <span class="badge mt-0.5 {{ badge_class(doc.ext) }}">{{ doc.ext }}</span>
-                <a class="font-medium underline-offset-2 [overflow-wrap:anywhere] hover:text-link hover:underline" target="_blank" rel="noopener" href="/dokumente/{{ doc.id }}/oeffnen">{{ doc.filename }}</a>
+                <a class="font-medium underline-offset-2 [overflow-wrap:anywhere] hover:text-link hover:underline" target="_blank" rel="noopener" href="/dokumente/{{ doc.id }}/ansehen">{{ doc.filename }}</a>
               </div>
               <p class="mt-1 text-xs text-muted">Version {{ doc.version }}{% if doc.uploaded_by %} · {{ doc.uploaded_by }}{% endif %}</p>
               {% if doc.next_due %}

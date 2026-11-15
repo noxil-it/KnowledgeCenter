@@ -10,7 +10,8 @@ Stand 0.10:
   drei Rollen (Leser, Redakteur, Administrator), bei Verzeichnisbenutzern aus Gruppen oder fest vergeben.
   Microsoft 365 richtet sich per Anmeldung eines Administrators selbst ein; Benutzer lassen sich vorab aus
   Microsoft 365 übernehmen ([ANMELDUNG.md](ANMELDUNG.md))
-- **Suche** als Startseite: Volltext über Inhalt und Dateiname, mit Fundstelle und Sprung zum Dokument
+- **Suche** als Startseite: Volltext über Inhalt und Dateiname, mit Fundstelle; ein Treffer öffnet sich zum
+  Ansehen statt zum Herunterladen (siehe „Dokumente ansehen“)
 - **Ablage**: eigene Ordnergliederung, Hochladen, Ersetzen mit Versionsstand, Verschieben, Löschen
 - **Freigaben**: SMB-Freigaben direkt in der Verwaltung eintragen (oder Ordner des Servers) und nur lesend durchsuchen
 - **Microsoft 365**: SharePoint, Teams und das OneDrive aller Benutzer durchsuchen, mit den Rechten je Datei
@@ -73,6 +74,24 @@ Rolle ihre Treffer in der Suche erscheinen, und kann sie zusätzlich für Gruppe
 Neue Freigaben sind zunächst nur für Administratoren sichtbar. Für Dateien aus Microsoft 365 gilt außerdem das
 Recht je Datei aus Microsoft 365. Der Filter gilt für die Suche, die Quellen der KI und das Öffnen von
 Dokumenten.
+
+## Dokumente ansehen
+
+Ein Klick auf einen Treffer (auch auf eine Quelle der KI-Antwort und in der Ablage) öffnet das Dokument dort,
+wo es sich ansehen lässt:
+
+| Art | öffnet |
+|---|---|
+| Datei aus Microsoft 365 | in Microsoft 365, Office-Dateien in Office für das Web |
+| PDF | im Browser, auf der Seite des Treffers |
+| Text, Markdown | im Browser |
+| Word, Excel, PowerPoint, HTML | als **Vorschau** in der Anwendung: der gelesene Inhalt mit Überschriften, Absätzen und Tabellen, die Fundstellen markiert, die Seite springt zur ersten (bei einer Quelle der KI-Antwort zu genau diesem Abschnitt). Daneben „Original herunterladen“. |
+
+Für Dateien einer Freigabe über SMB zeigen Treffer und Vorschau den Pfad wie im Windows-Explorer
+(`\\server\freigabe\ordner\datei.docx`) mit „Pfad kopieren“. Im Explorer eingefügt, öffnet sich die Datei
+direkt vom Dateiserver, mit den Rechten des Benutzers dort und zum Bearbeiten. Einen Link, der das mit einem
+Klick tut, lassen die Browser nicht zu. Die Vorschau zeigt keine Schriften, Bilder und Seitenumbrüche und führt
+nichts aus der Datei aus; HTML-Dateien werden nie im Browser dargestellt.
 
 ## Überprüfungen und Mitteilungen
 

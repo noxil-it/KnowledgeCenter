@@ -62,6 +62,16 @@ class SmbTarget:
                 "domain": self.domain, "port": self.port, "password": encrypted_password}
 
 
+def unc_of_stored(raw: dict | None, relative: str) -> str | None:
+    """Pfad wie im Windows-Explorer für eine Datei einer Freigabe aus sources.smb, ohne das Kennwort zu lesen."""
+    if not raw or not raw.get("server") or not raw.get("share"):
+        return None
+    try:
+        return SmbTarget(raw["server"], raw["share"], raw.get("path") or "").unc(relative)
+    except Exception:
+        return None
+
+
 def target_from_stored(raw: dict, box) -> SmbTarget:
     """Zugang einer Freigabe aus der Spalte sources.smb; das Kennwort ist dort verschlüsselt (shared.secretbox)."""
     from shared.secretbox import SecretError

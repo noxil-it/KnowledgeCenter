@@ -91,6 +91,26 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Text in die Zwischenablage, z. B. den Pfad einer Datei auf dem Dateiserver
+  Alpine.data("kcCopy", () => ({
+    done: false,
+    async copy() {
+      const value = this.$refs.value.textContent.trim();
+      try {
+        await navigator.clipboard.writeText(value);
+      } catch (error) {
+        // ohne HTTPS gibt es keine Zwischenablage: Text markieren, Strg+C bleibt
+        const range = document.createRange();
+        range.selectNodeContents(this.$refs.value);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        return;
+      }
+      this.done = true;
+      setTimeout(() => (this.done = false), 2000);
+    },
+  }));
+
   Alpine.data("kcTheme", () => ({
     dark: window.nkcTheme.current() === "dark",
     toggle() {
@@ -142,8 +162,15 @@ document.addEventListener("alpine:init", () => {
     sourceByNumber(n) {
       return this.answerSources.find((s) => s.n === n);
     },
-    openUrl(documentId) {
-      return `/dokumente/${documentId}/oeffnen`;
+    // Ansehen statt herunterladen: Microsoft 365 in der Quelle, PDF auf der Seite des Treffers, Office als Vorschau
+    // mit markierter Fundstelle (entscheidet der Server je nach Art)
+    openUrl(documentId, page, chunkId) {
+      const params = new URLSearchParams();
+      if (this.lastQuestion) params.set("q", this.lastQuestion);
+      if (page) params.set("seite", page);
+      if (chunkId) params.set("abschnitt", chunkId);
+      const query = params.toString();
+      return `/dokumente/${documentId}/ansehen${query ? "?" + query : ""}`;
     },
     toggle(id) {
       this.active = this.active.includes(id) ? this.active.filter((x) => x !== id) : [...this.active, id];

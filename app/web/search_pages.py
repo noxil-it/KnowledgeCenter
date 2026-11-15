@@ -89,6 +89,7 @@ class HitOut(BaseModel):
     page: int | None
     heading_path: str | None
     snippet_html: str | None
+    unc: str | None = None
 
 
 class SearchResponse(BaseModel):
@@ -236,7 +237,9 @@ async def open_document(request: Request, document_id: int, user: User = Depends
     if doc is None:
         raise HTTPException(404, "Dokument nicht gefunden")
     inline = doc.ext in INLINE_TYPES
-    headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store"}
+    headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"}
+    if doc.ext != "pdf":  # mit sandbox zeigen Chrome und Edge ein PDF nicht an; Skripte im PDF laufen nur im Betrachter
+        headers["Content-Security-Policy"] = "sandbox"
     if doc.kind == "share" and doc.access == "smb":
         return await _open_remote(request, doc, inline, headers)
     if doc.kind == "m365":  # in Microsoft 365 öffnen; dort prüft Microsoft die Rechte noch einmal
