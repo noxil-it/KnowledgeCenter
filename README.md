@@ -41,7 +41,7 @@ Stand 0.10:
 |---|---|
 | `app` | Oberfläche und API (FastAPI), legt beim Start das Datenbankschema an |
 | `db` | PostgreSQL 16 mit pgvector |
-| `indexer` | arbeitet die Auftragsliste ab: Dokumente lesen, in Abschnitte teilen, Freigaben und Microsoft 365 abgleichen |
+| `indexer` | arbeitet die Auftragsliste ab: Dokumente lesen, in Abschnitte teilen, Freigaben und Microsoft 365 abgleichen; hochgeladene Dateien haben eine eigene Spur und warten nicht auf einen laufenden Abgleich |
 
 Nach außen ist nur der Port der App offen (Standard 8000). Die Datenbank hängt an einem internen Netz ohne
 Verbindung nach außen. Der Indexer darf über das Netz `dateien` hinaus, zu den Dateiservern (SMB) und zu

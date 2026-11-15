@@ -4,6 +4,9 @@ Zwei Arten von Aufträgen:
 - index: ein Dokument lesen, in Abschnitte teilen und speichern (nach einem Upload oder einem Abgleich)
 - scan:  eine Freigabe mit dem Bestand vergleichen und für neue oder geänderte Dateien index-Aufträge anlegen
 
+Aufträge laufen nach Priorität. Hochgeladene Dateien haben außerdem eine eigene Spur (ein zweiter Faden, der nur
+sie abarbeitet): Sie warten nicht, bis ein laufender Abgleich oder eine große Datei aus einer Freigabe fertig ist.
+
 Start im Container:  python -m indexer.service
 """
 
@@ -13,6 +16,7 @@ import shutil
 import signal
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -34,6 +38,7 @@ log = logging.getLogger("kc.indexer")
 
 PRIORITY_SHARE_INDEX = 0
 PRIORITY_SCAN = 5
+PRIORITY_UPLOAD = 10  # wie app/files.py: ab hier nimmt die eigene Spur für Uploads den Auftrag
 # Einstellungen, die der Indexer aus der Verwaltung übernimmt (Tabelle settings)
 EMBED_KEYS = frozenset({"embed_base_url", "embed_api", "embed_model", "embed_api_key"})
 M365_KEYS = frozenset({"oidc_issuer", "oidc_client_id", "oidc_client_secret", "m365_tenant_id", "m365_exclude_sites",
@@ -121,6 +126,7 @@ class Indexer:
         self.embedder = embedder  # None: keine KI verbunden, Abschnitte bleiben ohne Vektor
         self._parser = parser  # Tests geben einen eigenen Parser mit; sonst Docling beim ersten Bedarf
         self._docling: DoclingParser | None = None
+        self._docling_lock = threading.Lock()  # ein Konverter für beide Spuren, eine Datei zur Zeit
         self._last_schedule = 0.0
 
     # --- Einstellungen aus der Verwaltung ----------------------------------------------------------
@@ -165,12 +171,15 @@ class Indexer:
             conn.execute(text("UPDATE index_runs SET status = 'error', error = :e, finished_at = now() "
                               "WHERE status = 'running'"), {"e": "Abgleich unterbrochen"})
 
-    def claim(self) -> Job | None:
+    def claim(self, uploads_only: bool = False) -> Job | None:
+        """Den nächsten wartenden Auftrag übernehmen. uploads_only: nur hochgeladene Dateien (eigene Spur)."""
+        only = "AND kind = 'index' AND priority >= :min " if uploads_only else ""
         with self.engine.begin() as conn:
             row = conn.execute(
                 text("UPDATE jobs SET status = 'running', attempts = attempts + 1, started_at = now() "
-                     "WHERE id = (SELECT id FROM jobs WHERE status = 'queued' ORDER BY priority DESC, id "
-                     "LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, kind, document_id, source_id, attempts")
+                     f"WHERE id = (SELECT id FROM jobs WHERE status = 'queued' {only}ORDER BY priority DESC, id "
+                     "LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, kind, document_id, source_id, attempts"),
+                {"min": PRIORITY_UPLOAD} if uploads_only else {},
             ).one_or_none()
         return Job(*row) if row else None
 
@@ -206,9 +215,9 @@ class Indexer:
                 {"p": PRIORITY_SCAN, "m": minutes, "kind": kind},
             )
 
-    def run_one(self) -> bool:
+    def run_one(self, uploads_only: bool = False) -> bool:
         """Einen Auftrag abarbeiten. Liefert False, wenn keiner wartet."""
-        job = self.claim()
+        job = self.claim(uploads_only)
         if job is None:
             return False
         started = time.monotonic()
@@ -220,7 +229,7 @@ class Indexer:
             self.finish(job)
             log.info("Auftrag erledigt", extra={"job": job.id, "kind": job.kind, "document_id": job.document_id,
                                                "source_id": job.source_id, "sekunden": round(time.monotonic() - started, 1),
-                                               **result})
+                                               **({"spur": "uploads"} if uploads_only else {}), **result})
         except Exception as exc:  # ein Auftrag darf den Dienst nicht beenden
             log.error("Auftrag fehlgeschlagen", extra={"job": job.id, "kind": job.kind}, exc_info=exc)
             self.finish(job, f"{type(exc).__name__}: {exc}"[:2000])
@@ -259,13 +268,14 @@ class Indexer:
             return self._parser(path)
         if path.suffix.lower() in PLAIN_TEXT_EXTS:
             return markdown_to_blocks(read_text_file(path))
-        if self._docling is None:
-            s = self.settings
-            self._docling = DoclingParser(
-                s.docling_artifacts_path, s.indexer_threads, s.parse_timeout_s, s.ocr_enabled,
-                tuple(lang.strip() for lang in s.ocr_langs.split(",") if lang.strip()),
-            )
-        return self._docling.parse(path)
+        with self._docling_lock:
+            if self._docling is None:
+                s = self.settings
+                self._docling = DoclingParser(
+                    s.docling_artifacts_path, s.indexer_threads, s.parse_timeout_s, s.ocr_enabled,
+                    tuple(lang.strip() for lang in s.ocr_langs.split(",") if lang.strip()),
+                )
+            return self._docling.parse(path)
 
     def _store(self, conn: Connection, document_id: int, chunks: list[Chunk], status: str, error: str | None,
                vectors: list[list[float]] | None = None) -> None:
@@ -759,6 +769,18 @@ def main() -> None:
     log.info("Indexer bereit", extra={"ocr": settings.ocr_enabled, "threads": settings.indexer_threads,
                                       "abgleich_minuten": settings.scan_interval_minutes,
                                       "embedding": bool(indexer.embedder)})
+    def upload_lane() -> None:
+        """Eigene Spur für hochgeladene Dateien, neben der Schleife unten."""
+        while not stop:
+            try:
+                if not indexer.run_one(uploads_only=True):
+                    time.sleep(min(settings.poll_seconds, 1.0))
+            except Exception as exc:  # z. B. Datenbank kurz nicht erreichbar
+                log.error("Fehler in der Spur für Uploads", exc_info=exc)
+                time.sleep(10)
+
+    lane = threading.Thread(target=upload_lane, name="uploads", daemon=True)
+    lane.start()
     backfill_pause_until = 0.0
     while not stop:
         try:
@@ -779,6 +801,7 @@ def main() -> None:
         except Exception as exc:  # z. B. Datenbank kurz nicht erreichbar
             log.error("Fehler in der Schleife des Indexers", exc_info=exc)
             time.sleep(10)
+    lane.join(timeout=5)  # ein begonnener Upload wird sonst beim nächsten Start noch einmal versucht
     log.info("Indexer beendet")
 
 
