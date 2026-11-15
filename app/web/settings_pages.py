@@ -22,7 +22,7 @@ from app.admin_settings import (
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.oidc import CALLBACK_PATH
 from app.auth.service import Session, User
-from app.m365 import M365Error, cancel_setup, list_groups, secret_days_left, setup_problem, start_setup
+from app.m365 import M365Error, SetupFlow, cancel_setup, list_groups, secret_days_left, setup_problem, start_setup
 from app.web.admin_pages import load_sources, new_share_dirs
 from app.web.common import redirect, render
 
@@ -54,7 +54,7 @@ async def settings_page(request: Request, user: User = ADMIN, session: Session =
     flow = getattr(request.app.state, "m365_flow", None)
     m365 = {"problem": setup_problem(settings, box), "configured": bool(settings.m365_app_object_id),
             "expires": settings.m365_secret_expires, "days_left": secret_days_left(settings),
-            "flow": flow.as_dict() if flow is not None and flow.active else None,
+            "flow": flow.as_dict() if flow is not None and (flow.active or flow.recently_failed) else None,
             "groups": await list_groups(request.app)}
     return render(
         request, "connections.html",
@@ -72,14 +72,21 @@ async def settings_page(request: Request, user: User = ADMIN, session: Session =
 
 @router.post(PAGE + "/m365/start", dependencies=[Depends(csrf_protect)])
 async def m365_start(request: Request, user: User = ADMIN):
+    # Fehler stehen in der Karte „Mit Microsoft einrichten“; die Seite springt dorthin, nicht nach oben
     try:
         await start_setup(request.app, user.id)
     except M365Error as exc:
-        return redirect(f"{PAGE}#oidc", error=f"Microsoft 365: {exc}")
+        _failed(request.app, user.id, str(exc))
     except Exception as exc:
         log.warning("Gerätecode nicht erhalten", extra={"error_type": type(exc).__name__})
-        return redirect(f"{PAGE}#oidc", error="Microsoft 365: Microsoft ist nicht erreichbar.")
-    return redirect(f"{PAGE}#oidc")
+        _failed(request.app, user.id, "Microsoft ist nicht erreichbar.")
+    return redirect(f"{PAGE}#m365einrichten")
+
+
+def _failed(app, user_id: int, message: str) -> None:
+    flow = SetupFlow(id="", user_id=user_id, renew=False)
+    flow.fail(message)
+    app.state.m365_flow = flow
 
 
 @router.get(PAGE + "/m365/stand")

@@ -71,6 +71,11 @@ Vier Wochen vor Ablauf des Schlüssels bekommen alle Administratoren wöchentlic
 Übersicht der Verwaltung zeigt einen Hinweis. **Schlüssel erneuern** läuft wie die Einrichtung, an derselben
 App-Registrierung; der alte Schlüssel wird dabei zurückgezogen.
 
+Meldet die Karte „Microsoft findet die Einrichtungs-App unter dieser Anwendungs-ID nicht“ (AADSTS50059,
+700016 oder 50194), ist die Einrichtungs-App nur für die eigene Organisation angelegt oder die ID falsch: In der
+App-Registrierung der Einrichtungs-App unter „Authentifizierung“ als unterstützte Kontotypen „Konten in einem
+beliebigen Organisationsverzeichnis“ wählen. Fehlt „Öffentliche Clientflows zulassen“, meldet sie das ebenso.
+
 Hat ein Benutzer mehr als 200 Gruppen, schreibt Microsoft keine Gruppen ins Token; er bekommt dann die
 „Rolle ohne passende Gruppe“.
 

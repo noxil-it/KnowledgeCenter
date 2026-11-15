@@ -12,6 +12,7 @@ eines ablaufenden Schlüssels läuft genauso, nur an der vorhandenen App-Registr
 
 import asyncio
 import logging
+import re
 import secrets
 import time
 from dataclasses import dataclass
@@ -234,6 +235,14 @@ class SetupFlow:
     state: str = "warten"  # warten, arbeitet, fertig, fehler, abgebrochen
     message: str = ""
     task: asyncio.Task | None = None
+    failed_at: float = 0.0  # ein Fehler bleibt ein paar Minuten auf der Seite stehen
+
+    def fail(self, message: str) -> None:
+        self.state, self.message, self.failed_at = "fehler", message, time.time()
+
+    @property
+    def recently_failed(self) -> bool:
+        return self.state == "fehler" and time.time() - self.failed_at < 600
 
     def as_dict(self) -> dict:
         return {"state": self.state, "message": self.message, "user_code": self.user_code,
@@ -257,7 +266,7 @@ async def start_setup(app, user_id: int) -> SetupFlow:
     response = await app.state.http.post(f"{LOGIN}/organizations/oauth2/v2.0/devicecode", timeout=15,
                                          data={"client_id": s.m365_setup_client_id, "scope": SETUP_SCOPES})
     if response.status_code != 200:
-        raise M365Error(f"Microsoft hat keinen Code ausgegeben ({_token_error(response)}).")
+        raise M365Error(_explain(response, "Microsoft hat keinen Code ausgegeben"))
     code = response.json()
     flow = SetupFlow(id=secrets.token_urlsafe(8), user_id=user_id, renew=bool(s.m365_app_object_id),
                      user_code=code["user_code"], verification_uri=code["verification_uri"],
@@ -273,6 +282,33 @@ def _token_error(response: httpx.Response) -> str:
         return response.json().get("error", str(response.status_code))
     except ValueError:
         return str(response.status_code)
+
+
+# Fehlercodes von Microsoft (AADSTS…), die auf eine falsch angelegte Einrichtungs-App hinweisen
+_NOT_MULTI_TENANT = ("Microsoft findet die Einrichtungs-App unter dieser Anwendungs-ID nicht. Entweder stimmt die "
+                     "Anwendungs-ID nicht, oder die App ist nur für die eigene Organisation angelegt: in Entra ID unter "
+                     "App-Registrierungen › Einrichtungs-App › Authentifizierung bei „Unterstützte Kontotypen“ "
+                     "„Konten in einem beliebigen Organisationsverzeichnis“ wählen.")
+_NOT_PUBLIC = ("Die Einrichtungs-App erlaubt keine Anmeldung per Code: in Entra ID unter App-Registrierungen › "
+               "Einrichtungs-App › Authentifizierung „Öffentliche Clientflows zulassen“ auf Ja stellen.")
+AADSTS_HINTS = {"50059": _NOT_MULTI_TENANT, "50194": _NOT_MULTI_TENANT, "700016": _NOT_MULTI_TENANT,
+                "7000218": _NOT_PUBLIC, "70002": _NOT_PUBLIC}
+
+
+def _explain(response: httpx.Response, what: str) -> str:
+    """Fehler von login.microsoftonline.com verständlich machen; unbekannte mit Code, damit man ihn nachschlagen kann."""
+    try:
+        data = response.json()
+    except ValueError:
+        return f"{what} ({response.status_code})."
+    codes = [str(c) for c in data.get("error_codes") or []]
+    if not codes:
+        codes = re.findall(r"AADSTS(\d+)", data.get("error_description") or "")[:1]
+    for code in codes:
+        if code in AADSTS_HINTS:
+            return f"{AADSTS_HINTS[code]} (AADSTS{code})"
+    detail = ", ".join([data.get("error", str(response.status_code)), *(f"AADSTS{c}" for c in codes)])
+    return f"{what} ({detail})."
 
 
 async def _run(app, flow: SetupFlow, device_code: str, interval: float) -> None:
@@ -297,7 +333,7 @@ async def _run(app, flow: SetupFlow, device_code: str, interval: float) -> None:
             elif error != "authorization_pending":
                 messages = {"authorization_declined": "Die Anmeldung wurde abgelehnt.",
                             "expired_token": "Der Code ist abgelaufen. Bitte die Einrichtung neu starten."}
-                raise M365Error(messages.get(error, f"Anmeldung fehlgeschlagen ({error})."))
+                raise M365Error(messages.get(error) or _explain(response, "Anmeldung fehlgeschlagen"))
         flow.state, flow.message = "arbeitet", "Angemeldet. Die App-Registrierung wird eingerichtet …"
         registration = await provision(app.state.http, token, s, pause=getattr(app.state, "m365_pause", 2.0))
         del token
@@ -314,7 +350,7 @@ async def _run(app, flow: SetupFlow, device_code: str, interval: float) -> None:
         flow.state, flow.message = "abgebrochen", "Abgebrochen."
         raise
     except M365Error as exc:
-        flow.state, flow.message = "fehler", str(exc)
+        flow.fail(str(exc))
         log.warning("Einrichtung von Microsoft 365 fehlgeschlagen", extra={"grund": str(exc)})
     except Exception as exc:
         flow.state, flow.message = "fehler", f"Unerwarteter Fehler ({type(exc).__name__})."
