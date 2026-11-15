@@ -152,11 +152,14 @@ def plan_companies(people: list[DirectoryPerson]) -> dict[str, str]:
 async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson]) -> dict[str, int]:
     """Abgleich in die Datenbank schreiben (in der Transaktion des Aufrufers). Liefert Zahlen."""
     now = datetime.now(UTC)
+    # von Hand eingeordnet, aber die Abteilung gibt es nicht mehr: wieder dem Verzeichnis folgen
+    await conn.execute(text("UPDATE org_people SET placed = false WHERE placed AND unit_id IS NULL"))
     for p in people:
         await conn.execute(text(
             "INSERT INTO org_people (source, external_key, name, title, department, location, email, phone, "
             "manager_key, company, synced_at) VALUES (:s, :k, :n, :t, :d, :l, :e, :ph, :m, :co, :now) "
-            "ON CONFLICT (source, external_key) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, "
+            "ON CONFLICT (source, external_key) DO UPDATE SET name = EXCLUDED.name, "
+            "title = CASE WHEN org_people.placed THEN org_people.title ELSE EXCLUDED.title END, "
             "department = EXCLUDED.department, location = EXCLUDED.location, email = EXCLUDED.email, "
             "phone = EXCLUDED.phone, manager_key = EXCLUDED.manager_key, company = EXCLUDED.company, "
             "synced_at = EXCLUDED.synced_at"),
@@ -166,7 +169,11 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
     removed = (await conn.execute(text(
         "DELETE FROM org_people WHERE source IN ('m365', 'ldap') AND (source <> :s OR synced_at < :now)"),
         {"s": source, "now": now})).rowcount
-    plan = plan_units(people)
+    # wer von Hand in eine Abteilung und Stelle eingeordnet ist, bleibt dort und zählt nicht für die Ableitung
+    placed = set((await conn.execute(text(
+        "SELECT external_key FROM org_people WHERE source = :s AND placed"), {"s": source})).scalars().all())
+    derived = [p for p in people if p.key not in placed]
+    plan = plan_units(derived)
     # Abteilung des Verzeichnisses -> Abteilung hier: die aus dem Verzeichnis, sonst die eine von Hand angelegte
     # gleichen Namens, sonst eine neue (von Hand angelegte dürfen mehrfach gleich heißen)
     existing: dict[str, list] = defaultdict(list)
@@ -184,9 +191,9 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
             units[department] = (await conn.execute(text(
                 "INSERT INTO org_units (name, source) VALUES (:n, 'verzeichnis') RETURNING id"),
                 {"n": department})).scalar_one()
-    await conn.execute(text("UPDATE org_people SET unit_id = NULL WHERE source = :s"), {"s": source})
+    await conn.execute(text("UPDATE org_people SET unit_id = NULL WHERE source = :s AND NOT placed"), {"s": source})
     for department, unit_id in units.items():
-        await conn.execute(text("UPDATE org_people SET unit_id = :u WHERE source = :s AND department = :d"),
+        await conn.execute(text("UPDATE org_people SET unit_id = :u WHERE source = :s AND department = :d AND NOT placed"),
                            {"u": unit_id, "s": source, "d": department})
     people_ids = {r.external_key: r.id for r in await conn.execute(
         text("SELECT id, external_key FROM org_people WHERE source = :s"), {"s": source})}
@@ -200,7 +207,7 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
             parent_id = None
         await conn.execute(text("UPDATE org_units SET parent_id = :p WHERE id = :u AND NOT parent_fixed"),
                            {"p": parent_id, "u": unit_id})
-    company_plan = plan_companies(people)
+    company_plan = plan_companies(derived)
     for name in sorted(set(company_plan.values())):
         await conn.execute(text("INSERT INTO org_companies (name, source) VALUES (:n, 'verzeichnis') "
                                 "ON CONFLICT (name) DO NOTHING"), {"n": name})

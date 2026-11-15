@@ -118,8 +118,13 @@ Standort, Gesellschaft, Aufgaben, fachliche Zuständigkeiten, Dokumente und Proz
   wählen (Gesellschaft, Abteilung, Stelle / Person, Geschäftsführung), Name eintragen, Eingabetaste – der Eintrag
   entsteht unter dem gewählten Kasten, und der Cursor steht wieder im Feld für den nächsten. Bei einer Stelle
   gibt es zwei Felder (Stelle und Person; ohne Person ist sie unbesetzt), vorhandene Stellen werden
-  vorgeschlagen; ist eine Stelle gewählt, kommt die nächste Person direkt dazu. „Mehrere auf einmal“ nimmt eine
-  Liste, ein Eintrag je Zeile (`Name | Quote`, `Stelle: Name, Name`). Der gewählte Kasten lässt sich in der
+  vorgeschlagen; ist eine Stelle gewählt, kommt die nächste Person direkt dazu. Das Feld Person schlägt alle
+  bekannten Personen vor, auch die aus Microsoft 365 oder Active Directory: Eine Person aus dem Verzeichnis wird
+  damit in diese Abteilung und Stelle eingeordnet und bleibt dort auch nach dem nächsten Abgleich; Name, E-Mail,
+  Telefon und Standort kommen weiter aus dem Verzeichnis. „entfernen“ überlässt sie wieder dem Verzeichnis.
+  Ist kein Verzeichnis angebunden, führt „Verzeichnis anbinden“ unter der Überschrift zu den Anbindungen.
+  „Mehrere auf einmal“ nimmt eine Liste, ein Eintrag je Zeile (`Name | Quote`, `Stelle: Name, Name`). Der gewählte
+  Kasten lässt sich in der
   Leiste löschen, wenn er von Hand angelegt ist; umbenennen, Reihenfolge und alles Weitere stehen darunter.
   Eine Bezeichnung wie „Leitung IT“ macht die Person zur Leitung der Abteilung, solange keine eingetragen ist.
   Wer schon als Geschäftsführung eingetragen ist und dann eine Stelle in einer Abteilung bekommt, bleibt eine

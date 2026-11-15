@@ -149,7 +149,7 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
                      "END AS logo FROM org_companies ORDER BY position, lower(name)"))}
     staff: dict[int, list] = defaultdict(list)
     for p in (await conn.execute(text(
-            "SELECT id, name, title, unit_id, source, vacant, email, phone, location FROM org_people "
+            "SELECT id, name, title, unit_id, source, vacant, placed, email, phone, location FROM org_people "
             "WHERE unit_id IS NOT NULL ORDER BY lower(name)"))).mappings():
         staff[p["unit_id"]].append(p)
     for unit in by_id.values():
@@ -349,7 +349,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 "LEFT JOIN org_units pu ON pu.id = u.parent_id LEFT JOIN org_companies c ON c.id = u.company_id "
                 "WHERE u.id = :id"), {"id": einheit})).mappings().one()
             members = (await conn.execute(text(
-                "SELECT id, name, title, source, vacant FROM org_people WHERE unit_id = :u ORDER BY lower(name)"),
+                "SELECT id, name, title, source, vacant, placed FROM org_people WHERE unit_id = :u ORDER BY lower(name)"),
                 {"u": einheit})).mappings().all()
             where, params = scope_sql(AccessScope.of(user))  # nur verknüpfte Dokumente, die er auch finden darf
             links = (await conn.execute(text(
@@ -454,7 +454,9 @@ async def _matrix(conn, *, unit_id: int | None = None, company_id: int | None = 
 
 async def _all_people(request: Request):
     async with request.app.state.engine.connect() as conn:
-        return (await conn.execute(text("SELECT id, name FROM org_people ORDER BY lower(name)"))).mappings().all()
+        return (await conn.execute(text(
+            "SELECT p.id, p.name, p.title, p.email, u.name AS unit FROM org_people p LEFT JOIN org_units u ON u.id = p.unit_id "
+            "WHERE NOT p.vacant ORDER BY lower(p.name)"))).mappings().all()
 
 
 def _redirect(request: Request, url: str, **message):
@@ -552,6 +554,8 @@ async def update_unit(request: Request, unit_id: int, parent_id: str = Form(""),
 async def delete_unit(request: Request, unit_id: int, user: User = EDITOR):
     async with request.app.state.engine.begin() as conn:
         done = await conn.execute(text("DELETE FROM org_units WHERE id = :id AND source = 'hand'"), {"id": unit_id})
+        # wer aus dem Verzeichnis hierher eingeordnet war, folgt wieder dem Verzeichnis
+        await conn.execute(text("UPDATE org_people SET placed = false, title = '' WHERE placed AND unit_id IS NULL"))
     if not done.rowcount:
         return _redirect(request, _unit_url(unit_id), error="Nur von Hand angelegte Abteilungen lassen sich löschen.")
     return _redirect(request, PAGE, ok="Abteilung gelöscht.")
@@ -781,12 +785,17 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
         elif kind == "stelle":
             for title, names in _entries(lines):
                 for name in names or [""]:
+                    # eine Person aus dem Verzeichnis wird hierher eingeordnet (und bleibt beim Abgleich hier);
                     # wer schon von Hand angelegt ist und noch in keiner Abteilung steht (z. B. als Geschäftsführung),
                     # zieht ein, statt doppelt zu entstehen
-                    person = (await conn.execute(text(
-                        "UPDATE org_people SET title = :t, unit_id = :u WHERE id = (SELECT id FROM org_people WHERE "
-                        "source = 'hand' AND unit_id IS NULL AND NOT vacant AND lower(name) = lower(:n) ORDER BY id LIMIT 1) "
-                        "RETURNING id"), {"n": name, "t": title, "u": parent_id})).scalar_one_or_none() if name else None
+                    person = None
+                    for pick, fixed in (("source <> 'hand'", "true"), ("source = 'hand' AND unit_id IS NULL", "false")):
+                        if name and person is None:
+                            person = (await conn.execute(text(
+                                f"UPDATE org_people SET title = :t, unit_id = :u, placed = {fixed} WHERE id = ("
+                                f"SELECT id FROM org_people WHERE {pick} AND NOT vacant AND lower(name) = lower(:n) "
+                                "ORDER BY placed, id LIMIT 1) RETURNING id"),
+                                {"n": name, "t": title, "u": parent_id})).scalar_one_or_none()
                     if person is None:
                         person = (await conn.execute(text(
                             "INSERT INTO org_people (source, name, title, unit_id, vacant) VALUES ('hand', :n, :t, :u, :v) "
@@ -844,6 +853,13 @@ async def add_person(request: Request, name: str = Form(""), title: str = Form("
 async def delete_person(request: Request, person_id: int, unit_id: str = Form(""), user: User = EDITOR):
     async with request.app.state.engine.begin() as conn:
         done = await conn.execute(text("DELETE FROM org_people WHERE id = :id AND source = 'hand'"), {"id": person_id})
+        if not done.rowcount:  # aus dem Verzeichnis und von Hand eingeordnet: wieder dem Verzeichnis überlassen
+            done = await conn.execute(text(
+                "WITH old AS (SELECT id, unit_id FROM org_people WHERE id = :id AND placed), "
+                "lead AS (UPDATE org_units u SET lead_id = NULL, lead_fixed = false FROM old "
+                "WHERE u.id = old.unit_id AND u.lead_id = old.id) "
+                "UPDATE org_people p SET placed = false, unit_id = NULL, title = '' FROM old WHERE p.id = old.id"),
+                {"id": person_id})
     target = _unit_url(int(unit_id)) if unit_id.isdigit() else f"{PAGE}?ansicht=personen"
     if not done.rowcount:
         return _redirect(request, target, error="Personen aus dem Verzeichnis lassen sich nur dort entfernen.")

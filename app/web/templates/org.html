@@ -87,7 +87,7 @@
 {% block content %}
 <h1 class="page-title">Organigramm</h1>
 <p class="mt-2 text-sm {{ 'text-success' if synced else 'text-muted' }}">
-  {% if synced %}Abgeglichen aus {{ synced_from }} · {{ synced | dt }}{% elif source %}Noch nicht abgeglichen{% else %}Von Hand gepflegt{% endif %}
+  {% if synced %}Abgeglichen aus {{ synced_from }} · {{ synced | dt }}{% elif source %}Noch nicht abgeglichen{% else %}Von Hand gepflegt{% if can_sync %} · <a class="text-link print:hidden" href="/verwaltung/anbindungen#organigramm">Verzeichnis anbinden</a>{% endif %}{% endif %}
 </p>
 
 <div class="mt-4 flex flex-wrap items-center gap-2 print:hidden">
@@ -132,7 +132,7 @@
         <p class="text-sm">{% if target_name %}<span class="text-muted">Hinzufügen {{ "zur Stelle" if position else "unter" }}</span> <strong class="[overflow-wrap:anywhere]">{{ target_name }}</strong>{% else %}<strong>Hinzufügen auf oberster Ebene</strong>{% endif %}</p>
         {% if kinds | length > 1 %}
         <span class="flex flex-wrap gap-1" role="group" aria-label="Was hinzufügen">
-          {% for key, label in kinds %}<button type="button" class="chip {{ 'chip-on' if key == art }}" :class="art === '{{ key }}' ? 'chip-on' : ''" :aria-pressed="(art === '{{ key }}').toString()" @click="art = '{{ key }}'; $nextTick(() => { const feld = $root.querySelector(`[data-art~=${art}] input`); if (feld) feld.focus() })">{{ label }}</button>{% endfor %}
+          {% for key, label in kinds %}<button type="button" class="chip {{ 'chip-on' if key == art }}" :class="{ 'chip-on': art === '{{ key }}' }" :aria-pressed="(art === '{{ key }}').toString()" @click="art = '{{ key }}'; $nextTick(() => { const feld = $root.querySelector(`[data-art~=${art}] input`); if (feld) feld.focus() })">{{ label }}</button>{% endfor %}
         </span>
         {% endif %}
         {% if detail and detail.unit.source == "hand" and not position %}
@@ -166,12 +166,12 @@
         {% endif %}
         <div class="min-w-[11rem] flex-1" {% if position %}data-art="stelle"{% endif %} x-show="art === 'stelle'" {{ "x-cloak" if art != "stelle" }}>
           <label class="field-label" for="neu-person">Person{{ "" if position else " (leer: unbesetzt)" }}</label>
-          <input class="input" id="neu-person" name="person" maxlength="120" autocomplete="off" {{ "required" if position }}>
+          <input class="input" id="neu-person" name="person" maxlength="120" autocomplete="off" list="org-personen" {{ "required" if position }}>
         </div>
         <button type="submit" class="btn btn-primary">Hinzufügen</button>
       </form>
       <datalist id="org-stellen">{% for t in stellen_titles %}<option value="{{ t }}"></option>{% endfor %}</datalist>
-      <datalist id="org-personen">{% for p in all_people %}<option value="{{ p.name }}"></option>{% endfor %}</datalist>
+      <datalist id="org-personen">{% for p in all_people %}<option value="{{ p.name }}" label="{{ [p.title, p.unit, p.email] | select | join(' · ') }}"></option>{% endfor %}</datalist>
       {% if not position %}
       <details class="mt-3">
         <summary class="cursor-pointer text-sm text-link">Mehrere auf einmal</summary>
@@ -233,7 +233,7 @@
           {% if p.phone or p.location %}<span class="block text-muted">{{ [p.phone, p.location] | select | join(" · ") }}</span>{% endif %}</span>
         {% if can_edit and p.lead_id %}
         <form method="post" action="/organigramm/leitung/{{ p.lead_id }}/loeschen" class="ml-auto print:hidden"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="text-xs text-muted hover:text-danger" aria-label="{{ p.name }} entfernen">entfernen</button></form>
-        {% elif can_edit and p.source == "hand" and detail %}
+        {% elif can_edit and (p.source == "hand" or p.placed) and detail %}
         <form method="post" action="/organigramm/personen/{{ p.id }}/loeschen" class="ml-auto print:hidden"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="unit_id" value="{{ detail.unit.id }}"><button type="submit" class="text-xs text-muted hover:text-danger" aria-label="{{ p.name }} entfernen">entfernen</button></form>
         {% endif %}
       </li>
@@ -302,7 +302,7 @@
       <ul class="mt-2 space-y-1 text-sm">
         {% for m in detail.members %}
         <li class="flex items-center gap-2"><span class="min-w-0 {{ 'text-muted' if m.vacant }}">{{ m.name }}{% if m.title %} <span class="text-muted">· {{ m.title }}</span>{% endif %}</span>
-          {% if can_edit and m.source == "hand" %}
+          {% if can_edit and (m.source == "hand" or m.placed) %}
           <form method="post" action="/organigramm/personen/{{ m.id }}/loeschen" class="ml-auto print:hidden">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="unit_id" value="{{ u.id }}">
             <button type="submit" class="text-xs text-muted hover:text-danger" aria-label="Position {{ m.name }} entfernen">entfernen</button>
