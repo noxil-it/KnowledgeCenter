@@ -157,12 +157,12 @@
         <div class="mt-1 max-h-48 overflow-y-auto rounded-lg border border-line p-2">
           {% for group_id, name in m365.groups %}
           <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="{{ f.key }}" value="{{ group_id }}" {{ "checked" if group_id in chosen }}> {{ name }}</label>
-          {% else %}<p class="text-sm text-muted">Keine Sicherheitsgruppen gefunden.</p>{% endfor %}
+          {% else %}<p class="text-sm text-muted">Keine Gruppen gefunden.</p>{% endfor %}
           {% for group_id in chosen if group_id not in known %}
           <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="{{ f.key }}" value="{{ group_id }}" checked> <span class="font-mono text-xs">{{ group_id }}</span> <span class="text-muted">(nicht gefunden)</span></label>
           {% endfor %}
         </div>
-        <p class="mt-1 text-xs text-muted">Sicherheitsgruppen aus Microsoft 365.</p>
+        <p class="mt-1 text-xs text-muted">Sicherheitsgruppen und Teams aus Microsoft 365. Die Rolle gilt ab der nächsten Anmeldung; einzelnen Benutzern lässt sie sich unter Benutzer auch fest geben.</p>
       </fieldset>
       {% elif f.kind == "bool" %}
       <label class="flex items-center gap-2"><input type="checkbox" name="{{ f.key }}" id="{{ fid }}" {{ "checked" if st.value == "true" }}> {{ f.label }}</label>
@@ -183,6 +183,7 @@
       {% endif %}
       {% endif %}
       {% if f.help and not (f.key in ("oidc_admin_groups", "oidc_editor_groups") and m365.groups is not none) %}<p class="mt-1 text-xs text-muted">{{ f.help }}</p>{% endif %}
+      {% if f.key == "oidc_admin_groups" and m365.groups is none and m365.groups_problem %}<p class="mt-1 text-xs text-warning" role="status">Gruppen zum Ankreuzen nicht verfügbar: {{ m365.groups_problem }}</p>{% endif %}
       {% if st.source == "Verwaltung" %}<p class="mt-1 text-xs text-muted">hier geändert am {{ st.updated_at | dt }}</p>{% endif %}
     </div>
     {% endfor %}

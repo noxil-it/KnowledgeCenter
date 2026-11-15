@@ -56,6 +56,7 @@ async def settings_page(request: Request, user: User = ADMIN, session: Session =
             "expires": settings.m365_secret_expires, "days_left": secret_days_left(settings),
             "flow": flow.as_dict() if flow is not None and (flow.active or flow.recently_failed) else None,
             "groups": await list_groups(request.app)}
+    m365["groups_problem"] = getattr(request.app.state, "m365_groups_problem", None)
     return render(
         request, "connections.html",
         {"areas": AREAS, "state": state["values"], "log": state["log"], "box_enabled": box.enabled,

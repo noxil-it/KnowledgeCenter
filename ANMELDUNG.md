@@ -61,7 +61,20 @@ Graph-Berechtigungen `Application.ReadWrite.All`, `DelegatedPermissionGrant.Read
    mit Rückkehradresse, Sicherheitsgruppen im Token, Zustimmung für alle Benutzer (Anmelden, Profil) und der
    Berechtigung, Gruppen zu lesen. Dazu einen geheimen Schlüssel für 24 Monate. Aussteller, Client-ID und
    Schlüssel trägt sie selbst ein; die Anmeldung mit Microsoft ist danach eingeschaltet.
-4. Unter „Gruppen für Administratoren/Redakteure“ erscheinen die Sicherheitsgruppen des Mandanten zum Ankreuzen.
+4. Unter „Gruppen für Administratoren/Redakteure“ erscheinen die Sicherheitsgruppen und Teams des Mandanten
+   zum Ankreuzen. Kurz nach der Einrichtung kann es ein paar Minuten dauern, bis Microsoft die Rechte freigibt;
+   bis dahin steht der Grund unter den Feldern.
+
+### Benutzer und Rollen
+
+- **Benutzer aus Microsoft 365 übernehmen** (Verwaltung › Benutzer) legt alle aktiven Mitglieder des Mandanten
+  an, ohne Gäste und deaktivierte Konten. So stehen sie schon vor der ersten Anmeldung in der Liste; die erste
+  Anmeldung findet sie über ihre Objekt-ID. Mehrfach ausführbar; vorhandene Benutzer bleiben, wie sie sind.
+- Die **Rolle** eines Benutzers aus dem Verzeichnis ist entweder „nach Gruppen“ (Vorgabe: bei jeder Anmeldung aus
+  den angekreuzten Gruppen, sonst „Rolle ohne passende Gruppe“) oder **fest**. Eine fest vergebene Rolle ändern
+  die Gruppen nicht mehr, und der Benutzer kommt auch ohne passende Gruppe hinein.
+- Für die Rolle zählen bei Microsoft 365 alle Gruppen, in denen der Benutzer direkt oder über andere Gruppen
+  Mitglied ist, auch Teams. Ist Microsoft Graph nicht erreichbar, gelten die Sicherheitsgruppen aus dem Token.
 
 Der Zugriff des Administrators wird nur für diesen Vorgang genutzt und nicht gespeichert. Die Einrichtungs-App
 bleibt danach unter „Unternehmensanwendungen“ stehen und kann dort gelöscht werden; beim Erneuern wird sie

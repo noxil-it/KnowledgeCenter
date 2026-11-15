@@ -292,7 +292,10 @@ _NOT_MULTI_TENANT = ("Microsoft findet die Einrichtungs-App unter dieser Anwendu
 _NOT_PUBLIC = ("Die Einrichtungs-App erlaubt keine Anmeldung per Code: in Entra ID unter App-Registrierungen › "
                "Einrichtungs-App › Authentifizierung „Öffentliche Clientflows zulassen“ auf Ja stellen.")
 AADSTS_HINTS = {"50059": _NOT_MULTI_TENANT, "50194": _NOT_MULTI_TENANT, "700016": _NOT_MULTI_TENANT,
-                "7000218": _NOT_PUBLIC, "70002": _NOT_PUBLIC}
+                "7000218": _NOT_PUBLIC, "70002": _NOT_PUBLIC,
+                "7000215": "Microsoft kennt den geheimen Schlüssel (noch) nicht. Kurz nach der Einrichtung dauert es "
+                           "ein paar Minuten; sonst oben „Schlüssel erneuern“.",
+                "7000222": "Der geheime Schlüssel ist abgelaufen: oben „Schlüssel erneuern“."}
 
 
 def _explain(response: httpx.Response, what: str) -> str:
@@ -394,7 +397,7 @@ async def app_token(app) -> str:
         "grant_type": "client_credentials", "client_id": s.oidc_client_id, "client_secret": s.oidc_client_secret,
         "scope": "https://graph.microsoft.com/.default"})
     if response.status_code != 200:
-        raise M365Error(f"Kein Zugriff auf Microsoft Graph ({_token_error(response)}).")
+        raise M365Error(_explain(response, "Kein Zugriff auf Microsoft Graph"))
     data = response.json()
     app.state.m365_token = (key, time.time() + int(data.get("expires_in", 3600)), data["access_token"])
     return data["access_token"]
@@ -434,7 +437,62 @@ async def with_m365_principals(app, identity):
         log.warning("Gruppen aus Microsoft 365 nicht abrufbar, es gelten die Gruppen aus dem Token",
                     extra={"error_type": type(exc).__name__})
         principals = tuple(sorted({"org", f"u:{identity.object_id}", *(f"g:{g}" for g in identity.groups)}))
-    return replace(identity, m365_principals=principals)
+        return replace(identity, m365_principals=principals)
+    # Gruppen aus Graph auch für Rollen und Quellen: das Token nennt nur Sicherheitsgruppen (und höchstens 200),
+    # Graph auch Microsoft-365-Gruppen (Teams)
+    groups = tuple(sorted(set(identity.groups) | {p[2:] for p in principals if p.startswith("g:")}))
+    return replace(identity, m365_principals=principals, groups=groups)
+
+
+# --- Benutzer vorab übernehmen ----------------------------------------------------------------------
+
+async def import_users(app) -> dict[str, int]:
+    """Alle aktiven Mitglieder des Mandanten als Benutzer anlegen, damit die Verwaltung sie vor der ersten Anmeldung
+    sieht und ihnen eine Rolle geben kann. Gäste und deaktivierte Konten bleiben draußen. Angelegt wird ohne Kennung
+    beim Anbieter; die erste Anmeldung findet den Benutzer über seine Objekt-ID. Liefert die Zahlen."""
+    from app.auth.external import clean_username
+    from app.auth.service import ROLES
+
+    s: Settings = app.state.settings
+    headers = {"Authorization": f"Bearer {await app_token(app)}"}
+    url = f"{GRAPH}/users?$select=id,displayName,userPrincipalName,mail,accountEnabled,userType&$top=999"
+    members: list[dict] = []
+    for _ in range(100):  # höchstens 99.900 Benutzer
+        page = await app.state.http.get(url, headers=headers, timeout=15)
+        if page.status_code == 403:
+            raise M365Error("Microsoft verweigert das Lesen der Benutzer: unter Anbindungen › Microsoft 365 "
+                            "„Schlüssel erneuern“ wählen, das trägt das Recht nach.")
+        page.raise_for_status()
+        data = page.json()
+        members += [u for u in data.get("value", []) if u.get("accountEnabled") is not False
+                    and u.get("userType") != "Guest" and u.get("userPrincipalName")]
+        url = data.get("@odata.nextLink")
+        if not url:
+            break
+    default_role = s.oidc_default_role.strip().lower()
+    role = default_role if default_role in ROLES else "leser"  # gilt erst, wenn die Gruppen nichts anderes sagen
+    counts = {"neu": 0, "vorhanden": 0, "belegt": 0}
+    async with app.state.engine.begin() as conn:
+        for member in members:
+            oid, upn = member["id"].lower(), member["userPrincipalName"]
+            values = {"oid": oid, "u": clean_username(upn), "n": member.get("displayName") or upn,
+                      "e": member.get("mail"), "r": role}
+            found = (await conn.execute(text(
+                "UPDATE users SET display_name = :n, email = COALESCE(email, :e) WHERE m365_oid = :oid RETURNING id"),
+                values)).first()
+            if found is None:  # schon angemeldet, als die Objekt-ID noch nicht gespeichert wurde (vor 0.8.0)
+                found = (await conn.execute(text(
+                    "UPDATE users SET m365_oid = :oid WHERE username = :u AND auth_provider = 'oidc' "
+                    "AND m365_oid IS NULL RETURNING id"), values)).first()
+            if found is not None:
+                counts["vorhanden"] += 1
+                continue
+            created = (await conn.execute(text(
+                "INSERT INTO users (username, display_name, email, role, auth_provider, m365_oid) "
+                "VALUES (:u, :n, :e, :r, 'oidc', :oid) ON CONFLICT (username) DO NOTHING RETURNING id"), values)).first()
+            counts["neu" if created else "belegt"] += 1
+    log.info("Benutzer aus Microsoft 365 übernommen", extra=counts)
+    return counts
 
 
 # --- Gruppen zur Auswahl ----------------------------------------------------------------------------
@@ -443,31 +501,38 @@ GROUPS_CACHE_S = 300
 
 
 async def list_groups(app) -> list[tuple[str, str]] | None:
-    """Sicherheitsgruppen des Mandanten (ID, Name), über die eigene App-Registrierung. None: nicht verfügbar."""
+    """Gruppen des Mandanten (ID, Name) zur Auswahl: Sicherheitsgruppen und Microsoft-365-Gruppen (Teams), über die
+    eigene App-Registrierung. None: nicht verfügbar; den Grund legt sie in app.state.m365_groups_problem ab."""
     s: Settings = app.state.settings
-    if not (s.m365_tenant_id and s.oidc_client_id and s.oidc_client_secret):
+    app.state.m365_groups_problem = None
+    if not (tenant_of(s) and s.oidc_client_id and s.oidc_client_secret):
         return None
     cached = getattr(app.state, "m365_groups", None)
     if cached and cached[0] == s.oidc_client_id and time.monotonic() - cached[1] < GROUPS_CACHE_S:
         return cached[2]
     http: httpx.AsyncClient = app.state.http
     try:
-        response = await http.post(f"{LOGIN}/{s.m365_tenant_id}/oauth2/v2.0/token", timeout=5, data={
-            "grant_type": "client_credentials", "client_id": s.oidc_client_id, "client_secret": s.oidc_client_secret,
-            "scope": "https://graph.microsoft.com/.default"})
-        response.raise_for_status()
-        headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
-        url = f"{GRAPH}/groups?$filter=securityEnabled eq true&$select=id,displayName&$top=999"
+        headers = {"Authorization": f"Bearer {await app_token(app)}"}
+        url = f"{GRAPH}/groups?$select=id,displayName,securityEnabled,groupTypes&$top=999"
         groups: list[tuple[str, str]] = []
         for _ in range(5):  # höchstens 5000 Gruppen
-            page = await http.get(url, headers=headers, timeout=5)
+            page = await http.get(url, headers=headers, timeout=10)
+            if page.status_code == 403:
+                raise M365Error("Microsoft verweigert das Lesen der Gruppen. Kurz nach der Einrichtung dauert es oft "
+                                "ein paar Minuten, bis die Rechte gelten; sonst oben „Schlüssel erneuern“.")
             page.raise_for_status()
             data = page.json()
-            groups += [(g["id"], g.get("displayName") or g["id"]) for g in data.get("value", [])]
+            groups += [(g["id"], g.get("displayName") or g["id"]) for g in data.get("value", [])
+                       if g.get("securityEnabled") or "Unified" in (g.get("groupTypes") or [])]  # ohne Verteiler
             url = data.get("@odata.nextLink")
             if not url:
                 break
+    except M365Error as exc:
+        app.state.m365_groups_problem = str(exc)
+        log.warning("Gruppen aus Microsoft 365 nicht abrufbar", extra={"grund": str(exc)[:200]})
+        return None
     except Exception as exc:
+        app.state.m365_groups_problem = f"Microsoft antwortet nicht wie erwartet ({type(exc).__name__})."
         log.warning("Gruppen aus Microsoft 365 nicht abrufbar", extra={"error_type": type(exc).__name__})
         return None
     groups.sort(key=lambda g: g[1].lower())

@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import ROLES, Session, User, create_user, delete_user_sessions, password_problem, set_password
 from app.files import enqueue_index
+from app.m365 import M365Error, import_users, tenant_of
 from app.notify import add_notification
 from app.status import service_status
 from app.web.common import redirect, render
@@ -100,13 +101,15 @@ async def users_page(request: Request, user: User = ADMIN, session: Session = De
     settings = request.app.state.settings
     async with request.app.state.engine.connect() as conn:
         users = (await conn.execute(text(
-            "SELECT id, username, display_name, email, role, active, must_change_password, auth_provider, groups, last_login_at "
+            "SELECT id, username, display_name, email, role, role_fixed, active, must_change_password, auth_provider, "
+            "groups, last_login_at, external_id IS NULL AND m365_oid IS NOT NULL AS waiting "
             "FROM users ORDER BY lower(username)"))).mappings().all()
     return render(
         request, "users.html",
         {"users": users, "min_length": settings.password_min_length,
          "signin": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
-                    "oidc_label": settings.oidc_label}},
+                    "oidc_label": settings.oidc_label,
+                    "m365_import": bool(tenant_of(settings) and settings.oidc_client_id and settings.oidc_client_secret)}},
         session=session, active="admin-users",
     )
 
@@ -126,17 +129,39 @@ async def add_user(request: Request, username: str = Form(""), display_name: str
     return redirect("/verwaltung/benutzer", ok="Benutzer angelegt. Beim ersten Anmelden muss das Kennwort geändert werden.")
 
 
+@router.post("/verwaltung/m365-benutzer", dependencies=[Depends(csrf_protect)])
+async def import_m365_users(request: Request, user: User = ADMIN):
+    try:
+        counts = await import_users(request.app)
+    except M365Error as exc:
+        return redirect("/verwaltung/benutzer", error=str(exc))
+    except Exception as exc:
+        log.warning("Benutzer aus Microsoft 365 nicht abrufbar", extra={"error_type": type(exc).__name__})
+        return redirect("/verwaltung/benutzer", error=f"Microsoft 365 antwortet nicht wie erwartet ({type(exc).__name__}).")
+    message = f"Aus Microsoft 365: {counts['neu']} neu, {counts['vorhanden']} schon vorhanden."
+    if counts["belegt"]:
+        message += (f" {counts['belegt']} nicht übernommen, weil es den Benutzernamen schon als lokales Konto oder aus "
+                    "Active Directory gibt.")
+    return redirect("/verwaltung/benutzer", ok=message)
+
+
 @router.post("/verwaltung/benutzer/{user_id}", dependencies=[Depends(csrf_protect)])
-async def update_user(request: Request, user_id: int, role: str = Form(...), active: str = Form(""),
+async def update_user(request: Request, user_id: int, role: str = Form(""), active: str = Form(""),
                       email: str = Form(""), user: User = ADMIN):
-    if role not in ROLES:
+    """role leer: bei Benutzern aus einem Verzeichnis folgt die Rolle wieder den Gruppen; sonst ist sie fest."""
+    if role not in ROLES and role != "":
         return redirect("/verwaltung/benutzer", error="Unbekannte Rolle.")
     is_active = active == "on"
     async with request.app.state.engine.begin() as conn:
         if user_id == user.id and (role != "admin" or not is_active):
             return redirect("/verwaltung/benutzer", error="Das eigene Konto lässt sich nicht herabstufen oder sperren.")
+        provider = (await conn.execute(text("SELECT auth_provider FROM users WHERE id = :id"),
+                                       {"id": user_id})).scalar_one_or_none()
+        if provider == "local" and role == "":
+            return redirect("/verwaltung/benutzer", error="Lokale Benutzer brauchen eine feste Rolle.")
         done = await conn.execute(
-            text("UPDATE users SET role = :r, active = :a, email = NULLIF(:e, '') WHERE id = :id"),
+            text("UPDATE users SET role = COALESCE(CAST(NULLIF(:r, '') AS text), role), "
+                 "role_fixed = auth_provider <> 'local' AND :r <> '', active = :a, email = NULLIF(:e, '') WHERE id = :id"),
             {"r": role, "a": is_active, "e": email.strip(), "id": user_id},
         )
         if not is_active:

@@ -51,26 +51,34 @@ def clean_username(value: str) -> str:
     return name if len(name) >= 2 else (name + "__")[:2]
 
 
+RETURNING = ("RETURNING id, username, display_name, role, must_change_password, auth_provider, groups, "
+             "m365_principals, active")
+
+
 async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str | None) -> User:
-    """Benutzer zur Anmeldung aus dem Verzeichnis finden oder anlegen; Name, Gruppen und Rolle folgen dem
-    Verzeichnis bei jeder Anmeldung."""
-    if role is None:
-        raise LoginRefused("Ihr Konto ist für diese Anwendung nicht freigeschaltet. Bitte wenden Sie sich an die Verwaltung.")
+    """Benutzer zur Anmeldung aus dem Verzeichnis finden oder anlegen; Name und Gruppen folgen dem Verzeichnis bei
+    jeder Anmeldung, die Rolle auch, solange die Verwaltung sie nicht fest vergeben hat (role_fixed).
+
+    Gefunden wird der Benutzer über seine Kennung beim Anbieter; ein aus Microsoft 365 vorab übernommener Benutzer
+    (noch ohne Kennung) über seine Objekt-ID. role None heißt: nach den Gruppen keine Berechtigung."""
     values = {"p": identity.provider, "x": identity.external_id, "n": identity.display_name or identity.username,
               "e": identity.email, "r": role, "g": list(identity.groups), "oid": identity.object_id,
               "mp": list(identity.m365_principals) if identity.m365_principals is not None else None}
-    row = (
-        await conn.execute(
-            text("UPDATE users SET display_name = :n, email = COALESCE(:e, email), role = :r, groups = :g, "
+    existing = (await conn.execute(
+        text("SELECT id, role_fixed FROM users WHERE auth_provider = :p AND (external_id = :x OR (external_id IS NULL "
+             "AND m365_oid IS NOT NULL AND m365_oid = CAST(:oid AS text))) ORDER BY external_id IS NULL LIMIT 1"),
+        values)).one_or_none()
+    if role is None and not (existing is not None and existing.role_fixed):
+        raise LoginRefused("Ihr Konto ist für diese Anwendung nicht freigeschaltet. Bitte wenden Sie sich an die Verwaltung.")
+    if existing is not None:
+        row = (await conn.execute(
+            text("UPDATE users SET external_id = :x, display_name = :n, email = COALESCE(:e, email), "
+                 "role = CASE WHEN role_fixed THEN role ELSE CAST(:r AS text) END, groups = :g, "
                  "m365_oid = COALESCE(:oid, m365_oid), m365_principals = COALESCE(CAST(:mp AS text[]), m365_principals), "
                  "m365_principals_at = CASE WHEN CAST(:mp AS text[]) IS NULL THEN m365_principals_at ELSE now() END, "
-                 "last_login_at = now() WHERE auth_provider = :p AND external_id = :x "
-                 "RETURNING id, username, display_name, role, must_change_password, auth_provider, groups, "
-                 "m365_principals, active"),
-            values,
-        )
-    ).one_or_none()
-    if row is None:
+                 "last_login_at = now() WHERE id = :id " + RETURNING),
+            {**values, "id": existing.id})).one()
+    else:
         try:
             async with conn.begin_nested():
                 row = (
@@ -78,9 +86,7 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
                         text("INSERT INTO users (username, display_name, email, role, auth_provider, external_id, groups, "
                              "m365_oid, m365_principals, m365_principals_at, last_login_at) VALUES (:u, :n, :e, :r, :p, :x, "
                              ":g, :oid, COALESCE(CAST(:mp AS text[]), '{}'), CASE WHEN CAST(:mp AS text[]) IS NULL "
-                             "THEN NULL ELSE now() END, now()) "
-                             "RETURNING id, username, display_name, role, must_change_password, auth_provider, groups, "
-                             "m365_principals, active"),
+                             "THEN NULL ELSE now() END, now()) " + RETURNING),
                         {**values, "u": clean_username(identity.username)},
                     )
                 ).one()
