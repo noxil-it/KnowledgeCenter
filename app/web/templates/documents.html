@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Dokumente{% endblock %}
+
+{% macro chevron(open) -%}
+<svg class="h-4 w-4 shrink-0 text-muted transition-transform {{ 'rotate-90' if open }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+{%- endmacro %}
+
+{# Ordnerbaum der Ablage innerhalb einer Karte #}
+{% macro ablage_tree(folder, depth=0) %}
+<li>
+  <a id="ordner-{{ folder.id }}" href="/dokumente?ordner={{ folder.id }}#ordner-{{ folder.id }}"
+     class="tree-link scroll-mt-24 {{ 'tree-link-on' if current and folder.id == current.id }}" style="padding-left: {{ 0.4 + depth * 1.1 }}rem"
+     {% if current and folder.id == current.id %}aria-current="page"{% endif %}>
+    {% if folder.children %}{{ chevron(folder.id in open_ids) }}{% else %}<span class="w-4 shrink-0"></span>{% endif %}
+    {{ icon("files") }}<span class="min-w-0 break-words">{{ folder.name }}</span>
+    {% if folder.documents %}<span class="ml-auto text-xs font-normal text-muted">{{ folder.documents }}</span>{% endif %}
+  </a>
+  {% if folder.children and folder.id in open_ids %}
+  <ul>{% for child in folder.children %}{{ ablage_tree(child, depth + 1) }}{% endfor %}</ul>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{# Ordnerbaum einer anderen Quelle #}
+{% macro source_tree(nodes, depth=0) %}
+{% for node in nodes %}
+<li>
+  <a href="/dokumente?quelle={{ chosen.id }}&amp;pfad={{ node.path | urlencode }}#quelle-{{ chosen.id }}"
+     class="tree-link {{ 'tree-link-on' if node.path == pfad }}" style="padding-left: {{ 0.4 + depth * 1.1 }}rem"
+     {% if node.path == pfad %}aria-current="page"{% endif %}>
+    {{ chevron(node.open) }}{{ icon("files") }}<span class="min-w-0 break-words">{{ node.name }}</span>
+  </a>
+  {% if node.children %}<ul>{{ source_tree(node.children, depth + 1) }}</ul>{% endif %}
+</li>
+{% endfor %}
+{% endmacro %}
+
+{% macro file_grid(items) %}
+<ul class="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+  {% for doc in items %}
+  <li class="flex min-w-0 items-center gap-2">
+    <span class="badge shrink-0 {{ badge_class(doc.ext) }}">{{ doc.ext }}</span>
+    <a class="min-w-0 truncate text-sm underline-offset-2 hover:text-link hover:underline" title="{{ doc.filename }}"
+       target="_blank" rel="noopener" href="/dokumente/{{ doc.id }}/ansehen">{{ doc.filename }}</a>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{% block content %}
+<h1 class="page-title">Dokumente</h1>
+
+{# --- Ablage ------------------------------------------------------------------------------------- #}
+<section aria-labelledby="ablage-titel" class="mt-7">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 id="ablage-titel" class="heading text-2xl">Ablage</h2>
+    {% if can_edit %}
+    <form method="post" action="/ablage/ordner" class="flex flex-wrap items-center gap-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="parent_id" value="{{ root.id }}">
+      <label class="sr-only" for="neuer-hauptordner">Neuer Ordner</label>
+      <input class="input w-56" id="neuer-hauptordner" name="name" maxlength="100" placeholder="Neuer Ordner" required>
+      <button type="submit" class="btn btn-quiet">Anlegen</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <div class="mt-4 space-y-3">
+    {% set at_root = current and current.id == root.id %}
+    {% set cards = ([root] if (root_documents or at_root) else []) + root.children %}
+    {% for folder in cards %}
+    {% set is_root = folder.id == root.id %}
+    {% set open = (is_root and at_root) or (not is_root and top and top.id == folder.id) %}
+    <div class="card p-0">
+      <a {% if is_root %}id="ordner-{{ root.id }}" {% endif %}href="/dokumente?ordner={{ folder.id }}#ordner-{{ folder.id }}" class="flex min-h-14 scroll-mt-24 items-center gap-2 px-4 py-3 hover:text-link" aria-expanded="{{ 'true' if open else 'false' }}">
+        {{ chevron(open) }}{{ icon("files") }}<span class="font-medium [overflow-wrap:anywhere]">{{ "Ohne Ordner" if is_root else folder.name }}</span>
+      </a>
+      {% if open %}
+      <div class="grid gap-4 border-t border-line p-4 {{ 'lg:grid-cols-[minmax(14rem,20rem)_minmax(0,1fr)]' if not is_root }}">
+        {% if not is_root %}
+        <nav aria-label="Ordner in {{ folder.name }}" class="min-w-0 lg:border-r lg:border-line lg:pr-4">
+          <ul>{{ ablage_tree(folder) }}</ul>
+        </nav>
+        {% endif %}
+        <section aria-labelledby="ordner-titel" class="min-w-0" x-data="{ edit: false }">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h3 id="ordner-titel" class="flex items-center gap-2 text-lg font-semibold [overflow-wrap:anywhere]">{{ icon("files") }}{{ "Ohne Ordner" if is_root else current.name }}</h3>
+            {% if can_edit %}<button type="button" class="btn btn-quiet btn-small" @click="edit = !edit" x-text="edit ? 'Fertig' : 'Bearbeiten'">Bearbeiten</button>{% endif %}
+          </div>
+          <div class="mt-3" x-show="!edit">
+            {% if documents %}{{ file_grid(documents) }}{% else %}<p class="text-sm text-muted">Keine Dokumente in diesem Ordner.</p>{% endif %}
+          </div>
+          {% if can_edit %}
+          <div class="mt-3 space-y-4" x-show="edit" x-cloak>
+            {% include "documents_edit.html" %}
+          </div>
+          {% endif %}
+        </section>
+      </div>
+      {% endif %}
+    </div>
+    {% else %}
+    <p class="card p-4 text-muted">Noch keine Ordner.</p>
+    {% endfor %}
+  </div>
+</section>
+
+{# --- Weitere Quellen ---------------------------------------------------------------------------- #}
+{% if sources %}
+<section aria-labelledby="quellen-titel" class="mt-10">
+  <h2 id="quellen-titel" class="heading text-2xl">Freigaben und Microsoft 365</h2>
+  <div class="mt-4 space-y-3">
+    {% for source in sources %}
+    {% set open = chosen and chosen.id == source.id %}
+    <div id="quelle-{{ source.id }}" class="card scroll-mt-6 p-0">
+      <a href="/dokumente?quelle={{ source.id }}#quelle-{{ source.id }}" class="flex min-h-14 flex-wrap items-center gap-2 px-4 py-3 hover:text-link" aria-expanded="{{ 'true' if open else 'false' }}">
+        {{ chevron(open) }}{{ icon("files") }}<span class="font-medium [overflow-wrap:anywhere]">{{ source.name }}</span>
+        <span class="text-xs text-muted">{{ "Microsoft 365" if source.kind == "m365" else "Freigabe" }} · {{ source.documents | thousands }} Dokumente</span>
+      </a>
+      {% if open %}
+      <div class="grid gap-4 border-t border-line p-4 lg:grid-cols-[minmax(14rem,20rem)_minmax(0,1fr)]">
+        <nav aria-label="Ordner in {{ source.name }}" class="min-w-0 lg:border-r lg:border-line lg:pr-4">
+          <ul>
+            <li><a href="/dokumente?quelle={{ source.id }}#quelle-{{ source.id }}" class="tree-link {{ 'tree-link-on' if not pfad }}" style="padding-left: 0.4rem">{{ icon("files") }}<span>{{ source.name }}</span></a></li>
+            {{ source_tree(tree, 1) }}
+          </ul>
+        </nav>
+        <section aria-label="Dateien" class="min-w-0">
+          <h3 class="flex items-center gap-2 text-lg font-semibold [overflow-wrap:anywhere]">{{ icon("files") }}{{ pfad_parts[-1] if pfad_parts else source.name }}</h3>
+          {% if folder_unc %}
+          <div class="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-sm" x-data="kcCopy">
+            <code class="min-w-0 rounded border border-line bg-bg px-2 py-0.5 text-xs [overflow-wrap:anywhere]" x-ref="value">{{ folder_unc }}</code>
+            <button type="button" class="btn btn-quiet btn-small" @click="copy()" x-text="done ? 'Kopiert' : 'Pfad kopieren'" title="Im Explorer einfügen">Pfad kopieren</button>
+          </div>
+          {% endif %}
+          <div class="mt-3">
+            {% if entries %}{{ file_grid(entries) }}{% else %}<p class="text-sm text-muted">Keine Dokumente direkt in diesem Ordner.</p>{% endif %}
+            {% if total > entries | length %}<p class="mt-3 text-sm text-muted">Die ersten {{ entries | length }} von {{ total | thousands }} Dokumenten; die Suche findet alle.</p>{% endif %}
+          </div>
+        </section>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

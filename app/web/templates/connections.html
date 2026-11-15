@@ -59,6 +59,9 @@
           </td>
           <td class="whitespace-nowrap">{% if source.kind == "share" %}{{ "läuft gerade" if source.scanning else (source.last_scan | dt) }}{% else %}–{% endif %}</td>
           <td>
+            {% if source.kind == "upload" %}
+            <span class="text-sm">alle Angemeldeten</span>
+            {% else %}
             <form method="post" action="/verwaltung/quellen/{{ source.id }}" class="flex flex-wrap items-center gap-2">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <label class="sr-only" for="rolle-{{ source.id }}">Sichtbar für</label>
@@ -74,6 +77,7 @@
               {% endif %}
               <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
             </form>
+            {% endif %}
           </td>
           <td>
             {% if source.kind in ("share", "m365") and source.enabled %}

@@ -45,7 +45,7 @@
 
       {% if user %}
       <nav aria-label="Hauptnavigation" class="-mx-1 flex gap-1 overflow-x-auto px-1 md:mx-0 md:flex-col md:gap-1.5 md:overflow-visible md:px-0">
-        {% set nav_items = [("search", "/", "Suchen", "leser"), ("files", "/ablage", "Ablage", "leser"), ("reviews", "/ueberpruefungen", "Überprüfungen", "leser"), ("notifications", "/mitteilungen", "Mitteilungen", "leser")] %}
+        {% set nav_items = [("search", "/", "Suchen", "leser"), ("files", "/dokumente", "Dokumente", "leser"), ("reviews", "/ueberpruefungen", "Überprüfungen", "leser"), ("notifications", "/mitteilungen", "Mitteilungen", "leser")] %}
         {% for key, href, label, role in nav_items if user.has(role) %}
         <a href="{{ href }}" {% if active == key %}aria-current="page"{% endif %}
            class="flex min-h-11 shrink-0 items-center gap-3 rounded-xl border px-3.5 text-[0.95rem] {{ 'border-[#3D3D7A] bg-[#2D2D5E] font-semibold text-white' if active == key else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">

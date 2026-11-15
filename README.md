@@ -12,7 +12,9 @@ Stand 0.10:
   Microsoft 365 übernehmen ([ANMELDUNG.md](ANMELDUNG.md))
 - **Suche** als Startseite: Volltext über Inhalt und Dateiname, mit Fundstelle; ein Klick öffnet den Treffer
   (siehe „Dokumente öffnen“)
-- **Ablage**: eigene Ordnergliederung, Hochladen, Ersetzen mit Versionsstand, Verschieben, Löschen
+- **Dokumente**: alle Quellen zum Durchblättern. Oben die **Ablage** (Dateien, die direkt in die Anwendung geladen
+  werden, für alle Angemeldeten sichtbar) mit eigener Ordnergliederung, Hochladen, Ersetzen mit Versionsstand,
+  Verschieben, Löschen; darunter Freigaben und Microsoft 365 als Ordner, mit dem Rechtefilter der Suche
 - **Freigaben**: SMB-Freigaben direkt in der Verwaltung eintragen (oder Ordner des Servers) und nur lesend durchsuchen
 - **Microsoft 365**: SharePoint, Teams und das OneDrive aller Benutzer durchsuchen, mit den Rechten je Datei
   aus Microsoft 365
@@ -65,15 +67,27 @@ Standard 1000).
 
 | Rolle | darf |
 |---|---|
-| Leser | suchen, Dokumente der Ablage ansehen und öffnen |
-| Redakteur | zusätzlich Ordner anlegen, hochladen, ersetzen, verschieben, löschen |
+| Leser | suchen, Dokumente ansehen und öffnen |
+| Redakteur | zusätzlich in der Ablage Ordner anlegen, hochladen, ersetzen, verschieben, löschen |
 | Administrator | zusätzlich Benutzer verwalten, Freigaben und Dienste anbinden, Sichtbarkeit festlegen |
 
-Je Quelle (Ablage, jede Freigabe, SharePoint und Teams, OneDrive) legt der Administrator fest, ab welcher
+Die Ablage ist immer für alle Angemeldeten sichtbar. Je weiterer Quelle (jede Freigabe, SharePoint und Teams,
+OneDrive) legt der Administrator fest, ab welcher
 Rolle ihre Treffer in der Suche erscheinen, und kann sie zusätzlich für Gruppen aus dem Verzeichnis öffnen.
 Neue Freigaben sind zunächst nur für Administratoren sichtbar. Für Dateien aus Microsoft 365 gilt außerdem das
 Recht je Datei aus Microsoft 365. Der Filter gilt für die Suche, die Quellen der KI und das Öffnen von
 Dokumenten.
+
+## Reiter Dokumente
+
+- **Ablage** ganz oben: Jeder Hauptordner ist eine Karte; aufgeklappt links der Ordnerbaum, rechts die Dateien des
+  gewählten Ordners. Redakteure und Administratoren legen Hauptordner oben an; „Bearbeiten“ an einem Ordner
+  bietet Hochladen, Unterordner, Umbenennen, Löschen und je Dokument Ersetzen, Verschieben, Überprüfung und
+  Löschen. Die alte Adresse `/ablage` leitet hierher.
+- **Freigaben und Microsoft 365** darunter, je Quelle eine Karte mit Ordnerbaum. Die Ordner ergeben sich aus den
+  indexierten Dateien (bei Microsoft 365: Seite / Bibliothek / Ordner bzw. OneDrive). Es erscheinen nur Quellen,
+  Ordner und Dateien, die der Benutzer auch in der Suche fände; je Ordner höchstens 500 Dateien, die Suche
+  findet alle. Bei SMB-Freigaben steht der Pfad des Ordners zum Kopieren dabei.
 
 ## Dokumente öffnen
 
@@ -130,7 +144,7 @@ nur lesend eingehängt ist, zum Beispiel über `/etc/fstab`:
 ```
 
 Die Zugangsdaten liegen in einer Datei mit Rechten 600 außerhalb des Repos. Die Anwendung schreibt nie in
-eine Freigabe. Freigaben sind über die Suche erreichbar, nicht über den Ordnerbaum der Ablage.
+eine Freigabe. Freigaben sind über die Suche und im Reiter Dokumente erreichbar.
 
 Fehlen bei einem Abgleich plötzlich mehr als 20 % der bekannten Dateien (und mehr als 20), löscht der Indexer nichts und
 meldet einen Fehler: So räumt eine nicht eingehängte Freigabe den Index nicht leer. Ist der Dateiserver nicht

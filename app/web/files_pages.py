@@ -1,16 +1,20 @@
-"""Ablage: Ordnerbaum ansehen (alle), hochladen und ordnen (Redakteure)."""
+"""Reiter Dokumente: Ablage (Ordner der Anwendung, hochladen und ordnen für Redakteure) und alle anderen Quellen
+zum Durchblättern."""
 
 import logging
 from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 
-from app import files, reviews, storage
+from app import browse, files, reviews, storage
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.search.fulltext import AccessScope
 from app.web.common import redirect, render
+from shared.smb import unc_of_stored
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.files")
@@ -31,46 +35,72 @@ UPLOAD_GUARDS = [Depends(limit_body), Depends(csrf_protect)]
 
 
 def _folder_url(folder_id: int) -> str:
-    return f"/ablage?ordner={folder_id}"
+    return f"/dokumente?ordner={folder_id}#ordner-{folder_id}"
 
 
 @router.get("/ablage")
-async def files_page(request: Request, ordner: int | None = None, user: User = Depends(require("leser")),
-                     session: Session = Depends(current_session)):
+async def old_files_page(ordner: int | None = None):
+    """Früher „Ablage“; die Ablage steht jetzt oben im Reiter Dokumente."""
+    return RedirectResponse(f"/dokumente?ordner={ordner}" if ordner else "/dokumente", status_code=301)
+
+
+@router.get("/dokumente")
+async def documents_page(request: Request, ordner: int | None = None, quelle: int | None = None, pfad: str = "",
+                         user: User = Depends(require("leser")), session: Session = Depends(current_session)):
+    """Alle Quellen zum Durchblättern: oben die Ablage (Ordner der Anwendung, für alle sichtbar), darunter Freigaben
+    und Microsoft 365 mit dem Rechtefilter der Suche."""
+    scope = AccessScope.of(user)
+    pfad = "/".join(p for p in pfad.split("/") if p not in ("", ".", ".."))[:1000]
     async with request.app.state.engine.connect() as conn:
         root, by_id = await files.folder_tree(conn)
-        current = by_id.get(ordner) or root
-        documents = (
-            await conn.execute(
-                text("SELECT d.id, d.filename, d.ext, d.size_bytes, d.mtime, d.version, d.status, d.error, "
-                     "u.display_name AS uploaded_by, r.interval_months, r.next_due, r.responsible_id, "
-                     "ru.display_name AS review_responsible FROM documents d "
-                     "LEFT JOIN users u ON u.id = d.uploaded_by LEFT JOIN reviews r ON r.document_id = d.id "
-                     "LEFT JOIN users ru ON ru.id = r.responsible_id "
-                     "WHERE d.folder_id = :f ORDER BY lower(d.filename)"),
-                {"f": current.id},
-            )
-        ).mappings().all()
+        current = by_id.get(ordner) if ordner is not None else None
+        documents = []
+        if current is not None:
+            documents = (
+                await conn.execute(
+                    text("SELECT d.id, d.filename, d.ext, d.size_bytes, d.mtime, d.version, d.status, d.error, "
+                         "u.display_name AS uploaded_by, r.interval_months, r.next_due, r.responsible_id, "
+                         "ru.display_name AS review_responsible FROM documents d "
+                         "LEFT JOIN users u ON u.id = d.uploaded_by LEFT JOIN reviews r ON r.document_id = d.id "
+                         "LEFT JOIN users ru ON ru.id = r.responsible_id "
+                         "WHERE d.folder_id = :f ORDER BY lower(d.filename)"),
+                    {"f": current.id},
+                )
+            ).mappings().all()
+        root_documents = (await conn.execute(
+            text("SELECT id, filename, ext FROM documents WHERE folder_id = :f ORDER BY lower(filename)"),
+            {"f": root.id})).mappings().all()
         people = []
         if user.has("redakteur"):
             people = (await conn.execute(
                 text("SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))).mappings().all()
+        sources = await browse.visible_sources(conn, scope)
+        chosen = next((s for s in sources if s.id == quelle), None)
+        tree, entries, total = [], [], 0
+        if chosen is not None:
+            tree = await browse.folder_tree(conn, scope, chosen.id, pfad)
+            entries, total = await browse.files_in(conn, scope, chosen, pfad)
     today = date.today()
     notice_days = request.app.state.settings.review_notice_days
     documents = [
         {**doc, "review_status": reviews.status_of(doc["next_due"], today, notice_days) if doc["next_due"] else None}
         for doc in documents
     ]
-    trail = files.breadcrumb(by_id, current.id)
+    trail = files.breadcrumb(by_id, current.id) if current is not None else []
     settings = request.app.state.settings
+    folder_unc = None
+    if chosen is not None and chosen.kind == "share" and chosen.access == "smb":
+        folder_unc = unc_of_stored(chosen.smb, pfad)
     return render(
-        request, "files.html",
-        {"root": root, "current": current, "trail": trail, "open_ids": {f.id for f in trail}, "documents": documents,
+        request, "documents.html",
+        {"root": root, "current": current, "trail": trail, "open_ids": {f.id for f in trail},
+         "top": trail[1] if len(trail) > 1 else None, "documents": documents, "root_documents": root_documents,
          "all_folders": sorted(((files.breadcrumb(by_id, f.id), f) for f in by_id.values()),
                                key=lambda item: [x.name.lower() for x in item[0]]),
          "can_edit": user.has("redakteur"), "people": people, "me": user.id, "today": today.isoformat(),
-         "max_mb": settings.upload_max_mb,
-         "allowed_exts": sorted(settings.allowed_exts)},
+         "max_mb": settings.upload_max_mb, "allowed_exts": sorted(settings.allowed_exts),
+         "sources": sources, "chosen": chosen, "pfad": pfad, "pfad_parts": [p for p in pfad.split("/") if p],
+         "tree": tree, "entries": entries, "total": total, "folder_unc": folder_unc},
         session=session, active="files",
     )
 

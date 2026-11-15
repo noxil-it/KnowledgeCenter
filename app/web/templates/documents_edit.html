@@ -1,38 +1,5 @@
-{% extends "base.html" %}
-{% block title %}Ablage{% endblock %}
-
-{% macro tree(folder, depth=0) %}
-<li>
-  <a href="/ablage?ordner={{ folder.id }}" class="tree-link {{ 'tree-link-on' if folder.id == current.id }}"
-     style="padding-left: {{ 0.5 + depth * 1.1 }}rem" {% if folder.id == current.id %}aria-current="page"{% endif %}>
-    {{ icon("files") }}<span class="min-w-0 break-words">{{ folder.name }}</span>
-    {% if folder.documents %}<span class="ml-auto text-xs font-normal text-muted">{{ folder.documents }}</span>{% endif %}
-  </a>
-  {% if folder.children and (folder.id in open_ids or depth == 0) %}
-  <ul>{% for child in folder.children %}{{ tree(child, depth + 1) }}{% endfor %}</ul>
-  {% endif %}
-</li>
-{% endmacro %}
-
-{% block content %}
-<h1 class="page-title">Ablage</h1>
-<p class="mt-3 max-w-4xl text-[1.05rem] text-muted">
-  Dokumente, die direkt in die Anwendung geladen wurden. Sie sind für alle angemeldeten Benutzer lesbar und werden durchsucht.
-</p>
-
-<div class="mt-7 grid items-start gap-6 lg:grid-cols-[minmax(15rem,22rem)_minmax(0,1fr)]">
-  <nav aria-label="Ordner" class="card p-3">
-    <ul>{{ tree(root) }}</ul>
-  </nav>
-
-  <section aria-labelledby="ordner-titel" class="min-w-0">
-    <nav aria-label="Pfad" class="text-sm text-muted">
-      {% for folder in trail %}{% if not loop.first %} / {% endif %}<a class="underline-offset-2 hover:text-link hover:underline" href="/ablage?ordner={{ folder.id }}">{{ folder.name }}</a>{% endfor %}
-    </nav>
-    <h2 id="ordner-titel" class="heading mt-1 text-2xl [overflow-wrap:anywhere]">{{ current.name }}</h2>
-
-    {% if can_edit %}
-    <div class="mt-5 grid gap-4 xl:grid-cols-2">
+{# Bearbeiten eines Ablage-Ordners (Redakteure): hochladen, Unterordner, umbenennen, löschen, Dokumente ändern #}
+    <div class="grid gap-4 xl:grid-cols-2">
       <form method="post" action="/ablage/hochladen" enctype="multipart/form-data" class="card space-y-3 p-4">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="folder_id" value="{{ current.id }}">
@@ -73,17 +40,7 @@
         {% endif %}
       </div>
     </div>
-    {% endif %}
-
-    {% if current.children %}
-    <ul class="mt-6 flex flex-wrap gap-2.5" aria-label="Unterordner">
-      {% for child in current.children %}
-      <li><a class="chip gap-2" href="/ablage?ordner={{ child.id }}">{{ icon("files") }}{{ child.name }}</a></li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-
-    <div class="card relative mt-6 overflow-x-auto">
+        <div class="card relative overflow-x-auto">
       {% if documents %}
       <table class="data-table">
         <thead><tr><th>Dokument</th><th>Größe</th><th>Geändert</th><th>Stand</th>{% if can_edit %}<th><span class="sr-only">Aktionen</span></th>{% endif %}</tr></thead>
@@ -166,6 +123,3 @@
       <p class="p-5 text-muted">In diesem Ordner liegen keine Dokumente.</p>
       {% endif %}
     </div>
-  </section>
-</div>
-{% endblock %}

@@ -212,10 +212,11 @@ async def update_source(request: Request, source_id: int, min_role: str = Form(.
         return redirect(SOURCES, error="Unbekannte Rolle.")
     groups = sorted({g.strip().lower() for g in allowed_groups.split(",") if g.strip()})[:50]
     async with request.app.state.engine.begin() as conn:
-        # die Ablage bleibt immer eingeschaltet; ihre Sichtbarkeit lässt sich ändern
+        # die Ablage ist immer eingeschaltet und für alle Angemeldeten sichtbar
         await conn.execute(
-            text("UPDATE sources SET min_role = :r, allowed_groups = :g, enabled = CASE kind WHEN 'upload' THEN true "
-                 "WHEN 'm365' THEN enabled ELSE :e END WHERE id = :id"),
+            text("UPDATE sources SET min_role = CASE kind WHEN 'upload' THEN 'leser' ELSE :r END, "
+                 "allowed_groups = CASE kind WHEN 'upload' THEN '{}'::text[] ELSE CAST(:g AS text[]) END, enabled = CASE kind WHEN 'upload' "
+                 "THEN true WHEN 'm365' THEN enabled ELSE :e END WHERE id = :id"),
             {"r": min_role, "e": enabled == "on", "g": groups, "id": source_id},
         )
     log.info("Quelle geändert", extra={"by": user.id, "source_id": source_id, "min_role": min_role})

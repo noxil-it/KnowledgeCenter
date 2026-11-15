@@ -20,7 +20,7 @@ READER = Depends(require("leser"))
 
 def _back(folder_id: str) -> str:
     """Zurück in den Ordner der Ablage, aus dem das Formular kam, sonst zur Liste der Überprüfungen."""
-    return f"/ablage?ordner={int(folder_id)}" if folder_id.isdigit() else "/ueberpruefungen"
+    return f"/dokumente?ordner={int(folder_id)}#ordner-{int(folder_id)}" if folder_id.isdigit() else "/ueberpruefungen"
 
 
 @router.get("/ueberpruefungen")
