@@ -179,6 +179,62 @@
   .notice-error {
     @apply border-danger text-danger;
   }
+  /* Organigramm: Abteilungen als Baum mit Verbindungslinien */
+  .orgchart ul {
+    @apply relative flex justify-center pt-5;
+  }
+  .orgchart > ul {
+    @apply pt-0;
+  }
+  .orgchart li {
+    @apply relative flex flex-col items-center px-2 pt-5;
+  }
+  .orgchart > ul > li {
+    @apply pt-0;
+  }
+  .orgchart li::before,
+  .orgchart li::after {
+    content: "";
+    @apply absolute top-0 right-1/2 h-5 w-1/2 border-t border-line;
+  }
+  .orgchart li::after {
+    @apply right-auto left-1/2 border-l;
+  }
+  .orgchart li:only-child::before,
+  .orgchart li:only-child::after,
+  .orgchart > ul > li::before,
+  .orgchart > ul > li::after {
+    @apply hidden;
+  }
+  .orgchart li:only-child {
+    @apply pt-5;
+  }
+  .orgchart li:first-child::before,
+  .orgchart li:last-child::after {
+    @apply border-0;
+  }
+  .orgchart li:last-child::before {
+    @apply rounded-tr-md border-r;
+  }
+  .orgchart li:first-child::after {
+    @apply rounded-tl-md;
+  }
+  .orgchart ul ul::before {
+    content: "";
+    @apply absolute top-0 left-1/2 h-5 border-l border-line;
+  }
+  .orgchart li:only-child > ul::before {
+    @apply h-5;
+  }
+  .org-box {
+    @apply block min-w-[9rem] max-w-[14rem] rounded-xl border border-line bg-surface px-3 py-2 text-center hover:border-link;
+  }
+  .org-box-on {
+    @apply border-accent bg-accent text-white;
+  }
+  .org-box-match {
+    @apply ring-2 ring-accent;
+  }
   .tree-link {
     @apply flex min-h-9 items-center gap-2 rounded-lg px-2 text-[0.95rem] hover:bg-accent-surface;
   }

@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app import org
 from app.admin_settings import rebuild_services, reload_settings
 from app.api.health import router as health_router
 from app.auth.deps import Forbidden, NotAuthenticated, PasswordChangeRequired
@@ -26,6 +27,7 @@ from app.web.admin_pages import router as admin_router
 from app.web.auth_pages import router as auth_router
 from app.web.common import STATIC_DIR, render
 from app.web.files_pages import router as files_router
+from app.web.org_pages import router as org_router
 from app.web.review_pages import router as review_router
 from app.web.search_pages import router as search_router
 from app.web.settings_pages import router as settings_router
@@ -48,6 +50,7 @@ async def notifier_loop(app: FastAPI) -> None:
                     repeat_days=settings.review_overdue_repeat_days)
                 created += await remind_secret_expiry(conn, settings, date.today())
             mails = await deliver_pending_mails(app.state.engine, app.state.mailer, settings)
+            await org.sync_if_due(app)
             if created or mails["sent"] or mails["failed"]:
                 log.info("Mitteilungen", extra={"neu": created, **mails})
         except Exception as exc:  # die Schleife darf nicht enden
@@ -143,6 +146,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(search_router)
     app.include_router(files_router)
+    app.include_router(org_router)
     app.include_router(review_router)
     app.include_router(admin_router)
     app.include_router(settings_router)

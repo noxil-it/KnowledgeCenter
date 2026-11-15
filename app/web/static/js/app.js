@@ -121,6 +121,14 @@ document.addEventListener("alpine:init", () => {
   Alpine.data("kcSearch", (sources, ai) => ({
     sources,
     ai,
+    // ?frage=… (z. B. „KI fragen“ im Organigramm) stellt die Frage gleich
+    init() {
+      const asked = new URLSearchParams(window.location.search).get("frage");
+      if (asked) {
+        this.question = asked.slice(0, 500);
+        this.$nextTick(() => this.submit());
+      }
+    },
     active: [],
     question: "",
     lastQuestion: "",

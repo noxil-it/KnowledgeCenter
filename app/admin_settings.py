@@ -82,6 +82,10 @@ AREAS: tuple[Area, ...] = (
                 help="Teile von Anmeldename, E-Mail oder Name, kommagetrennt."),
           Field("m365_max_file_mb", "Größte Datei (MB)", "int"),
           Field("m365_sync_minutes", "Abgleich alle … Minuten", "int", help="0: nur auf Knopfdruck."))),
+    Area("organigramm", "Organigramm",
+         (Field("org_source", "Personen und Abteilungen aus", "select",
+                options=(("", "nur von Hand"), ("m365", "Microsoft 365"), ("ldap", "Active Directory"))),
+          Field("org_sync_hours", "Abgleich alle … Stunden", "int", help="0: nur auf Knopfdruck."))),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",
          (Field("ldap_url", "Adresse des Servers", "url", placeholder="ldaps://dc01.firma.local:636"),
           Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
@@ -206,6 +210,8 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         raise SettingsError("Port: Bitte eine Zahl von 1 bis 65535.")
     if f.key == "m365_max_file_mb" and not 1 <= value <= 1024:
         raise SettingsError("Größte Datei: Bitte eine Zahl von 1 bis 1024.")
+    if f.key == "org_sync_hours" and not 0 <= value <= 720:
+        raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 720 Stunden.")
     if f.key == "m365_sync_minutes" and not 0 <= value <= 10080:
         raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 10080 Minuten.")
     if f.key == "llm_parallel" and not 1 <= value <= 16:
@@ -318,6 +324,8 @@ async def check_area(area: Area, s: Settings, http) -> list[Check]:
         return await _test_ai(s, http)
     if area.key == "m365dateien":
         return [await _test_m365_files(s, http)]
+    if area.key == "organigramm":
+        return [await _test_org(s, http)]
     return []
 
 
@@ -367,6 +375,25 @@ async def _test_m365_files(s: Settings, http) -> Check:
 
 M365_SOURCES = (("sharepoint", "SharePoint und Teams", "m365_index_sharepoint"),
                 ("onedrive", "OneDrive", "m365_index_onedrive"))
+
+
+async def _test_org(s: Settings, http) -> Check:
+    """Personen aus der gewählten Quelle lesen, ohne etwas zu speichern."""
+    from types import SimpleNamespace
+
+    from app import org
+
+    label = "Organigramm"
+    if not s.org_source:
+        return Check(label, True, "Keine Quelle gewählt; Abteilungen und Positionen werden von Hand gepflegt.")
+    app = SimpleNamespace(state=SimpleNamespace(settings=s, http=http, ldap=LdapAuthenticator(s)))
+    try:
+        _, people = await org.fetch(app)
+    except Exception as exc:
+        return Check(label, False, str(exc)[:240] or type(exc).__name__)
+    departments = {p.department for p in people if p.department}
+    note = "" if departments else " Keine Person hat eine Abteilung eingetragen; das Organigramm bliebe leer."
+    return Check(label, bool(departments), f"{len(people)} Personen in {len(departments)} Abteilungen gefunden.{note}")
 
 
 async def sync_m365_sources(conn: AsyncConnection, settings: Settings) -> bool:

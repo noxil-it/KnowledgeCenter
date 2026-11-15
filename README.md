@@ -16,6 +16,8 @@ Stand 0.10:
   werden, für alle Angemeldeten sichtbar) mit eigener Ordnergliederung, Hochladen, Ersetzen mit Versionsstand,
   Verschieben, Löschen; darunter Freigaben und Microsoft 365 als Ordner, mit dem Rechtefilter der Suche
 - **Freigaben**: SMB-Freigaben direkt in der Verwaltung eintragen (oder Ordner des Servers) und nur lesend durchsuchen
+- **Organigramm**: Abteilungen, Leitungen und Zuständigkeiten als Baum, dazu Personen und Standorte; aus
+  Microsoft 365 oder Active Directory abgeglichen und von Hand ergänzt
 - **Microsoft 365**: SharePoint, Teams und das OneDrive aller Benutzer durchsuchen, mit den Rechten je Datei
   aus Microsoft 365
 - **Indexer** als Dienst: liest PDF, Word, Excel, PowerPoint, Text, Markdown und HTML; Texterkennung für
@@ -88,6 +90,26 @@ Dokumenten.
   indexierten Dateien (bei Microsoft 365: Seite / Bibliothek / Ordner bzw. OneDrive). Es erscheinen nur Quellen,
   Ordner und Dateien, die der Benutzer auch in der Suche fände; je Ordner höchstens 500 Dateien, die Suche
   findet alle. Bei SMB-Freigaben steht der Pfad des Ordners zum Kopieren dabei.
+
+## Organigramm
+
+Der Reiter **Organigramm** zeigt die Abteilungen als Baum (Leitung, Zahl der Mitarbeitenden einschließlich
+Unterabteilungen), dazu die Ansichten **Personen** (Position, Abteilung, Standort, Kontakt) und **Standorte**, eine
+Suche nach Person oder Abteilung und „Als PDF exportieren“ (Druckansicht des Browsers). Ein Klick auf eine
+Abteilung zeigt Leitung, Stellvertretung, Mitarbeitende, Standort, Aufgaben, die Dokumente, für die sie zuständig
+ist, und „KI fragen“.
+
+- **Abgleich** (Verwaltung › Anbindungen › Organigramm): aus Microsoft 365 (Abteilung, Position, Standort,
+  Vorgesetzter aus Entra ID; braucht „Mit Microsoft einrichten“) oder aus Active Directory (über das
+  LDAP-Dienstkonto: `department`, `title`, `physicalDeliveryOfficeName`, `manager`), Vorgabe alle 24 Stunden,
+  dazu „Jetzt abgleichen“ für Administratoren. Gäste und deaktivierte Konten kommen nicht hinein.
+- **Wie die Abteilungen entstehen**: je Wert im Feld „Abteilung“ eine Abteilung. Leitung ist, wer darin arbeitet
+  und dessen Vorgesetzter nicht darin arbeitet; die Abteilung dieses Vorgesetzten ist die Oberabteilung.
+- **Von Hand** (Redakteure und Administratoren): Abteilungen und Positionen anlegen (auch offene), Leitung und
+  Oberabteilung fest vorgeben statt „aus dem Verzeichnis“, Stellvertretung, Standort, Aufgaben und verknüpfte
+  Dokumente der Ablage pflegen. Das alles lässt der Abgleich stehen. Wer im Verzeichnis fehlt, verschwindet beim
+  nächsten Abgleich; eine Abteilung aus dem Verzeichnis nur, wenn sie leer ist und nichts von Hand daran hängt.
+- Ohne Quelle („nur von Hand“) wird das Organigramm ganz in der Anwendung gepflegt.
 
 ## Dokumente öffnen
 

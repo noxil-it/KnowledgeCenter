@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     m365_exclude_users: str = ""
     m365_max_file_mb: int = 50
     m365_sync_minutes: int = 60
+    # Organigramm: woher Personen und Abteilungen kommen (m365, ldap, leer: nur von Hand) und wie oft
+    org_source: str = ""
+    org_sync_hours: int = 24
 
     # Anmeldung über Active Directory oder ein anderes LDAP-Verzeichnis. Leere Adresse = aus.
     ldap_url: str = ""  # z. B. ldaps://dc01.firma.local:636
