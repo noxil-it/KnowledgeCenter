@@ -244,6 +244,8 @@ async def open_document(request: Request, document_id: int, user: User = Depends
         ).one_or_none()
     if doc is None:
         raise HTTPException(404, "Dokument nicht gefunden")
+    if doc.kind == "prozess":
+        return RedirectResponse(f"/prozesse/{int(doc.path)}", status_code=303)
     inline = doc.ext in INLINE_TYPES
     headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"}
     if doc.ext != "pdf":  # mit sandbox zeigen Chrome und Edge ein PDF nicht an; Skripte im PDF laufen nur im Betrachter
@@ -274,10 +276,13 @@ async def view_document(request: Request, document_id: int, seite: int | None = 
     andere direkt als Datei (Text im Browser, Office zum Öffnen in Word, Excel oder PowerPoint)."""
     where, params = scope_sql(AccessScope.of(user))
     async with request.app.state.engine.connect() as conn:
-        doc = (await conn.execute(text(f"SELECT d.ext, d.web_url, s.kind FROM {FROM_DOCUMENTS} WHERE d.id = :id AND {where}"),
+        doc = (await conn.execute(text(f"SELECT d.ext, d.path, d.web_url, s.kind FROM {FROM_DOCUMENTS} "
+                                       f"WHERE d.id = :id AND {where}"),
                                   {**params, "id": document_id})).one_or_none()
     if doc is None:
         raise HTTPException(404, "Dokument nicht gefunden")
+    if doc.kind == "prozess":
+        return RedirectResponse(f"/prozesse/{int(doc.path)}", status_code=303)
     if doc.kind == "m365":  # dort prüft Microsoft die Rechte noch einmal
         if not (doc.web_url or "").startswith("https://"):
             raise HTTPException(404, "Die Datei ist in Microsoft 365 nicht mehr vorhanden")

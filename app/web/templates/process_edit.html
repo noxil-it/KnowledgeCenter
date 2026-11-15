@@ -94,6 +94,50 @@
   </form>
 </section>
 
+<section id="ablauf" aria-labelledby="ablauf-titel" class="mt-8 scroll-mt-6">
+  <h2 id="ablauf-titel" class="heading text-xl">Ablauf</h2>
+  <datalist id="bahnen">{% for lane in lanes %}<option value="{{ lane }}"></option>{% endfor %}</datalist>
+  {% set names = {} %}
+  {% for f in p.flow %}{% set _ = names.update({f.id: ("%02d " | format(loop.index)) ~ f.label}) %}{% endfor %}
+  {% for f in p.flow %}
+  <div id="element-{{ f.id }}" class="card mt-4 scroll-mt-6 p-5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-semibold"><span class="font-mono text-link">{{ "%02d" | format(loop.index) }}</span> {{ f.label }} <span class="text-sm font-normal text-muted">· {{ dict(flow_kinds)[f.kind] }}{% if f.lane %} · {{ f.lane }}{% endif %}</span></h3>
+      <div class="flex gap-1">
+        {% for richtung, label, disabled in (("hoch", "↑", loop.first), ("runter", "↓", loop.last)) %}
+        <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}/verschieben"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="richtung" value="{{ richtung }}"><button type="submit" class="btn btn-quiet btn-small" aria-label="{{ 'nach oben' if richtung == 'hoch' else 'nach unten' }}" {{ "disabled" if disabled }}>{{ label }}</button></form>
+        {% endfor %}
+        <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}/loeschen"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button></form>
+      </div>
+    </div>
+    <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}" class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" x-data="{ kind: '{{ f.kind }}' }">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div><label class="field-label" for="f-{{ f.id }}-art">Art</label><select class="input" id="f-{{ f.id }}-art" name="kind" x-model="kind">{% for key, label in flow_kinds %}<option value="{{ key }}" {{ "selected" if key == f.kind }}>{{ label }}</option>{% endfor %}</select></div>
+      <div><label class="field-label" for="f-{{ f.id }}-bahn">Bahn (Rolle)</label><input class="input" id="f-{{ f.id }}-bahn" name="lane" value="{{ f.lane }}" list="bahnen" maxlength="80"></div>
+      <div><label class="field-label" for="f-{{ f.id }}-text">Text</label><input class="input" id="f-{{ f.id }}-text" name="label" value="{{ f.label }}" maxlength="120" required></div>
+      <div><label class="field-label" for="f-{{ f.id }}-unter">Zusatz</label><input class="input" id="f-{{ f.id }}-unter" name="sublabel" value="{{ f.sublabel }}" maxlength="120" placeholder="z. B. Formular im Intranet"></div>
+      <div x-show="kind !== 'entscheidung' && kind !== 'ende'"><label class="field-label" for="f-{{ f.id }}-weiter">Weiter zu</label>
+        <select class="input" id="f-{{ f.id }}-weiter" name="next_id"><option value="">nächstes Element</option>{% for id, name in names.items() if id != f.id %}<option value="{{ id }}" {{ "selected" if id == f.next_id }}>{{ name }}</option>{% endfor %}</select></div>
+      <div x-show="kind === 'entscheidung'" x-cloak><label class="field-label" for="f-{{ f.id }}-ja">Bei „ja“ weiter zu</label>
+        <select class="input" id="f-{{ f.id }}-ja" name="yes_id"><option value="">nächstes Element</option>{% for id, name in names.items() if id != f.id %}<option value="{{ id }}" {{ "selected" if id == f.yes_id }}>{{ name }}</option>{% endfor %}</select></div>
+      <div x-show="kind === 'entscheidung'" x-cloak><label class="field-label" for="f-{{ f.id }}-nein">Bei „nein“ weiter zu</label>
+        <select class="input" id="f-{{ f.id }}-nein" name="no_id"><option value="">–</option>{% for id, name in names.items() if id != f.id %}<option value="{{ id }}" {{ "selected" if id == f.no_id }}>{{ name }}</option>{% endfor %}</select></div>
+      <div><label class="field-label" for="f-{{ f.id }}-schritt">Gehört zum Schritt</label>
+        <select class="input" id="f-{{ f.id }}-schritt" name="step_id"><option value="">–</option>{% for s in p.steps %}<option value="{{ s.id }}" {{ "selected" if s.id == f.step_id }}>{{ "%02d" | format(loop.index) }} {{ s.title }}</option>{% endfor %}</select></div>
+      <div class="sm:col-span-2 xl:col-span-4"><label class="field-label" for="f-{{ f.id }}-beschreibung">Beschreibung</label><textarea class="input min-h-16" id="f-{{ f.id }}-beschreibung" name="description" maxlength="2000">{{ f.description }}</textarea></div>
+      <div><button type="submit" class="btn btn-quiet btn-small">Element speichern</button></div>
+    </form>
+  </div>
+  {% endfor %}
+  <form method="post" action="/prozesse/{{ p.id }}/ablauf" class="card mt-4 grid items-end gap-3 p-5 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto]">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div><label class="field-label" for="neues-element-art">Art</label><select class="input" id="neues-element-art" name="kind">{% for key, label in flow_kinds %}<option value="{{ key }}" {{ "selected" if key == "schritt" }}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label class="field-label" for="neues-element-bahn">Bahn (Rolle)</label><input class="input" id="neues-element-bahn" name="lane" list="bahnen" maxlength="80"></div>
+    <div><label class="field-label" for="neues-element-text">Text</label><input class="input" id="neues-element-text" name="label" maxlength="120" required></div>
+    <button type="submit" class="btn btn-primary">Element anlegen</button>
+  </form>
+</section>
+
 <div class="mt-8 flex flex-wrap items-center gap-3">
   <a class="btn btn-quiet" href="/prozesse/{{ p.id }}">Zum Steckbrief</a>
   {% if can_release %}

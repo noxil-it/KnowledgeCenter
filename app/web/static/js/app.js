@@ -273,7 +273,7 @@ document.addEventListener("alpine:init", () => {
       return new Date(value).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
     },
     badgeClass(ext) {
-      return { pdf: "badge-pdf", xlsx: "badge-sheet", docx: "badge-doc", pptx: "badge-slide" }[ext] || "";
+      return { pdf: "badge-pdf", xlsx: "badge-sheet", docx: "badge-doc", pptx: "badge-slide", prozess: "badge-process" }[ext] || "";
     },
   }));
 });

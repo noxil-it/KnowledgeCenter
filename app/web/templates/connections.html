@@ -26,7 +26,7 @@
         <tr>
           <td>
             <span class="font-medium">{{ source.name }}</span>
-            <p class="text-xs text-muted">{% if source.kind == "upload" %}Ablage der Anwendung{% elif source.kind == "m365" %}Microsoft 365 · Rechte je Datei aus Microsoft, <a class="text-link" href="#m365dateien">einstellen</a>{% elif source.access == "smb" %}Freigabe über SMB · <span class="font-mono [overflow-wrap:anywhere]">{{ source.location }}</span>{% else %}Freigabe · eingehängter Ordner{% endif %}{% if not source.enabled %} · ausgeschaltet{% endif %}</p>
+            <p class="text-xs text-muted">{% if source.kind == "upload" %}Ablage der Anwendung{% elif source.kind == "prozess" %}freigegebene Prozesse{% elif source.kind == "m365" %}Microsoft 365 · Rechte je Datei aus Microsoft, <a class="text-link" href="#m365dateien">einstellen</a>{% elif source.access == "smb" %}Freigabe über SMB · <span class="font-mono [overflow-wrap:anywhere]">{{ source.location }}</span>{% else %}Freigabe · eingehängter Ordner{% endif %}{% if not source.enabled %} · ausgeschaltet{% endif %}</p>
             {% if source.kind == "share" %}
             <details class="mt-1 text-sm">
               <summary class="cursor-pointer text-link">Zugang</summary>
@@ -59,7 +59,7 @@
           </td>
           <td class="whitespace-nowrap">{% if source.kind == "share" %}{{ "läuft gerade" if source.scanning else (source.last_scan | dt) }}{% else %}–{% endif %}</td>
           <td>
-            {% if source.kind == "upload" %}
+            {% if source.kind in ("upload", "prozess") %}
             <span class="text-sm">alle Angemeldeten</span>
             {% else %}
             <form method="post" action="/verwaltung/quellen/{{ source.id }}" class="flex flex-wrap items-center gap-2">

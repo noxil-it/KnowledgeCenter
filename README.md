@@ -134,6 +134,14 @@ freigegebenen Versionen (jede lässt sich nachlesen) und die Überprüfung. „P
 - **Überprüfung**: Zwei Wochen vor dem Termin gilt der Prozess als „Überprüfung fällig“. „Als überprüft
   eintragen“ setzt den nächsten Termin und steht im Protokoll; der Inhalt bleibt freigegeben.
 - Der Prozesseigner zeigt den Prozess im Organigramm unter „Verantwortlich für“.
+- **Ablauf**: Elemente (Start, Schritt, Entscheidung, Ende) mit Bahn (Rolle), Text, Zusatz und Beschreibung in
+  ihrer Reihenfolge pflegen; ohne Angabe geht es zum nächsten Element, eine Entscheidung hat „ja“ und „nein“. Ein
+  Element lässt sich einem Schritt der Prozesskette zuordnen; dann zeigt das Diagramm dessen Eingang, Ausgang und
+  Dokumente. Das Bahnendiagramm zeichnet die Anwendung daraus (Bahnen untereinander, Elemente von links nach
+  rechts, Rücksprünge unten entlang).
+- **Suche und KI**: Jeder freigegebene Prozess steht als Dokument der Quelle „Prozesse“ in der Suche (Steckbrief,
+  Schritte und Ablauf in Abschnitten); Entwürfe nicht. Ein Treffer öffnet den Steckbrief. Die Quelle ist für alle
+  Angemeldeten sichtbar und lässt sich in der Suche wie jede andere an- und abwählen.
 
 ## Dokumente öffnen
 

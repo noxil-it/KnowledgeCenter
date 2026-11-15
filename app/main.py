@@ -22,6 +22,7 @@ from app.config import Settings, get_settings
 from app.logsetup import RequestContextMiddleware, setup_logging
 from app.m365 import remind_secret_expiry
 from app.notify import deliver_pending_mails
+from app.processes import index_missing
 from app.reviews import create_due_notifications
 from app.web.admin_pages import router as admin_router
 from app.web.auth_pages import router as auth_router
@@ -71,6 +72,8 @@ async def lifespan(app: FastAPI):
         app.state.engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     app.state.has_users = await ensure_first_admin(app.state.engine, settings)
     await reload_settings(app)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
+    async with app.state.engine.begin() as conn:  # vor 0.15.0 freigegebene Prozesse in die Suche
+        await index_missing(conn)
     notifier = asyncio.create_task(notifier_loop(app))
     try:
         yield

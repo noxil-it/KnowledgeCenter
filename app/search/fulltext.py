@@ -225,7 +225,7 @@ async def assemble_hits(conn: AsyncConnection, query: str, ranked_chunks: list[t
             continue
         if doc.source_kind == "upload":
             location = paths.get(doc.folder_id, "")
-        elif doc.source_kind == "m365":
+        elif doc.source_kind in ("m365", "prozess"):
             location = doc.location or ""
         else:
             parent = str(PurePosixPath(doc.path).parent)

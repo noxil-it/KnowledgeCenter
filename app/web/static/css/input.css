@@ -133,6 +133,9 @@
     background: var(--nkc-accent-surface);
     color: var(--nkc-link);
   }
+  .badge-process {
+    @apply bg-accent-surface text-link;
+  }
   .badge-pdf {
     background: var(--nkc-pdf-bg);
     color: var(--nkc-pdf-fg);
