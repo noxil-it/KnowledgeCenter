@@ -49,7 +49,6 @@ class Field:
 class Area:
     key: str
     title: str
-    intro: str
     fields: tuple[Field, ...]
     testable: bool = True
 
@@ -60,16 +59,10 @@ class Area:
 
 AREAS: tuple[Area, ...] = (
     Area("allgemein", "Adresse der Anwendung",
-         "Unter dieser Adresse erreichen die Benutzer die Anwendung. Sie steht als Link in den E-Mails und ergibt "
-         "die Rückkehradresse für die Anmeldung über Microsoft.",
          (Field("app_base_url", "Adresse", "url", placeholder="https://wissen.firma.de"),), testable=False),
     Area("oidc", "Anmeldung über Microsoft 365 (OpenID Connect)",
-         "Am einfachsten über „Mit Microsoft einrichten“. Von Hand: in Entra ID eine App-Registrierung anlegen, als "
-         "Rückkehradresse die unten genannte eintragen und die Felder ausfüllen. Aus ist die Anmeldung, solange "
-         "Aussteller oder Client-ID fehlen.",
          (Field("m365_setup_client_id", "Einrichtungs-App: Anwendungs-ID",
-                help="Für „Mit Microsoft einrichten“: Kennung der mehrinstanzenfähigen App „NOXIL KnowledgeCenter "
-                     "Einrichtung“. Kein Geheimnis. Für die Einrichtung von Hand nicht nötig.",
+                help="Nur für „Mit Microsoft einrichten“.",
                 placeholder="00000000-0000-0000-0000-000000000000"),
           Field("oidc_issuer", "Aussteller", "url", placeholder="https://login.microsoftonline.com/<Mandant>/v2.0"),
           Field("oidc_client_id", "Client-ID (Anwendungs-ID)"),
@@ -81,23 +74,15 @@ AREAS: tuple[Area, ...] = (
           Field("oidc_editor_groups", "Gruppen für Redakteure", help="Kommagetrennt."),
           Field("oidc_default_role", "Rolle ohne passende Gruppe", "select", options=ROLE_CHOICES))),
     Area("m365dateien", "Dateien aus Microsoft 365",
-         "Der Indexer liest Dateien aus SharePoint und Teams und auf Wunsch aus dem OneDrive aller Benutzer, mit der "
-         "App-Registrierung von „Mit Microsoft einrichten“, und übernimmt die Rechte je Datei: Jeder findet nur, was "
-         "er in Microsoft 365 öffnen darf, auch Administratoren; aus einem OneDrive also nur der Besitzer und wem er "
-         "etwas freigegeben hat. Sichtbar ist das nur nach einer Anmeldung mit Microsoft. Rechte, die sich nicht "
-         "auflösen lassen (eigene SharePoint-Gruppen), geben niemandem Zugriff; die Übersicht zählt solche Dateien.",
          (Field("m365_index_sharepoint", "SharePoint und Teams indexieren", "bool"),
           Field("m365_index_onedrive", "OneDrive aller Benutzer indexieren", "bool"),
           Field("m365_exclude_sites", "Ausgenommene Seiten",
-                help="Teile der Adresse oder des Namens, kommagetrennt, z. B. „/sites/Personal, Geschäftsführung“."),
+                help="Teile von Adresse oder Name, kommagetrennt."),
           Field("m365_exclude_users", "Ausgenommene Benutzer (OneDrive)",
-                help="Teile von Anmeldename, E-Mail-Adresse oder Name, kommagetrennt, z. B. „geschaeftsfuehrung@, "
-                     "Betriebsrat“. Gäste haben kein OneDrive im Mandanten."),
+                help="Teile von Anmeldename, E-Mail oder Name, kommagetrennt."),
           Field("m365_max_file_mb", "Größte Datei (MB)", "int"),
           Field("m365_sync_minutes", "Abgleich alle … Minuten", "int", help="0: nur auf Knopfdruck."))),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",
-         "Die Anwendung sucht den Benutzer mit dem Dienstkonto und meldet ihn dann mit seinem eigenen Kennwort an. "
-         "Aus ist die Anmeldung, solange Adresse oder Basis fehlen.",
          (Field("ldap_url", "Adresse des Servers", "url", placeholder="ldaps://dc01.firma.local:636"),
           Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
           Field("ldap_bind_password", "Kennwort des Dienstkontos", "password"),
@@ -107,11 +92,8 @@ AREAS: tuple[Area, ...] = (
           Field("ldap_editor_groups", "Gruppen für Redakteure", help="Namen (CN), kommagetrennt."),
           Field("ldap_default_role", "Rolle ohne passende Gruppe", "select", options=ROLE_CHOICES),
           Field("ldap_tls_verify", "Zertifikat des Servers prüfen", "bool",
-                help="Nur zum Testen ausschalten. Ein Zertifikat der eigenen Zertifizierungsstelle wird in .env "
-                     "eingetragen (LDAP_CA_FILE)."))),
+                help="Nur zum Testen ausschalten."))),
     Area("email", "E-Mail-Versand",
-         "Über diesen Server gehen die Mitteilungen auch per E-Mail hinaus. Ohne Server und Absender erscheinen sie "
-         "nur in der Anwendung.",
          (Field("smtp_host", "Server", placeholder="smtp.firma.de"),
           Field("smtp_port", "Port", "int"),
           Field("smtp_starttls", "Verschlüsselung mit STARTTLS (meist Port 587)", "bool"),
@@ -120,20 +102,18 @@ AREAS: tuple[Area, ...] = (
           Field("smtp_password", "Kennwort", "password"),
           Field("smtp_from", "Absender", placeholder="wissen@firma.de"))),
     Area("ki", "KI-Anbindung",
-         "Jeder Dienst ist für sich zuschaltbar; eine leere Adresse schaltet ihn aus. Welche KI-Dienste auf diesem "
-         "Server selbst laufen, legt .env fest (COMPOSE_FILE); hier steht, welche die Anwendung nutzt.",
          (Field("embed_base_url", "Bedeutungssuche (Embedding): Adresse", "url", placeholder="http://embed:80"),
           Field("embed_api", "Bedeutungssuche: Schnittstelle", "select",
                 options=(("tei", "Text Embeddings Inference"), ("openai", "OpenAI-kompatibel (/v1/embeddings)"))),
           Field("embed_model", "Bedeutungssuche: Modell",
-                help="Muss Vektoren mit 1024 Werten liefern. Ein anderes Modell lässt alle Vektoren neu rechnen."),
+                help="1024 Werte je Vektor; ein Wechsel rechnet alle neu."),
           Field("embed_api_key", "Bedeutungssuche: Schlüssel", "password"),
           Field("rerank_base_url", "Reranker: Adresse", "url", placeholder="http://rerank:80"),
           Field("llm_base_url", "Antwort-KI: Adresse", "url", placeholder="http://ki-server:8080"),
           Field("llm_model", "Antwort-KI: Modell"),
           Field("llm_api_key", "Antwort-KI: Schlüssel", "password"),
           Field("llm_external", "Antwort-KI läuft außer Haus", "bool",
-                help="Die Oberfläche weist dann darauf hin, dass Fragen und Textabschnitte an den Anbieter gehen."),
+                help="Die Oberfläche zeigt dann „extern erzeugt“."),
           Field("llm_provider_name", "Antwort-KI: Name des Anbieters", help="Steht neben der Antwort."),
           Field("llm_extra_body", "Antwort-KI: zusätzliche Felder (JSON)",
                 placeholder='{"chat_template_kwargs": {"enable_thinking": false}}'),

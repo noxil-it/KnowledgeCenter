@@ -61,7 +61,15 @@
       {% else %}<p class="p-4 text-muted">Noch kein Abgleich.</p>{% endif %}
     </div>
     <div class="card relative overflow-x-auto">
-      <h3 class="label-caps px-4 pt-4">Dokumente mit Fehler</h3>
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 pt-4">
+        <h3 class="label-caps">Dokumente mit Fehler{% if totals.errors %} ({{ totals.errors | thousands }}){% endif %}</h3>
+        {% if totals.errors %}
+        <form method="post" action="/verwaltung/dokumente/alle-neu">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-quiet btn-small">Alle erneut versuchen</button>
+        </form>
+        {% endif %}
+      </div>
       {% if errors %}
       <table class="data-table mt-2">
         <thead><tr><th>Dokument</th><th>Fehler</th><th><span class="sr-only">Aktionen</span></th></tr></thead>

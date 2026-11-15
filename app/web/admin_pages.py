@@ -75,7 +75,8 @@ async def admin_page(request: Request, user: User = ADMIN, session: Session = De
             "SELECT (SELECT count(*) FROM documents) AS documents, (SELECT count(*) FROM chunks) AS chunks, "
             "(SELECT count(*) FROM jobs WHERE status = 'queued') AS queued, "
             "(SELECT count(*) FROM jobs WHERE status = 'running') AS running, "
-            "(SELECT count(*) FROM users WHERE active) AS users"))).mappings().one()
+            "(SELECT count(*) FROM users WHERE active) AS users, "
+            "(SELECT count(*) FROM documents WHERE status = 'error') AS errors"))).mappings().one()
         errors = (await conn.execute(text(
             "SELECT d.id, d.filename, d.error, d.indexed_at, s.name AS source_name FROM documents d "
             "JOIN sources s ON s.id = d.source_id WHERE d.status = 'error' ORDER BY d.indexed_at DESC NULLS LAST LIMIT 25"
@@ -344,6 +345,25 @@ async def update_connection(request: Request, source_id: int, user: User = ADMIN
                            {"u": user.id, "a": f"Zugang zur Freigabe „{source.name}“ geändert"})
     log.info("Zugang einer Freigabe geändert", extra={"by": user.id, "source_id": source_id, "access": access})
     return redirect(SOURCES, ok=f"Zugang zu „{source.name}“ gespeichert. „Jetzt abgleichen“ prüft den Bestand.")
+
+
+@router.post("/verwaltung/dokumente/alle-neu", dependencies=[Depends(csrf_protect)])
+async def retry_all_documents(request: Request, user: User = ADMIN):
+    """Alle Dokumente mit Fehler erneut lesen (nicht nur die angezeigten)."""
+    async with request.app.state.engine.begin() as conn:
+        ids = (await conn.execute(text(
+            "UPDATE documents SET status = 'pending', error = NULL WHERE status = 'error' RETURNING id"))).scalars().all()
+        if ids:
+            await conn.execute(
+                text("INSERT INTO jobs (kind, document_id, priority) SELECT 'index', d, :p "
+                     "FROM unnest(CAST(:ids AS bigint[])) AS d WHERE NOT EXISTS "
+                     "(SELECT 1 FROM jobs j WHERE j.kind = 'index' AND j.document_id = d AND j.status = 'queued')"),
+                {"ids": list(ids), "p": JOB_PRIORITY_SCAN})
+    log.info("Alle Dokumente mit Fehler erneut vorgemerkt", extra={"by": user.id, "anzahl": len(ids)})
+    if not ids:
+        return redirect("/verwaltung#index", ok="Es gibt keine Dokumente mit Fehler.")
+    return redirect("/verwaltung#index", ok=f"{len(ids)} {'Dokument wird' if len(ids) == 1 else 'Dokumente werden'} "
+                                             "erneut indexiert.")
 
 
 @router.post("/verwaltung/dokumente/{document_id}/neu", dependencies=[Depends(csrf_protect)])

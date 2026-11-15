@@ -17,7 +17,6 @@
     <button type="button" class="btn btn-quiet btn-small" @click="copy()" x-text="done ? 'Kopiert' : 'Pfad kopieren'">Pfad kopieren</button>
   </div>
   {% endif %}
-  <p class="w-full text-xs text-muted">Vorschau des gelesenen Inhalts: Text und Tabellen ohne Schriften, Bilder und Seitenumbrüche.{% if unc %} Den Pfad im Explorer einfügen (Win+R oder Adresszeile), dann öffnet sich die Datei direkt vom Dateiserver, mit Ihren Rechten dort.{% endif %}</p>
 </div>
 
 {% if doc.status != "ok" %}
