@@ -14,7 +14,7 @@ from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import ROLES, Session, User, create_user, delete_user_sessions, password_problem, set_password
 from app.files import enqueue_index
 from app.m365 import M365Error, import_users, tenant_of
-from app.notify import add_notification
+from app.notify import add_notification, mail_text, smtp_reason
 from app.status import service_status
 from app.web.common import redirect, render
 from shared import smb
@@ -359,11 +359,34 @@ async def retry_document(request: Request, document_id: int, user: User = ADMIN)
 
 @router.post("/verwaltung/testmail", dependencies=[Depends(csrf_protect)])
 async def test_mail(request: Request, user: User = ADMIN):
-    """Eine Mitteilung an sich selbst anlegen; der nächste Durchlauf verschickt sie auch per E-Mail."""
+    """Eine Mitteilung an sich selbst anlegen und sofort per E-Mail schicken; das Ergebnis steht gleich auf der Seite
+    (nicht erst beim nächsten Durchlauf). Gesendet wird mit den gespeicherten Einstellungen."""
+    target = "/verwaltung/anbindungen#email"
+    mailer = request.app.state.mailer
     async with request.app.state.engine.begin() as conn:
-        await add_notification(conn, user.id, "test", "Testmitteilung",
-                               "Wenn Sie diese Nachricht auch per E-Mail bekommen, ist der Versand richtig eingerichtet.",
-                               "/mitteilungen")
-    minutes = request.app.state.settings.notify_interval_minutes
-    return redirect("/verwaltung/anbindungen#email",
-                    ok=f"Testmitteilung angelegt. Die E-Mail geht beim nächsten Durchlauf hinaus (alle {minutes} Minuten).")
+        email = (await conn.execute(text("SELECT email FROM users WHERE id = :id"), {"id": user.id})).scalar_one()
+        notification_id = await add_notification(
+            conn, user.id, "test", "Testmitteilung",
+            "Wenn Sie diese Nachricht auch per E-Mail bekommen, ist der Versand richtig eingerichtet.", "/mitteilungen")
+    if not mailer.enabled:
+        status, result = "skipped", ("error", "Testmitteilung angelegt, aber der Versand ist nicht eingerichtet "
+                                              "(Server und Absender speichern).")
+    elif not email:
+        status, result = "skipped", ("error", "Testmitteilung angelegt, aber für Ihr Konto ist keine E-Mail-Adresse "
+                                              "hinterlegt. Eintragen unter Konto oder Verwaltung › Benutzer.")
+    else:
+        try:
+            await asyncio.to_thread(mailer.send, email, "KnowledgeCenter: Testmitteilung",
+                                    mail_text(request.app.state.settings, "Testmitteilung",
+                                              "Wenn Sie diese Nachricht bekommen, ist der Versand richtig eingerichtet.",
+                                              "/mitteilungen"))
+            status, result = "sent", ("ok", f"E-Mail an {email} verschickt. Kommt sie nicht an, den Spam-Ordner "
+                                            "prüfen; der Server hat sie angenommen.")
+        except Exception as exc:
+            log.warning("Test-E-Mail nicht verschickt", extra={"error_type": type(exc).__name__})
+            status, result = "failed", ("error", f"E-Mail an {email} nicht verschickt: {smtp_reason(exc)}")
+    async with request.app.state.engine.begin() as conn:  # der Durchlauf schickt sie nicht noch einmal
+        await conn.execute(text("UPDATE notifications SET mail_status = :s, mailed_at = now() WHERE id = :id"),
+                           {"s": status, "id": notification_id})
+    kind, message = result
+    return redirect(target, ok=message) if kind == "ok" else redirect(target, error=message)

@@ -89,6 +89,27 @@ class Mailer:
             server.noop()
 
 
+def smtp_reason(exc: Exception) -> str:
+    """Grund eines fehlgeschlagenen Versands für die Verwaltung, ohne Kennwort (Antworten des Servers enthalten keins)."""
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return "Der Server lehnt Benutzer oder Kennwort ab."
+    if isinstance(exc, smtplib.SMTPSenderRefused):
+        return f"Der Server nimmt den Absender nicht an ({exc.smtp_code} {_text(exc.smtp_error)}). Oft muss der " \
+               "Absender dem Benutzer entsprechen."
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        reasons = "; ".join(f"{code} {_text(msg)}" for code, msg in exc.recipients.values())
+        return f"Der Server nimmt die Empfängeradresse nicht an ({reasons})."
+    if isinstance(exc, smtplib.SMTPResponseException):
+        return f"Der Server antwortet {exc.smtp_code} {_text(exc.smtp_error)}."
+    if isinstance(exc, (TimeoutError, OSError)) and not isinstance(exc, smtplib.SMTPException):
+        return f"Der Server ist nicht erreichbar ({type(exc).__name__}: {str(exc)[:120]})."
+    return f"{type(exc).__name__}: {str(exc)[:160]}"
+
+
+def _text(value) -> str:
+    return (value.decode(errors="replace") if isinstance(value, bytes) else str(value))[:200]
+
+
 def mail_text(settings: Settings, title: str, body: str, link: str | None) -> str:
     lines = [title, ""]
     if body:
