@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from starlette.concurrency import iterate_in_threadpool
@@ -53,8 +53,10 @@ async def search_page(request: Request, user: User = Depends(require("leser")),
     async with request.app.state.engine.connect() as conn:
         sources = (
             await conn.execute(
-                text(f"SELECT s.id, s.name, s.kind FROM sources s WHERE {where} AND "
-                     "EXISTS (SELECT 1 FROM documents d WHERE d.source_id = s.id) ORDER BY s.kind DESC, lower(s.name)"),
+                # nur Quellen, in denen der Benutzer mindestens ein Dokument sehen darf
+                text(f"SELECT s.id, s.name, s.kind FROM sources s WHERE "
+                     f"EXISTS (SELECT 1 FROM documents d WHERE d.source_id = s.id AND {where}) "
+                     "ORDER BY s.kind DESC, lower(s.name)"),
                 params,
             )
         ).mappings().all()
@@ -226,7 +228,7 @@ async def open_document(request: Request, document_id: int, user: User = Depends
     async with request.app.state.engine.connect() as conn:
         doc = (
             await conn.execute(
-                text(f"SELECT d.path, d.filename, d.ext, s.kind, s.root, s.access, s.smb FROM {FROM_DOCUMENTS} "
+                text(f"SELECT d.path, d.filename, d.ext, d.web_url, s.kind, s.root, s.access, s.smb FROM {FROM_DOCUMENTS} "
                      f"WHERE d.id = :id AND {where}"),
                 {**params, "id": document_id},
             )
@@ -237,6 +239,10 @@ async def open_document(request: Request, document_id: int, user: User = Depends
     headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store"}
     if doc.kind == "share" and doc.access == "smb":
         return await _open_remote(request, doc, inline, headers)
+    if doc.kind == "m365":  # in Microsoft 365 öffnen; dort prüft Microsoft die Rechte noch einmal
+        if not (doc.web_url or "").startswith("https://"):
+            raise HTTPException(404, "Die Datei ist in Microsoft 365 nicht mehr vorhanden")
+        return RedirectResponse(doc.web_url, status_code=303)
     base = Path(settings.upload_dir) if doc.kind == "upload" else Path(settings.shares_dir) / doc.root
     try:
         path = resolve(base, doc.path)

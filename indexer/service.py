@@ -15,11 +15,13 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection, Engine
 
+from indexer import m365
 from indexer.chunk import Chunk, chunk_blocks
 from indexer.config import IndexerSettings
 from indexer.parse import PLAIN_TEXT_EXTS, DoclingParser, markdown_to_blocks, read_text_file
@@ -34,6 +36,10 @@ PRIORITY_SHARE_INDEX = 0
 PRIORITY_SCAN = 5
 # Einstellungen, die der Indexer aus der Verwaltung übernimmt (Tabelle settings)
 EMBED_KEYS = frozenset({"embed_base_url", "embed_api", "embed_model", "embed_api_key"})
+M365_KEYS = frozenset({"oidc_issuer", "oidc_client_id", "oidc_client_secret", "m365_tenant_id", "m365_exclude_sites",
+                       "m365_exclude_users", "m365_max_file_mb", "m365_sync_minutes"})
+SETTINGS_KEYS = EMBED_KEYS | M365_KEYS
+PRIORITY_M365_INDEX = 0
 UNFINISHED = "Verarbeitung nicht abgeschlossen (der Indexer ist an dieser Datei abgestürzt oder wurde beendet)"
 
 
@@ -106,6 +112,10 @@ class Indexer:
         self.box = SecretBox(settings.settings_key)
         self._settings_seen: tuple | None = None
         self._settings_checked = 0.0
+        self.graph_transport = None  # Tests setzen ein nachgestelltes Microsoft ein
+        self.graph_sleep = time.sleep
+        self._graph: m365.GraphClient | None = None
+        self._graph_key: tuple = ()
         self.engine = engine
         self.count_tokens = count_tokens
         self.embedder = embedder  # None: keine KI verbunden, Abschnitte bleiben ohne Vektor
@@ -122,11 +132,11 @@ class Indexer:
         with self.engine.connect() as conn:
             rows = [tuple(r) for r in conn.execute(
                 text("SELECT key, value, secret FROM settings WHERE key = ANY(:k) ORDER BY key"),
-                {"k": sorted(EMBED_KEYS)}).all()]
+                {"k": sorted(SETTINGS_KEYS)}).all()]
         if rows == self._settings_seen:
             return False
         self._settings_seen = rows
-        settings = apply(self.base_settings, decode_rows(rows, self.box, EMBED_KEYS))
+        settings = apply(self.base_settings, decode_rows(rows, self.box, SETTINGS_KEYS))
         changed = [k for k in sorted(EMBED_KEYS) if getattr(settings, k) != getattr(self.settings, k)]
         self.settings = settings
         if not changed:
@@ -174,22 +184,26 @@ class Indexer:
             conn.execute(text("DELETE FROM jobs WHERE status = 'done' AND finished_at < now() - interval '7 days'"))
 
     def schedule_scans(self) -> None:
-        """Freigaben nach Zeitplan zum Abgleich vormerken."""
-        minutes = self.settings.scan_interval_minutes
-        if minutes <= 0 or time.monotonic() - self._last_schedule < 60:
+        """Freigaben und Microsoft 365 nach Zeitplan zum Abgleich vormerken."""
+        if time.monotonic() - self._last_schedule < 60:
             return
         self._last_schedule = time.monotonic()
+        for kind, minutes in (("share", self.settings.scan_interval_minutes), ("m365", self.settings.m365_sync_minutes)):
+            if minutes > 0:
+                self._schedule(kind, minutes)
+
+    def _schedule(self, kind: str, minutes: int) -> None:
         with self.engine.begin() as conn:
             conn.execute(
                 text(
                     "INSERT INTO jobs (kind, source_id, priority) SELECT 'scan', s.id, :p FROM sources s "
-                    "WHERE s.kind = 'share' AND s.enabled "
+                    "WHERE s.kind = :kind AND s.enabled "
                     "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'scan' AND j.source_id = s.id "
                     "                AND j.status IN ('queued', 'running')) "
                     "AND NOT EXISTS (SELECT 1 FROM index_runs r WHERE r.source_id = s.id "
                     "                AND r.started_at > now() - make_interval(mins => :m))"
                 ),
-                {"p": PRIORITY_SCAN, "m": minutes},
+                {"p": PRIORITY_SCAN, "m": minutes, "kind": kind},
             )
 
     def run_one(self) -> bool:
@@ -219,6 +233,18 @@ class Indexer:
         if not target.is_relative_to(base.resolve()):
             raise ValueError("Pfad führt aus der Quelle heraus")
         return target
+
+    def _parse_m365(self, path: str):
+        drive_id, item_id = path.split("/", 1)
+        with tempfile.TemporaryDirectory(prefix="kc-m365-") as folder:
+            local = Path(folder) / ("datei" + PurePosixPath(self._m365_name(path)).suffix.lower())
+            self.graph().download(drive_id, item_id, local)
+            return self.parse(local)
+
+    def _m365_name(self, path: str) -> str:
+        with self.engine.connect() as conn:
+            return conn.execute(text("SELECT d.filename FROM documents d JOIN sources s ON s.id = d.source_id "
+                                     "WHERE s.kind = 'm365' AND d.path = :p LIMIT 1"), {"p": path}).scalar_one()
 
     def _parse_remote(self, target: smb.SmbTarget, relative: str):
         """Datei vom Dateiserver in einen temporären Ordner holen und dort lesen; danach wird sie gelöscht."""
@@ -297,7 +323,9 @@ class Indexer:
             return {"status": "quelle aus", "chunks": 0}
         try:
             remote = smb.target_from_stored(doc.smb, self.box) if doc.kind == "share" and doc.access == "smb" else None
-            if remote is not None:
+            if doc.kind == "m365":
+                pass  # wird unten direkt aus Microsoft 365 geladen; gelöschte Dateien meldet der Abgleich
+            elif remote is not None:
                 if not smb.is_file(remote, doc.path):
                     raise FileNotFoundError("Datei auf dem Dateiserver nicht gefunden")
             else:
@@ -309,7 +337,9 @@ class Indexer:
             if copied:
                 return {"status": "ok", "chunks": copied, "uebernommen": True}
             s = self.settings
-            if remote is not None:
+            if doc.kind == "m365":
+                blocks = self._parse_m365(doc.path)
+            elif remote is not None:
                 blocks = self._parse_remote(remote, doc.path)
             else:
                 blocks = self.parse(path)
@@ -379,7 +409,8 @@ class Indexer:
     def scan_source(self, source_id: int, allow_mass_delete: bool = False) -> dict:
         with self.engine.begin() as conn:
             source = conn.execute(
-                text("SELECT id, root, enabled, access, smb FROM sources WHERE id = :id AND kind = 'share'"), {"id": source_id}
+                text("SELECT id, kind, root, enabled, access, smb FROM sources WHERE id = :id AND kind IN ('share', 'm365')"),
+                {"id": source_id}
             ).one_or_none()
             if source is None or not source.enabled:
                 return {"status": "entfällt"}
@@ -389,6 +420,10 @@ class Indexer:
         summary = {"files_found": 0, "files_skipped": 0, "files_unchanged": 0, "files_queued": 0, "files_deleted": 0}
         status, error = "error", None
         try:
+            if source.kind == "m365":
+                summary.update(self.sync_m365(source))
+                status = "ok"
+                return summary
             excluded = frozenset(n.strip() for n in self.settings.scan_exclude_dirs.split(",") if n.strip())
             if source.access == "smb":
                 target = smb.target_from_stored(source.smb, self.box)
@@ -467,6 +502,213 @@ class Indexer:
                     {**summary, "status": status, "error": error, "id": run_id},
                 )
         return summary
+
+
+    # --- Microsoft 365 ------------------------------------------------------------------------------
+    def graph(self) -> m365.GraphClient:
+        s = self.settings
+        tenant = s.m365_tenant_id.lower()
+        if not tenant and "login.microsoftonline.com/" in s.oidc_issuer:
+            tenant = s.oidc_issuer.split("login.microsoftonline.com/", 1)[1].split("/", 1)[0].lower()
+        if not (tenant and s.oidc_client_id and s.oidc_client_secret):
+            raise RuntimeError("Microsoft 365 ist nicht eingerichtet (Verwaltung › Anbindungen › Microsoft 365).")
+        key = (tenant, s.oidc_client_id, s.oidc_client_secret)
+        if self._graph is None or self._graph_key != key:
+            if self._graph is not None:
+                self._graph.close()
+            self._graph = m365.GraphClient(*key, transport=self.graph_transport, sleep=self.graph_sleep)
+            self._graph_key = key
+        return self._graph
+
+    def sync_m365(self, source) -> dict:
+        """Eine Quelle aus Microsoft 365 abgleichen (SharePoint und Teams oder OneDrive). Liefert die Zahlen für
+        index_runs."""
+        graph = self.graph()
+        if source.root == "sharepoint":
+            try:  # zum Zuordnen von SharePoint-Benutzern ohne Objekt-ID; ohne Leserecht für Benutzer bleiben sie zu
+                logins = m365.login_map(m365.tenant_users(graph))
+            except m365.GraphError as exc:
+                if exc.status != 403:
+                    raise
+                log.warning("Benutzer des Mandanten nicht lesbar; SharePoint-Benutzer ohne Objekt-ID bleiben zu")
+                logins = {}
+            drives = m365.sharepoint_drives(graph, _patterns(self.settings.m365_exclude_sites))
+            what = "Bibliotheken"
+        elif source.root == "onedrive":
+            users = m365.tenant_users(graph)
+            logins = m365.login_map(users)
+            drives = m365.onedrive_drives(graph, users, _patterns(self.settings.m365_exclude_users))
+            what = "OneDrive-Speicher"
+        else:
+            raise RuntimeError(f"Unbekannte Quelle aus Microsoft 365: {source.root}")
+        summary = {"files_found": 0, "files_skipped": 0, "files_unchanged": 0, "files_queued": 0, "files_deleted": 0}
+        failures = []
+        for drive in drives:
+            with self.engine.begin() as conn:
+                conn.execute(
+                    text("INSERT INTO m365_drives (drive_id, source_id, site_id, name, location, web_url, seen_at) "
+                         "VALUES (:d, :s, :site, :n, :l, :w, now()) ON CONFLICT (drive_id) DO UPDATE SET "
+                         "source_id = EXCLUDED.source_id, site_id = EXCLUDED.site_id, name = EXCLUDED.name, "
+                         "location = EXCLUDED.location, web_url = EXCLUDED.web_url, seen_at = now()"),
+                    {"d": drive.drive_id, "s": source.id, "site": drive.site_id, "n": drive.name, "l": drive.location,
+                     "w": drive.web_url})
+            try:
+                self._sync_drive(graph, source.id, drive, summary, logins)
+            except m365.GraphError as exc:
+                failures.append(str(exc))
+                with self.engine.begin() as conn:
+                    conn.execute(text("UPDATE m365_drives SET last_error = :e WHERE drive_id = :d"),
+                                 {"e": str(exc)[:500], "d": drive.drive_id})
+                if exc.status in (401, 403):  # fehlende Rechte gelten für alle Laufwerke: abbrechen
+                    raise RuntimeError(str(exc)) from exc
+        # Laufwerke, die es nicht mehr gibt oder die jetzt ausgenommen sind: Dokumente entfernen
+        current = [d.drive_id for d in drives]
+        with self.engine.begin() as conn:
+            gone = conn.execute(text("SELECT drive_id FROM m365_drives WHERE source_id = :s AND NOT drive_id = ANY(:c)"),
+                                {"s": source.id, "c": current}).scalars().all()
+            for drive_id in gone:
+                summary["files_deleted"] += conn.execute(
+                    text("DELETE FROM documents WHERE source_id = :s AND starts_with(path, :prefix)"),
+                    {"s": source.id, "prefix": drive_id + "/"}).rowcount
+                conn.execute(text("DELETE FROM m365_drives WHERE drive_id = :d"), {"d": drive_id})
+        self.refresh_m365_principals()
+        if failures:
+            raise RuntimeError(f"{len(failures)} von {len(drives)} {what} nicht abgeglichen: {failures[0]}")
+        return summary
+
+    def _sync_drive(self, graph: m365.GraphClient, source_id: int, drive: m365.Drive, summary: dict,
+                    logins: dict[str, str]) -> None:
+        s = self.settings
+        with self.engine.connect() as conn:
+            state = conn.execute(text("SELECT delta_link, full_sync_at FROM m365_drives WHERE drive_id = :d"),
+                                 {"d": drive.drive_id}).one()
+            due = conn.execute(text("SELECT CAST(:t AS timestamptz) IS NULL OR :t < now() - make_interval(days => :n)"),
+                               {"t": state.full_sync_at, "n": s.m365_permission_refresh_days}).scalar_one()
+        full = not state.delta_link or bool(due)
+        url = f"/drives/{quote(drive.drive_id)}/root/delta" if full else state.delta_link
+        max_bytes = max(1, s.m365_max_file_mb) * 1024 * 1024
+        seen: set[str] = set()
+        delta_link = None
+        refresh_all_next_time = False
+        for page in graph.pages(url, {"Prefer": m365.DELTA_PREFER}):
+            for item in page.get("value", []):
+                path = f"{drive.drive_id}/{item['id']}"
+                if "deleted" in item:
+                    with self.engine.begin() as conn:
+                        summary["files_deleted"] += conn.execute(
+                            text("DELETE FROM documents WHERE source_id = :s AND path = :p"),
+                            {"s": source_id, "p": path}).rowcount
+                    continue
+                if "folder" in item or "root" in item:
+                    # geänderte Freigabe eines Ordners betrifft alles darunter: beim nächsten Mal alle Rechte lesen
+                    refresh_all_next_time |= bool(item.get("@microsoft.graph.sharedChanged")) and not full
+                    continue
+                if "file" not in item:
+                    continue
+                if not m365.supported(item, max_bytes):
+                    summary["files_skipped"] += 1
+                    with self.engine.begin() as conn:  # z. B. umbenannt in einen anderen Dateityp oder zu groß
+                        summary["files_deleted"] += conn.execute(
+                            text("DELETE FROM documents WHERE source_id = :s AND path = :p"),
+                            {"s": source_id, "p": path}).rowcount
+                    continue
+                seen.add(path)
+                summary["files_found"] += 1
+                queued = self._upsert_m365_item(graph, source_id, drive, item, path, logins,
+                                                force_rights=full or bool(item.get("@microsoft.graph.sharedChanged")))
+                summary["files_queued" if queued else "files_unchanged"] += 1
+            delta_link = page.get("@odata.deltaLink") or delta_link
+        with self.engine.begin() as conn:
+            if full:  # was bei einem vollständigen Durchlauf fehlt, gibt es nicht mehr
+                stale = conn.execute(
+                    text("SELECT path FROM documents WHERE source_id = :s AND starts_with(path, :prefix)"),
+                    {"s": source_id, "prefix": drive.drive_id + "/"}).scalars().all()
+                missing = [p for p in stale if p not in seen]
+                if missing:
+                    summary["files_deleted"] += conn.execute(
+                        text("DELETE FROM documents WHERE source_id = :s AND path = ANY(:p)"),
+                        {"s": source_id, "p": missing}).rowcount
+            conn.execute(
+                text("UPDATE m365_drives SET delta_link = :link, last_sync_at = now(), last_error = NULL, "
+                     "full_sync_at = CASE WHEN :refresh THEN NULL WHEN :full THEN now() ELSE full_sync_at END "
+                     "WHERE drive_id = :d"),
+                {"link": delta_link, "refresh": refresh_all_next_time, "full": full, "d": drive.drive_id})
+
+    def _upsert_m365_item(self, graph: m365.GraphClient, source_id: int, drive: m365.Drive, item: dict, path: str,
+                          logins: dict[str, str], force_rights: bool) -> bool:
+        """Dokument anlegen oder nachziehen; liefert True, wenn der Inhalt neu gelesen werden muss."""
+        marker = m365.content_marker(item)
+        with self.engine.connect() as conn:
+            existing = conn.execute(text("SELECT id, sha256 FROM documents WHERE source_id = :s AND path = :p"),
+                                    {"s": source_id, "p": path}).one_or_none()
+        changed = existing is None or existing.sha256 != marker
+        principals, unresolved = None, 0
+        if changed or force_rights:
+            principals = {f"u:{drive.owner}"} if drive.owner else set()  # OneDrive: der Besitzer sieht alles
+            for permission in graph.items(f"/drives/{quote(drive.drive_id)}/items/{quote(item['id'])}/permissions"):
+                found, missing = m365.map_permission(permission, drive.site_group, logins)
+                principals |= found
+                unresolved += missing
+        name = item["name"]
+        values = {"s": source_id, "p": path, "name": name, "ext": PurePosixPath(name).suffix.lower().lstrip("."),
+                  "size": int(item.get("size") or 0), "mtime": m365.parse_time(item.get("lastModifiedDateTime")),
+                  "sha": marker, "loc": m365.item_location(drive, item), "url": item.get("webUrl"),
+                  "changed": changed}
+        with self.engine.begin() as conn:
+            document_id = conn.execute(
+                text("INSERT INTO documents (source_id, path, filename, ext, size_bytes, mtime, sha256, status, location, "
+                     "web_url) VALUES (:s, :p, :name, :ext, :size, :mtime, :sha, 'pending', :loc, :url) "
+                     "ON CONFLICT (source_id, path) DO UPDATE SET filename = EXCLUDED.filename, ext = EXCLUDED.ext, "
+                     "size_bytes = EXCLUDED.size_bytes, mtime = EXCLUDED.mtime, sha256 = EXCLUDED.sha256, "
+                     "location = EXCLUDED.location, web_url = EXCLUDED.web_url, "
+                     "status = CASE WHEN :changed THEN 'pending' ELSE documents.status END, "
+                     "error = CASE WHEN :changed THEN NULL ELSE documents.error END RETURNING id"),
+                values).scalar_one()
+            if principals is not None:
+                conn.execute(text("DELETE FROM document_access WHERE document_id = :d"), {"d": document_id})
+                if principals:
+                    conn.execute(text("INSERT INTO document_access (document_id, principal) VALUES (:d, :p)"),
+                                 [{"d": document_id, "p": p} for p in sorted(principals)])
+                conn.execute(text("UPDATE documents SET access_unresolved = :u WHERE id = :d"),
+                             {"u": unresolved, "d": document_id})
+            if changed:
+                conn.execute(
+                    text("INSERT INTO jobs (kind, document_id, priority) SELECT 'index', :d, :p WHERE NOT EXISTS "
+                         "(SELECT 1 FROM jobs WHERE kind = 'index' AND document_id = :d AND status = 'queued')"),
+                    {"d": document_id, "p": PRIORITY_M365_INDEX})
+        return changed
+
+    def refresh_m365_principals(self, fresh_minutes: int = 10) -> int:
+        """Gruppenmitgliedschaften der Benutzer aus Microsoft 365 auffrischen (sie ändern sich ohne Anmeldung).
+        Wer in den letzten fresh_minutes aufgefrischt wurde (Anmeldung, anderer Abgleich), bleibt, wie er ist."""
+        graph = self.graph()
+        with self.engine.connect() as conn:
+            users = conn.execute(text(
+                "SELECT id, m365_oid FROM users WHERE m365_oid IS NOT NULL AND active AND (m365_principals_at IS NULL "
+                "OR m365_principals_at < now() - make_interval(mins => :m))"), {"m": fresh_minutes}).all()
+        updated = 0
+        for user in users:
+            try:
+                groups = {g["id"].lower() for g in graph.items(
+                    f"/users/{quote(user.m365_oid)}/transitiveMemberOf/microsoft.graph.group?$select=id&$top=999")}
+            except m365.GraphError as exc:
+                if exc.status == 404:  # im Mandanten gelöscht: sieht nichts mehr aus Microsoft 365
+                    groups, principals = set(), []
+                else:
+                    log.warning("Gruppen eines Benutzers nicht abrufbar", extra={"user_id": user.id, "status": exc.status})
+                    continue
+            else:
+                principals = sorted({"org", f"u:{user.m365_oid.lower()}", *(f"g:{g}" for g in groups)})
+            with self.engine.begin() as conn:
+                conn.execute(text("UPDATE users SET m365_principals = :p, m365_principals_at = now() WHERE id = :id"),
+                             {"p": principals, "id": user.id})
+            updated += 1
+        return updated
+
+
+def _patterns(value: str) -> list[str]:
+    """Kommagetrennte Ausnahmen, klein geschrieben."""
+    return [p.strip().lower() for p in value.split(",") if p.strip()]
 
 
 def load_token_counter(tokenizer_file: str):

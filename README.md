@@ -108,6 +108,32 @@ erreichbar oder das Kennwort falsch, endet der Abgleich mit einer Meldung und ä
 Eine eingehängte Freigabe lässt sich unter „Zugang“ auf SMB umstellen. Liegen dort dieselben Dateien, bleibt
 der Index erhalten; nichts wird neu gelesen.
 
+## Dateien aus Microsoft 365
+
+SharePoint-Seiten, die Dateien der Teams und das OneDrive aller Benutzer lassen sich mit indexieren
+(Verwaltung › Anbindungen › Dateien aus Microsoft 365; beides einzeln einschaltbar). Voraussetzung ist „Mit Microsoft einrichten“ ([ANMELDUNG.md](ANMELDUNG.md)); die
+App-Registrierung liest damit nur. Bei bestehenden Einrichtungen trägt „Schlüssel erneuern“ die nötigen
+Leserechte nach.
+
+- Der Indexer findet alle Seiten und ihre Dokumentbibliotheken, ohne persönliche OneDrive-Seiten und ohne die
+  ausgenommenen. Er holt je Bibliothek nur die Änderungen seit dem letzten Abgleich und liest regelmäßig alle
+  Rechte neu (Vorgabe: alle 7 Tage).
+- **OneDrive**: Der Indexer liest das OneDrive jedes aktiven Mitglieds des Mandanten, ohne Gäste, ohne
+  deaktivierte und ohne ausgenommene Benutzer (Teil von Anmeldename, E-Mail-Adresse oder Name). Wer noch nie
+  OneDrive benutzt hat, hat keins und wird übersprungen. Den Inhalt eines OneDrive findet nur sein Besitzer und
+  wer von ihm eine Freigabe bekommen hat (Person, Gruppe oder Link für die Organisation). Verlässt jemand das
+  Unternehmen oder wird ausgenommen, verschwinden seine Dateien beim nächsten Abgleich aus dem Index.
+- Beim ersten Abgleich liest der Indexer jede Datei und ihre Rechte einzeln. Bei vielen Benutzern dauert das
+  Stunden; Microsoft bremst dabei, und der Indexer wartet so lange wie verlangt.
+- **Rechte je Datei**: Jeder findet nur, was er in Microsoft 365 öffnen darf, auch Administratoren der
+  Anwendung. Übernommen werden Benutzer, Entra- und Microsoft-365-Gruppen (Teams), Freigabelinks für die
+  Organisation sowie Besitzer und Mitglieder von Seiten, die zu einer Microsoft-365-Gruppe gehören. Die
+  Gruppen eines Benutzers holt die Anwendung bei der Anmeldung mit Microsoft und bei jedem Abgleich, auch über
+  mehrere Stufen. Wer sich nicht mit Microsoft anmeldet, sieht keine Dateien aus Microsoft 365.
+- Was sich nicht auflösen lässt (Besuchergruppen, eigene SharePoint-Gruppen, externe Benutzer), gibt
+  niemandem Zugriff. Die Übersicht der Verwaltung zählt Dateien, die deshalb für niemanden sichtbar sind.
+- Treffer öffnen sich in Microsoft 365; dort prüft Microsoft die Rechte noch einmal.
+
 ## Indexer
 
 - Ein Upload wird sofort vorgemerkt und kommt vor dem Abgleich großer Freigaben dran.

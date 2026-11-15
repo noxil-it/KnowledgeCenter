@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     m365_app_object_id: str = ""
     m365_secret_key_id: str = ""
     m365_secret_expires: str = ""  # Datum (JJJJ-MM-TT), an dem der Schlüssel abläuft
+    # Dateien aus Microsoft 365 indexieren (Verwaltung › Anbindungen); Abgleich macht der Indexer
+    m365_index_sharepoint: bool = False
+    m365_exclude_sites: str = ""
+    m365_index_onedrive: bool = False
+    m365_exclude_users: str = ""
+    m365_max_file_mb: int = 50
+    m365_sync_minutes: int = 60
 
     # Anmeldung über Active Directory oder ein anderes LDAP-Verzeichnis. Leere Adresse = aus.
     ldap_url: str = ""  # z. B. ldaps://dc01.firma.local:636

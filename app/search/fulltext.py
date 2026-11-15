@@ -27,18 +27,25 @@ class AccessScope:
 
     roles: tuple[str, ...]
     groups: tuple[str, ...] = ()
+    m365: tuple[str, ...] = ()  # Kennungen aus Microsoft 365 (u:…, g:…, org); leer: keine Dokumente aus M365
 
     @classmethod
     def of(cls, user: User) -> "AccessScope":
-        return cls(user.roles, user.groups)
+        return cls(user.roles, user.groups, user.m365_principals)
 
 
 def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[str, dict]:
     """WHERE-Bedingung auf d und s: nur eingeschaltete Quellen, die der Benutzer sehen darf, über seine
-    Rolle oder als Mitglied einer Gruppe, der die Quelle freigegeben ist."""
+    Rolle oder als Mitglied einer Gruppe, der die Quelle freigegeben ist.
+
+    Dokumente aus Microsoft 365 brauchen zusätzlich ein Recht je Dokument (document_access), das zu einer
+    Kennung des Benutzers passt. Die Rolle hebt das nicht auf: Auch Administratoren sehen nur, was sie in
+    Microsoft 365 öffnen dürften."""
     clauses = ["s.enabled",
-               "(s.min_role = ANY(CAST(:scope_roles AS text[])) OR s.allowed_groups && CAST(:scope_groups AS text[]))"]
-    params: dict = {"scope_roles": list(scope.roles), "scope_groups": list(scope.groups)}
+               "(s.min_role = ANY(CAST(:scope_roles AS text[])) OR s.allowed_groups && CAST(:scope_groups AS text[]))",
+               "(s.kind <> 'm365' OR EXISTS (SELECT 1 FROM document_access da WHERE da.document_id = d.id "
+               "AND da.principal = ANY(CAST(:scope_m365 AS text[]))))"]
+    params: dict = {"scope_roles": list(scope.roles), "scope_groups": list(scope.groups), "scope_m365": list(scope.m365)}
     if source_ids:
         clauses.append("s.id = ANY(CAST(:scope_sources AS bigint[]))")
         params["scope_sources"] = source_ids
@@ -178,7 +185,7 @@ async def assemble_hits(conn: AsyncConnection, query: str, ranked_chunks: list[t
     documents = {
         row.id: row
         for row in await conn.execute(
-            text(f"SELECT d.id, d.filename, d.ext, d.path, d.folder_id, d.mtime, s.name AS source_name, "
+            text(f"SELECT d.id, d.filename, d.ext, d.path, d.folder_id, d.mtime, d.location, s.name AS source_name, "
                  f"s.kind AS source_kind FROM {FROM_DOCUMENTS} "
                  f"WHERE d.id = ANY(CAST(:ids AS bigint[])) AND {where}"),
             {**params, "ids": order},
@@ -216,6 +223,8 @@ async def assemble_hits(conn: AsyncConnection, query: str, ranked_chunks: list[t
             continue
         if doc.source_kind == "upload":
             location = paths.get(doc.folder_id, "")
+        elif doc.source_kind == "m365":
+            location = doc.location or ""
         else:
             parent = str(PurePosixPath(doc.path).parent)
             location = "" if parent == "." else parent

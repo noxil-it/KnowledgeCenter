@@ -80,6 +80,21 @@ AREAS: tuple[Area, ...] = (
           Field("oidc_admin_groups", "Gruppen für Administratoren", help="Kommagetrennt, bei Entra ID die Objekt-IDs."),
           Field("oidc_editor_groups", "Gruppen für Redakteure", help="Kommagetrennt."),
           Field("oidc_default_role", "Rolle ohne passende Gruppe", "select", options=ROLE_CHOICES))),
+    Area("m365dateien", "Dateien aus Microsoft 365",
+         "Der Indexer liest Dateien aus SharePoint und Teams und auf Wunsch aus dem OneDrive aller Benutzer, mit der "
+         "App-Registrierung von „Mit Microsoft einrichten“, und übernimmt die Rechte je Datei: Jeder findet nur, was "
+         "er in Microsoft 365 öffnen darf, auch Administratoren; aus einem OneDrive also nur der Besitzer und wem er "
+         "etwas freigegeben hat. Sichtbar ist das nur nach einer Anmeldung mit Microsoft. Rechte, die sich nicht "
+         "auflösen lassen (eigene SharePoint-Gruppen), geben niemandem Zugriff; die Übersicht zählt solche Dateien.",
+         (Field("m365_index_sharepoint", "SharePoint und Teams indexieren", "bool"),
+          Field("m365_index_onedrive", "OneDrive aller Benutzer indexieren", "bool"),
+          Field("m365_exclude_sites", "Ausgenommene Seiten",
+                help="Teile der Adresse oder des Namens, kommagetrennt, z. B. „/sites/Personal, Geschäftsführung“."),
+          Field("m365_exclude_users", "Ausgenommene Benutzer (OneDrive)",
+                help="Teile von Anmeldename, E-Mail-Adresse oder Name, kommagetrennt, z. B. „geschaeftsfuehrung@, "
+                     "Betriebsrat“. Gäste haben kein OneDrive im Mandanten."),
+          Field("m365_max_file_mb", "Größte Datei (MB)", "int"),
+          Field("m365_sync_minutes", "Abgleich alle … Minuten", "int", help="0: nur auf Knopfdruck."))),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",
          "Die Anwendung sucht den Benutzer mit dem Dienstkonto und meldet ihn dann mit seinem eigenen Kennwort an. "
          "Aus ist die Anmeldung, solange Adresse oder Basis fehlen.",
@@ -209,6 +224,10 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         raise SettingsError(f"{f.label}: unbekannte Auswahl.")
     if f.key == "smtp_port" and not 1 <= value <= 65535:
         raise SettingsError("Port: Bitte eine Zahl von 1 bis 65535.")
+    if f.key == "m365_max_file_mb" and not 1 <= value <= 1024:
+        raise SettingsError("Größte Datei: Bitte eine Zahl von 1 bis 1024.")
+    if f.key == "m365_sync_minutes" and not 0 <= value <= 10080:
+        raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 10080 Minuten.")
     if f.key == "llm_parallel" and not 1 <= value <= 16:
         raise SettingsError("Antworten gleichzeitig: Bitte eine Zahl von 1 bis 16.")
     if f.key == "llm_extra_body" and value:
@@ -317,6 +336,8 @@ async def check_area(area: Area, s: Settings, http) -> list[Check]:
         return [await _test_smtp(s)]
     if area.key == "ki":
         return await _test_ai(s, http)
+    if area.key == "m365dateien":
+        return [await _test_m365_files(s, http)]
     return []
 
 
@@ -333,6 +354,57 @@ async def _test_oidc(s: Settings, http) -> Check:
         note += " Der geheime Clientschlüssel fehlt."
     return Check(label, not note, f"Anbieter gefunden ({meta.get('issuer')}).{note} Ob Client-ID und Schlüssel "
                                   "stimmen, zeigt erst eine Anmeldung.")
+
+
+async def _test_m365_files(s: Settings, http) -> Check:
+    from app.m365 import GRAPH, LOGIN, tenant_of
+
+    label = "Microsoft 365"
+    tenant = tenant_of(s)
+    if not (tenant and s.oidc_client_id and s.oidc_client_secret):
+        return Check(label, False, "Zuerst Microsoft 365 einrichten (oben).")
+    try:
+        token = await http.post(f"{LOGIN}/{tenant}/oauth2/v2.0/token", timeout=10, data={
+            "grant_type": "client_credentials", "client_id": s.oidc_client_id, "client_secret": s.oidc_client_secret,
+            "scope": "https://graph.microsoft.com/.default"})
+        if token.status_code != 200:
+            return Check(label, False, "Microsoft lehnt die App-Registrierung ab (Client-ID oder Schlüssel falsch?).")
+        auth = {"Authorization": f"Bearer {token.json()['access_token']}"}
+        probes = [("SharePoint", f"{GRAPH}/sites/getAllSites?$select=id&$top=5")]
+        if s.m365_index_onedrive:
+            probes.append(("Benutzer und OneDrive", f"{GRAPH}/users?$select=id&$top=5"))
+        answers = [(what, await http.get(url, timeout=15, headers=auth)) for what, url in probes]
+    except Exception as exc:
+        return Check(label, False, f"Microsoft nicht erreichbar ({type(exc).__name__}).")
+    for what, answer in answers:
+        if answer.status_code == 403:
+            return Check(label, False, f"Der App fehlen Leserechte ({what}): oben „Schlüssel erneuern“ wählen, das "
+                                       "trägt sie nach.")
+        if answer.status_code != 200:
+            return Check(label, False, f"Microsoft Graph meldet {answer.status_code} ({what}).")
+    return Check(label, True, f"Zugriff auf {' sowie '.join(w for w, _ in answers)} in Ordnung.")
+
+
+M365_SOURCES = (("sharepoint", "SharePoint und Teams", "m365_index_sharepoint"),
+                ("onedrive", "OneDrive", "m365_index_onedrive"))
+
+
+async def sync_m365_sources(conn: AsyncConnection, settings: Settings) -> bool:
+    """Quellen für Microsoft 365 nach den Einstellungen ein- oder ausschalten. True: eine gerade eingeschaltet."""
+    switched = False
+    for root, name, key in M365_SOURCES:
+        on = bool(getattr(settings, key))
+        await conn.execute(text("INSERT INTO sources (kind, name, root, min_role, enabled) SELECT 'm365', :n, :r, "
+                                "'leser', false WHERE NOT EXISTS (SELECT 1 FROM sources WHERE kind = 'm365' AND root = :r) "
+                                "ON CONFLICT (name) DO NOTHING"), {"n": name, "r": root})
+        switched_on = (await conn.execute(
+            text("UPDATE sources SET enabled = :on WHERE kind = 'm365' AND root = :r AND enabled <> :on RETURNING id"),
+            {"on": on, "r": root})).scalar_one_or_none()
+        if switched_on and on:
+            await conn.execute(text("INSERT INTO jobs (kind, source_id, priority) VALUES ('scan', :s, 5)"),
+                               {"s": switched_on})
+            switched = True
+    return switched
 
 
 async def _test_ldap(s: Settings) -> Check:

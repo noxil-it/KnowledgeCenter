@@ -81,6 +81,40 @@ async def _source_status(app: FastAPI, source) -> Status:
     return Status("Freigaben", label, "ok" if ok else "fehler", message, link)
 
 
+async def _m365_files_status(app: FastAPI) -> list[Status]:
+    link = CONNECTIONS + "#m365dateien"
+    async with app.state.engine.connect() as conn:
+        rows = (await conn.execute(text(
+            "SELECT s.id, s.name, s.root, s.enabled, "
+            "(SELECT count(*) FROM documents d WHERE d.source_id = s.id) AS documents, "
+            "(SELECT count(*) FROM documents d WHERE d.source_id = s.id AND NOT EXISTS "
+            " (SELECT 1 FROM document_access a WHERE a.document_id = d.id)) AS hidden, "
+            "(SELECT count(*) FROM m365_drives m WHERE m.source_id = s.id) AS drives, "
+            "(SELECT count(*) FROM m365_drives m WHERE m.source_id = s.id AND m.last_error IS NOT NULL) AS drive_errors, "
+            "r.status AS last_status, r.error AS last_error, r.finished_at "
+            "FROM sources s LEFT JOIN LATERAL (SELECT status, error, finished_at FROM index_runs WHERE source_id = s.id "
+            "ORDER BY id DESC LIMIT 1) r ON true WHERE s.kind = 'm365' ORDER BY s.id"))).all()
+    entries = []
+    for row in rows:
+        if not row.enabled:
+            entries.append(Status("Microsoft 365", row.name, "aus", "nicht eingeschaltet", link))
+            continue
+        drives = f"{row.drives} OneDrive-Speicher" if row.root == "onedrive" else f"{row.drives} Bibliotheken"
+        counts = f"{drives}, {row.documents} Dateien"
+        if row.hidden:
+            counts += f", davon {row.hidden} für niemanden sichtbar (Rechte nicht auflösbar)"
+        if row.last_status is None:
+            entries.append(Status("Microsoft 365", row.name, "hinweis", "eingeschaltet, erster Abgleich steht aus", link))
+        elif row.last_status == "error":
+            entries.append(Status("Microsoft 365", row.name, "fehler", f"letzter Abgleich: {row.last_error}", link))
+        elif row.last_status == "running":
+            entries.append(Status("Microsoft 365", row.name, "ok", f"Abgleich läuft · {counts}", link))
+        else:
+            state = "hinweis" if row.drive_errors or row.hidden else "ok"
+            entries.append(Status("Microsoft 365", row.name, state, f"{counts}", link))
+    return entries
+
+
 async def _ai_status(app: FastAPI, s: Settings) -> list[Status]:
     link = CONNECTIONS + "#ki"
     http = app.state.http
@@ -155,6 +189,7 @@ async def service_status(app: FastAPI) -> list[Status]:
             "ORDER BY id DESC LIMIT 1) r ON true WHERE s.kind = 'share' ORDER BY lower(s.name)"))).all()
     results = await asyncio.gather(
         *(_source_status(app, source) for source in sources),
+        _m365_files_status(app),
         _ai_status(app, s), _oidc_status(app, s), _ldap_status(s), _mail_status(app, s),
     )
     flat: list[Status] = []

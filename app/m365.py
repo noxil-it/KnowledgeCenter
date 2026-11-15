@@ -36,6 +36,9 @@ SETUP_SCOPES = " ".join(f"https://graph.microsoft.com/{s}" for s in (
     "Application.ReadWrite.All", "DelegatedPermissionGrant.ReadWrite.All", "AppRoleAssignment.ReadWrite.All"))
 LOGIN_SCOPES = ("openid", "profile", "email", "User.Read")  # was die Anmeldung braucht (delegiert)
 GROUP_ROLE = "Group.Read.All"  # Anwendungsberechtigung: Gruppen zur Auswahl in der Verwaltung lesen
+# Anwendungsberechtigungen insgesamt: Gruppen, dazu zum Indexieren Seiten und Dateien lesen und Benutzer (für
+# ihre Gruppenmitgliedschaften und ihr OneDrive)
+APP_ROLES = (GROUP_ROLE, "Sites.Read.All", "Files.Read.All", "User.Read.All")
 REMIND_DAYS = 28  # so lange vor Ablauf des Schlüssels erinnert die Anwendung die Administratoren
 REMIND_EVERY_DAYS = 7
 STATE_KEYS = ("m365_tenant_id", "m365_app_object_id", "m365_secret_key_id", "m365_secret_expires")
@@ -131,7 +134,7 @@ async def provision(http: httpx.AsyncClient, token: str, settings: Settings, *, 
     ms_graph = await graph.call("GET", f"/servicePrincipals(appId='{GRAPH_APP_ID}')?$select=id,appRoles,oauth2PermissionScopes")
     scope_ids = {s["value"]: s["id"] for s in ms_graph.get("oauth2PermissionScopes", [])}
     role_ids = {r["value"]: r["id"] for r in ms_graph.get("appRoles", [])}
-    missing = [s for s in LOGIN_SCOPES if s not in scope_ids] + ([GROUP_ROLE] if GROUP_ROLE not in role_ids else [])
+    missing = [s for s in LOGIN_SCOPES if s not in scope_ids] + [r for r in APP_ROLES if r not in role_ids]
     if missing:
         raise M365Error(f"Microsoft Graph kennt diese Berechtigungen nicht: {', '.join(missing)}")
     manifest = {
@@ -139,7 +142,7 @@ async def provision(http: httpx.AsyncClient, token: str, settings: Settings, *, 
         "groupMembershipClaims": "SecurityGroup",
         "requiredResourceAccess": [{"resourceAppId": GRAPH_APP_ID, "resourceAccess": [
             *({"id": scope_ids[s], "type": "Scope"} for s in LOGIN_SCOPES),
-            {"id": role_ids[GROUP_ROLE], "type": "Role"}]}],
+            *({"id": role_ids[r], "type": "Role"} for r in APP_ROLES)]}],
     }
 
     application = None
@@ -172,10 +175,12 @@ async def provision(http: httpx.AsyncClient, token: str, settings: Settings, *, 
             "clientId": principal["id"], "consentType": "AllPrincipals", "resourceId": ms_graph["id"], "scope": scope},
             retries=5)
     assigned = await graph.call("GET", f"/servicePrincipals/{principal['id']}/appRoleAssignments", retries=5)
-    if not any(a.get("appRoleId") == role_ids[GROUP_ROLE] for a in assigned.get("value", [])):
-        await graph.call("POST", f"/servicePrincipals/{ms_graph['id']}/appRoleAssignedTo", {
-            "principalId": principal["id"], "resourceId": ms_graph["id"], "appRoleId": role_ids[GROUP_ROLE]},
-            retries=5)
+    have = {a.get("appRoleId") for a in assigned.get("value", [])}
+    for role in APP_ROLES:  # fehlende nachtragen, z. B. nach einem Update beim Erneuern des Schlüssels
+        if role_ids[role] not in have:
+            await graph.call("POST", f"/servicePrincipals/{ms_graph['id']}/appRoleAssignedTo", {
+                "principalId": principal["id"], "resourceId": ms_graph["id"], "appRoleId": role_ids[role]},
+                retries=5)
 
     months = max(1, min(24, settings.m365_secret_months))
     end = datetime.now(UTC).replace(microsecond=0) + timedelta(days=months * 30 - 1)
@@ -324,6 +329,76 @@ async def cancel_setup(app) -> None:
             await flow.task
         except asyncio.CancelledError:
             pass
+
+
+# --- Zugriff der Anwendung (App-Registrierung, ohne Benutzer) ---------------------------------------
+
+def tenant_of(settings: Settings) -> str:
+    """Mandant aus der Einrichtung oder, bei Einrichtung von Hand, aus dem Aussteller."""
+    if settings.m365_tenant_id:
+        return settings.m365_tenant_id.lower()
+    issuer = urlparse(settings.oidc_issuer or "")
+    parts = [p for p in issuer.path.split("/") if p]
+    if issuer.hostname == "login.microsoftonline.com" and parts and parts[0] not in ("common", "organizations"):
+        return parts[0].lower()
+    return ""
+
+
+async def app_token(app) -> str:
+    """Zugriffstoken der App-Registrierung für Microsoft Graph (Client-Credentials), zwischengespeichert."""
+    s: Settings = app.state.settings
+    tenant = tenant_of(s)
+    if not (tenant and s.oidc_client_id and s.oidc_client_secret):
+        raise M365Error("Microsoft 365 ist nicht eingerichtet.")
+    cached = getattr(app.state, "m365_token", None)
+    key = (tenant, s.oidc_client_id, s.oidc_client_secret)
+    if cached and cached[0] == key and cached[1] > time.time() + 60:
+        return cached[2]
+    response = await app.state.http.post(f"{LOGIN}/{tenant}/oauth2/v2.0/token", timeout=10, data={
+        "grant_type": "client_credentials", "client_id": s.oidc_client_id, "client_secret": s.oidc_client_secret,
+        "scope": "https://graph.microsoft.com/.default"})
+    if response.status_code != 200:
+        raise M365Error(f"Kein Zugriff auf Microsoft Graph ({_token_error(response)}).")
+    data = response.json()
+    app.state.m365_token = (key, time.time() + int(data.get("expires_in", 3600)), data["access_token"])
+    return data["access_token"]
+
+
+async def user_principals(app, object_id: str) -> tuple[str, ...]:
+    """Kennungen eines Benutzers für Dokumente aus Microsoft 365: er selbst, org und alle Gruppen, in denen er
+    direkt oder über andere Gruppen Mitglied ist (auch Microsoft-365-Gruppen, also Teams)."""
+    token = await app_token(app)
+    headers = {"Authorization": f"Bearer {token}"}
+    url = f"{GRAPH}/users/{object_id}/transitiveMemberOf/microsoft.graph.group?$select=id&$top=999"
+    groups: set[str] = set()
+    for _ in range(20):
+        response = await app.state.http.get(url, headers=headers, timeout=10)
+        if response.status_code != 200:
+            raise M365Error(_graph_message(response))
+        data = response.json()
+        groups |= {g["id"].lower() for g in data.get("value", [])}
+        url = data.get("@odata.nextLink")
+        if not url:
+            break
+    return tuple(sorted({"org", f"u:{object_id.lower()}", *(f"g:{g}" for g in groups)}))
+
+
+async def with_m365_principals(app, identity):
+    """Bei der Anmeldung mit Microsoft: Kennungen für Dokumente aus Microsoft 365 an die Identität hängen.
+    Nur für Benutzer aus dem eigenen Mandanten. Ist Graph nicht erreichbar, gelten die Gruppen aus dem Token
+    (nur Sicherheitsgruppen); so bleibt die Anmeldung möglich."""
+    from dataclasses import replace
+
+    tenant = tenant_of(app.state.settings)
+    if identity.provider != "oidc" or not identity.object_id or not tenant or identity.tenant_id != tenant:
+        return identity
+    try:
+        principals = await user_principals(app, identity.object_id)
+    except Exception as exc:
+        log.warning("Gruppen aus Microsoft 365 nicht abrufbar, es gelten die Gruppen aus dem Token",
+                    extra={"error_type": type(exc).__name__})
+        principals = tuple(sorted({"org", f"u:{identity.object_id}", *(f"g:{g}" for g in identity.groups)}))
+    return replace(identity, m365_principals=principals)
 
 
 # --- Gruppen zur Auswahl ----------------------------------------------------------------------------

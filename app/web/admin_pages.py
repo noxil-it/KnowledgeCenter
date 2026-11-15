@@ -188,7 +188,8 @@ async def update_source(request: Request, source_id: int, min_role: str = Form(.
     async with request.app.state.engine.begin() as conn:
         # die Ablage bleibt immer eingeschaltet; ihre Sichtbarkeit lässt sich ändern
         await conn.execute(
-            text("UPDATE sources SET min_role = :r, enabled = (kind = 'upload' OR :e), allowed_groups = :g WHERE id = :id"),
+            text("UPDATE sources SET min_role = :r, allowed_groups = :g, enabled = CASE kind WHEN 'upload' THEN true "
+                 "WHEN 'm365' THEN enabled ELSE :e END WHERE id = :id"),
             {"r": min_role, "e": enabled == "on", "g": groups, "id": source_id},
         )
     log.info("Quelle geändert", extra={"by": user.id, "source_id": source_id, "min_role": min_role})
@@ -200,7 +201,7 @@ async def scan_source(request: Request, source_id: int, user: User = ADMIN):
     async with request.app.state.engine.begin() as conn:
         await conn.execute(
             text("INSERT INTO jobs (kind, source_id, priority) SELECT 'scan', s.id, :p FROM sources s "
-                 "WHERE s.id = :s AND s.kind = 'share' AND s.enabled AND NOT EXISTS "
+                 "WHERE s.id = :s AND s.kind IN ('share', 'm365') AND s.enabled AND NOT EXISTS "
                  "(SELECT 1 FROM jobs j WHERE j.kind = 'scan' AND j.source_id = s.id AND j.status IN ('queued', 'running'))"),
             {"s": source_id, "p": JOB_PRIORITY_SCAN},
         )

@@ -148,6 +148,7 @@ services:
       EMBED_MODEL: ${EMBED_MODEL:-bge-m3}
       EMBED_API_KEY: ${EMBED_API_KEY:-}
       EMBED_BATCH_SIZE: ${EMBED_BATCH_SIZE:-8}
+      M365_PERMISSION_REFRESH_DAYS: ${M365_PERMISSION_REFRESH_DAYS:-7}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - ${UPLOAD_DIR:-./data/uploads}:/data/uploads:ro

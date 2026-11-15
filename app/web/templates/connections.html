@@ -28,7 +28,7 @@
         <tr>
           <td>
             <span class="font-medium">{{ source.name }}</span>
-            <p class="text-xs text-muted">{% if source.kind == "upload" %}Ablage der Anwendung{% elif source.access == "smb" %}Freigabe über SMB · <span class="font-mono [overflow-wrap:anywhere]">{{ source.location }}</span>{% else %}Freigabe · eingehängter Ordner{% endif %}{% if not source.enabled %} · ausgeschaltet{% endif %}</p>
+            <p class="text-xs text-muted">{% if source.kind == "upload" %}Ablage der Anwendung{% elif source.kind == "m365" %}Microsoft 365 · Rechte je Datei aus Microsoft, <a class="text-link" href="#m365dateien">einstellen</a>{% elif source.access == "smb" %}Freigabe über SMB · <span class="font-mono [overflow-wrap:anywhere]">{{ source.location }}</span>{% else %}Freigabe · eingehängter Ordner{% endif %}{% if not source.enabled %} · ausgeschaltet{% endif %}</p>
             {% if source.kind == "share" %}
             <details class="mt-1 text-sm">
               <summary class="cursor-pointer text-link">Zugang</summary>
@@ -78,7 +78,7 @@
             </form>
           </td>
           <td>
-            {% if source.kind == "share" and source.enabled %}
+            {% if source.kind in ("share", "m365") and source.enabled %}
             <form method="post" action="/verwaltung/quellen/{{ source.id }}/abgleich">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <button type="submit" class="btn btn-quiet btn-small" {{ "disabled" if source.scanning }}>Jetzt abgleichen</button>

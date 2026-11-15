@@ -37,6 +37,7 @@ class User:
     must_change_password: bool = False
     auth_provider: str = "local"  # local | oidc | ldap
     groups: tuple[str, ...] = ()  # Gruppen aus dem Verzeichnis, klein geschrieben
+    m365_principals: tuple[str, ...] = ()  # Kennungen für Dokumente aus Microsoft 365 (u:…, g:…, org)
 
     def has(self, role: str) -> bool:
         return ROLES.index(self.role) >= ROLES.index(role)
@@ -107,12 +108,13 @@ class LoginThrottle:
         self._failures.pop(username, None)
 
 
-_USER_COLUMNS = "u.id, u.username, u.display_name, u.role, u.must_change_password, u.auth_provider, u.groups"
+_USER_COLUMNS = ("u.id, u.username, u.display_name, u.role, u.must_change_password, u.auth_provider, u.groups, "
+                 "u.m365_principals")
 
 
 def user_from_row(row) -> User:
     return User(row.id, row.username, row.display_name, row.role, row.must_change_password, row.auth_provider,
-                tuple(row.groups or ()))
+                tuple(row.groups or ()), tuple(getattr(row, "m365_principals", None) or ()))
 
 
 async def authenticate(conn: AsyncConnection, username: str, password: str) -> User | None:

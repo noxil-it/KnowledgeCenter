@@ -25,6 +25,9 @@ class ExternalIdentity:
     display_name: str
     email: str | None
     groups: tuple[str, ...]  # klein geschrieben
+    object_id: str | None = None  # Microsoft 365: Objekt-ID des Benutzers (oid)
+    tenant_id: str | None = None  # Microsoft 365: Mandant (tid)
+    m365_principals: tuple[str, ...] | None = None  # None: unverändert lassen
 
 
 def split_values(value: str) -> set[str]:
@@ -54,12 +57,16 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
     if role is None:
         raise LoginRefused("Ihr Konto ist für diese Anwendung nicht freigeschaltet. Bitte wenden Sie sich an die Verwaltung.")
     values = {"p": identity.provider, "x": identity.external_id, "n": identity.display_name or identity.username,
-              "e": identity.email, "r": role, "g": list(identity.groups)}
+              "e": identity.email, "r": role, "g": list(identity.groups), "oid": identity.object_id,
+              "mp": list(identity.m365_principals) if identity.m365_principals is not None else None}
     row = (
         await conn.execute(
             text("UPDATE users SET display_name = :n, email = COALESCE(:e, email), role = :r, groups = :g, "
+                 "m365_oid = COALESCE(:oid, m365_oid), m365_principals = COALESCE(CAST(:mp AS text[]), m365_principals), "
+                 "m365_principals_at = CASE WHEN CAST(:mp AS text[]) IS NULL THEN m365_principals_at ELSE now() END, "
                  "last_login_at = now() WHERE auth_provider = :p AND external_id = :x "
-                 "RETURNING id, username, display_name, role, must_change_password, auth_provider, groups, active"),
+                 "RETURNING id, username, display_name, role, must_change_password, auth_provider, groups, "
+                 "m365_principals, active"),
             values,
         )
     ).one_or_none()
@@ -69,8 +76,11 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
                 row = (
                     await conn.execute(
                         text("INSERT INTO users (username, display_name, email, role, auth_provider, external_id, groups, "
-                             "last_login_at) VALUES (:u, :n, :e, :r, :p, :x, :g, now()) "
-                             "RETURNING id, username, display_name, role, must_change_password, auth_provider, groups, active"),
+                             "m365_oid, m365_principals, m365_principals_at, last_login_at) VALUES (:u, :n, :e, :r, :p, :x, "
+                             ":g, :oid, COALESCE(CAST(:mp AS text[]), '{}'), CASE WHEN CAST(:mp AS text[]) IS NULL "
+                             "THEN NULL ELSE now() END, now()) "
+                             "RETURNING id, username, display_name, role, must_change_password, auth_provider, groups, "
+                             "m365_principals, active"),
                         {**values, "u": clean_username(identity.username)},
                     )
                 ).one()

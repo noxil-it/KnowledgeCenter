@@ -17,6 +17,7 @@ from app.admin_settings import (
     reload_settings,
     reset_area,
     save_area,
+    sync_m365_sources,
 )
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.oidc import CALLBACK_PATH
@@ -105,7 +106,10 @@ async def save_settings(request: Request, area_key: str, user: User = ADMIN):
         return redirect(f"{PAGE}#{area.key}", error=str(exc))
     if not result.changed:
         return redirect(f"{PAGE}#{area.key}", ok="Nichts geändert.")
-    await reload_settings(request.app)
+    settings = await reload_settings(request.app)
+    if area.key == "m365dateien":
+        async with request.app.state.engine.begin() as conn:
+            await sync_m365_sources(conn, settings)
     log.info("Einstellungen geändert", extra={"by": user.id, "bereich": area.key, "keys": result.changed})
     return redirect(f"{PAGE}#{area.key}", ok=f"{area.title}: gespeichert. Die Änderung gilt ab sofort.")
 
@@ -117,7 +121,10 @@ async def reset_settings(request: Request, area_key: str, user: User = ADMIN):
         removed = await reset_area(conn, area, user.id)
     if not removed:
         return redirect(f"{PAGE}#{area.key}", ok="Hier gelten schon die Werte aus .env.")
-    await reload_settings(request.app)
+    settings = await reload_settings(request.app)
+    if area.key == "m365dateien":
+        async with request.app.state.engine.begin() as conn:
+            await sync_m365_sources(conn, settings)
     log.info("Einstellungen auf .env zurückgesetzt", extra={"by": user.id, "bereich": area.key, "keys": removed})
     return redirect(f"{PAGE}#{area.key}", ok=f"{area.title}: Es gelten wieder die Werte aus .env.")
 

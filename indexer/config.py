@@ -34,6 +34,17 @@ class IndexerSettings(BaseSettings):
     embed_batch_size: int = 8
     embed_timeout_s: float = 300.0
 
+    # Microsoft 365 (Werte aus der Verwaltung, Tabelle settings; hier nur die Vorgaben)
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    m365_tenant_id: str = ""
+    m365_exclude_sites: str = ""  # Seiten, die nicht indexiert werden: Teile von Adresse oder Name, kommagetrennt
+    m365_exclude_users: str = ""  # Benutzer, deren OneDrive nicht indexiert wird: Teile von Anmeldename, E-Mail, Name
+    m365_max_file_mb: int = 50
+    m365_sync_minutes: int = 60  # so oft wird Microsoft 365 abgeglichen; 0: nur auf Knopfdruck
+    m365_permission_refresh_days: int = 7  # so oft werden die Rechte aller Dateien neu gelesen
+
     docling_artifacts_path: str | None = "/opt/docling"
     indexer_threads: int = 4
     ocr_enabled: bool = True

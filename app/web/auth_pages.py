@@ -25,6 +25,7 @@ from app.auth.service import (
     set_password,
     verify_password,
 )
+from app.m365 import with_m365_principals
 from app.web.common import redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -159,6 +160,7 @@ async def oidc_callback(request: Request, code: str = "", state: str = "", error
         s = app_state.settings
         try:
             identity = await app_state.oidc.identity(code, attempt)
+            identity = await with_m365_principals(request.app, identity)
             user = await _provision(request, identity, map_role(identity.groups, s.oidc_admin_groups,
                                                                 s.oidc_editor_groups, s.oidc_default_role))
         except LoginRefused as exc:

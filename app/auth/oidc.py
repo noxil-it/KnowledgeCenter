@@ -121,4 +121,6 @@ class OidcClient:
             provider="oidc", external_id=str(claims["sub"]), username=str(username),
             display_name=str(claims.get("name") or username), email=claims.get("email"),
             groups=tuple(sorted({str(g).strip().lower() for g in groups if str(g).strip()})),
+            object_id=str(claims["oid"]).lower() if claims.get("oid") else None,
+            tenant_id=str(claims["tid"]).lower() if claims.get("tid") else None,
         )
