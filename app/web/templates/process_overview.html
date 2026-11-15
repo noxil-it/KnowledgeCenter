@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Prozesse{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <h1 class="page-title">Prozessübersicht</h1>
+  <div class="flex flex-wrap items-center gap-2">
+    <form method="get" action="/prozesse" class="flex">
+      <label class="sr-only" for="prozess-suche">Prozess, Stelle oder Dokument suchen</label>
+      <input class="input w-72" id="prozess-suche" name="q" type="search" placeholder="Prozess, Stelle oder Dokument suchen …" required>
+    </form>
+    {% if can_edit %}<a class="btn btn-quiet" href="/prozesse/verwaltung">Kategorien und Systeme</a>{% endif %}
+  </div>
+</div>
+
+<ul class="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Landkarten">
+  <li>
+    <a href="/prozesse?karte=gruppe" class="card overview-card">
+      <span class="overview-logo bg-accent text-white" aria-hidden="true">
+        <svg viewBox="0 0 24 24" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></svg>
+      </span>
+      <span class="min-w-0"><span class="block font-semibold">Ganze Gruppe</span><span class="block text-sm text-muted">{{ total }} {{ "Prozess" if total == 1 else "Prozesse" }}</span></span>
+    </a>
+  </li>
+  {% for c in companies %}
+  <li>
+    <a href="/prozesse?gesellschaft={{ c.id }}" class="card overview-card">
+      {% if c.logo_url %}<span class="overview-logo bg-white"><img src="{{ c.logo_url }}" alt="" class="max-h-full max-w-full object-contain"></span>
+      {% else %}<span class="overview-logo bg-accent-surface font-semibold text-link" aria-hidden="true">{{ initials(c.name) }}</span>{% endif %}
+      <span class="min-w-0"><span class="block font-semibold [overflow-wrap:anywhere]">{{ c.name }}</span><span class="block text-sm text-muted">{{ c.count }} {{ "Prozess" if c.count == 1 else "Prozesse" }}</span></span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

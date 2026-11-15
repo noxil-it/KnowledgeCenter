@@ -259,32 +259,9 @@
   .chevron-first {
     clip-path: polygon(0 0, calc(100% - 1.1rem) 0, 100% 50%, calc(100% - 1.1rem) 100%, 0 100%);
   }
-  /* Prozesslandkarte: Bänder je Bereich, Prozesse als Balken, außen Kundenerwartungen und Kundenzufriedenheit */
-  .process-map {
-    @apply flex items-stretch gap-1;
-  }
-  .map-side {
-    @apply hidden w-9 shrink-0 items-center justify-center rounded-md bg-[#94a3b8] text-sm font-medium text-white sm:flex;
-  }
-  .map-side span {
-    writing-mode: vertical-rl;
-    transform: rotate(180deg);
-    @apply whitespace-nowrap tracking-wide;
-  }
-  .map-band {
-    background: color-mix(in srgb, var(--band) 16%, transparent);
-    @apply flex flex-col overflow-hidden rounded-md md:flex-row;
-  }
-  .map-band-label {
-    background: var(--band);
-    @apply shrink-0 px-3 py-2 text-[0.95rem] font-semibold text-[#0f172a] md:w-52;
-  }
-  .map-band-body {
-    @apply min-w-0 flex-1 space-y-1 p-1.5;
-  }
-  .map-bar {
-    clip-path: polygon(0 0, calc(100% - 0.6rem) 0, 100% 50%, calc(100% - 0.6rem) 100%, 0 100%, 0.6rem 50%);
-    @apply flex min-h-9 items-center gap-3 bg-surface px-5 py-1 hover:bg-accent-surface hover:text-link;
+  /* Prozesslandkarte: je Kategorie eine Karte mit farbigem Rand */
+  .map-area {
+    border-left: 4px solid var(--band);
   }
   .org-company {
     @apply block min-w-[10rem] max-w-[15rem] rounded-xl border-2 border-accent/60 bg-accent-surface px-3 py-2 text-center hover:border-link;
@@ -312,6 +289,16 @@
   }
   summary.list-none::-webkit-details-marker {
     display: none;
+  }
+  .overview-card {
+    @apply flex h-full items-center gap-4 p-4 hover:border-link;
+  }
+  .overview-logo {
+    @apply flex h-14 w-32 shrink-0 items-center justify-center overflow-hidden rounded-lg p-1.5;
+  }
+  .org-logo {
+    /* Logos sind meist für hellen Grund gemacht: im dunklen Modus und im gewählten Kasten weiß hinterlegt */
+    @apply w-auto max-w-full rounded bg-white object-contain p-0.5;
   }
   .org-share {
     /* sitzt auf der senkrechten Verbindung über der Tochtergesellschaft */

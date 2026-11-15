@@ -453,7 +453,9 @@ async def resolve_placement(conn: AsyncConnection, value: str) -> tuple[str, int
 # --- Geltungsbereich und Varianten -------------------------------------------------------------------------
 
 async def companies(conn: AsyncConnection) -> list[dict]:
-    rows = await conn.execute(text("SELECT id, name FROM org_companies ORDER BY position, lower(name)"))
+    rows = await conn.execute(text(
+        "SELECT id, name, CASE WHEN logo IS NULL THEN 0 ELSE logo_version END AS logo FROM org_companies "
+        "ORDER BY position, lower(name)"))
     return [dict(r) for r in rows.mappings()]
 
 
