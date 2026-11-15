@@ -21,7 +21,7 @@ Stand 0.10:
   und Standorte; aus Microsoft 365 oder Active Directory abgeglichen und von Hand schnell angelegt
 - **Prozesse**: Prozessübersicht je Gesellschaft mit Logo; Prozesslandkarte mit frei anlegbaren Prozesskategorien
   (Vorgabe: Führung, Kern, Unterstützung), Gruppen und anpassbaren Managementsystemen; Steckbrief je Prozess mit
-  Prozesskette als Spalten und Ablaufdiagramm; Prozesse gelten global, je Gesellschaft oder je Abteilung,
+  Prozesskette Schritt für Schritt und Ablaufdiagramm; Prozesse gelten global, je Gesellschaft oder je Abteilung,
   Varianten je Gesellschaft, Freigabe mit Versionen und Überprüfung im Turnus
 - **Microsoft 365**: SharePoint, Teams und das OneDrive aller Benutzer durchsuchen, mit den Rechten je Datei
   aus Microsoft 365
@@ -169,11 +169,12 @@ Stand (freigegeben mit Version, Überprüfung fällig, Entwurf), Prozesseigner, 
 Punkte die Managementsysteme, nach denen sich die Landkarte filtern lässt; ebenso nach Gesellschaft und Abteilung.
 Die Suche findet Prozesse auch über Stellen und verknüpfte Dokumente. Fällige Überprüfungen stehen oben.
 
-Der **Steckbrief** eines Prozesses zeigt in der **Sicht** die Prozesskette als Spalten: oben Inputs und Outputs, in
-der Mitte die Schritte als Pfeilkette, darunter Beschreibung, Dokumente, Hilfsmittel, Stellen und Risiken; jede
-Zeile lässt sich einklappen, bei vielen Schritten scrollt die Kette seitlich. Darunter Zusätzliche Informationen,
-Normen/Gesetze/Vorgaben, Ziel und Zweck, Risiken des ganzen Prozesses und Kennzahlen. Weitere Reiter: Ablauf,
-alle verknüpften Dokumente, die Historie der freigegebenen Versionen (jede lässt sich nachlesen) und die
+Der **Steckbrief** eines Prozesses zeigt in der **Sicht** die Schritte untereinander an einer Linie: je Schritt
+eine Karte mit Nummer, Namen, Stellen und Beschreibung, darunter Eingang → Ausgang sowie Dokumente, Hilfsmittel und
+Risiken. Über den Schritten lassen sich diese Angaben für alle Schritte aus- und einblenden; leere Angaben
+erscheinen nicht. Daneben (auf schmalen Bildschirmen darunter) der Rahmen des Prozesses: Ziel und Zweck, Kennzahlen
+mit Zielwert, Normen/Gesetze/Vorgaben, Risiken des ganzen Prozesses und zusätzliche Informationen. Weitere Reiter:
+Ablauf, alle verknüpften Dokumente, die Historie der freigegebenen Versionen (jede lässt sich nachlesen) und die
 Überprüfung. „PDF“ druckt den Steckbrief. Auf breiten Bildschirmen steht links der Prozessbaum.
 
 - **Kategorien und Systeme** (Administratoren, Knopf auf der Landkarte): Prozesskategorien anlegen, umbenennen,

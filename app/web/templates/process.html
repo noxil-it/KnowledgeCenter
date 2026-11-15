@@ -81,53 +81,75 @@
 
 {% if tab == "sicht" %}
 {% set steps = p.steps %}
-{% if steps %}
-{% set rows = [("inputs", "Inputs"), ("outputs", "Outputs"), ("kette", ""), ("beschreibung", "Beschreibung"), ("documents", "Dokumente"), ("tools", "Hilfsmittel"), ("roles", "Stellen"), ("risks", "Risiken")] %}
-{% set has_text = steps | selectattr("description") | list %}
-<section class="card mt-5 p-3" aria-label="Prozesskette" x-data="{ zu: {} }">
-  <div class="overflow-x-auto pb-2">
-    <div class="process-matrix" style="grid-template-columns: 1.75rem repeat({{ steps | length }}, minmax(15rem, 1fr))">
-      {% for key, label in rows if key != "beschreibung" or has_text %}
-      {% if key == "kette" %}
-      <span aria-hidden="true"></span>
-      {% for s in steps %}<div class="chevron {{ 'chevron-first' if loop.first }}" title="{{ s.title }}"><span class="[overflow-wrap:anywhere]"><span class="font-mono text-xs opacity-75">{{ "%02d" | format(loop.index) }}</span> {{ s.title }}</span></div>{% endfor %}
-      {% else %}
-      <button type="button" class="matrix-toggle print:hidden" @click="zu.{{ key }} = !zu.{{ key }}" :aria-expanded="(!zu.{{ key }}).toString()" aria-label="{{ label }} ein- oder ausklappen">
-        <span class="inline-block transition-transform" :class="zu.{{ key }} && 'rotate-180'" aria-hidden="true">⌃</span></button>
-      {% for s in steps %}
-      <div class="matrix-cell">
-        <p class="label-caps">{{ label }}</p>
-        <div x-show="!zu.{{ key }}" class="mt-1.5 text-sm">
-          {% if key in ("inputs", "outputs") %}
-          {% if s[key] %}<ul class="list-disc space-y-0.5 pl-4">{% for v in s[key] %}<li>{{ v }}</li>{% endfor %}</ul>{% else %}<span class="text-muted">–</span>{% endif %}
-          {% elif key == "beschreibung" %}
-          <p class="whitespace-pre-line">{{ s.description or "–" }}</p>
-          {% elif key == "documents" %}
-          {% for d in s.documents %}<div class="mt-1 first:mt-0">{{ doc_link(d) }}</div>{% else %}<span class="text-muted">–</span>{% endfor %}
-          {% elif key in ("tools", "roles") %}
-          {% if s[key] %}<p class="flex flex-wrap gap-1.5">{% for v in s[key] %}<span class="rounded-md {{ 'bg-accent-surface text-link' if key == 'roles' else 'border border-line' }} px-2 py-0.5">{{ v }}</span>{% endfor %}</p>{% else %}<span class="text-muted">–</span>{% endif %}
-          {% else %}
-          <ul class="space-y-1">{% for r in s.risks %}<li class="flex items-start gap-2"><span class="shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold uppercase {{ {'hoch': 'bg-[#ef4444]/20 text-danger', 'mittel': 'bg-[#eab308]/20 text-warning', 'niedrig': 'bg-[#22c55e]/15 text-success'}[r.level] }}">{{ r.level }}</span><span>{{ r.text }}</span></li>{% else %}<li class="text-muted">–</li>{% endfor %}</ul>
-          {% endif %}
-        </div>
-      </div>
-      {% endfor %}
-      {% endif %}
+{% set risk_class = {"hoch": "bg-[#ef4444]/20 text-danger", "mittel": "bg-[#eab308]/20 text-warning", "niedrig": "bg-[#22c55e]/15 text-success"} %}
+{% set facets = [("fluss", "Eingang und Ausgang", (steps | selectattr("inputs") | list) or (steps | selectattr("outputs") | list)),
+                 ("dokumente", "Dokumente", steps | selectattr("documents") | list),
+                 ("hilfsmittel", "Hilfsmittel", steps | selectattr("tools") | list),
+                 ("risiken", "Risiken", steps | selectattr("risks") | list)] %}
+{% set frame = p.purpose or p.kpis or p.requirements or p.risks or p.notes %}
+<div class="mt-5 grid items-start gap-5 {{ 'xl:grid-cols-[minmax(0,1fr)_20rem]' if frame }}">
+  <section aria-label="Schritte" class="min-w-0" x-data="{ aus: {} }">
+    {% if steps %}
+    <div class="mb-3 flex flex-wrap items-center gap-2 text-sm print:hidden">
+      <span class="text-muted">{{ steps | length }} {{ "Schritt" if steps | length == 1 else "Schritte" }}</span>
+      {% for key, label, used in facets if used %}
+      <button type="button" class="toggle toggle-on {{ 'ml-auto' if loop.first }}" :class="{ 'toggle-on': !aus.{{ key }} }" @click="aus.{{ key }} = !aus.{{ key }}" :aria-pressed="(!aus.{{ key }}).toString()" aria-pressed="true">{{ label }}</button>
       {% endfor %}
     </div>
-  </div>
-</section>
-{% else %}<p class="card mt-5 p-5 text-muted">Noch keine Schritte.</p>{% endif %}
+    <ol class="step-list">
+      {% for s in steps %}
+      <li class="step">
+        <span class="step-no" aria-hidden="true">{{ "%02d" | format(loop.index) }}</span>
+        <div class="card p-4 print:break-inside-avoid">
+          <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+            <h2 class="heading text-lg [overflow-wrap:anywhere]"><span class="sr-only">Schritt {{ loop.index }}: </span>{{ s.title }}</h2>
+            {% if s.roles %}<p class="flex flex-wrap gap-1.5 text-sm" aria-label="Stellen">{% for v in s.roles %}<span class="rounded-md bg-accent-surface px-2 py-0.5 text-link">{{ v }}</span>{% endfor %}</p>{% endif %}
+          </div>
+          {% if s.description %}<p class="mt-2 whitespace-pre-line text-sm">{{ s.description }}</p>{% endif %}
+          {% if s.inputs or s.outputs %}
+          <div x-show="!aus.fluss" class="mt-3 grid gap-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+            {% for key, label in (("inputs", "Eingang"), ("outputs", "Ausgang")) %}
+            <div class="step-io">
+              <p class="step-label">{{ label }}</p>
+              {% if s[key] %}<ul class="mt-1 space-y-0.5">{% for v in s[key] %}<li class="[overflow-wrap:anywhere]">{{ v }}</li>{% endfor %}</ul>{% else %}<p class="mt-1 text-muted">–</p>{% endif %}
+            </div>
+            {% if loop.first %}<span class="self-center justify-self-center text-lg text-muted max-sm:rotate-90" aria-hidden="true">→</span>{% endif %}
+            {% endfor %}
+          </div>
+          {% endif %}
+          {% if s.documents or s.tools or s.risks %}
+          <div class="step-more text-sm">
+            {% if s.documents %}
+            <div x-show="!aus.dokumente" class="min-w-0"><p class="step-label">Dokumente</p><div class="mt-1.5 space-y-1.5">{% for d in s.documents %}{{ doc_link(d) }}{% endfor %}</div></div>
+            {% endif %}
+            {% if s.tools %}
+            <div x-show="!aus.hilfsmittel" class="min-w-0"><p class="step-label">Hilfsmittel</p><p class="mt-1.5 flex flex-wrap gap-1.5">{% for v in s.tools %}<span class="rounded-md border border-line px-2 py-0.5">{{ v }}</span>{% endfor %}</p></div>
+            {% endif %}
+            {% if s.risks %}
+            <div x-show="!aus.risiken" class="min-w-0"><p class="step-label">Risiken</p>
+              <ul class="mt-1.5 space-y-1">{% for r in s.risks %}<li class="flex items-start gap-2"><span class="shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold uppercase {{ risk_class[r.level] }}">{{ r.level }}</span><span>{{ r.text }}</span></li>{% endfor %}</ul></div>
+            {% endif %}
+          </div>
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}<p class="card p-5 text-muted">Noch keine Schritte.</p>{% endif %}
+  </section>
 
-<div class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-  <section class="card p-4"><h2 class="label-caps">Zusätzliche Informationen</h2><p class="mt-2 whitespace-pre-line text-sm">{{ p.notes or "–" }}</p></section>
-  <section class="card p-4"><h2 class="label-caps">Normen, Gesetze, Vorgaben</h2>
-    {% if p.requirements %}<ul class="mt-2 list-disc space-y-0.5 pl-4 text-sm">{% for r in p.requirements %}<li>{{ r }}</li>{% endfor %}</ul>{% else %}<p class="mt-2 text-sm">–</p>{% endif %}</section>
-  <section class="card p-4"><h2 class="label-caps">Ziel und Zweck</h2><p class="mt-2 whitespace-pre-line text-sm">{{ p.purpose or "–" }}</p></section>
-  <section class="card p-4"><h2 class="label-caps">Risiken</h2>
-    {% if p.risks %}<ul class="mt-2 list-disc space-y-0.5 pl-4 text-sm">{% for r in p.risks %}<li>{{ r }}</li>{% endfor %}</ul>{% else %}<p class="mt-2 text-sm">–</p>{% endif %}</section>
-  <section class="card p-4"><h2 class="label-caps">Kennzahlen</h2>
-    <ul class="mt-2 space-y-1.5 text-sm">{% for k in p.kpis %}<li><span class="font-medium">{{ k.name }}</span><br><span class="text-muted">Ziel {{ k.target or "–" }}{% if k.frequency %} · {{ k.frequency }}{% endif %}</span></li>{% else %}<li>–</li>{% endfor %}</ul></section>
+  {% if frame %}
+  <aside class="card divide-y divide-line print:break-inside-avoid" aria-label="Rahmen des Prozesses">
+    {% if p.purpose %}<section class="p-4"><h2 class="label-caps">Ziel und Zweck</h2><p class="mt-2 whitespace-pre-line text-sm">{{ p.purpose }}</p></section>{% endif %}
+    {% if p.kpis %}<section class="p-4"><h2 class="label-caps">Kennzahlen</h2>
+      <ul class="mt-2 space-y-2 text-sm">{% for k in p.kpis %}<li class="flex items-baseline justify-between gap-3"><span class="min-w-0">{{ k.name }}{% if k.frequency %}<span class="block text-xs text-muted">{{ k.frequency }}</span>{% endif %}</span>{% if k.target %}<span class="shrink-0 font-mono font-semibold text-link">{{ k.target }}</span>{% endif %}</li>{% endfor %}</ul></section>{% endif %}
+    {% if p.requirements %}<section class="p-4"><h2 class="label-caps">Normen, Gesetze, Vorgaben</h2>
+      <p class="mt-2 flex flex-wrap gap-1.5 text-sm">{% for r in p.requirements %}<span class="rounded-md border border-line px-2 py-0.5">{{ r }}</span>{% endfor %}</p></section>{% endif %}
+    {% if p.risks %}<section class="p-4"><h2 class="label-caps">Risiken</h2>
+      <ul class="mt-2 list-disc space-y-0.5 pl-4 text-sm">{% for r in p.risks %}<li>{{ r }}</li>{% endfor %}</ul></section>{% endif %}
+    {% if p.notes %}<section class="p-4"><h2 class="label-caps">Zusätzliche Informationen</h2><p class="mt-2 whitespace-pre-line text-sm">{{ p.notes }}</p></section>{% endif %}
+  </aside>
+  {% endif %}
 </div>
 
 {% elif tab == "ablauf" %}

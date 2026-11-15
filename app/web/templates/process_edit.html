@@ -79,8 +79,8 @@
       <div><label class="field-label" for="s-{{ s.id }}-titel">Name</label><input class="input" id="s-{{ s.id }}-titel" name="title" value="{{ s.title }}" maxlength="200" required></div>
       <div><label class="field-label" for="s-{{ s.id }}-stellen">Stellen</label><input class="input" id="s-{{ s.id }}-stellen" name="roles" value="{{ s.roles | join(', ') }}" placeholder="kommagetrennt"></div>
       <div class="sm:col-span-2"><label class="field-label" for="s-{{ s.id }}-text">Beschreibung</label><textarea class="input min-h-20" id="s-{{ s.id }}-text" name="description" maxlength="3000">{{ s.description }}</textarea></div>
-      <div><label class="field-label" for="s-{{ s.id }}-ein">Inputs</label><textarea class="input min-h-20" id="s-{{ s.id }}-ein" name="inputs" placeholder="einer je Zeile">{{ s.inputs | join("\n") }}</textarea></div>
-      <div><label class="field-label" for="s-{{ s.id }}-aus">Outputs</label><textarea class="input min-h-20" id="s-{{ s.id }}-aus" name="outputs" placeholder="eines je Zeile">{{ s.outputs | join("\n") }}</textarea></div>
+      <div><label class="field-label" for="s-{{ s.id }}-ein">Eingang</label><textarea class="input min-h-20" id="s-{{ s.id }}-ein" name="inputs" placeholder="einer je Zeile">{{ s.inputs | join("\n") }}</textarea></div>
+      <div><label class="field-label" for="s-{{ s.id }}-aus">Ausgang</label><textarea class="input min-h-20" id="s-{{ s.id }}-aus" name="outputs" placeholder="eines je Zeile">{{ s.outputs | join("\n") }}</textarea></div>
       <div><label class="field-label" for="s-{{ s.id }}-mittel">Hilfsmittel</label><input class="input" id="s-{{ s.id }}-mittel" name="tools" value="{{ s.tools | join(', ') }}" placeholder="kommagetrennt, z. B. Active Directory"></div>
       <div><label class="field-label" for="s-{{ s.id }}-risiken">Risiken</label><textarea class="input min-h-20" id="s-{{ s.id }}-risiken" name="risks" placeholder="je Zeile, z. B. mittel: Zu weitreichende Rechte">{{ risks_text(s.risks) }}</textarea></div>
       <div class="sm:col-span-2"><button type="submit" class="btn btn-quiet btn-small">Schritt speichern</button></div>
