@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
@@ -33,6 +33,14 @@ log = logging.getLogger("kc.search")
 
 # Im Browser angezeigt wird nur, was dort keinen Code ausführen kann; alles andere wird heruntergeladen.
 INLINE_TYPES = {"pdf": "application/pdf", "txt": "text/plain; charset=utf-8", "md": "text/plain; charset=utf-8"}
+# Office-Dateien kommen als Datei mit ihrem richtigen Typ: Der Browser bietet „Öffnen“ an und kann sich merken, sie
+# immer gleich in Word, Excel oder PowerPoint zu öffnen (bei application/octet-stream geht das nicht).
+OFFICE_TYPES = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+MEDIA_TYPES = {**INLINE_TYPES, **OFFICE_TYPES}
 NOTHING_FOUND = "Dazu habe ich in den freigegebenen Dokumenten nichts gefunden."
 _CITATION = re.compile(r"\[(\d{1,2})\]")
 
@@ -254,9 +262,28 @@ async def open_document(request: Request, document_id: int, user: User = Depends
     if not path.is_file():
         raise HTTPException(404, "Die Datei ist am Speicherort nicht mehr vorhanden")
     return FileResponse(
-        path, filename=doc.filename, media_type=INLINE_TYPES.get(doc.ext, "application/octet-stream"),
+        path, filename=doc.filename, media_type=MEDIA_TYPES.get(doc.ext, "application/octet-stream"),
         content_disposition_type="inline" if inline else "attachment", headers=headers,
     )
+
+
+@router.get("/dokumente/{document_id}/ansehen")
+async def view_document(request: Request, document_id: int, seite: int | None = Query(None, ge=1, le=100_000),
+                        user: User = Depends(require("leser"))):
+    """Ein Treffer wird angeklickt: Microsoft 365 in der Quelle, PDF im Browser auf der Seite des Treffers, alles
+    andere direkt als Datei (Text im Browser, Office zum Öffnen in Word, Excel oder PowerPoint)."""
+    where, params = scope_sql(AccessScope.of(user))
+    async with request.app.state.engine.connect() as conn:
+        doc = (await conn.execute(text(f"SELECT d.ext, d.web_url, s.kind FROM {FROM_DOCUMENTS} WHERE d.id = :id AND {where}"),
+                                  {**params, "id": document_id})).one_or_none()
+    if doc is None:
+        raise HTTPException(404, "Dokument nicht gefunden")
+    if doc.kind == "m365":  # dort prüft Microsoft die Rechte noch einmal
+        if not (doc.web_url or "").startswith("https://"):
+            raise HTTPException(404, "Die Datei ist in Microsoft 365 nicht mehr vorhanden")
+        return RedirectResponse(doc.web_url, status_code=303)
+    page = f"#page={seite}" if doc.ext == "pdf" and seite else ""
+    return RedirectResponse(f"/dokumente/{document_id}/oeffnen{page}", status_code=303)
 
 
 async def _open_remote(request: Request, doc, inline: bool, headers: dict) -> StreamingResponse:
@@ -274,4 +301,4 @@ async def _open_remote(request: Request, doc, inline: bool, headers: dict) -> St
     headers = {**headers, "Content-Disposition": f'{disposition}; filename="{doc.filename}"' if quoted == doc.filename
                else f"{disposition}; filename*=utf-8''{quoted}"}
     return StreamingResponse(iterate_in_threadpool(smb.iter_chunks(target, doc.path)),
-                             media_type=INLINE_TYPES.get(doc.ext, "application/octet-stream"), headers=headers)
+                             media_type=MEDIA_TYPES.get(doc.ext, "application/octet-stream"), headers=headers)

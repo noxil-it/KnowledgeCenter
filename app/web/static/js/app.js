@@ -162,15 +162,9 @@ document.addEventListener("alpine:init", () => {
     sourceByNumber(n) {
       return this.answerSources.find((s) => s.n === n);
     },
-    // Ansehen statt herunterladen: Microsoft 365 in der Quelle, PDF auf der Seite des Treffers, Office als Vorschau
-    // mit markierter Fundstelle (entscheidet der Server je nach Art)
-    openUrl(documentId, page, chunkId) {
-      const params = new URLSearchParams();
-      if (this.lastQuestion) params.set("q", this.lastQuestion);
-      if (page) params.set("seite", page);
-      if (chunkId) params.set("abschnitt", chunkId);
-      const query = params.toString();
-      return `/dokumente/${documentId}/ansehen${query ? "?" + query : ""}`;
+    // Microsoft 365 in der Quelle, PDF auf der Seite des Treffers, sonst die Datei (entscheidet der Server)
+    openUrl(documentId, page) {
+      return `/dokumente/${documentId}/ansehen${page ? "?seite=" + page : ""}`;
     },
     toggle(id) {
       this.active = this.active.includes(id) ? this.active.filter((x) => x !== id) : [...this.active, id];

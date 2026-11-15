@@ -26,7 +26,6 @@ from app.web.admin_pages import router as admin_router
 from app.web.auth_pages import router as auth_router
 from app.web.common import STATIC_DIR, render
 from app.web.files_pages import router as files_router
-from app.web.preview_pages import router as preview_router
 from app.web.review_pages import router as review_router
 from app.web.search_pages import router as search_router
 from app.web.settings_pages import router as settings_router
@@ -143,7 +142,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(search_router)
-    app.include_router(preview_router)
     app.include_router(files_router)
     app.include_router(review_router)
     app.include_router(admin_router)
