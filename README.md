@@ -16,10 +16,12 @@ Stand 0.10:
   werden, für alle Angemeldeten sichtbar) mit eigener Ordnergliederung, Hochladen, Ersetzen mit Versionsstand,
   Verschieben, Löschen; darunter Freigaben und Microsoft 365 als Ordner, mit dem Rechtefilter der Suche
 - **Freigaben**: SMB-Freigaben direkt in der Verwaltung eintragen (oder Ordner des Servers) und nur lesend durchsuchen
-- **Organigramm**: Abteilungen, Leitungen und Zuständigkeiten als Baum, dazu Personen und Standorte; aus
-  Microsoft 365 oder Active Directory abgeglichen und von Hand ergänzt
-- **Prozesse**: Prozesslandkarte (Führungs-, Kern-, Unterstützungsprozesse, Managementsysteme) mit Steckbrief
-  je Prozess, Prozesskette, Freigabe mit Versionen und Überprüfung im Turnus
+- **Organigramm**: Unternehmensgruppe (Gesellschaften mit Beteiligungsquote) und Abteilungen als Baum, Leitungen,
+  fachliche Zuständigkeiten (Matrix), dazu Personen und Standorte; aus Microsoft 365 oder Active Directory
+  abgeglichen und von Hand ergänzt
+- **Prozesse**: Prozesslandkarte (Führungs-, Kern-, Unterstützungsprozesse mit eigenen Gruppen, anpassbare
+  Managementsysteme) mit Steckbrief je Prozess, Prozesskette als Spalten, Ablaufdiagramm, Geltungsbereich und
+  Varianten je Gesellschaft, Freigabe mit Versionen und Überprüfung im Turnus
 - **Microsoft 365**: SharePoint, Teams und das OneDrive aller Benutzer durchsuchen, mit den Rechten je Datei
   aus Microsoft 365
 - **Indexer** als Dienst: liest PDF, Word, Excel, PowerPoint, Text, Markdown und HTML; Texterkennung für
@@ -73,7 +75,9 @@ Standard 1000).
 |---|---|
 | Leser | suchen, Dokumente ansehen und öffnen |
 | Redakteur | zusätzlich in der Ablage Ordner anlegen, hochladen, ersetzen, verschieben, löschen |
-| Administrator | zusätzlich Benutzer verwalten, Freigaben und Dienste anbinden, Sichtbarkeit festlegen |
+| Administrator | zusätzlich Benutzer verwalten, Freigaben und Dienste anbinden, Sichtbarkeit festlegen, Prozesse bearbeiten und freigeben |
+
+Das Organigramm pflegen Redakteure und Administratoren; Prozesse nur Administratoren.
 
 Die Ablage ist immer für alle Angemeldeten sichtbar. Je weiterer Quelle (jede Freigabe, SharePoint und Teams,
 OneDrive) legt der Administrator fest, ab welcher
@@ -95,38 +99,64 @@ Dokumenten.
 
 ## Organigramm
 
-Der Reiter **Organigramm** zeigt die Abteilungen als Baum (Leitung, Zahl der Mitarbeitenden einschließlich
-Unterabteilungen), dazu die Ansichten **Personen** (Position, Abteilung, Standort, Kontakt) und **Standorte**, eine
-Suche nach Person oder Abteilung und „Als PDF exportieren“ (Druckansicht des Browsers). Ein Klick auf eine
-Abteilung zeigt Leitung, Stellvertretung, Mitarbeitende, Standort, Aufgaben, die Dokumente, für die sie zuständig
-ist, und „KI fragen“.
+Der Reiter **Organigramm** zeigt die Unternehmensgruppe und die Abteilungen als Baum (Leitung, Zahl der
+Mitarbeitenden einschließlich Unterabteilungen), dazu die Ansichten **Personen** (Position, Abteilung, Standort,
+Kontakt) und **Standorte**, eine Suche nach Person, Abteilung oder Gesellschaft und „Als PDF exportieren“
+(Druckansicht des Browsers). Ein Klick auf eine Abteilung zeigt Leitung, Stellvertretung, Mitarbeitende, Standort,
+Gesellschaft, Aufgaben, fachliche Zuständigkeiten, die Dokumente und Prozesse, für die sie zuständig ist, und
+„KI fragen“.
+
+- **Unternehmensgruppe**: Gesellschaften stehen als eigene Kästen über ihren Abteilungen, Tochtergesellschaften
+  unter der Muttergesellschaft; die Beteiligungsquote (optional) steht an der Verbindung. Eine Abteilung gehört
+  zur Gesellschaft, die bei ihr eingetragen ist, sonst zu der ihrer Oberabteilung. Ein Klick auf eine
+  Gesellschaft zeigt Beteiligungen, Abteilungen, die Prozesse nur für diese Gesellschaft und den Weg zu ihrer
+  Prozesslandkarte. Ohne Gesellschaften sieht das Organigramm aus wie bisher.
+- **Fachliche Zuständigkeiten (Matrix)**, optional: Eine Abteilung kann fachlich für eine andere Abteilung oder
+  eine Gesellschaft zuständig sein (z. B. die IT der Holding für die IT-Sicherheit einer Tochter). Sie erscheinen
+  gestrichelt an der Abteilung („fachlich ⇢ 2“) und in beiden Detailansichten; die Linienstruktur bleibt davon
+  unberührt.
 
 - **Abgleich** (Verwaltung › Anbindungen › Organigramm): aus Microsoft 365 (Abteilung, Position, Standort,
   Vorgesetzter aus Entra ID; braucht „Mit Microsoft einrichten“) oder aus Active Directory (über das
-  LDAP-Dienstkonto: `department`, `title`, `physicalDeliveryOfficeName`, `manager`), Vorgabe alle 24 Stunden,
+  LDAP-Dienstkonto: `department`, `title`, `physicalDeliveryOfficeName`, `manager`, `company`), Vorgabe alle 24 Stunden,
   dazu „Jetzt abgleichen“ für Administratoren. Gäste und deaktivierte Konten kommen nicht hinein.
 - **Wie die Abteilungen entstehen**: je Wert im Feld „Abteilung“ eine Abteilung. Leitung ist, wer darin arbeitet
-  und dessen Vorgesetzter nicht darin arbeitet; die Abteilung dieses Vorgesetzten ist die Oberabteilung.
-- **Von Hand** (Redakteure und Administratoren): Abteilungen und Positionen anlegen (auch offene), Leitung und
-  Oberabteilung fest vorgeben statt „aus dem Verzeichnis“, Stellvertretung, Standort, Aufgaben und verknüpfte
-  Dokumente der Ablage pflegen. Das alles lässt der Abgleich stehen. Wer im Verzeichnis fehlt, verschwindet beim
+  und dessen Vorgesetzter nicht darin arbeitet; die Abteilung dieses Vorgesetzten ist die Oberabteilung. Die
+  Gesellschaft einer Abteilung ist die häufigste Angabe im Feld „Firma“ (`companyName` bzw. `company`) ihrer
+  Personen; Muttergesellschaft und Quote werden von Hand gepflegt.
+- **Von Hand** (Redakteure und Administratoren): Gesellschaften, Abteilungen und Positionen anlegen (auch offene),
+  Leitung, Oberabteilung und Gesellschaft fest vorgeben statt „aus dem Verzeichnis“, Stellvertretung, Standort,
+  Aufgaben, fachliche Zuständigkeiten und verknüpfte Dokumente der Ablage pflegen. Das alles lässt der Abgleich
+  stehen; Gesellschaften aus dem Verzeichnis behalten ihren Namen von dort. Wer im Verzeichnis fehlt, verschwindet beim
   nächsten Abgleich; eine Abteilung aus dem Verzeichnis nur, wenn sie leer ist und nichts von Hand daran hängt.
 - Ohne Quelle („nur von Hand“) wird das Organigramm ganz in der Anwendung gepflegt.
 
 ## Prozesse
 
 Der Reiter **Prozesse** zeigt die Prozesslandkarte: Führungsprozesse, die Kette der Kernprozesse (von der Anfrage
-bis zum zufriedenen Kunden) und Unterstützungsprozesse. Ein Punkt zeigt den Stand (freigegeben, Überprüfung fällig,
-Entwurf), farbige Striche die Managementsysteme (Qualität, Arbeitssicherheit, Umwelt, Energie,
-Informationssicherheit), nach denen sich die Karte filtern lässt; die Suche findet Prozesse auch über Stellen und
-verknüpfte Dokumente. Fällige Überprüfungen stehen oben.
+bis zum zufriedenen Kunden) und Unterstützungsprozesse, jeweils mit ihren Prozessgruppen; links derselbe Inhalt
+als Baum. Ein Punkt zeigt den Stand (freigegeben, Überprüfung fällig, Entwurf), farbige Striche die
+Managementsysteme, nach denen sich die Karte filtern lässt; gibt es Gesellschaften, auch nach Gesellschaft. Die
+Suche findet Prozesse auch über Stellen und verknüpfte Dokumente. Fällige Überprüfungen stehen oben.
 
-Der **Steckbrief** eines Prozesses zeigt Prozesseigner (Abteilung aus dem Organigramm), Ziel und Zweck, Vorgaben,
-Kennzahlen, die Prozesskette und je Schritt Eingang, Ergebnis, Dokumente der Ablage, Hilfsmittel, Stellen und
-Risiken, dazu die Risiken des ganzen Prozesses. Weitere Bereiche: alle verknüpften Dokumente, die Historie der
-freigegebenen Versionen (jede lässt sich nachlesen) und die Überprüfung. „PDF“ druckt den Steckbrief.
+Der **Steckbrief** eines Prozesses zeigt in der **Sicht** die Prozesskette als Spalten: oben Inputs und Outputs, in
+der Mitte die Schritte als Pfeilkette, darunter Beschreibung, Dokumente, Hilfsmittel, Stellen und Risiken; jede
+Zeile lässt sich einklappen, bei vielen Schritten scrollt die Kette seitlich. Darunter Zusätzliche Informationen,
+Normen/Gesetze/Vorgaben, Ziel und Zweck, Risiken des ganzen Prozesses und Kennzahlen. Weitere Reiter: Ablauf,
+alle verknüpften Dokumente, die Historie der freigegebenen Versionen (jede lässt sich nachlesen) und die
+Überprüfung. „PDF“ druckt den Steckbrief. Auf breiten Bildschirmen steht links der Prozessbaum.
 
-- **Bearbeiten** dürfen Redakteure und Administratoren. Listen werden zeilenweise eingegeben, Kennzahlen als
+- **Systeme und Gruppen** (Administratoren, Knopf auf der Landkarte): Managementsysteme anlegen, umbenennen,
+  umfärben, sortieren und löschen (die Zuordnung verschwindet dann bei allen Prozessen; freigegebene Fassungen
+  bleiben unverändert). Prozessgruppen unter Führung, Kern oder Unterstützung anlegen, auch verschachtelt
+  (z. B. Unterstützung › IT › Netzwerk); beim Löschen rücken Prozesse und Untergruppen eine Ebene nach oben. Der
+  Prozess wird über „Einordnung“ einem Bereich oder einer Gruppe zugeordnet.
+- **Geltungsbereich**: Ohne Auswahl gilt ein Prozess für die ganze Unternehmensgruppe, sonst nur für die
+  angekreuzten Gesellschaften. **Variante ableiten** kopiert den aktuellen Stand (Schritte, Ablauf, Dokumente) für
+  eine Gesellschaft als Entwurf mit eigener Freigabe und Version; je Gesellschaft gibt es höchstens eine Variante.
+  In der Landkarte dieser Gesellschaft ersetzt die Variante den Ausgangsprozess, in der Ansicht „Ganze Gruppe“
+  steht beim Ausgangsprozess die Zahl seiner Varianten.
+- **Bearbeiten** dürfen nur Administratoren. Listen werden zeilenweise eingegeben, Kennzahlen als
   `Name | Ziel | gemessen`, Risiken eines Schritts als `mittel: Text`. Jede Änderung macht den Prozess zum
   Entwurf.
 - **Freigeben** dürfen Administratoren, sobald Ziel und Zweck und ein Schritt da sind. Die Version steigt, der
@@ -140,7 +170,8 @@ freigegebenen Versionen (jede lässt sich nachlesen) und die Überprüfung. „P
   Dokumente. Das Bahnendiagramm zeichnet die Anwendung daraus (Bahnen untereinander, Elemente von links nach
   rechts, Rücksprünge unten entlang).
 - **Suche und KI**: Jeder freigegebene Prozess steht als Dokument der Quelle „Prozesse“ in der Suche (Steckbrief,
-  Schritte und Ablauf in Abschnitten); Entwürfe nicht. Ein Treffer öffnet den Steckbrief. Die Quelle ist für alle
+  Schritte und Ablauf in Abschnitten); Entwürfe nicht. Eine Variante trägt ihre Gesellschaft im Namen, etwa
+  „IT (Service GmbH)“. Ein Treffer öffnet den Steckbrief. Die Quelle ist für alle
   Angemeldeten sichtbar und lässt sich in der Suche wie jede andere an- und abwählen.
 
 ## Dokumente öffnen

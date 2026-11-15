@@ -11,16 +11,23 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div><label class="field-label" for="p-titel">Name</label><input class="input" id="p-titel" name="title" value="{{ p.title }}" maxlength="200" required></div>
   <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
-    <div><label class="field-label" for="p-gruppe">Gruppe</label>
-      <select class="input" id="p-gruppe" name="category">{% for key, label, _ in categories %}<option value="{{ key }}" {{ "selected" if key == p.category }}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label class="field-label" for="p-gruppe">Einordnung</label>
+      <select class="input" id="p-gruppe" name="placement">{% for value, label in placements %}<option value="{{ value }}" {{ "selected" if value == placement }}>{{ label }}</option>{% endfor %}</select></div>
     <div><label class="field-label" for="p-pos">Position</label><input class="input" id="p-pos" name="position" type="number" min="0" max="999" value="{{ p.position }}"></div>
   </div>
   <div><label class="field-label" for="p-eigner">Prozesseigner (Abteilung)</label>
     <select class="input" id="p-eigner" name="owner_unit_id"><option value="">–</option>{% for u in units %}<option value="{{ u.id }}" {{ "selected" if u.id == p.owner_unit_id }}>{{ u.name }}</option>{% endfor %}</select></div>
   <div><label class="field-label" for="p-eigner-text">Bezeichnung des Prozesseigners</label><input class="input" id="p-eigner-text" name="owner_label" value="{{ p.owner_label }}" maxlength="120" placeholder="z. B. Leitung IT"></div>
   <fieldset class="sm:col-span-2"><legend class="field-label">Managementsysteme</legend>
-    <div class="mt-1 flex flex-wrap gap-4">{% for key, name, color in systems %}<label class="flex items-center gap-2"><input type="checkbox" name="systems" value="{{ key }}" {{ "checked" if key in p.systems }}><span class="h-2 w-2 rounded-full" style="background: {{ color }}"></span>{{ name }}</label>{% endfor %}</div>
+    <div class="mt-1 flex flex-wrap gap-4">{% for s in systems %}<label class="flex items-center gap-2"><input type="checkbox" name="systems" value="{{ s.key }}" {{ "checked" if s.key in p.systems }}><span class="h-2 w-2 rounded-full" style="background: {{ s.color }}"></span>{{ s.name }}</label>{% endfor %}</div>
   </fieldset>
+  {% if p.variant_of %}
+  <p class="text-sm sm:col-span-2"><span class="field-label">Geltungsbereich</span><br>Variante für {{ p.companies | map(attribute="name") | join(", ") }} (abgeleitet aus <a class="text-link" href="/prozesse/{{ p.variant_of }}">{{ p.base_title }}</a>)</p>
+  {% elif companies %}
+  <fieldset class="sm:col-span-2"><legend class="field-label">Gilt für (keine Auswahl: ganze Gruppe)</legend>
+    <div class="mt-1 flex flex-wrap gap-4">{% for c in companies %}<label class="flex items-center gap-2"><input type="checkbox" name="companies" value="{{ c.id }}" {{ "checked" if c.id in scope }}>{{ c.name }}</label>{% endfor %}</div>
+  </fieldset>
+  {% endif %}
   <div class="sm:col-span-2"><label class="field-label" for="p-ziel">Ziel und Zweck</label><textarea class="input min-h-24" id="p-ziel" name="purpose" maxlength="3000">{{ p.purpose }}</textarea></div>
   <div><label class="field-label" for="p-vorgaben">Vorgaben</label><textarea class="input min-h-24" id="p-vorgaben" name="requirements" placeholder="eine je Zeile, z. B. DSGVO">{{ p.requirements | join("\n") }}</textarea></div>
   <div><label class="field-label" for="p-kennzahlen">Kennzahlen</label><textarea class="input min-h-24" id="p-kennzahlen" name="kpis" placeholder="Name | Ziel | gemessen, eine je Zeile">{{ kpis_text }}</textarea></div>
@@ -66,8 +73,8 @@
       <div><label class="field-label" for="s-{{ s.id }}-titel">Name</label><input class="input" id="s-{{ s.id }}-titel" name="title" value="{{ s.title }}" maxlength="200" required></div>
       <div><label class="field-label" for="s-{{ s.id }}-stellen">Stellen</label><input class="input" id="s-{{ s.id }}-stellen" name="roles" value="{{ s.roles | join(', ') }}" placeholder="kommagetrennt"></div>
       <div class="sm:col-span-2"><label class="field-label" for="s-{{ s.id }}-text">Beschreibung</label><textarea class="input min-h-20" id="s-{{ s.id }}-text" name="description" maxlength="3000">{{ s.description }}</textarea></div>
-      <div><label class="field-label" for="s-{{ s.id }}-ein">Eingang</label><textarea class="input min-h-20" id="s-{{ s.id }}-ein" name="inputs" placeholder="einer je Zeile">{{ s.inputs | join("\n") }}</textarea></div>
-      <div><label class="field-label" for="s-{{ s.id }}-aus">Ergebnis</label><textarea class="input min-h-20" id="s-{{ s.id }}-aus" name="outputs" placeholder="eines je Zeile">{{ s.outputs | join("\n") }}</textarea></div>
+      <div><label class="field-label" for="s-{{ s.id }}-ein">Inputs</label><textarea class="input min-h-20" id="s-{{ s.id }}-ein" name="inputs" placeholder="einer je Zeile">{{ s.inputs | join("\n") }}</textarea></div>
+      <div><label class="field-label" for="s-{{ s.id }}-aus">Outputs</label><textarea class="input min-h-20" id="s-{{ s.id }}-aus" name="outputs" placeholder="eines je Zeile">{{ s.outputs | join("\n") }}</textarea></div>
       <div><label class="field-label" for="s-{{ s.id }}-mittel">Hilfsmittel</label><input class="input" id="s-{{ s.id }}-mittel" name="tools" value="{{ s.tools | join(', ') }}" placeholder="kommagetrennt, z. B. Active Directory"></div>
       <div><label class="field-label" for="s-{{ s.id }}-risiken">Risiken</label><textarea class="input min-h-20" id="s-{{ s.id }}-risiken" name="risks" placeholder="je Zeile, z. B. mittel: Zu weitreichende Rechte">{{ risks_text(s.risks) }}</textarea></div>
       <div class="sm:col-span-2"><button type="submit" class="btn btn-quiet btn-small">Schritt speichern</button></div>

@@ -6,15 +6,44 @@
    class="org-box {{ 'org-box-on' if detail and detail.unit.id == unit.id }} {{ 'org-box-match' if unit.id in matching }}">
   <span class="block font-semibold [overflow-wrap:anywhere]">{{ unit.name }}</span>
   <span class="block text-xs {{ 'text-white/85' if detail and detail.unit.id == unit.id else 'text-muted' }} [overflow-wrap:anywhere]">{{ unit.lead or "Leitung offen" }}{% if unit.total %} · {{ unit.total }} MA{% endif %}</span>
+  {% if unit.matrix %}<span class="org-matrix mt-1 inline-block text-[0.7rem] {{ 'border-white text-white' if detail and detail.unit.id == unit.id }}" title="fachliche Zuständigkeiten">fachlich ⇢ {{ unit.matrix }}</span>{% endif %}
 </a>
 {% endmacro %}
 
-{% macro branch(units) %}
-<ul>
-  {% for unit in units %}
-  <li>{{ box(unit) }}{% if unit.children %}{{ branch(unit.children) }}{% endif %}</li>
+{% macro unit_item(unit) %}
+<li>{{ box(unit) }}{% if unit.children %}<ul>{% for child in unit.children %}{{ unit_item(child) }}{% endfor %}</ul>{% endif %}</li>
+{% endmacro %}
+
+{% macro company_item(c) %}
+{% set on = company_detail and company_detail.company.id == c.id %}
+<li>
+  {% if c.share is not none %}<span class="org-share" title="Beteiligungsquote">{{ share_text(c.share) }} %</span>{% endif %}
+  <a href="/organigramm?gesellschaft={{ c.id }}{% if q %}&amp;q={{ q | urlencode }}{% endif %}#gesellschaft"
+     class="org-company {{ 'org-company-on' if on }} {{ 'org-box-match' if c.id in matching_companies }}">
+    <span class="block text-[0.7rem] uppercase tracking-wide {{ 'text-white/80' if on else 'text-link' }}">Gesellschaft</span>
+    <span class="block font-semibold [overflow-wrap:anywhere]">{{ c.name }}</span>
+    <span class="block text-xs {{ 'text-white/85' if on else 'text-muted' }}">{{ c.location ~ " · " if c.location }}{{ c.total }} MA</span>
+  </a>
+  {% if c.children or c.units %}<ul>{% for k in c.children %}{{ company_item(k) }}{% endfor %}{% for u in c.units %}{{ unit_item(u) }}{% endfor %}</ul>{% endif %}
+</li>
+{% endmacro %}
+
+{% macro matrix_lists(out, incoming) %}
+{% if out or incoming %}
+<p class="label-caps mt-5">Fachliche Zuständigkeiten</p>
+<ul class="mt-2 space-y-1.5 text-sm">
+  {% for m in out %}
+  <li class="flex flex-wrap items-center gap-2"><span class="text-muted">zuständig für</span>
+    <a class="org-matrix" href="{{ ('/organigramm?einheit=' ~ m.target_unit_id ~ '#einheit') if m.target_unit_id else ('/organigramm?gesellschaft=' ~ m.target_company_id ~ '#gesellschaft') }}">{{ m.target }}</a>{% if m.label %}<span class="text-muted">· {{ m.label }}</span>{% endif %}
+    {% if can_edit %}<form method="post" action="/organigramm/matrix/{{ m.id }}/loeschen" class="ml-auto print:hidden"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="text-xs text-muted hover:text-danger" aria-label="Zuständigkeit für {{ m.target }} entfernen">entfernen</button></form>{% endif %}
+  </li>
+  {% endfor %}
+  {% for m in incoming %}
+  <li class="flex flex-wrap items-center gap-2"><span class="text-muted">fachlich betreut von</span>
+    <a class="org-matrix" href="/organigramm?einheit={{ m.source_id }}#einheit">{{ m.source }}</a>{% if m.label %}<span class="text-muted">· {{ m.label }}</span>{% endif %}</li>
   {% endfor %}
 </ul>
+{% endif %}
 {% endmacro %}
 
 {% block content %}
@@ -33,7 +62,7 @@
   <button type="button" class="btn btn-quiet" x-data @click="window.print()">Als PDF exportieren</button>
   {% if can_edit %}
   <details class="relative">
-    <summary class="btn btn-primary cursor-pointer list-none">+ Abteilung oder Position</summary>
+    <summary class="btn btn-primary cursor-pointer list-none">+ Neu</summary>
     <div class="card absolute z-10 mt-2 w-[min(28rem,90vw)] space-y-4 p-4">
       <form method="post" action="/organigramm/einheiten" class="space-y-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -42,6 +71,18 @@
         <label class="sr-only" for="neue-einheit-ober">Oberabteilung</label>
         <select class="input" id="neue-einheit-ober" name="parent_id"><option value="">ohne Oberabteilung</option>{% for u in units %}<option value="{{ u.id }}">unter {{ u.name }}</option>{% endfor %}</select>
         <button type="submit" class="btn btn-quiet btn-small">Abteilung anlegen</button>
+      </form>
+      <form method="post" action="/organigramm/gesellschaften" class="space-y-2 border-t border-line pt-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="field-label" for="neue-gesellschaft">Neue Gesellschaft</label>
+        <input class="input" id="neue-gesellschaft" name="name" maxlength="120" required>
+        <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
+          <div><label class="sr-only" for="neue-gesellschaft-mutter">Muttergesellschaft</label>
+            <select class="input" id="neue-gesellschaft-mutter" name="parent_id"><option value="">ohne Muttergesellschaft</option>{% for c in companies %}<option value="{{ c.id }}">unter {{ c.name }}</option>{% endfor %}</select></div>
+          <div><label class="sr-only" for="neue-gesellschaft-quote">Beteiligungsquote in Prozent</label>
+            <input class="input" id="neue-gesellschaft-quote" name="share" inputmode="decimal" placeholder="Quote %"></div>
+        </div>
+        <button type="submit" class="btn btn-quiet btn-small">Gesellschaft anlegen</button>
       </form>
       <form method="post" action="/organigramm/personen" class="space-y-2 border-t border-line pt-4">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -66,16 +107,16 @@
   </nav>
   <form method="get" action="/organigramm" class="flex min-w-0 flex-1 gap-2 sm:max-w-sm">
     <input type="hidden" name="ansicht" value="{{ ansicht }}">
-    <label class="sr-only" for="org-suche">Person oder Abteilung suchen</label>
-    <input class="input" id="org-suche" name="q" value="{{ q }}" placeholder="Person oder Abteilung suchen …" type="search">
+    <label class="sr-only" for="org-suche">Person, Abteilung oder Gesellschaft suchen</label>
+    <input class="input" id="org-suche" name="q" value="{{ q }}" placeholder="Person, Abteilung oder Gesellschaft …" type="search">
   </form>
 </div>
 
-<div class="mt-5 grid items-start gap-5 {{ 'xl:grid-cols-[minmax(0,1fr)_22rem]' if detail }}">
+<div class="mt-5 grid items-start gap-5 {{ 'xl:grid-cols-[minmax(0,1fr)_22rem]' if detail or company_detail }}">
   <div class="min-w-0">
     {% if ansicht == "abteilungen" %}
     <div class="card relative overflow-x-auto p-5">
-      {% if roots %}<div class="orgchart">{{ branch(roots) }}</div>
+      {% if roots or company_roots %}<div class="orgchart"><ul>{% for c in company_roots %}{{ company_item(c) }}{% endfor %}{% for u in roots %}{{ unit_item(u) }}{% endfor %}</ul></div>
       {% else %}<p class="text-muted">Noch keine Abteilungen.{% if source and can_sync %} „Jetzt abgleichen“ holt sie aus dem Verzeichnis.{% endif %}</p>{% endif %}
     </div>
     {% elif ansicht == "personen" %}
@@ -125,8 +166,10 @@
       <dt class="text-muted">Mitarbeitende</dt><dd class="text-right">{{ detail.total }}</dd>
       {% if u.location %}<dt class="text-muted">Standort</dt><dd class="text-right">{{ u.location }}</dd>{% endif %}
       {% if u.parent_name %}<dt class="text-muted">Gehört zu</dt><dd class="text-right"><a class="text-link" href="/organigramm?einheit={{ u.parent_id }}#einheit">{{ u.parent_name }}</a></dd>{% endif %}
+      {% if u.company_name %}<dt class="text-muted">Gesellschaft</dt><dd class="text-right"><a class="text-link" href="/organigramm?gesellschaft={{ u.company_id }}#gesellschaft">{{ u.company_name }}</a></dd>{% endif %}
     </dl>
     {% if u.description %}<p class="mt-3 whitespace-pre-line text-sm">{{ u.description }}</p>{% endif %}
+    {{ matrix_lists(detail.matrix_out, detail.matrix_in) }}
 
     {% if detail.links or detail.processes %}
     <p class="label-caps mt-5">Verantwortlich für</p>
@@ -189,11 +232,31 @@
           <option value="" {{ "selected" if (u.parent_fixed or not auto) and not u.parent_id }}>keine Oberabteilung</option>
           {% for o in units if o.id != u.id %}<option value="{{ o.id }}" {{ "selected" if (u.parent_fixed or not auto) and o.id == u.parent_id }}>{{ o.name }}</option>{% endfor %}
         </select>
+        {% if companies %}
+        <label class="field-label" for="e-gesellschaft">Gesellschaft</label>
+        <select class="input" id="e-gesellschaft" name="company_id">
+          {% if auto %}<option value="auto" {{ "selected" if not u.company_fixed }}>aus dem Verzeichnis</option>{% endif %}
+          <option value="" {{ "selected" if (u.company_fixed or not auto) and not u.company_id }}>wie die Oberabteilung</option>
+          {% for c in companies %}<option value="{{ c.id }}" {{ "selected" if (u.company_fixed or not auto) and c.id == u.company_id }}>{{ c.name }}</option>{% endfor %}
+        </select>
+        {% endif %}
         <label class="field-label" for="e-standort">Standort</label>
         <input class="input" id="e-standort" name="location" value="{{ u.location }}" maxlength="120">
         <label class="field-label" for="e-beschreibung">Aufgaben</label>
         <textarea class="input min-h-24" id="e-beschreibung" name="description" maxlength="2000">{{ u.description }}</textarea>
         <button type="submit" class="btn btn-primary btn-small">Speichern</button>
+      </form>
+      <form method="post" action="/organigramm/einheiten/{{ u.id }}/matrix" class="mt-4 space-y-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="field-label" for="e-matrix">Fachlich zuständig für</label>
+        <select class="input" id="e-matrix" name="target" required>
+          <option value="">–</option>
+          {% if companies %}<optgroup label="Gesellschaften">{% for c in companies %}<option value="c:{{ c.id }}">{{ c.name }}</option>{% endfor %}</optgroup>{% endif %}
+          <optgroup label="Abteilungen">{% for o in units if o.id != u.id %}<option value="u:{{ o.id }}">{{ o.name }}</option>{% endfor %}</optgroup>
+        </select>
+        <label class="sr-only" for="e-matrix-text">Wofür</label>
+        <input class="input" id="e-matrix-text" name="label" maxlength="120" placeholder="wofür, z. B. IT-Sicherheit (optional)">
+        <button type="submit" class="btn btn-quiet btn-small">Eintragen</button>
       </form>
       <form method="post" action="/organigramm/einheiten/{{ u.id }}/dokumente" class="mt-4 space-y-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -206,6 +269,62 @@
       <form method="post" action="/organigramm/einheiten/{{ u.id }}/loeschen" class="mt-4" x-data data-confirm="Abteilung „{{ u.name }}“ löschen?" @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="btn btn-danger btn-small">Abteilung löschen</button>
+      </form>
+      {% endif %}
+    </details>
+    {% endif %}
+  </aside>
+  {% elif company_detail %}
+  {% set c = company_detail.company %}
+  {% set node = company_detail.node %}
+  <aside id="gesellschaft" class="card scroll-mt-6 p-5" aria-label="Gesellschaft {{ c.name }}">
+    <p class="label-caps">Gesellschaft</p>
+    <h2 class="heading mt-1 text-2xl [overflow-wrap:anywhere]">{{ c.name }}</h2>
+    <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+      {% if c.parent_name %}<dt class="text-muted">Muttergesellschaft</dt><dd class="text-right"><a class="text-link" href="/organigramm?gesellschaft={{ c.parent_id }}#gesellschaft">{{ c.parent_name }}</a></dd>{% endif %}
+      {% if c.share is not none %}<dt class="text-muted">Beteiligung</dt><dd class="text-right">{{ share_text(c.share) }} %</dd>{% endif %}
+      <dt class="text-muted">Mitarbeitende</dt><dd class="text-right">{{ node.total }}</dd>
+      {% if c.location %}<dt class="text-muted">Standort</dt><dd class="text-right">{{ c.location }}</dd>{% endif %}
+    </dl>
+    {% if c.description %}<p class="mt-3 whitespace-pre-line text-sm">{{ c.description }}</p>{% endif %}
+    {% if node.children %}
+    <p class="label-caps mt-5">Beteiligungen</p>
+    <ul class="mt-2 space-y-1 text-sm">{% for k in node.children %}<li class="flex gap-2"><a class="min-w-0 truncate text-link" href="/organigramm?gesellschaft={{ k.id }}#gesellschaft">{{ k.name }}</a>{% if k.share is not none %}<span class="ml-auto text-muted">{{ share_text(k.share) }} %</span>{% endif %}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if node.units %}
+    <p class="label-caps mt-5">Abteilungen</p>
+    <ul class="mt-2 space-y-1 text-sm">{% for u in node.units %}<li><a class="text-link" href="/organigramm?einheit={{ u.id }}#einheit">{{ u.name }}</a></li>{% endfor %}</ul>
+    {% endif %}
+    {% if company_detail.processes %}
+    <p class="label-caps mt-5">Prozesse nur für diese Gesellschaft</p>
+    <ul class="mt-2 space-y-1.5">{% for pr in company_detail.processes %}<li class="flex items-center gap-2"><span class="badge text-link">{{ "Variante" if pr.variant_of else "Prozess" }}</span><a class="min-w-0 truncate text-sm hover:text-link" href="/prozesse/{{ pr.id }}">{{ pr.title }}</a></li>{% endfor %}</ul>
+    {% endif %}
+    {{ matrix_lists([], company_detail.matrix_in) }}
+    <a class="btn btn-quiet mt-5 w-full justify-center print:hidden" href="/prozesse?gesellschaft={{ c.id }}">Prozesslandkarte dieser Gesellschaft</a>
+
+    {% if can_edit %}
+    <details class="mt-5 border-t border-line pt-4 print:hidden">
+      <summary class="cursor-pointer text-sm text-link">Bearbeiten</summary>
+      <form method="post" action="/organigramm/gesellschaften/{{ c.id }}" class="mt-3 space-y-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="field-label" for="g-name">Name</label>
+        <input class="input" id="g-name" name="name" value="{{ c.name }}" maxlength="120" {{ "readonly" if c.source != "hand" }} required>
+        <label class="field-label" for="g-mutter">Muttergesellschaft</label>
+        <select class="input" id="g-mutter" name="parent_id"><option value="">keine</option>{% for o in companies if o.id != c.id %}<option value="{{ o.id }}" {{ "selected" if o.id == c.parent_id }}>{{ o.name }}</option>{% endfor %}</select>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="field-label" for="g-quote">Beteiligung in %</label><input class="input" id="g-quote" name="share" value="{{ share_text(c.share) }}" inputmode="decimal"></div>
+          <div><label class="field-label" for="g-pos">Position</label><input class="input" id="g-pos" name="position" type="number" min="0" max="999" value="{{ c.position }}"></div>
+        </div>
+        <label class="field-label" for="g-standort">Standort</label>
+        <input class="input" id="g-standort" name="location" value="{{ c.location }}" maxlength="120">
+        <label class="field-label" for="g-beschreibung">Beschreibung</label>
+        <textarea class="input min-h-20" id="g-beschreibung" name="description" maxlength="2000">{{ c.description }}</textarea>
+        <button type="submit" class="btn btn-primary btn-small">Speichern</button>
+      </form>
+      {% if c.source == "hand" %}
+      <form method="post" action="/organigramm/gesellschaften/{{ c.id }}/loeschen" class="mt-4" x-data data-confirm="Gesellschaft „{{ c.name }}“ löschen?" @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-danger btn-small">Gesellschaft löschen</button>
       </form>
       {% endif %}
     </details>

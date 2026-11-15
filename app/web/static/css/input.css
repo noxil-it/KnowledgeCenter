@@ -238,6 +238,36 @@
   .org-box-match {
     @apply ring-2 ring-accent;
   }
+  /* Steckbrief „Sicht“: Schritte als Spalten, Zeilen einklappbar, Pfeilkette in der Mitte */
+  .process-matrix {
+    @apply grid gap-x-2 gap-y-2;
+  }
+  .matrix-toggle {
+    @apply flex h-7 w-7 items-start justify-center rounded-md pt-1 text-muted hover:bg-accent-surface hover:text-link;
+  }
+  .matrix-cell {
+    @apply min-w-0 rounded-lg border border-line bg-surface px-3 py-2;
+  }
+  .chevron {
+    clip-path: polygon(0 0, calc(100% - 1.1rem) 0, 100% 50%, calc(100% - 1.1rem) 100%, 0 100%, 1.1rem 50%);
+    @apply flex min-h-16 items-center justify-center bg-accent px-8 py-3 text-center font-semibold text-white;
+  }
+  .chevron-first {
+    clip-path: polygon(0 0, calc(100% - 1.1rem) 0, 100% 50%, calc(100% - 1.1rem) 100%, 0 100%);
+  }
+  .org-company {
+    @apply block min-w-[10rem] max-w-[15rem] rounded-xl border-2 border-accent/60 bg-accent-surface px-3 py-2 text-center hover:border-link;
+  }
+  .org-company-on {
+    @apply border-accent bg-accent text-white;
+  }
+  .org-share {
+    /* sitzt auf der senkrechten Verbindung über der Tochtergesellschaft */
+    @apply absolute top-2.5 left-1/2 z-[1] -translate-x-1/2 -translate-y-1/2 rounded-full border border-line bg-surface px-1.5 text-[0.7rem] leading-4 text-muted;
+  }
+  .org-matrix {
+    @apply rounded-md border border-dashed border-link px-2 py-0.5 text-link;
+  }
   .tree-link {
     @apply flex min-h-9 items-center gap-2 rounded-lg px-2 text-[0.95rem] hover:bg-accent-surface;
   }

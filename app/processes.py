@@ -1,15 +1,22 @@
 """Prozesse: Prozesslandkarte und Steckbriefe.
 
-Ein Prozess gehört zu einer der drei Gruppen der Landkarte (Führung, Kern, Unterstützung), hat einen Prozesseigner
-(Abteilung aus dem Organigramm), ist Managementsystemen zugeordnet und beschreibt Ziel, Vorgaben, Kennzahlen,
-Risiken und die Prozesskette (Schritte mit Eingang, Ergebnis, Dokumenten, Stellen, Hilfsmitteln, Risiken).
+Ein Prozess gehört zu einem der drei Bereiche der Landkarte (Führung, Kern, Unterstützung), dort optional zu einer
+Prozessgruppe (z. B. IT unter Unterstützung, auch verschachtelt), hat einen Prozesseigner (Abteilung aus dem
+Organigramm), ist Managementsystemen zugeordnet (anpassbar) und beschreibt Ziel, Vorgaben, Kennzahlen, Risiken und
+die Prozesskette (Schritte mit Eingang, Ergebnis, Dokumenten, Stellen, Hilfsmitteln, Risiken).
 
-Redakteure bearbeiten; jede Änderung macht aus einem freigegebenen Prozess wieder einen Entwurf. Administratoren
-geben frei: Die Version steigt, und der ganze Steckbrief wird als Fassung gespeichert (Historie). Überprüft wird
-im eingestellten Turnus; ist der Termin erreicht, gilt der Prozess als „Überprüfung fällig“.
+Geltungsbereich: ohne Angabe gilt ein Prozess für die ganze Unternehmensgruppe, sonst für die gewählten
+Gesellschaften. Eine Gesellschaft kann eine eigene Variante ableiten (Kopie mit eigener Freigabe und Version); in
+der Ansicht dieser Gesellschaft ersetzt die Variante den Ausgangsprozess.
+
+Nur Administratoren bearbeiten; jede Änderung macht aus einem freigegebenen Prozess wieder einen Entwurf. Beim
+Freigeben steigt die Version, und der ganze Steckbrief wird als Fassung gespeichert (Historie). Überprüft wird im
+eingestellten Turnus; ist der Termin erreicht, gilt der Prozess als „Überprüfung fällig“.
 """
 
 import json
+import re
+from dataclasses import dataclass, field
 from datetime import date
 
 from sqlalchemy import text
@@ -18,11 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 CATEGORIES = (("fuehrung", "Führungsprozesse", "steuern"), ("kern", "Kernprozesse", "Wertschöpfung"),
               ("unterstuetzung", "Unterstützungsprozesse", "ermöglichen"))
 CATEGORY_LABELS = {key: label for key, label, _ in CATEGORIES}
-# Managementsysteme: Schlüssel, Name, Farbe der Markierung
-SYSTEMS = (("qualitaet", "Qualität", "#60a5fa"), ("arbeitssicherheit", "Arbeitssicherheit", "#facc15"),
-           ("umwelt", "Umwelt", "#4ade80"), ("energie", "Energie", "#fb923c"),
-           ("informationssicherheit", "Informationssicherheit", "#a78bfa"))
-SYSTEM_KEYS = {key for key, _, _ in SYSTEMS}
+COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 RISK_LEVELS = ("niedrig", "mittel", "hoch")
 FLOW_KINDS = (("start", "Start"), ("schritt", "Schritt"), ("entscheidung", "Entscheidung"), ("ende", "Ende"))
 FLOW_KIND_LABELS = dict(FLOW_KINDS)
@@ -85,11 +88,15 @@ def risks_text(risks: list[dict]) -> str:
 async def content(conn: AsyncConnection, process_id: int) -> dict | None:
     """Der ganze Steckbrief als Wörterbuch (so wird er auch als Fassung gespeichert)."""
     row = (await conn.execute(text(
-        "SELECT p.*, u.name AS owner_unit, l.name AS owner_lead FROM processes p "
-        "LEFT JOIN org_units u ON u.id = p.owner_unit_id LEFT JOIN org_people l ON l.id = u.lead_id "
+        "SELECT p.*, u.name AS owner_unit, l.name AS owner_lead, g.name AS group_name, b.title AS base_title "
+        "FROM processes p LEFT JOIN org_units u ON u.id = p.owner_unit_id LEFT JOIN org_people l ON l.id = u.lead_id "
+        "LEFT JOIN process_groups g ON g.id = p.group_id LEFT JOIN processes b ON b.id = p.variant_of "
         "WHERE p.id = :id"), {"id": process_id})).mappings().one_or_none()
     if row is None:
         return None
+    companies = (await conn.execute(text(
+        "SELECT c.id, c.name FROM process_companies pc JOIN org_companies c ON c.id = pc.company_id "
+        "WHERE pc.process_id = :id ORDER BY lower(c.name)"), {"id": process_id})).mappings().all()
     docs = (await conn.execute(text(
         "SELECT pd.id AS link_id, pd.step_id, d.id, d.filename, d.ext FROM process_documents pd "
         "JOIN documents d ON d.id = pd.document_id WHERE pd.process_id = :id ORDER BY lower(d.filename)"),
@@ -106,6 +113,8 @@ async def content(conn: AsyncConnection, process_id: int) -> dict | None:
             {"link_id": d["link_id"], "id": d["id"], "filename": d["filename"], "ext": d["ext"]})
     return {
         "id": row["id"], "title": row["title"], "category": row["category"], "position": row["position"],
+        "group_id": row["group_id"], "group_name": row["group_name"], "variant_of": row["variant_of"],
+        "base_title": row["base_title"], "companies": [dict(c) for c in companies],
         "owner_unit_id": row["owner_unit_id"], "owner_unit": row["owner_unit"], "owner_lead": row["owner_lead"],
         "owner_label": row["owner_label"], "systems": list(row["systems"]), "status": row["status"],
         "version": row["version"], "purpose": row["purpose"], "requirements": list(row["requirements"]),
@@ -220,7 +229,11 @@ def flow_layout(flow: list[dict]) -> dict | None:
 def _sections(c: dict) -> list[tuple[str, str]]:
     """Text des Steckbriefs in Abschnitten (Überschrift, Text) für Suche und KI."""
     owner = c.get("owner_label") or (f"Leitung {c['owner_unit']}" if c.get("owner_unit") else "")
-    head = [f"Prozess {c['title']} ({CATEGORY_LABELS.get(c['category'], '')}, Version {c['version']}).",
+    place = " › ".join(p for p in (CATEGORY_LABELS.get(c["category"], ""), c.get("group_name") or "") if p)
+    scope = ", ".join(co["name"] for co in c.get("companies") or [])
+    head = [f"Prozess {c['title']} ({place}, Version {c['version']}).",
+            f"Variante von „{c['base_title']}“." if c.get("base_title") else "",
+            f"Gilt für: {scope}." if scope else "Gilt für die ganze Unternehmensgruppe.",
             f"Prozesseigner: {owner}." if owner else "", c.get("purpose", ""),
             "Vorgaben: " + ", ".join(c["requirements"]) + "." if c.get("requirements") else "",
             "Kennzahlen: " + "; ".join(f"{k['name']} (Ziel {k.get('target') or '–'})" for k in c.get("kpis", [])) + "."
@@ -264,14 +277,15 @@ async def index_process(conn: AsyncConnection, c: dict) -> int:
     """Den freigegebenen Steckbrief als Dokument der Quelle „Prozesse“ ablegen (Abschnitte ohne Vektor; die rechnet
     der Indexer nach). Liefert die Dokument-ID."""
     source = await _process_source(conn)
-    title = c["title"]
+    title = search_title(c)
     document_id = (await conn.execute(text(
         "INSERT INTO documents (source_id, path, filename, ext, size_bytes, mtime, sha256, status, location, indexed_at) "
         "VALUES (:s, :p, :n, 'prozess', 0, now(), :v, 'ok', :loc, now()) ON CONFLICT (source_id, path) DO UPDATE SET "
         "filename = EXCLUDED.filename, mtime = now(), sha256 = EXCLUDED.sha256, status = 'ok', error = NULL, "
         "location = EXCLUDED.location, indexed_at = now() RETURNING id"),
         {"s": source, "p": str(c["id"]), "n": title, "v": f"prozess-v{c['version']}",
-         "loc": f"Prozesse › {CATEGORY_LABELS.get(c['category'], '')}"})).scalar_one()
+         "loc": " › ".join(p for p in ("Prozesse", CATEGORY_LABELS.get(c["category"], ""), c.get("group_name") or "") if p)})
+    ).scalar_one()
     await conn.execute(text("DELETE FROM chunks WHERE document_id = :d"), {"d": document_id})
     for order, (heading, body) in enumerate(_sections(c)):
         await conn.execute(text(
@@ -279,6 +293,13 @@ async def index_process(conn: AsyncConnection, c: dict) -> int:
             {"d": document_id, "o": order, "h": f"{title} > {heading}", "t": body[:20000],
              "n": max(1, int(len(body.split()) * 1.4))})
     return document_id
+
+
+def search_title(c: dict) -> str:
+    """Name in Suche und KI; eine Variante trägt ihre Gesellschaft im Namen."""
+    if c.get("variant_of") and c.get("companies"):
+        return f"{c['title']} ({', '.join(co['name'] for co in c['companies'])})"
+    return c["title"]
 
 
 async def unindex_process(conn: AsyncConnection, process_id: int) -> None:
@@ -314,3 +335,178 @@ async def find_ablage_document(conn: AsyncConnection, value: str) -> int | None:
         "SELECT d.id FROM documents d JOIN sources s ON s.id = d.source_id WHERE s.kind = 'upload' "
         "AND (CAST(d.id AS text) = :v OR lower(d.filename) = lower(:v)) ORDER BY d.id LIMIT 1"),
         {"v": value.strip()})).scalar_one_or_none()
+
+
+# --- Managementsysteme, Prozessgruppen, Baum der Landkarte -----------------------------------------------
+
+async def systems(conn: AsyncConnection) -> list[dict]:
+    rows = await conn.execute(text("SELECT id, key, name, color, position FROM process_systems ORDER BY position, lower(name)"))
+    return [dict(r) for r in rows.mappings()]
+
+
+def system_key(name: str, taken: set[str]) -> str:
+    """Fester Schlüssel für ein neues System (aus dem Namen, eindeutig)."""
+    base = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
+                  .replace("ß", "ss")).strip("-")[:40] or "system"
+    key, number = base, 2
+    while key in taken:
+        key, number = f"{base}-{number}", number + 1
+    return key
+
+
+@dataclass
+class Group:
+    id: int
+    category: str
+    parent_id: int | None
+    name: str
+    position: int
+    children: list["Group"] = field(default_factory=list)
+    items: list[dict] = field(default_factory=list)
+    depth: int = 0
+
+    def count(self) -> int:
+        return len(self.items) + sum(c.count() for c in self.children)
+
+
+async def groups(conn: AsyncConnection) -> dict[int, Group]:
+    rows = await conn.execute(text("SELECT id, category, parent_id, name, position FROM process_groups "
+                                   "ORDER BY position, lower(name)"))
+    return {r.id: Group(r.id, r.category, r.parent_id, r.name, r.position) for r in rows}
+
+
+def group_tree(by_id: dict[int, Group], items: list[dict] | None = None) -> dict[str, tuple[list[Group], list[dict]]]:
+    """Je Bereich: (Gruppen der obersten Ebene, Prozesse ohne Gruppe). Prozesse hängen an ihrer Gruppe. Arbeitet auf
+    Kopien, damit mehrere Bäume aus denselben Gruppen nebeneinander bestehen."""
+    by_id = {k: Group(g.id, g.category, g.parent_id, g.name, g.position) for k, g in by_id.items()}
+    tree: dict[str, tuple[list[Group], list[dict]]] = {key: ([], []) for key, _, _ in CATEGORIES}
+    for g in by_id.values():
+        parent = by_id.get(g.parent_id) if g.parent_id else None
+        if parent and parent.category == g.category and not _group_cycle(by_id, g.id):
+            parent.children.append(g)
+        else:
+            tree[g.category][0].append(g)
+    for item in items or []:
+        group = by_id.get(item.get("group_id") or 0)
+        (group.items if group else tree[item["category"]][1]).append(item)
+
+    def depth(gs: list[Group], level: int) -> None:
+        for g in gs:
+            g.depth = level
+            depth(g.children, level + 1)
+
+    for roots, _ in tree.values():
+        depth(roots, 0)
+    return tree
+
+
+def _group_cycle(by_id: dict[int, Group], group_id: int) -> bool:
+    """Liegt die Gruppe in einem Kreis (dann steht sie oben, statt zu verschwinden)?"""
+    seen, current = set(), by_id.get(group_id)
+    while current is not None and current.parent_id:
+        if current.parent_id == group_id or current.id in seen:
+            return True
+        seen.add(current.id)
+        current = by_id.get(current.parent_id)
+    return False
+
+
+def placements(by_id: dict[int, Group]) -> list[tuple[str, str]]:
+    """Auswahl „Einordnung“: Bereich oder Gruppe (eingerückt), als Wert 'kern' bzw. 'g:12'."""
+    tree = group_tree(by_id)
+    options = []
+
+    def walk(gs: list[Group]) -> None:
+        for g in gs:
+            options.append((f"g:{g.id}", "\u2003" * (g.depth + 1) + g.name))
+            walk(g.children)
+
+    for key, label, _ in CATEGORIES:
+        options.append((key, label))
+        walk(tree[key][0])
+    return options
+
+
+async def resolve_placement(conn: AsyncConnection, value: str) -> tuple[str, int | None] | None:
+    """'kern' -> ('kern', None), 'g:12' -> (Bereich der Gruppe, 12); ungültig -> None."""
+    if value in CATEGORY_LABELS:
+        return value, None
+    if value.startswith("g:") and value[2:].isdigit():
+        category = (await conn.execute(text("SELECT category FROM process_groups WHERE id = :id"),
+                                       {"id": int(value[2:])})).scalar_one_or_none()
+        if category:
+            return category, int(value[2:])
+    return None
+
+
+# --- Geltungsbereich und Varianten -------------------------------------------------------------------------
+
+async def companies(conn: AsyncConnection) -> list[dict]:
+    rows = await conn.execute(text("SELECT id, name FROM org_companies ORDER BY position, lower(name)"))
+    return [dict(r) for r in rows.mappings()]
+
+
+# Prozesse, die für eine Gesellschaft gelten: für die ganze Gruppe oder ausdrücklich für sie, wobei ihre eigene
+# Variante den Ausgangsprozess ersetzt. Ohne Gesellschaft (:co = 0): alle Prozesse außer Varianten.
+APPLIES_SQL = (
+    "((:co = 0 AND p.variant_of IS NULL) OR (:co <> 0 AND ("
+    "(p.variant_of IS NULL AND (NOT EXISTS (SELECT 1 FROM process_companies pc WHERE pc.process_id = p.id) "
+    "OR EXISTS (SELECT 1 FROM process_companies pc WHERE pc.process_id = p.id AND pc.company_id = :co)) "
+    "AND NOT EXISTS (SELECT 1 FROM processes v JOIN process_companies vc ON vc.process_id = v.id "
+    "WHERE v.variant_of = p.id AND vc.company_id = :co)) "
+    "OR (p.variant_of IS NOT NULL AND EXISTS (SELECT 1 FROM process_companies pc WHERE pc.process_id = p.id "
+    "AND pc.company_id = :co)))))"
+)
+
+
+async def derive_variant(conn: AsyncConnection, base_id: int, company_id: int, user_id: int) -> int:
+    """Variante für eine Gesellschaft: Kopie des aktuellen Stands (Schritte, Ablauf, Dokumente) als Entwurf ohne
+    Version. Je Gesellschaft gibt es höchstens eine Variante eines Prozesses."""
+    base = (await conn.execute(text("SELECT variant_of FROM processes WHERE id = :id"), {"id": base_id})).one_or_none()
+    if base is None:
+        raise ProcessError("Den Prozess gibt es nicht mehr.")
+    if base.variant_of is not None:
+        raise ProcessError("Aus einer Variante lässt sich keine weitere Variante ableiten.")
+    if (await conn.execute(text("SELECT 1 FROM org_companies WHERE id = :c"), {"c": company_id})).first() is None:
+        raise ProcessError("Diese Gesellschaft gibt es nicht.")
+    if (await conn.execute(text(
+            "SELECT 1 FROM processes v JOIN process_companies vc ON vc.process_id = v.id WHERE v.variant_of = :b "
+            "AND vc.company_id = :c"), {"b": base_id, "c": company_id})).first():
+        raise ProcessError("Für diese Gesellschaft gibt es schon eine Variante.")
+    new_id = (await conn.execute(text(
+        "INSERT INTO processes (title, category, position, owner_unit_id, owner_label, systems, purpose, requirements, "
+        "kpis, risks, notes, review_months, group_id, variant_of, updated_by) SELECT title, category, position, "
+        "owner_unit_id, owner_label, systems, purpose, requirements, kpis, risks, notes, review_months, group_id, id, :u "
+        "FROM processes WHERE id = :b RETURNING id"), {"b": base_id, "u": user_id})).scalar_one()
+    await conn.execute(text("INSERT INTO process_companies (process_id, company_id) VALUES (:p, :c)"),
+                       {"p": new_id, "c": company_id})
+    steps = {}
+    for s in (await conn.execute(text("SELECT * FROM process_steps WHERE process_id = :b ORDER BY position, id"),
+                                 {"b": base_id})).mappings():
+        steps[s["id"]] = (await conn.execute(text(
+            "INSERT INTO process_steps (process_id, position, title, description, inputs, outputs, roles, tools, risks) "
+            "VALUES (:p, :pos, :t, :d, :i, :o, :r, :tl, CAST(:rk AS jsonb)) RETURNING id"),
+            {"p": new_id, "pos": s["position"], "t": s["title"], "d": s["description"], "i": s["inputs"],
+             "o": s["outputs"], "r": s["roles"], "tl": s["tools"], "rk": json.dumps(s["risks"])})).scalar_one()
+    await conn.execute(text(
+        "INSERT INTO process_documents (process_id, step_id, document_id) SELECT :p, NULL, document_id "
+        "FROM process_documents WHERE process_id = :b AND step_id IS NULL"), {"p": new_id, "b": base_id})
+    for old, new in steps.items():
+        await conn.execute(text(
+            "INSERT INTO process_documents (process_id, step_id, document_id) SELECT :p, :new, document_id "
+            "FROM process_documents WHERE process_id = :b AND step_id = :old"),
+            {"p": new_id, "b": base_id, "old": old, "new": new})
+    flow = (await conn.execute(text("SELECT * FROM process_flow WHERE process_id = :b ORDER BY position, id"),
+                               {"b": base_id})).mappings().all()
+    ids = {}
+    for f in flow:
+        ids[f["id"]] = (await conn.execute(text(
+            "INSERT INTO process_flow (process_id, position, kind, lane, label, sublabel, description, step_id) "
+            "VALUES (:p, :pos, :k, :l, :t, :st, :d, :s) RETURNING id"),
+            {"p": new_id, "pos": f["position"], "k": f["kind"], "l": f["lane"], "t": f["label"], "st": f["sublabel"],
+             "d": f["description"], "s": steps.get(f["step_id"])})).scalar_one()
+    for f in flow:  # Verbindungen auf die neuen Elemente umstellen
+        await conn.execute(text("UPDATE process_flow SET next_id = :n, yes_id = :y, no_id = :no WHERE id = :id"),
+                           {"n": ids.get(f["next_id"]), "y": ids.get(f["yes_id"]), "no": ids.get(f["no_id"]),
+                            "id": ids[f["id"]]})
+    return new_id

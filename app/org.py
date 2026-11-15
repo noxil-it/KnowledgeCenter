@@ -7,7 +7,10 @@ Daraus entstehen die Abteilungen:
   wer die meisten direkt unterstellten Personen hat).
 - Oberabteilung ist die Abteilung des Vorgesetzten dieser Leitung.
 
-Was von Hand festgelegt ist (Leitung, Oberabteilung) oder nur hier gepflegt wird (Stellvertretung, Standort,
+Gesellschaft einer Abteilung ist die, die bei den meisten ihrer Personen im Verzeichnis steht (Microsoft 365:
+companyName, Active Directory: company). Muttergesellschaft und Beteiligungsquote werden von Hand gepflegt.
+
+Was von Hand festgelegt ist (Leitung, Oberabteilung, Gesellschaft) oder nur hier gepflegt wird (Stellvertretung, Standort,
 Beschreibung, Zuständigkeiten, von Hand angelegte Abteilungen und Positionen), lässt der Abgleich stehen. Personen,
 die im Verzeichnis fehlen oder deaktiviert sind, entfernt er.
 """
@@ -28,7 +31,7 @@ log = logging.getLogger("kc.org")
 SOURCES = (("", "aus"), ("m365", "Microsoft 365"), ("ldap", "Active Directory"))
 LDAP_FILTER = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 LDAP_ATTRIBUTES = ["displayName", "cn", "title", "department", "physicalDeliveryOfficeName", "l", "mail",
-                   "telephoneNumber", "manager"]
+                   "telephoneNumber", "manager", "company"]
 
 
 @dataclass
@@ -41,6 +44,7 @@ class DirectoryPerson:
     email: str = ""
     phone: str = ""
     manager_key: str | None = None
+    company: str = ""
 
 
 # --- Aus dem Verzeichnis lesen ------------------------------------------------------------------------
@@ -49,7 +53,7 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
     """Alle aktiven Mitglieder des Mandanten mit Vorgesetztem (Gäste nicht)."""
     headers = {"Authorization": f"Bearer {await app_token(app)}"}
     url = (f"{GRAPH}/users?$select=id,displayName,jobTitle,department,officeLocation,mail,businessPhones,"
-           "mobilePhone,accountEnabled,userType&$expand=manager($select=id)&$top=999")
+           "mobilePhone,accountEnabled,userType,companyName&$expand=manager($select=id)&$top=999")
     people = []
     for _ in range(100):
         response = await app.state.http.get(url, headers=headers, timeout=20)
@@ -65,7 +69,8 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
             people.append(DirectoryPerson(
                 u["id"].lower(), u.get("displayName") or u.get("mail") or u["id"], (u.get("jobTitle") or "").strip(),
                 (u.get("department") or "").strip(), (u.get("officeLocation") or "").strip(), u.get("mail") or "",
-                next((p for p in phones if p), ""), ((u.get("manager") or {}).get("id") or "").lower() or None))
+                next((p for p in phones if p), ""), ((u.get("manager") or {}).get("id") or "").lower() or None,
+                (u.get("companyName") or "").strip()))
         url = data.get("@odata.nextLink")
         if not url:
             break
@@ -93,7 +98,7 @@ def fetch_ldap(authenticator) -> list[DirectoryPerson]:
                 people.append(DirectoryPerson(
                     entry.entry_dn.lower(), first("displayName") or first("cn"), first("title"), first("department"),
                     first("physicalDeliveryOfficeName") or first("l"), first("mail"), first("telephoneNumber"),
-                    first("manager").lower() or None))
+                    first("manager").lower() or None, first("company")))
             controls = (conn.result or {}).get("controls") or {}
             cookie = ((controls.get("1.2.840.113556.1.4.319") or {}).get("value") or {}).get("cookie")
             if not cookie:
@@ -135,18 +140,28 @@ def plan_units(people: list[DirectoryPerson]) -> dict[str, tuple[str | None, str
     return plan
 
 
+def plan_companies(people: list[DirectoryPerson]) -> dict[str, str]:
+    """Abteilung -> Gesellschaft (die häufigste Angabe ihrer Personen; Abteilungen ohne Angabe fehlen)."""
+    names: dict[str, Counter] = defaultdict(Counter)
+    for p in people:
+        if p.department and p.company:
+            names[p.department][p.company] += 1
+    return {department: sorted(c.items(), key=lambda i: (-i[1], i[0].lower()))[0][0] for department, c in names.items()}
+
+
 async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson]) -> dict[str, int]:
     """Abgleich in die Datenbank schreiben (in der Transaktion des Aufrufers). Liefert Zahlen."""
     now = datetime.now(UTC)
     for p in people:
         await conn.execute(text(
             "INSERT INTO org_people (source, external_key, name, title, department, location, email, phone, "
-            "manager_key, synced_at) VALUES (:s, :k, :n, :t, :d, :l, :e, :ph, :m, :now) "
+            "manager_key, company, synced_at) VALUES (:s, :k, :n, :t, :d, :l, :e, :ph, :m, :co, :now) "
             "ON CONFLICT (source, external_key) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, "
             "department = EXCLUDED.department, location = EXCLUDED.location, email = EXCLUDED.email, "
-            "phone = EXCLUDED.phone, manager_key = EXCLUDED.manager_key, synced_at = EXCLUDED.synced_at"),
+            "phone = EXCLUDED.phone, manager_key = EXCLUDED.manager_key, company = EXCLUDED.company, "
+            "synced_at = EXCLUDED.synced_at"),
             {"s": source, "k": p.key, "n": p.name, "t": p.title, "d": p.department, "l": p.location, "e": p.email,
-             "ph": p.phone, "m": p.manager_key, "now": now})
+             "ph": p.phone, "m": p.manager_key, "co": p.company, "now": now})
     # wer im Verzeichnis fehlt, geht; ebenso alles aus der anderen Verzeichnisquelle, wenn sie gewechselt wurde
     removed = (await conn.execute(text(
         "DELETE FROM org_people WHERE source IN ('m365', 'ldap') AND (source <> :s OR synced_at < :now)"),
@@ -172,13 +187,32 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
             parent_id = None
         await conn.execute(text("UPDATE org_units SET parent_id = :p WHERE id = :u AND NOT parent_fixed"),
                            {"p": parent_id, "u": unit_id})
+    company_plan = plan_companies(people)
+    for name in sorted(set(company_plan.values())):
+        await conn.execute(text("INSERT INTO org_companies (name, source) VALUES (:n, 'verzeichnis') "
+                                "ON CONFLICT (name) DO NOTHING"), {"n": name})
+    companies = {r.name: r.id for r in await conn.execute(text("SELECT id, name FROM org_companies"))}
+    for department in plan:
+        await conn.execute(text("UPDATE org_units SET company_id = :c WHERE id = :u AND NOT company_fixed"),
+                           {"c": companies.get(company_plan.get(department, "")), "u": units[department]})
+    # Gesellschaften aus dem Verzeichnis, die keiner mehr nutzt und an denen nichts von Hand hängt
+    await conn.execute(text(
+        "DELETE FROM org_companies c WHERE c.source = 'verzeichnis' AND NOT (c.name = ANY(:names)) "
+        "AND c.parent_id IS NULL AND c.share IS NULL AND c.location = '' AND c.description = '' "
+        "AND NOT EXISTS (SELECT 1 FROM org_units u WHERE u.company_id = c.id) "
+        "AND NOT EXISTS (SELECT 1 FROM org_companies k WHERE k.parent_id = c.id) "
+        "AND NOT EXISTS (SELECT 1 FROM process_companies pc WHERE pc.company_id = c.id) "
+        "AND NOT EXISTS (SELECT 1 FROM org_matrix m WHERE m.target_company_id = c.id)"),
+        {"names": sorted(set(company_plan.values()))})
     # Abteilungen aus dem Verzeichnis, die es dort nicht mehr gibt und an denen nichts von Hand hängt
     gone = (await conn.execute(text(
         "DELETE FROM org_units u WHERE u.source = 'verzeichnis' AND NOT (u.name = ANY(:names)) "
-        "AND u.deputy_id IS NULL AND u.location = '' AND u.description = '' AND NOT u.lead_fixed "
+        "AND u.deputy_id IS NULL AND u.location = '' AND u.description = '' AND NOT u.lead_fixed AND NOT u.company_fixed "
         "AND NOT EXISTS (SELECT 1 FROM org_people p WHERE p.unit_id = u.id) "
         "AND NOT EXISTS (SELECT 1 FROM org_units c WHERE c.parent_id = u.id) "
-        "AND NOT EXISTS (SELECT 1 FROM org_links l WHERE l.unit_id = u.id)"), {"names": list(plan)})).rowcount
+        "AND NOT EXISTS (SELECT 1 FROM org_links l WHERE l.unit_id = u.id) "
+        "AND NOT EXISTS (SELECT 1 FROM org_matrix m WHERE m.unit_id = u.id OR m.target_unit_id = u.id)"),
+        {"names": list(plan)})).rowcount
     for key, value in (("org_synced_at", now.isoformat()), ("org_synced_from", source)):
         await conn.execute(text("INSERT INTO meta (key, value) VALUES (:k, :v) "
                                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"k": key, "v": value})

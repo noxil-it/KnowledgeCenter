@@ -1,0 +1,32 @@
+{# Baum der Prozesslandkarte: Bereiche › Gruppen › Prozesse #}
+{% macro tree_items(items) %}
+{% for item in items %}
+<li><a href="/prozesse/{{ item.id }}" class="tree-link {{ 'tree-link-on' if item.id == tree_current }}" {% if item.id == tree_current %}aria-current="page"{% endif %}>
+  <span class="h-1.5 w-1.5 shrink-0 rounded-full {{ {'freigegeben': 'bg-[#22c55e]', 'faellig': 'bg-[#eab308]', 'entwurf': 'bg-[#94a3b8]'}[item.state] }}" aria-hidden="true"></span>
+  <span class="min-w-0 truncate">{{ item.title }}</span></a></li>
+{% endfor %}
+{% endmacro %}
+
+{% macro tree_groups(groups) %}
+{% for g in groups %}
+<li>
+  <details open>
+    <summary class="tree-link cursor-pointer"><span class="min-w-0 truncate font-medium">{{ g.name }}</span><span class="ml-auto text-xs text-muted">{{ g.count() }}</span></summary>
+    <ul class="ml-3 border-l border-line pl-2">{{ tree_groups(g.children) }}{{ tree_items(g.items) }}</ul>
+  </details>
+</li>
+{% endfor %}
+{% endmacro %}
+
+{% macro process_tree(areas) %}
+<ul class="space-y-1 text-sm">
+  {% for key, label, sub, groups, loose, count in areas %}
+  <li>
+    <details open>
+      <summary class="tree-link cursor-pointer"><span class="min-w-0 truncate font-semibold">{{ label }}</span><span class="ml-auto text-xs text-muted">{{ count }}</span></summary>
+      <ul class="ml-3 border-l border-line pl-2">{{ tree_groups(groups) }}{{ tree_items(loose) }}</ul>
+    </details>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
