@@ -94,8 +94,11 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 f"SELECT l.id, d.id AS document_id, d.filename, d.ext FROM org_links l JOIN {FROM_DOCUMENTS} "
                 f"ON d.id = l.document_id WHERE l.unit_id = :u AND {where} ORDER BY lower(d.filename)"),
                 {**params, "u": einheit})).mappings().all()
+            owned = (await conn.execute(text(
+                "SELECT id, title FROM processes WHERE owner_unit_id = :u ORDER BY lower(title)"),
+                {"u": einheit})).mappings().all()
             detail = {"unit": row, "members": members, "links": links, "children": by_id[einheit].children,
-                      "total": by_id[einheit].total}
+                      "total": by_id[einheit].total, "processes": owned}
         candidates = []
         if user.has("redakteur"):
             candidates = (await conn.execute(text(

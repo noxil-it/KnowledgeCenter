@@ -2,6 +2,7 @@
 {% macro icon(name) -%}
 <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   {%- if name == "search" %}<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
+  {%- elif name == "processes" %}<rect x="3" y="4" width="7" height="6" rx="1"/><rect x="14" y="14" width="7" height="6" rx="1"/><path d="M6.5 10v4a2 2 0 0 0 2 2H14"/>
   {%- elif name == "org" %}<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>
   {%- elif name == "files" %}<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
   {%- elif name == "document" %}<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>
@@ -46,7 +47,7 @@
 
       {% if user %}
       <nav aria-label="Hauptnavigation" class="-mx-1 flex gap-1 overflow-x-auto px-1 md:mx-0 md:flex-col md:gap-1.5 md:overflow-visible md:px-0">
-        {% set nav_items = [("search", "/", "Suchen", "leser"), ("files", "/dokumente", "Dokumente", "leser"), ("org", "/organigramm", "Organigramm", "leser"), ("reviews", "/ueberpruefungen", "Überprüfungen", "leser"), ("notifications", "/mitteilungen", "Mitteilungen", "leser")] %}
+        {% set nav_items = [("search", "/", "Suchen", "leser"), ("files", "/dokumente", "Dokumente", "leser"), ("org", "/organigramm", "Organigramm", "leser"), ("processes", "/prozesse", "Prozesse", "leser"), ("reviews", "/ueberpruefungen", "Überprüfungen", "leser"), ("notifications", "/mitteilungen", "Mitteilungen", "leser")] %}
         {% for key, href, label, role in nav_items if user.has(role) %}
         <a href="{{ href }}" {% if active == key %}aria-current="page"{% endif %}
            class="flex min-h-11 shrink-0 items-center gap-3 rounded-xl border px-3.5 text-[0.95rem] {{ 'border-[#3D3D7A] bg-[#2D2D5E] font-semibold text-white' if active == key else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">

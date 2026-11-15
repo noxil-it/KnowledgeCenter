@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }}{% endblock %}
+
+{% macro doc_link(d) -%}
+<a class="flex min-w-0 items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:border-link" target="_blank" rel="noopener" href="/dokumente/{{ d.id }}/ansehen" title="{{ d.filename }}">
+  <span class="badge shrink-0 {{ badge_class(d.ext) }}">{{ d.ext }}</span><span class="min-w-0 truncate">{{ d.filename }}</span>
+</a>
+{%- endmacro %}
+
+{% block content %}
+<nav aria-label="Pfad" class="text-sm text-muted"><a class="text-link" href="/prozesse">Prozesslandkarte</a> › {{ category_label }}</nav>
+<h1 class="page-title mt-1 [overflow-wrap:anywhere]">{{ p.title }}</h1>
+
+{% if old_version %}
+<p class="notice mt-4" role="status">Sie sehen die freigegebene Version {{ old_version }}. <a class="text-link" href="/prozesse/{{ current.id }}">Zum aktuellen Stand</a></p>
+{% endif %}
+
+<div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+  {% if old_version %}
+  <span class="rounded-full bg-[#22c55e]/15 px-2.5 py-1 font-medium text-success">Freigegeben · v{{ old_version }}</span>
+  {% elif state == "entwurf" %}
+  <span class="rounded-full border border-line px-2.5 py-1 font-medium text-muted">Entwurf{% if current.version %} · geändert seit v{{ current.version }}{% endif %}</span>
+  {% else %}
+  <span class="rounded-full bg-[#22c55e]/15 px-2.5 py-1 font-medium text-success">Freigegeben · v{{ current.version }}</span>
+  {% endif %}
+  {% if next_review %}<span class="rounded-full border border-line px-2.5 py-1 {{ 'font-medium text-warning' if state == 'faellig' }}">Nächste Überprüfung {{ next_review.strftime("%m/%Y") }}</span>{% endif %}
+  {% if p.owner_unit or p.owner_label %}
+  <span class="flex items-center gap-2 rounded-full border border-line py-0.5 pl-0.5 pr-2.5">
+    <span class="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-xs font-semibold text-white" aria-hidden="true">{{ initials(p.owner_lead or p.owner_unit or p.owner_label) }}</span>
+    Prozesseigner: {{ p.owner_label or ("Leitung " ~ p.owner_unit) }}
+  </span>
+  {% endif %}
+  {% for s in p.systems %}<span class="flex items-center gap-1.5"><span class="h-2 w-2 rounded-full" style="background: {{ systems[s][1] }}"></span>{{ systems[s][0] }}</span>{% endfor %}
+</div>
+
+<div class="mt-4 flex flex-wrap items-center gap-2 print:hidden">
+  <button type="button" class="btn btn-quiet" x-data @click="window.print()">PDF</button>
+  {% if can_edit and not old_version %}<a class="btn btn-quiet" href="/prozesse/{{ current.id }}/bearbeiten">Bearbeiten</a>{% endif %}
+  {% if can_release and not old_version and current.status == "entwurf" %}
+  <form method="post" action="/prozesse/{{ current.id }}/freigeben" class="flex flex-wrap items-center gap-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="sr-only" for="freigabe-notiz">Bemerkung zur Freigabe</label>
+    <input class="input w-60" id="freigabe-notiz" name="note" maxlength="500" placeholder="Was hat sich geändert? (optional)">
+    <button type="submit" class="btn btn-primary">Version {{ current.version + 1 }} freigeben</button>
+  </form>
+  {% endif %}
+</div>
+
+<nav aria-label="Bereiche" class="mt-6 flex flex-wrap gap-1 print:hidden">
+  {% for key, label in tabs %}
+  <a href="/prozesse/{{ current.id }}?tab={{ key }}{% if old_version %}&amp;version={{ old_version }}{% endif %}" class="chip {{ 'chip-on' if tab == key }}" {% if tab == key %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if tab == "ueberblick" %}
+<div class="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+  <section class="card p-5">
+    <h2 class="label-caps">Ziel und Zweck</h2>
+    {% if p.purpose %}<p class="mt-2 whitespace-pre-line text-[1.05rem] leading-relaxed">{{ p.purpose }}</p>{% else %}<p class="mt-2 text-muted">Noch nicht beschrieben.</p>{% endif %}
+    {% if p.requirements %}
+    <p class="mt-3 flex flex-wrap items-center gap-2 text-sm"><span class="text-muted">Vorgaben</span>{% for r in p.requirements %}<span class="rounded-md bg-accent-surface px-2 py-0.5 text-link">{{ r }}</span>{% endfor %}</p>
+    {% endif %}
+  </section>
+  <section class="card p-5">
+    <h2 class="label-caps">Kennzahlen</h2>
+    <ul class="mt-2 space-y-2">
+      {% for k in p.kpis %}<li class="rounded-lg border border-line px-3 py-2"><p class="font-medium">{{ k.name }}</p><p class="text-sm text-muted">Ziel {{ k.target or "–" }}{% if k.frequency %} · gemessen {{ k.frequency }}{% endif %}</p></li>
+      {% else %}<li class="text-sm text-muted">Keine Kennzahlen.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+
+<section aria-labelledby="kette" class="mt-6">
+  <div class="flex flex-wrap items-baseline justify-between gap-2">
+    <h2 id="kette" class="heading text-xl">Prozesskette</h2>
+    {% if p.steps | length > 1 %}<span class="text-sm text-muted print:hidden">Schritt wählen, um Details zu sehen</span>{% endif %}
+  </div>
+  {% if p.steps %}
+  <ol class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    {% for s in p.steps %}
+    <li>
+      <a href="/prozesse/{{ current.id }}?schritt={{ s.id }}{% if old_version %}&amp;version={{ old_version }}{% endif %}#schritt"
+         class="card block h-full border-t-4 p-3.5 hover:border-link {{ 'border-accent ring-2 ring-accent' if selected and s.id == selected.id else 'border-t-accent/50' }}">
+        <span class="font-mono text-xs text-link">{{ "%02d" | format(loop.index) }} →</span>
+        <span class="mt-1 block font-semibold [overflow-wrap:anywhere]">{{ s.title }}</span>
+        <span class="mt-1 block text-xs text-muted">{{ s.inputs | length }} Eingänge · {{ s.outputs | length }} Ergebnisse · {{ s.documents | length }} Dok. · {{ s.risks | length }} Risiken</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}<p class="card mt-3 p-4 text-muted">Noch keine Schritte.</p>{% endif %}
+</section>
+
+{% if selected %}
+{% set s = selected %}
+<section id="schritt" aria-labelledby="schritt-titel" class="card mt-4 scroll-mt-6 p-5">
+  <h2 id="schritt-titel" class="text-xl font-semibold"><span class="font-mono text-link">{{ "%02d" | format(p.steps.index(s) + 1) }}</span> {{ s.title }}</h2>
+  {% if s.description %}<p class="mt-2 whitespace-pre-line">{{ s.description }}</p>{% endif %}
+  <div class="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+    <div>
+      <h3 class="label-caps">Was reingeht · was rauskommt</h3>
+      <div class="mt-2 grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
+        <div class="rounded-lg bg-bg p-3"><p class="text-xs text-muted">Eingang</p>{% for i in s.inputs %}<p class="mt-1">{{ i }}</p>{% else %}<p class="mt-1 text-muted">–</p>{% endfor %}</div>
+        <span class="self-center text-link" aria-hidden="true">→</span>
+        <div class="rounded-lg bg-accent-surface p-3"><p class="text-xs text-muted">Ergebnis</p>{% for o in s.outputs %}<p class="mt-1 font-medium">{{ o }}</p>{% else %}<p class="mt-1 text-muted">–</p>{% endfor %}</div>
+      </div>
+    </div>
+    <div>
+      <h3 class="label-caps">Dokumente · Hilfsmittel</h3>
+      <div class="mt-2 space-y-2">{% for d in s.documents %}{{ doc_link(d) }}{% endfor %}</div>
+      {% if s.tools %}<p class="mt-2 flex flex-wrap gap-1.5">{% for t in s.tools %}<span class="rounded-md border border-line px-2 py-0.5 text-sm">{{ t }}</span>{% endfor %}</p>{% endif %}
+      {% if not s.documents and not s.tools %}<p class="mt-2 text-sm text-muted">–</p>{% endif %}
+    </div>
+    <div>
+      <h3 class="label-caps">Stellen · Risiken</h3>
+      {% if s.roles %}<p class="mt-2 flex flex-wrap gap-1.5">{% for r in s.roles %}<span class="rounded-md bg-accent-surface px-2 py-0.5 text-sm text-link">{{ r }}</span>{% endfor %}</p>{% endif %}
+      <ul class="mt-2 space-y-1.5">
+        {% for r in s.risks %}<li class="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm">
+          <span class="rounded px-1.5 py-0.5 text-xs font-semibold uppercase {{ {'hoch': 'bg-[#ef4444]/20 text-danger', 'mittel': 'bg-[#eab308]/20 text-warning', 'niedrig': 'bg-[#22c55e]/15 text-success'}[r.level] }}">{{ r.level }}</span>{{ r.text }}</li>{% endfor %}
+      </ul>
+      {% if not s.roles and not s.risks %}<p class="mt-2 text-sm text-muted">–</p>{% endif %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<div class="mt-4 grid gap-4 lg:grid-cols-2">
+  <section class="card p-5"><h2 class="label-caps">Risiken des Gesamtprozesses</h2><p class="mt-2">{{ p.risks | join(" · ") if p.risks else "–" }}</p></section>
+  <section class="card p-5"><h2 class="label-caps">Zusätzliche Informationen</h2><p class="mt-2 whitespace-pre-line">{{ p.notes or "–" }}</p></section>
+</div>
+
+{% elif tab == "dokumente" %}
+<section class="card mt-5 p-5">
+  {% set any_docs = p.documents or (p.steps | selectattr("documents") | list) %}
+  {% if p.documents %}<h2 class="label-caps">Zum ganzen Prozess</h2><div class="mt-2 grid gap-2 sm:grid-cols-2">{% for d in p.documents %}{{ doc_link(d) }}{% endfor %}</div>{% endif %}
+  {% for s in p.steps if s.documents %}
+  <h2 class="label-caps mt-5 first:mt-0">Schritt {{ "%02d" | format(loop.index) }} · {{ s.title }}</h2>
+  <div class="mt-2 grid gap-2 sm:grid-cols-2">{% for d in s.documents %}{{ doc_link(d) }}{% endfor %}</div>
+  {% endfor %}
+  {% if not any_docs %}<p class="text-muted">Keine verknüpften Dokumente.</p>{% endif %}
+</section>
+
+{% elif tab == "historie" %}
+<div class="card relative mt-5 overflow-x-auto">
+  {% if versions %}
+  <table class="data-table">
+    <thead><tr><th>Version</th><th>Freigegeben</th><th>Von</th><th>Bemerkung</th></tr></thead>
+    <tbody>
+      {% for v in versions %}
+      <tr><td><a class="text-link" href="/prozesse/{{ current.id }}?version={{ v.version }}">v{{ v.version }}</a></td><td class="whitespace-nowrap">{{ v.released_at | dt }}</td><td>{{ v.by or "–" }}</td><td>{{ v.note }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="p-5 text-muted">Noch keine Version freigegeben.</p>{% endif %}
+</div>
+
+{% elif tab == "ueberpruefung" %}
+<section class="card mt-5 p-5">
+  <p>{% if next_review %}Nächste Überprüfung: <strong class="{{ 'text-warning' if state == 'faellig' }}">{{ next_review.strftime("%d.%m.%Y") }}</strong>{% else %}Noch kein Termin; er entsteht mit der ersten Freigabe.{% endif %} · Turnus {{ current.review_months }} {{ "Monat" if current.review_months == 1 else "Monate" }}</p>
+  {% if can_edit %}
+  <form method="post" action="/prozesse/{{ current.id }}/ueberprueft" class="mt-4 flex flex-wrap items-end gap-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="min-w-0 flex-1"><label class="field-label" for="pruef-notiz">Bemerkung</label><input class="input" id="pruef-notiz" name="note" maxlength="500"></div>
+    <button type="submit" class="btn btn-primary">Als überprüft eintragen</button>
+  </form>
+  {% endif %}
+  <ul class="mt-5 space-y-2">
+    {% for r in reviews %}<li class="text-sm"><span class="font-medium">{{ r.reviewed_at | dt }}</span> · {{ r.by or "–" }}{% if r.note %} · {{ r.note }}{% endif %}</li>
+    {% else %}<li class="text-sm text-muted">Noch keine Überprüfung eingetragen.</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

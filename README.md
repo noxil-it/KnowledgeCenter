@@ -18,6 +18,8 @@ Stand 0.10:
 - **Freigaben**: SMB-Freigaben direkt in der Verwaltung eintragen (oder Ordner des Servers) und nur lesend durchsuchen
 - **Organigramm**: Abteilungen, Leitungen und Zuständigkeiten als Baum, dazu Personen und Standorte; aus
   Microsoft 365 oder Active Directory abgeglichen und von Hand ergänzt
+- **Prozesse**: Prozesslandkarte (Führungs-, Kern-, Unterstützungsprozesse, Managementsysteme) mit Steckbrief
+  je Prozess, Prozesskette, Freigabe mit Versionen und Überprüfung im Turnus
 - **Microsoft 365**: SharePoint, Teams und das OneDrive aller Benutzer durchsuchen, mit den Rechten je Datei
   aus Microsoft 365
 - **Indexer** als Dienst: liest PDF, Word, Excel, PowerPoint, Text, Markdown und HTML; Texterkennung für
@@ -110,6 +112,28 @@ ist, und „KI fragen“.
   Dokumente der Ablage pflegen. Das alles lässt der Abgleich stehen. Wer im Verzeichnis fehlt, verschwindet beim
   nächsten Abgleich; eine Abteilung aus dem Verzeichnis nur, wenn sie leer ist und nichts von Hand daran hängt.
 - Ohne Quelle („nur von Hand“) wird das Organigramm ganz in der Anwendung gepflegt.
+
+## Prozesse
+
+Der Reiter **Prozesse** zeigt die Prozesslandkarte: Führungsprozesse, die Kette der Kernprozesse (von der Anfrage
+bis zum zufriedenen Kunden) und Unterstützungsprozesse. Ein Punkt zeigt den Stand (freigegeben, Überprüfung fällig,
+Entwurf), farbige Striche die Managementsysteme (Qualität, Arbeitssicherheit, Umwelt, Energie,
+Informationssicherheit), nach denen sich die Karte filtern lässt; die Suche findet Prozesse auch über Stellen und
+verknüpfte Dokumente. Fällige Überprüfungen stehen oben.
+
+Der **Steckbrief** eines Prozesses zeigt Prozesseigner (Abteilung aus dem Organigramm), Ziel und Zweck, Vorgaben,
+Kennzahlen, die Prozesskette und je Schritt Eingang, Ergebnis, Dokumente der Ablage, Hilfsmittel, Stellen und
+Risiken, dazu die Risiken des ganzen Prozesses. Weitere Bereiche: alle verknüpften Dokumente, die Historie der
+freigegebenen Versionen (jede lässt sich nachlesen) und die Überprüfung. „PDF“ druckt den Steckbrief.
+
+- **Bearbeiten** dürfen Redakteure und Administratoren. Listen werden zeilenweise eingegeben, Kennzahlen als
+  `Name | Ziel | gemessen`, Risiken eines Schritts als `mittel: Text`. Jede Änderung macht den Prozess zum
+  Entwurf.
+- **Freigeben** dürfen Administratoren, sobald Ziel und Zweck und ein Schritt da sind. Die Version steigt, der
+  Steckbrief wird als Fassung gespeichert, und der erste Überprüfungstermin entsteht (Turnus, Vorgabe 12 Monate).
+- **Überprüfung**: Zwei Wochen vor dem Termin gilt der Prozess als „Überprüfung fällig“. „Als überprüft
+  eintragen“ setzt den nächsten Termin und steht im Protokoll; der Inhalt bleibt freigegeben.
+- Der Prozesseigner zeigt den Prozess im Organigramm unter „Verantwortlich für“.
 
 ## Dokumente öffnen
 
