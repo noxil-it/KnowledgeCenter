@@ -135,15 +135,21 @@ bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und
 - **OneDrive**: Der Indexer liest das OneDrive jedes aktiven Mitglieds des Mandanten, ohne Gäste, ohne
   deaktivierte und ohne ausgenommene Benutzer (Teil von Anmeldename, E-Mail-Adresse oder Name). Wer noch nie
   OneDrive benutzt hat, hat keins und wird übersprungen. Den Inhalt eines OneDrive findet nur sein Besitzer und
-  wer von ihm eine Freigabe bekommen hat (Person, Gruppe oder Link für die Organisation). Verlässt jemand das
-  Unternehmen oder wird ausgenommen, verschwinden seine Dateien beim nächsten Abgleich aus dem Index.
+  wem er ihn ausdrücklich freigegeben hat (Person, Gruppe oder „Jeder außer externen Benutzern“). Benutzer A
+  findet also nichts aus dem OneDrive von Benutzer B. Ein Link „für alle in der Organisation“ zählt dabei nicht:
+  Mit ihm teilt man meist mit einzelnen Kollegen, und auch Microsoft zeigt die Datei nur dem, der den Link hat.
+  Verlässt jemand das Unternehmen oder wird ausgenommen, verschwinden seine Dateien beim nächsten Abgleich aus
+  dem Index.
 - Beim ersten Abgleich liest der Indexer jede Datei und ihre Rechte einzeln. Bei vielen Benutzern dauert das
   Stunden; Microsoft bremst dabei, und der Indexer wartet so lange wie verlangt.
 - **Rechte je Datei**: Jeder findet nur, was er in Microsoft 365 öffnen darf, auch Administratoren der
-  Anwendung. Übernommen werden Benutzer, Entra- und Microsoft-365-Gruppen (Teams), Freigabelinks für die
-  Organisation sowie Besitzer und Mitglieder von Seiten, die zu einer Microsoft-365-Gruppe gehören. Die
-  Gruppen eines Benutzers holt die Anwendung bei der Anmeldung mit Microsoft und bei jedem Abgleich, auch über
-  mehrere Stufen. Wer sich nicht mit Microsoft anmeldet, sieht keine Dateien aus Microsoft 365.
+  Anwendung. Übernommen werden Benutzer, Entra- und Microsoft-365-Gruppen (Teams), Freigaben für die ganze
+  Organisation (in SharePoint und Teams auch Freigabelinks dafür) sowie Besitzer und Mitglieder von Seiten, die
+  zu einer Microsoft-365-Gruppe gehören. Die Gruppen eines Benutzers holt die Anwendung bei der Anmeldung mit
+  Microsoft und bei jedem Abgleich, auch über mehrere Stufen. Wer sich nicht mit Microsoft anmeldet, sieht keine
+  Dateien aus Microsoft 365.
+- **Gäste** des Mandanten zählen nicht zur Organisation: Sie finden nur, was ihnen selbst oder ihren Gruppen
+  freigegeben ist, wie in Microsoft 365.
 - Was sich nicht auflösen lässt (Besuchergruppen, eigene SharePoint-Gruppen, externe Benutzer), gibt
   niemandem Zugriff. Die Übersicht der Verwaltung zählt Dateien, die deshalb für niemanden sichtbar sind.
 - Treffer öffnen sich in Microsoft 365; dort prüft Microsoft die Rechte noch einmal.

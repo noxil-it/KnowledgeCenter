@@ -404,10 +404,16 @@ async def app_token(app) -> str:
 
 
 async def user_principals(app, object_id: str) -> tuple[str, ...]:
-    """Kennungen eines Benutzers für Dokumente aus Microsoft 365: er selbst, org und alle Gruppen, in denen er
-    direkt oder über andere Gruppen Mitglied ist (auch Microsoft-365-Gruppen, also Teams)."""
+    """Kennungen eines Benutzers für Dokumente aus Microsoft 365: er selbst, alle Gruppen, in denen er direkt oder
+    über andere Gruppen Mitglied ist (auch Microsoft-365-Gruppen, also Teams), und org – aber nur für Mitglieder
+    des Mandanten. Gäste bekommen org nicht: Freigaben für „alle in der Organisation“ und „Jeder außer externen
+    Benutzern“ gelten in Microsoft 365 nicht für sie."""
     token = await app_token(app)
     headers = {"Authorization": f"Bearer {token}"}
+    response = await app.state.http.get(f"{GRAPH}/users/{object_id}?$select=id,userType", headers=headers, timeout=10)
+    if response.status_code != 200:
+        raise M365Error(_graph_message(response))
+    member = response.json().get("userType") != "Guest"
     url = f"{GRAPH}/users/{object_id}/transitiveMemberOf/microsoft.graph.group?$select=id&$top=999"
     groups: set[str] = set()
     for _ in range(20):
@@ -419,13 +425,14 @@ async def user_principals(app, object_id: str) -> tuple[str, ...]:
         url = data.get("@odata.nextLink")
         if not url:
             break
-    return tuple(sorted({"org", f"u:{object_id.lower()}", *(f"g:{g}" for g in groups)}))
+    return tuple(sorted({*(["org"] if member else []), f"u:{object_id.lower()}", *(f"g:{g}" for g in groups)}))
 
 
 async def with_m365_principals(app, identity):
     """Bei der Anmeldung mit Microsoft: Kennungen für Dokumente aus Microsoft 365 an die Identität hängen.
     Nur für Benutzer aus dem eigenen Mandanten. Ist Graph nicht erreichbar, gelten die Gruppen aus dem Token
-    (nur Sicherheitsgruppen); so bleibt die Anmeldung möglich."""
+    (nur Sicherheitsgruppen) und kein org, weil sich nicht prüfen lässt, ob er Gast ist; so bleibt die Anmeldung
+    möglich, ohne mehr zu zeigen als sicher erlaubt."""
     from dataclasses import replace
 
     tenant = tenant_of(app.state.settings)
@@ -436,7 +443,7 @@ async def with_m365_principals(app, identity):
     except Exception as exc:
         log.warning("Gruppen aus Microsoft 365 nicht abrufbar, es gelten die Gruppen aus dem Token",
                     extra={"error_type": type(exc).__name__})
-        principals = tuple(sorted({"org", f"u:{identity.object_id}", *(f"g:{g}" for g in identity.groups)}))
+        principals = tuple(sorted({f"u:{identity.object_id.lower()}", *(f"g:{g}" for g in identity.groups)}))
         return replace(identity, m365_principals=principals)
     # Gruppen aus Graph auch für Rollen und Quellen: das Token nennt nur Sicherheitsgruppen (und höchstens 200),
     # Graph auch Microsoft-365-Gruppen (Teams)

@@ -646,7 +646,8 @@ class Indexer:
         if changed or force_rights:
             principals = {f"u:{drive.owner}"} if drive.owner else set()  # OneDrive: der Besitzer sieht alles
             for permission in graph.items(f"/drives/{quote(drive.drive_id)}/items/{quote(item['id'])}/permissions"):
-                found, missing = m365.map_permission(permission, drive.site_group, logins)
+                found, missing = m365.map_permission(permission, drive.site_group, logins,
+                                                     links_for_everyone=drive.owner is None)
                 principals |= found
                 unresolved += missing
         name = item["name"]
@@ -689,6 +690,7 @@ class Indexer:
         updated = 0
         for user in users:
             try:
+                member = graph.get(f"/users/{quote(user.m365_oid)}?$select=id,userType").get("userType") != "Guest"
                 groups = {g["id"].lower() for g in graph.items(
                     f"/users/{quote(user.m365_oid)}/transitiveMemberOf/microsoft.graph.group?$select=id&$top=999")}
             except m365.GraphError as exc:
@@ -698,7 +700,9 @@ class Indexer:
                     log.warning("Gruppen eines Benutzers nicht abrufbar", extra={"user_id": user.id, "status": exc.status})
                     continue
             else:
-                principals = sorted({"org", f"u:{user.m365_oid.lower()}", *(f"g:{g}" for g in groups)})
+                # Gäste ohne org: Freigaben für die ganze Organisation gelten in Microsoft 365 nicht für sie
+                principals = sorted({*(["org"] if member else []), f"u:{user.m365_oid.lower()}",
+                                     *(f"g:{g}" for g in groups)})
             with self.engine.begin() as conn:
                 conn.execute(text("UPDATE users SET m365_principals = :p, m365_principals_at = now() WHERE id = :id"),
                              {"p": principals, "id": user.id})

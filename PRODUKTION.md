@@ -108,6 +108,10 @@ docker compose up -d
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
 bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
 
+Von 0.10.1 oder früher kommend: Beim Start liest die Anwendung die Rechte aus Microsoft 365 beim nächsten
+Abgleich neu (Gäste, OneDrive-Links). Bis dahin finden OneDrive-Dateien nur ihr Besitzer und wem sie ausdrücklich
+freigegeben sind; Freigaben an „Jeder außer externen Benutzern“ kommen mit dem Abgleich zurück.
+
 Von 0.7.x kommend: Ist Microsoft 365 schon eingerichtet, einmal „Schlüssel erneuern“ wählen. Das trägt die
 Leserechte für Seiten, Dateien und Benutzer nach, die Dateien aus Microsoft 365 und „Benutzer aus Microsoft 365
 übernehmen“ brauchen. Wer `DATEIEN_NETWORK_INTERNAL=true` gesetzt hat, muss es für die Dateien aus Microsoft 365

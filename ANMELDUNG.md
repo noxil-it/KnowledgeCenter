@@ -102,8 +102,11 @@ Geht etwas schief, steht der Grund in der Karte, bei Fehlern von Microsoft mit d
   Benutzernamen schon als lokales Konto, wird er nicht übernommen.
 - Für die Rolle und die Gruppenliste der Quellen zählen bei Microsoft 365 alle Gruppen, in denen der Benutzer
   direkt oder über andere Gruppen Mitglied ist, auch Teams. Die Anwendung liest sie bei der Anmeldung über
-  Microsoft Graph. Ist Graph nicht erreichbar, gelten die Sicherheitsgruppen aus dem Token; hat ein Benutzer
-  mehr als 200 Gruppen, stehen dort keine, und er bekommt die „Rolle ohne passende Gruppe“.
+  Microsoft Graph, dazu, ob er Gast ist: Gäste zählen nicht zur Organisation und finden Dateien aus Microsoft 365
+  nur über Freigaben an sie selbst oder ihre Gruppen. Ist Graph nicht erreichbar, gelten die Sicherheitsgruppen
+  aus dem Token und keine Freigaben für die ganze Organisation, bis zur nächsten Anmeldung oder zum nächsten
+  Abgleich; hat ein Benutzer mehr als 200 Gruppen, stehen im Token keine, und er bekommt die „Rolle ohne
+  passende Gruppe“.
 
 ### Einrichtung von Hand
 

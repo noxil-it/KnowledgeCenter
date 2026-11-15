@@ -116,8 +116,8 @@ def _message(response: httpx.Response) -> str:
 
 # --- Rechte -----------------------------------------------------------------------------------------
 
-def map_permission(permission: dict, site_group: str | None,
-                   logins: dict[str, str] | None = None) -> tuple[set[str], int]:
+def map_permission(permission: dict, site_group: str | None, logins: dict[str, str] | None = None,
+                   links_for_everyone: bool = True) -> tuple[set[str], int]:
     """Ein Recht aus Graph in Kennungen übersetzen. Liefert (Kennungen, Zahl nicht übersetzbarer Einträge).
 
     site_group: die Microsoft-365-Gruppe der Seite (Teams), falls es eine gibt. Besitzer und Mitglieder einer
@@ -126,11 +126,14 @@ def map_permission(permission: dict, site_group: str | None,
     über Graph nicht auflösen und geben deshalb niemandem Zugriff.
     logins: Anmeldename (UPN, klein) -> Objekt-ID der Benutzer im Mandanten. Damit lassen sich SharePoint-Benutzer
     ohne Objekt-ID („i:0#.f|membership|anna@firma.de“) zuordnen; wer darin fehlt (z. B. extern), bleibt zu.
+    links_for_everyone: ob ein Link für die Organisation (oder für jeden) die Datei für alle auffindbar macht. Für
+    OneDrive nicht: Dort teilt man so meist mit einzelnen Kollegen; Microsoft zeigt die Datei auch nur dem, der
+    den Link hat. Ausdrückliche Freigaben an Personen, Gruppen oder „Jeder außer externen Benutzern“ gelten.
     """
     found: set[str] = set()
     unresolved = 0
     link = permission.get("link") or {}
-    if link.get("scope") in ("organization", "anonymous"):
+    if link.get("scope") in ("organization", "anonymous") and links_for_everyone:
         found.add("org")
     identities = []
     if permission.get("grantedToV2") or permission.get("grantedTo"):
