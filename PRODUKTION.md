@@ -33,7 +33,8 @@ Platte:
 - Index in der Datenbank: rund 12 MB je 1.000 Abschnitte mit Vektoren, rund 4 MB ohne. Die 900 Dokumente
   der Messung belegen 450 MB.
 - Dazu die hochgeladenen Dokumente selbst (mit allen Versionen) und Platz für Sicherungen. Eingebundene
-  Freigaben belegen keinen Platz; sie bleiben auf dem Dateiserver.
+  Freigaben und Dateien aus Microsoft 365 belegen nur ihren Index; sie bleiben auf dem Dateiserver bzw. in
+  Microsoft 365.
 
 Geschwindigkeit auf dem Messrechner, als Anhalt:
 
@@ -48,8 +49,11 @@ Geschwindigkeit auf dem Messrechner, als Anhalt:
 
 Netz: Nach außen offen ist nur der Port der App (Standard 8000). Hinaus muss der Server zur Registry
 `ghcr.io` (Images), je nach Ausbau zu `huggingface.co` (einmalig für die Modelle), zum Mailserver, zum
-Anmeldedienst und zum Domänencontroller. Für den Zugriff von außerhalb des eigenen Netzes und für die
-Anmeldung über Microsoft 365 gehört ein Reverse-Proxy mit TLS davor.
+Domänencontroller und zu Microsoft (`login.microsoftonline.com`, `graph.microsoft.com`, für die Dateien aus
+Microsoft 365 auch `*.sharepoint.com`). Für den Zugriff von außerhalb des eigenen Netzes und für die Anmeldung
+über Microsoft 365 gehört ein Reverse-Proxy mit TLS davor. Der Indexer erreicht Dateiserver und Microsoft über
+das Netz `dateien`; `DATEIEN_NETWORK_INTERNAL=true` schließt es und gehört nur gesetzt, wenn beides nicht
+genutzt wird.
 
 Läuft Docker in einem Linux-Container (LXC, etwa unter Proxmox), muss für den Container die Verschachtelung
 („nesting“) eingeschaltet sein. SMB-Freigaben werden in der Verwaltung direkt eingetragen; App und Indexer
@@ -72,14 +76,16 @@ Dann im Browser anmelden und das Kennwort des Administrators ändern. `data/uplo
 
 Alles Weitere wird in der Oberfläche eingerichtet. Die **Verwaltung** in der Seitenleiste klappt auf:
 
-- **Übersicht**: Stand aller verbundenen Dienste (Freigaben, KI, Microsoft 365, Active Directory, E-Mail),
-  beim Laden der Seite geprüft, dazu Indexierung und Dokumente mit Fehler.
-- **Benutzer**: anlegen, sperren, Rollen vergeben, Kennwörter zurücksetzen.
+- **Übersicht**: Stand aller verbundenen Dienste (Freigaben, Microsoft 365, KI, Anmeldung, E-Mail), beim
+  Laden der Seite geprüft, dazu Indexierung und Dokumente mit Fehler.
+- **Benutzer**: anlegen, sperren, Rollen vergeben (bei Verzeichnisbenutzern „nach Gruppen“ oder fest),
+  Kennwörter zurücksetzen, Benutzer aus Microsoft 365 übernehmen.
 - **Anbindungen**: Freigaben über SMB aufnehmen (Pfad `\\server\freigabe`, Benutzer, Kennwort; am besten ein
-  eigenes Konto, das nur lesen darf) und ihre Sichtbarkeit festlegen; Adresse der Anwendung, Anmeldung über
-  Microsoft 365 oder Active Directory, E-Mail-Versand und KI-Anbindung. Jeweils mit „Verbindung testen“. Was
-  dort gespeichert ist, gilt sofort und statt der Werte in `.env`; „Werte aus .env“ nimmt es zurück. Wer wann
-  was geändert hat, steht unten auf der Seite.
+  eigenes Konto, das nur lesen darf) und ihre Sichtbarkeit festlegen; Adresse der Anwendung, Microsoft 365
+  („Mit Microsoft einrichten“, Anmeldung, Dateien aus SharePoint, Teams und OneDrive), Active Directory,
+  E-Mail-Versand und KI-Anbindung. Jeweils mit „Verbindung testen“. Was dort gespeichert ist, gilt sofort und
+  statt der Werte in `.env`; „Werte aus .env“ nimmt es zurück. Wer wann was geändert hat, steht unten auf der
+  Seite.
 
 Kennwörter und Schlüssel aus der Oberfläche liegen verschlüsselt in der Datenbank. Der Schlüssel dazu ist
 `SETTINGS_KEY` in `.env` (`openssl rand -hex 32`). Ohne ihn lassen sich Kennwörter nicht speichern; geht er
@@ -88,8 +94,8 @@ verloren oder wird er geändert, müssen sie neu eingegeben werden.
 Wer nicht aus der Registry laden will, baut auf dem Server selbst: `docker compose up -d --build`.
 
 Weitere Ausbaustufen: [KI.md](KI.md) (KI-Suche, auch mit der Antwort-KI auf einem eigenen Server),
-[ANMELDUNG.md](ANMELDUNG.md) (Microsoft 365, Active Directory), Abschnitt „Überprüfungen und Mitteilungen“ in
-der [README](README.md) (E-Mail-Versand).
+[ANMELDUNG.md](ANMELDUNG.md) (Microsoft 365, Active Directory), Abschnitte „Dateien aus Microsoft 365“ und
+„Überprüfungen und Mitteilungen“ in der [README](README.md) (E-Mail-Versand).
 
 ## Aktualisieren
 
@@ -101,6 +107,11 @@ docker compose up -d
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
 bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
+
+Von 0.7.x kommend: Ist Microsoft 365 schon eingerichtet, einmal „Schlüssel erneuern“ wählen. Das trägt die
+Leserechte für Seiten, Dateien und Benutzer nach, die Dateien aus Microsoft 365 und „Benutzer aus Microsoft 365
+übernehmen“ brauchen. Wer `DATEIEN_NETWORK_INTERNAL=true` gesetzt hat, muss es für die Dateien aus Microsoft 365
+auf `false` stellen.
 
 Von 0.5.0 kommend: `SETTINGS_KEY` in `.env` eintragen (`openssl rand -hex 32`), damit sich Kennwörter in der
 Verwaltung speichern lassen. Erst die `compose.yml` ab 0.6.0 reicht ihn an App und Indexer weiter: also vorher

@@ -176,7 +176,7 @@ networks:
   ki:
     internal: ${KI_NETWORK_INTERNAL:-true}
   frontend: {}
-  # Netz zu den Dateiservern: Der Indexer liest Freigaben, die in der Verwaltung per SMB eingetragen sind, selbst.
-  # Werden nur eingehängte Ordner genutzt, kann es geschlossen werden: DATEIEN_NETWORK_INTERNAL=true in .env.
+  # Netz nach außen für den Indexer: zu den Dateiservern (Freigaben über SMB) und zu Microsoft 365 (Dateien aus
+  # SharePoint, Teams, OneDrive). Wird beides nicht genutzt, kann es geschlossen werden: DATEIEN_NETWORK_INTERNAL=true.
   dateien:
     internal: ${DATEIEN_NETWORK_INTERNAL:-false}

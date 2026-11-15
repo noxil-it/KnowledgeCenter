@@ -1,23 +1,29 @@
 # NOXIL KnowledgeCenter
 
-Dokumentenportal für Unternehmen: Dokumente ablegen, eingebundene Laufwerke durchsuchen, alles hinter einer
-Anmeldung mit Rollen. Die Anwendung läuft vollständig in Docker und kommt ohne KI aus; eine KI lässt sich
+Dokumentenportal für Unternehmen: Dokumente ablegen, Dateiserver und Microsoft 365 durchsuchen, alles hinter
+einer Anmeldung mit Rollen. Die Anwendung läuft vollständig in Docker und kommt ohne KI aus; eine KI lässt sich
 zuschalten, lokal oder bei einem externen Anbieter.
 
-Stand 0.4.0:
+Stand 0.10:
 
 - **Anmeldung** mit lokalen Benutzern, über Microsoft 365 (OpenID Connect) oder Active Directory (LDAP);
-  drei Rollen (Leser, Redakteur, Administrator), bei Verzeichnisbenutzern aus Gruppen ([ANMELDUNG.md](ANMELDUNG.md))
+  drei Rollen (Leser, Redakteur, Administrator), bei Verzeichnisbenutzern aus Gruppen oder fest vergeben.
+  Microsoft 365 richtet sich per Anmeldung eines Administrators selbst ein; Benutzer lassen sich vorab aus
+  Microsoft 365 übernehmen ([ANMELDUNG.md](ANMELDUNG.md))
 - **Suche** als Startseite: Volltext über Inhalt und Dateiname, mit Fundstelle und Sprung zum Dokument
 - **Ablage**: eigene Ordnergliederung, Hochladen, Ersetzen mit Versionsstand, Verschieben, Löschen
 - **Freigaben**: SMB-Freigaben direkt in der Verwaltung eintragen (oder Ordner des Servers) und nur lesend durchsuchen
+- **Microsoft 365**: SharePoint, Teams und das OneDrive aller Benutzer durchsuchen, mit den Rechten je Datei
+  aus Microsoft 365
 - **Indexer** als Dienst: liest PDF, Word, Excel, PowerPoint, Text, Markdown und HTML; Texterkennung für
   gescannte Seiten ist im Image enthalten
 - **Überprüfungen**: Turnus und verantwortliche Person je Dokument, Erinnerung in der Anwendung und per E-Mail
 - **KI-Suche, zuschaltbar**: Bedeutungssuche, Reranking und Antworten mit Quellenangabe über drei einzeln
   anbindbare Dienste; Compose-Dateien für die lokale KI liegen bei, auch für eine Antwort-KI auf einem
   eigenen Server ([KI.md](KI.md))
-- **Verwaltung**: Benutzer, Sichtbarkeit der Quellen, Stand der Indexierung und der KI-Dienste
+- **Verwaltung** in der Oberfläche: Übersicht über alle verbundenen Dienste, Benutzer und Rollen, Anbindungen
+  (Freigaben, Microsoft 365, Active Directory, E-Mail, KI) mit Verbindungstest; nichts davon braucht einen
+  Neustart
 
 ## Aufbau
 
@@ -25,11 +31,13 @@ Stand 0.4.0:
 |---|---|
 | `app` | Oberfläche und API (FastAPI), legt beim Start das Datenbankschema an |
 | `db` | PostgreSQL 16 mit pgvector |
-| `indexer` | arbeitet die Auftragsliste ab: Dokumente lesen, in Abschnitte teilen, Freigaben abgleichen |
+| `indexer` | arbeitet die Auftragsliste ab: Dokumente lesen, in Abschnitte teilen, Freigaben und Microsoft 365 abgleichen |
 
-Nach außen ist nur der Port der App offen (Standard 8000). Datenbank und Indexer hängen an internen Netzen
-ohne Verbindung nach außen. Die optionalen KI-Dienste (`compose.ki.yml`: Embedding, Reranker, Antwort-KI)
-laufen in eigenen Containern an einem ebenfalls internen Netz. Die Antwort-KI kann stattdessen auf einem
+Nach außen ist nur der Port der App offen (Standard 8000). Die Datenbank hängt an einem internen Netz ohne
+Verbindung nach außen. Der Indexer darf über das Netz `dateien` hinaus, zu den Dateiservern (SMB) und zu
+Microsoft 365; werden beide nicht genutzt, schließt `DATEIEN_NETWORK_INTERNAL=true` es. Die optionalen
+KI-Dienste (`compose.ki.yml`: Embedding, Reranker, Antwort-KI) laufen in eigenen Containern an einem internen
+Netz. Die Antwort-KI kann stattdessen auf einem
 eigenen Server laufen (`compose.llm.yml`); ihr Port ist dort durch einen Schlüssel geschützt.
 
 ## Schnellstart
@@ -58,11 +66,13 @@ Standard 1000).
 |---|---|
 | Leser | suchen, Dokumente der Ablage ansehen und öffnen |
 | Redakteur | zusätzlich Ordner anlegen, hochladen, ersetzen, verschieben, löschen |
-| Administrator | zusätzlich Benutzer anlegen und sperren, Freigaben aufnehmen, Sichtbarkeit festlegen |
+| Administrator | zusätzlich Benutzer verwalten, Freigaben und Dienste anbinden, Sichtbarkeit festlegen |
 
-Je Quelle (Ablage und jede Freigabe) legt der Administrator fest, ab welcher Rolle ihre Treffer in der Suche
-erscheinen, und kann sie zusätzlich für Gruppen aus dem Verzeichnis öffnen. Neue Freigaben sind zunächst nur für Administratoren sichtbar. Der Filter gilt für die Suche und
-für das Öffnen von Dokumenten.
+Je Quelle (Ablage, jede Freigabe, SharePoint und Teams, OneDrive) legt der Administrator fest, ab welcher
+Rolle ihre Treffer in der Suche erscheinen, und kann sie zusätzlich für Gruppen aus dem Verzeichnis öffnen.
+Neue Freigaben sind zunächst nur für Administratoren sichtbar. Für Dateien aus Microsoft 365 gilt außerdem das
+Recht je Datei aus Microsoft 365. Der Filter gilt für die Suche, die Quellen der KI und das Öffnen von
+Dokumenten.
 
 ## Überprüfungen und Mitteilungen
 
@@ -76,11 +86,14 @@ Redakteuren und Administratoren alle, nach Termin geordnet.
   nächste Termin ist das Datum der Überprüfung plus Turnus. Jede Überprüfung steht im Protokoll.
 - Gibt es die verantwortliche Person nicht mehr oder ist sie gesperrt, gehen die Mitteilungen an alle
   Administratoren.
-- Mitteilungen erscheinen immer in der Anwendung. Ist ein Mailserver eingetragen (Verwaltung › Anbindungen
-  oder `SMTP_HOST`/`SMTP_FROM` in `.env`) und hat der Benutzer eine E-Mail-Adresse, gehen sie zusätzlich per
-  E-Mail hinaus. Die Adresse
-  trägt jeder unter „Mein Konto“ selbst ein; in der Verwaltung lässt sich der Versand mit einer
-  Testmitteilung prüfen.
+- Mitteilungen erscheinen immer in der Anwendung. Ist ein Mailserver eingetragen (Verwaltung › Anbindungen ›
+  E-Mail-Versand oder `SMTP_HOST`/`SMTP_FROM` in `.env`) und hat der Benutzer eine E-Mail-Adresse, gehen sie
+  zusätzlich per E-Mail hinaus, gesammelt alle `NOTIFY_INTERVAL_MINUTES` Minuten (Standard 15). Die Adresse
+  trägt jeder unter „Mein Konto“ selbst ein, Administratoren auch unter Benutzer; aus Microsoft 365
+  übernommene Benutzer bringen sie mit.
+- „Testmitteilung an mich“ unter E-Mail-Versand schickt sofort eine E-Mail an die eigene Adresse und zeigt das
+  Ergebnis: verschickt, keine Adresse am Konto, oder warum der Server ablehnt (Anmeldung, Absender,
+  Empfänger, nicht erreichbar).
 
 Überprüfungen gibt es für Dokumente der Ablage, nicht für Dateien aus Freigaben.
 
@@ -111,9 +124,10 @@ der Index erhalten; nichts wird neu gelesen.
 ## Dateien aus Microsoft 365
 
 SharePoint-Seiten, die Dateien der Teams und das OneDrive aller Benutzer lassen sich mit indexieren
-(Verwaltung › Anbindungen › Dateien aus Microsoft 365; beides einzeln einschaltbar). Voraussetzung ist „Mit Microsoft einrichten“ ([ANMELDUNG.md](ANMELDUNG.md)); die
-App-Registrierung liest damit nur. Bei bestehenden Einrichtungen trägt „Schlüssel erneuern“ die nötigen
-Leserechte nach.
+(Verwaltung › Anbindungen › Dateien aus Microsoft 365; beides einzeln einschaltbar, mit „Verbindung testen“).
+Voraussetzung ist „Mit Microsoft einrichten“ ([ANMELDUNG.md](ANMELDUNG.md)); die App-Registrierung liest damit
+nur. Bei Einrichtungen vor 0.8.0 trägt „Schlüssel erneuern“ die nötigen Leserechte nach. Die Dateien selbst
+bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und speichert Text und Abschnitte.
 
 - Der Indexer findet alle Seiten und ihre Dokumentbibliotheken, ohne persönliche OneDrive-Seiten und ohne die
   ausgenommenen. Er holt je Bibliothek nur die Änderungen seit dem letzten Abgleich und liest regelmäßig alle
@@ -133,12 +147,17 @@ Leserechte nach.
 - Was sich nicht auflösen lässt (Besuchergruppen, eigene SharePoint-Gruppen, externe Benutzer), gibt
   niemandem Zugriff. Die Übersicht der Verwaltung zählt Dateien, die deshalb für niemanden sichtbar sind.
 - Treffer öffnen sich in Microsoft 365; dort prüft Microsoft die Rechte noch einmal.
+- Die Übersicht der Verwaltung zeigt je Quelle Bibliotheken bzw. OneDrive-Speicher, Dateien und den letzten
+  Abgleich; ausgeschaltet heißt die Quelle dort „aus“.
+- Vor dem Einschalten von OneDrive klären, ob das mit Datenschutz und Betriebsrat abgestimmt ist: Auch wenn
+  jeder nur seine eigenen und ihm freigegebenen Dateien findet, liegt der Text aller OneDrives im Index.
 
 ## Indexer
 
 - Ein Upload wird sofort vorgemerkt und kommt vor dem Abgleich großer Freigaben dran.
-- Freigaben werden alle `SCAN_INTERVAL_MINUTES` Minuten und auf Knopfdruck in der Verwaltung abgeglichen;
-  neu gelesen wird nur, was sich geändert hat.
+- Freigaben werden alle `SCAN_INTERVAL_MINUTES` Minuten, Microsoft 365 nach der Einstellung „Abgleich alle …
+  Minuten“ (Standard 60) und beides auf Knopfdruck in der Verwaltung abgeglichen; neu gelesen wird nur, was
+  sich geändert hat.
 - Stürzt der Indexer an einer Datei ab, versucht er sie einmal erneut und vermerkt sie dann als Fehler. Die
   Liste steht in der Verwaltung, mit Schaltfläche zum erneuten Versuch.
 - Rechenzeit und Speicher lassen sich in `.env` begrenzen (`INDEXER_THREADS`, `INDEXER_CPUSET`,
@@ -150,8 +169,11 @@ Leserechte nach.
 - Bei Anmeldung über das Verzeichnis sieht oder speichert die Anwendung kein Kennwort (OpenID Connect) bzw.
   speichert es nicht (LDAP)
 - CSRF-Schutz für alle schreibenden Anfragen
-- Kennwörter und Schlüssel aus der Verwaltung (Freigaben, Verzeichnis, E-Mail, KI) liegen verschlüsselt in der
-  Datenbank und werden nie wieder angezeigt; das Änderungsprotokoll enthält nur die Namen der Einstellungen
+- Kennwörter und Schlüssel aus der Verwaltung (Freigaben, Verzeichnis, Microsoft 365, E-Mail, KI) liegen
+  verschlüsselt in der Datenbank und werden nie wieder angezeigt; das Änderungsprotokoll enthält nur die Namen
+  der Einstellungen
+- Der Zugriff des Microsoft-Administrators bei „Mit Microsoft einrichten“ wird nur für diesen Vorgang genutzt
+  und nicht gespeichert; die angelegte App-Registrierung liest nur
 - Sperre nach wiederholten Fehlversuchen bei der Anmeldung
 - Hochgeladene und eingebundene HTML-Dateien werden nie im Browser gerendert, sondern heruntergeladen
 - Suchanfragen stehen nur in der Tabelle `query_log`, nicht in den Container-Logs

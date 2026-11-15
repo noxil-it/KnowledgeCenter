@@ -14,9 +14,10 @@ ohne Oberfläche. Was in der Verwaltung gespeichert ist, gilt statt `.env`. Nur 
 | OpenID Connect | Schaltfläche auf der Anmeldeseite, Anmeldung beim Anbieter | Microsoft 365 (Entra ID) und andere OpenID-Anbieter |
 | LDAP | Benutzername und Kennwort im Formular der Anwendung | Active Directory im eigenen Netz |
 
-Benutzer aus dem Verzeichnis entstehen bei der ersten Anmeldung. Name, E-Mail, Gruppen und Rolle folgen
-dem Verzeichnis bei jeder weiteren Anmeldung. Sperren lassen sie sich in der Verwaltung; ihr Kennwort kennt
-die Anwendung nie.
+Benutzer aus dem Verzeichnis entstehen bei der ersten Anmeldung; aus Microsoft 365 lassen sie sich auch vorab
+übernehmen (siehe unten). Name, E-Mail und Gruppen folgen dem Verzeichnis bei jeder Anmeldung, die Rolle
+ebenso, solange sie nicht in der Verwaltung fest vergeben ist. Sperren lassen sie sich in der Verwaltung; ihr
+Kennwort kennt die Anwendung nie.
 
 ## Rollen aus Gruppen
 
@@ -27,8 +28,14 @@ Für jeden Weg gibt es drei Einstellungen:
 - `…_DEFAULT_ROLE`: Rolle für alle anderen, Standard `leser`. Leer heißt: Wer in keiner der genannten Gruppen
   ist, wird abgewiesen.
 
-Mehrere Gruppen werden mit Komma getrennt; Groß- und Kleinschreibung spielt keine Rolle. Wird die Rolle eines
-Verzeichnisbenutzers in der Verwaltung von Hand geändert, gilt das nur bis zu seiner nächsten Anmeldung.
+Mehrere Gruppen werden mit Komma getrennt; Groß- und Kleinschreibung spielt keine Rolle. Bei Microsoft 365
+lassen sich die Gruppen in der Verwaltung ankreuzen.
+
+Unter Verwaltung › Benutzer hat jeder Verzeichnisbenutzer bei der Rolle die Wahl:
+
+- **nach Gruppen** (Vorgabe): Die Rolle ergibt sich bei jeder Anmeldung aus den Gruppen oben.
+- **fest** (Leser, Redakteur oder Administrator): Die Gruppen ändern sie nicht mehr, und der Benutzer kommt
+  auch dann hinein, wenn `…_DEFAULT_ROLE` leer ist und er in keiner der Gruppen steht.
 
 ## Sichtbarkeit von Quellen über Gruppen
 
@@ -40,7 +47,8 @@ Die Gruppen eines Benutzers stehen in der Verwaltung an seinem Eintrag. Sie werd
 gelesen; eine Änderung im Verzeichnis wirkt nach der nächsten Anmeldung.
 
 Rechte einzelner Dateien innerhalb einer Freigabe (NTFS-Berechtigungen) wertet die Anwendung nicht aus: Wer
-eine Quelle sieht, findet alle Dokumente darin.
+eine Quelle sieht, findet alle Dokumente darin. Anders bei Dateien aus Microsoft 365: Dort gilt zusätzlich das
+Recht je Datei aus Microsoft 365 ([README](README.md#dateien-aus-microsoft-365)).
 
 ## Microsoft 365 (Entra ID)
 
@@ -49,32 +57,24 @@ eine Quelle sieht, findet alle Dokumente darin.
 Voraussetzungen: Die Anwendung ist über HTTPS erreichbar (Reverse-Proxy mit Zertifikat; Microsoft nimmt als
 Rückkehradresse nur `https://` an), unter „Anbindungen“ steht die Adresse der Anwendung mit `https://`,
 `SETTINGS_KEY` ist gesetzt, und unter Microsoft 365 ist die Anwendungs-ID der Einrichtungs-App eingetragen
-(von NOXIL; eine eigene mehrinstanzenfähige App mit „Öffentliche Clientflows zulassen“ und den delegierten
-Graph-Berechtigungen `Application.ReadWrite.All`, `DelegatedPermissionGrant.ReadWrite.All` und
-`AppRoleAssignment.ReadWrite.All` geht ebenso).
+(von NOXIL; eine eigene App geht ebenso: App-Registrierung mit dem Kontotyp „Mehrere Entra ID-Mandanten“,
+„Öffentliche Clientflows zulassen“ und den delegierten Graph-Berechtigungen `Application.ReadWrite.All`,
+`DelegatedPermissionGrant.ReadWrite.All` und `AppRoleAssignment.ReadWrite.All`, ohne geheimen Schlüssel).
 
 1. Verwaltung › Anbindungen › Microsoft 365 › **Mit Microsoft einrichten**.
-2. Die Seite zeigt einen Code. Auf `microsoft.com/devicelogin` (auch auf einem anderen Gerät) den Code eingeben
+2. Die Karte zeigt einen Code. Auf `microsoft.com/devicelogin` (auch auf einem anderen Gerät) den Code eingeben
    und mit einem Konto anmelden, das Anwendungsadministrator oder Globaler Administrator ist. Der
-   Einrichtungs-App „NOXIL KnowledgeCenter Einrichtung“ zustimmen.
+   Einrichtungs-App „NOXIL KnowledgeCenter Einrichtung“ zustimmen. Die Seite wartet und macht danach von
+   selbst weiter.
 3. Die Anwendung legt die App-Registrierung „NOXIL KnowledgeCenter (Adresse)“ an: nur für diesen Mandanten,
-   mit Rückkehradresse, Sicherheitsgruppen im Token, Zustimmung für alle Benutzer (Anmelden, Profil) und der
-   Berechtigung, Gruppen zu lesen. Dazu einen geheimen Schlüssel für 24 Monate. Aussteller, Client-ID und
-   Schlüssel trägt sie selbst ein; die Anmeldung mit Microsoft ist danach eingeschaltet.
+   mit Rückkehradresse, Sicherheitsgruppen im Token und Zustimmung für alle Benutzer (Anmelden, Profil). Dazu
+   die Anwendungsberechtigungen, nur lesend: Gruppen (`Group.Read.All`), Benutzer (`User.Read.All`), Seiten
+   und Dateien (`Sites.Read.All`, `Files.Read.All`) für die Dateien aus Microsoft 365. Dazu einen geheimen
+   Schlüssel für 24 Monate. Aussteller, Client-ID und Schlüssel trägt sie selbst ein; die Anmeldung mit
+   Microsoft ist danach eingeschaltet.
 4. Unter „Gruppen für Administratoren/Redakteure“ erscheinen die Sicherheitsgruppen und Teams des Mandanten
    zum Ankreuzen. Kurz nach der Einrichtung kann es ein paar Minuten dauern, bis Microsoft die Rechte freigibt;
    bis dahin steht der Grund unter den Feldern.
-
-### Benutzer und Rollen
-
-- **Benutzer aus Microsoft 365 übernehmen** (Verwaltung › Benutzer) legt alle aktiven Mitglieder des Mandanten
-  an, ohne Gäste und deaktivierte Konten. So stehen sie schon vor der ersten Anmeldung in der Liste; die erste
-  Anmeldung findet sie über ihre Objekt-ID. Mehrfach ausführbar; vorhandene Benutzer bleiben, wie sie sind.
-- Die **Rolle** eines Benutzers aus dem Verzeichnis ist entweder „nach Gruppen“ (Vorgabe: bei jeder Anmeldung aus
-  den angekreuzten Gruppen, sonst „Rolle ohne passende Gruppe“) oder **fest**. Eine fest vergebene Rolle ändern
-  die Gruppen nicht mehr, und der Benutzer kommt auch ohne passende Gruppe hinein.
-- Für die Rolle zählen bei Microsoft 365 alle Gruppen, in denen der Benutzer direkt oder über andere Gruppen
-  Mitglied ist, auch Teams. Ist Microsoft Graph nicht erreichbar, gelten die Sicherheitsgruppen aus dem Token.
 
 Der Zugriff des Administrators wird nur für diesen Vorgang genutzt und nicht gespeichert. Die Einrichtungs-App
 bleibt danach unter „Unternehmensanwendungen“ stehen und kann dort gelöscht werden; beim Erneuern wird sie
@@ -82,15 +82,28 @@ wieder angelegt.
 
 Vier Wochen vor Ablauf des Schlüssels bekommen alle Administratoren wöchentlich eine Mitteilung, und die
 Übersicht der Verwaltung zeigt einen Hinweis. **Schlüssel erneuern** läuft wie die Einrichtung, an derselben
-App-Registrierung; der alte Schlüssel wird dabei zurückgezogen.
+App-Registrierung; der alte Schlüssel wird dabei zurückgezogen, fehlende Berechtigungen werden nachgetragen.
 
-Meldet die Karte „Microsoft findet die Einrichtungs-App unter dieser Anwendungs-ID nicht“ (AADSTS50059,
-700016 oder 50194), ist die Einrichtungs-App nur für die eigene Organisation angelegt oder die ID falsch: In der
-App-Registrierung der Einrichtungs-App unter „Authentifizierung“ als unterstützte Kontotypen „Konten in einem
-beliebigen Organisationsverzeichnis“ wählen. Fehlt „Öffentliche Clientflows zulassen“, meldet sie das ebenso.
+Geht etwas schief, steht der Grund in der Karte, bei Fehlern von Microsoft mit dem Code (AADSTS…):
 
-Hat ein Benutzer mehr als 200 Gruppen, schreibt Microsoft keine Gruppen ins Token; er bekommt dann die
-„Rolle ohne passende Gruppe“.
+| Meldung | Abhilfe |
+|---|---|
+| „Microsoft findet die Einrichtungs-App unter dieser Anwendungs-ID nicht“ (AADSTS50059, 700016, 50194) | Anwendungs-ID prüfen; in der App-Registrierung der Einrichtungs-App unter „Authentifizierung“ den Kontotyp „Mehrere Entra ID-Mandanten“ wählen |
+| „erlaubt keine Anmeldung per Code“ (AADSTS7000218, 70002) | dort „Öffentliche Clientflows zulassen“ einschalten |
+| „Microsoft kennt den geheimen Schlüssel (noch) nicht“ (AADSTS7000215) | kurz nach der Einrichtung ein paar Minuten warten, sonst „Schlüssel erneuern“ |
+| „Der geheime Schlüssel ist abgelaufen“ (AADSTS7000222) | „Schlüssel erneuern“ |
+
+### Benutzer und Rollen
+
+- **Benutzer aus Microsoft 365 übernehmen** (Verwaltung › Benutzer) legt alle aktiven Mitglieder des Mandanten
+  an, mit Name und E-Mail-Adresse, ohne Gäste und deaktivierte Konten. So stehen sie schon vor der ersten
+  Anmeldung in der Liste („noch nicht angemeldet“) und können eine Rolle bekommen; die erste Anmeldung findet
+  sie über ihre Objekt-ID. Mehrfach ausführbar; vorhandene Benutzer bleiben, wie sie sind. Gibt es den
+  Benutzernamen schon als lokales Konto, wird er nicht übernommen.
+- Für die Rolle und die Gruppenliste der Quellen zählen bei Microsoft 365 alle Gruppen, in denen der Benutzer
+  direkt oder über andere Gruppen Mitglied ist, auch Teams. Die Anwendung liest sie bei der Anmeldung über
+  Microsoft Graph. Ist Graph nicht erreichbar, gelten die Sicherheitsgruppen aus dem Token; hat ein Benutzer
+  mehr als 200 Gruppen, stehen dort keine, und er bekommt die „Rolle ohne passende Gruppe“.
 
 ### Einrichtung von Hand
 
@@ -114,14 +127,19 @@ Hat ein Benutzer mehr als 200 Gruppen, schreibt Microsoft keine Gruppen ins Toke
    OIDC_EDITOR_GROUPS=<Objekt-ID der Redakteursgruppe>
    ```
 
-5. Anwendung neu starten: `docker compose up -d`. Auf der Anmeldeseite erscheint „Mit Microsoft anmelden“.
+5. Beim Speichern in der Verwaltung gilt es sofort; nach Änderungen in `.env` die Anwendung neu starten
+   (`docker compose up -d`). Auf der Anmeldeseite erscheint „Mit Microsoft anmelden“.
+
+Für die Gruppen zum Ankreuzen, das Übernehmen von Benutzern und die Dateien aus Microsoft 365 braucht die
+Registrierung zusätzlich die Anwendungsberechtigungen (Microsoft Graph) `Group.Read.All`, `User.Read.All`,
+`Sites.Read.All` und `Files.Read.All` mit Administratorzustimmung. Einfacher ist „Mit Microsoft einrichten“.
 
 Hinweise:
 
 - Microsoft verlangt für die Umleitungs-URI HTTPS (außer für `localhost`). Die Anwendung braucht also einen
   Reverse-Proxy mit TLS davor.
-- Ist ein Benutzer in sehr vielen Gruppen (über 200), lässt Microsoft die Gruppen im Token weg. Dann besser
-  App-Rollen verwenden: in der Registrierung App-Rollen anlegen, Benutzern oder Gruppen zuweisen und
+- Ist ein Benutzer in sehr vielen Gruppen (über 200), lässt Microsoft die Gruppen im Token weg. Mit den
+  Anwendungsberechtigungen oben liest die Anwendung sie dann über Microsoft Graph. Sonst App-Rollen verwenden: in der Registrierung App-Rollen anlegen, Benutzern oder Gruppen zuweisen und
   `OIDC_GROUPS_CLAIM=roles` setzen; in die Einstellungen gehören dann die Werte der App-Rollen.
 - Andere Anbieter mit OpenID Connect funktionieren genauso; `OIDC_ISSUER` ist die Adresse, unter der
   `/.well-known/openid-configuration` liegt, `OIDC_LABEL` der Text der Schaltfläche.

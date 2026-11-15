@@ -11,8 +11,9 @@ was die Suche für den angemeldeten Benutzer freigibt.
 | Embedding und Reranker | zusätzlich Reihenfolge nach Passung zur Frage; weitere Abschnitte der besten Dokumente werden nachgezogen |
 | dazu Antwort-KI | zusätzlich eine Antwort in ganzen Sätzen, jede Aussage mit Quellennummer |
 
-Welche Dienste verbunden und erreichbar sind, zeigt die Verwaltung unter „KI-Anbindung“. Fällt ein Dienst
-aus, läuft die Suche ohne ihn weiter und sagt das unter der Trefferliste.
+Welche Dienste verbunden und erreichbar sind, zeigt die Übersicht der Verwaltung; eingetragen und getestet
+werden sie unter Verwaltung › Anbindungen › KI-Anbindung (oder in `.env`). Fällt ein Dienst aus, läuft die
+Suche ohne ihn weiter und sagt das unter der Trefferliste.
 
 ## Wo die Dienste laufen können
 
@@ -56,7 +57,8 @@ immer, die Antwort-KI nur mit dem Profil `antwort-ki`.
 
 3. Starten: `docker compose up -d`. Die Antwort-KI braucht beim ersten Start einige Minuten zum Laden.
 
-4. Der Indexer rechnet für alle vorhandenen Abschnitte Vektoren nach. Den Fortschritt zeigt die Verwaltung;
+4. Der Indexer rechnet für alle vorhandenen Abschnitte Vektoren nach. Den Fortschritt zeigt die Übersicht der
+   Verwaltung;
    bis dahin findet die Bedeutungssuche nur, was schon einen Vektor hat.
 
 Arbeitsspeicher der Dienste: Embedding bis 4 GB, Reranker bis 3 GB, Antwort-KI 6 GB (kleines Modell) oder
@@ -123,7 +125,8 @@ laden (`scripts/fetch_models.py` ohne Zusatz), dann `docker compose up -d`. `LLM
 Servern denselben Wert: So viele Antworten rechnet der KI-Server gleichzeitig, und so viele schickt die
 Anwendung höchstens zugleich.
 
-Prüfen vom Server der Anwendung aus; die Verwaltung zeigt die Antwort-KI unter „KI-Anbindung“ als erreichbar:
+Prüfen vom Server der Anwendung aus; die Übersicht der Verwaltung zeigt die Antwort-KI dann als erreichbar,
+„Verbindung testen“ unter KI-Anbindung ebenso:
 
 ```bash
 curl -s http://<KI-Server>:8080/health
