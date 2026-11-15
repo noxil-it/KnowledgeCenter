@@ -7,44 +7,25 @@
       title="{{ {'freigegeben': 'freigegeben', 'faellig': 'Überprüfung fällig', 'entwurf': 'Entwurf'}[state] }}"></span>
 {%- endmacro %}
 
-{% macro card(item, number=None) %}
-<a href="/prozesse/{{ item.id }}" class="card flex h-full min-w-0 flex-col gap-1 p-3.5 hover:border-link {{ 'flex-1' if number }}">
-  {% if number %}<span class="font-mono text-xs text-link">{{ "%02d" | format(number) }}</span>{% endif %}
-  <span class="flex items-start justify-between gap-2"><span class="font-semibold leading-snug [overflow-wrap:anywhere]">{{ item.title }}</span>{{ dot(item.state) }}</span>
-  {% if item.owner %}<span class="text-xs text-muted [overflow-wrap:anywhere]">{{ item.owner }}</span>{% endif %}
-  {% if item.variant_of %}<span class="text-xs text-link">Variante {{ item.scope | join(", ") }}</span>
-  {% elif item.scope %}<span class="text-xs text-muted">nur {{ item.scope | join(", ") }}</span>{% endif %}
-  {% if item.variants and not company %}<span class="text-xs text-muted">{{ item.variants }} {{ "Variante" if item.variants == 1 else "Varianten" }}</span>{% endif %}
-  {% if item.systems %}
-  <span class="mt-auto flex gap-1 pt-1.5" aria-label="Managementsysteme">
-    {% for s in item.systems if s in system_colors %}<span class="h-1 w-5 rounded-full" style="background: {{ system_colors[s] }}" title="{{ system_names[s] }}"></span>{% endfor %}
+{% macro bar(item) %}
+<a href="/prozesse/{{ item.id }}" class="map-bar">
+  <span class="min-w-0 flex-1 text-center font-medium [overflow-wrap:anywhere]">{{ item.title }}</span>
+  <span class="flex shrink-0 items-center gap-2 text-xs text-muted">
+    {% if item.variant_of %}<span class="text-link">Variante {{ item.scope | join(", ") }}</span>
+    {% elif item.scope %}<span>nur {{ item.scope | join(", ") }}</span>{% endif %}
+    {% if item.variants and not company %}<span>{{ item.variants }} {{ "Variante" if item.variants == 1 else "Varianten" }}</span>{% endif %}
+    {% for s in item.systems if s in system_colors %}<span class="h-2 w-2 rounded-full" style="background: {{ system_colors[s] }}" title="{{ system_names[s] }}"></span>{% endfor %}
+    <span>{{ ("v" ~ item.version) if item.status == "freigegeben" else "Entwurf" }}</span>{{ dot(item.state) }}
   </span>
-  {% endif %}
 </a>
 {% endmacro %}
 
-{% macro items_block(key, items) %}
-{% if key == "kern" %}
-<ol class="mt-3 flex flex-wrap items-stretch gap-2">
-  <li class="flex items-center gap-2 text-sm text-muted">Kunde: Anfrage <span aria-hidden="true">→</span></li>
-  {% for item in items %}
-  <li class="flex min-w-[11rem] max-w-[16rem] flex-1 items-stretch gap-2">{{ card(item, loop.index) }}<span class="self-center text-muted" aria-hidden="true">→</span></li>
-  {% endfor %}
-  <li class="flex items-center text-sm text-muted">Kunde: zufrieden</li>
-</ol>
-{% else %}
-<ul class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-  {% for item in items %}<li>{{ card(item) }}</li>{% endfor %}
-</ul>
-{% endif %}
-{% endmacro %}
-
-{% macro group_blocks(key, groups) %}
-{% for g in groups if g.count() or not (filtering or company) %}
-<div class="mt-4 border-l-2 border-line pl-3" style="margin-left: {{ g.depth * 0.75 }}rem">
-  <h3 id="gruppe-{{ g.id }}" class="scroll-mt-6 text-sm font-semibold">{{ g.name }} <span class="font-normal text-muted">· {{ g.count() }}</span></h3>
-  {% if g.items %}{{ items_block(key, g.items) }}{% elif not g.children %}<p class="mt-1 text-sm text-muted">Noch keine Prozesse.</p>{% endif %}
-  {{ group_blocks(key, g.children) }}
+{% macro group_blocks(groups) %}
+{% for g in groups if g.count() or not filtering %}
+<div style="margin-left: {{ g.depth * 1 }}rem">
+  <h3 id="gruppe-{{ g.id }}" class="scroll-mt-6 px-1 pt-1 text-sm font-semibold">{{ g.name }} <span class="font-normal text-muted">· {{ g.count() }}</span></h3>
+  <div class="mt-1 space-y-1 pl-3">{% for item in g.items %}{{ bar(item) }}{% endfor %}</div>
+  {{ group_blocks(g.children) }}
 </div>
 {% endfor %}
 {% endmacro %}
@@ -79,11 +60,22 @@
   </div>
 </div>
 
-{% if companies %}
+{% if companies or units %}
 <nav aria-label="Geltungsbereich" class="mt-5 flex flex-wrap items-center gap-2">
-  <span class="text-sm text-muted">Gesellschaft</span>
-  <a class="chip {{ 'chip-on' if not company }}" href="{{ link(gesellschaft='') }}">Ganze Gruppe</a>
-  {% for c in companies %}<a class="chip {{ 'chip-on' if company == c.id }}" href="{{ link(gesellschaft=c.id) }}">{{ c.name }}</a>{% endfor %}
+  <span class="text-sm text-muted">Gilt für</span>
+  <a class="chip {{ 'chip-on' if not company and not unit }}" href="{{ link(gesellschaft='', abteilung='') }}">{{ "Ganze Gruppe" if companies else "Alle" }}</a>
+  {% for c in companies %}<a class="chip {{ 'chip-on' if company == c.id }}" href="{{ link(gesellschaft=c.id, abteilung='') }}">{{ c.name }}</a>{% endfor %}
+  {% if units %}
+  <form method="get" action="/prozesse" x-data>
+    {% if system %}<input type="hidden" name="system" value="{{ system }}">{% endif %}
+    {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+    <label class="sr-only" for="filter-abteilung">Abteilung</label>
+    <select class="input w-56 {{ 'border-accent' if unit }}" id="filter-abteilung" name="abteilung" @change="$el.form.submit()">
+      <option value="">Abteilung …</option>{% for u in units %}<option value="{{ u.id }}" {{ "selected" if u.id == unit }}>{{ u.name }}</option>{% endfor %}
+    </select>
+    <noscript><button type="submit" class="btn btn-quiet btn-small">Zeigen</button></noscript>
+  </form>
+  {% endif %}
 </nav>
 {% endif %}
 
@@ -102,15 +94,21 @@
 
 <div class="mt-5 grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
   <aside class="card hidden p-3 lg:sticky lg:top-4 lg:block" aria-label="Prozessbaum">{{ process_tree(areas) }}</aside>
-  <div class="min-w-0">
-    {% for key, label, sub, groups, loose, count in areas %}
-    <section aria-labelledby="bereich-{{ key }}" class="card p-4 {{ 'mt-5' if not loop.first }} {{ 'border-accent/40 bg-accent-surface/30' if key == 'kern' }}">
-      <h2 id="bereich-{{ key }}" class="label-caps scroll-mt-6 {{ 'text-link' if key == 'kern' }}">{{ label }} · {{ sub }}</h2>
-      {% if loose %}{{ items_block(key, loose) }}{% endif %}
-      {{ group_blocks(key, groups) }}
-      {% if not count and (filtering or company or not groups) %}<p class="mt-2 text-sm text-muted">{% if filtering or company %}Keine Treffer.{% else %}Noch keine Prozesse.{% endif %}</p>{% endif %}
-    </section>
-    {% endfor %}
+  <div class="process-map min-w-0">
+    <div class="map-side" aria-hidden="true"><span>Kundenerwartungen</span></div>
+    <div class="min-w-0 flex-1 space-y-1">
+      {% for a in areas %}
+      <section aria-labelledby="bereich-{{ a.key }}" class="map-band" style="--band: {{ a.color }}">
+        <h2 id="bereich-{{ a.key }}" class="map-band-label scroll-mt-6">{{ a.name }}{% if a.subtitle %}<span class="block text-xs font-normal opacity-80">{{ a.subtitle }}</span>{% endif %}</h2>
+        <div class="map-band-body">
+          {% for item in a.loose %}{{ bar(item) }}{% endfor %}
+          {{ group_blocks(a.groups) }}
+          {% if not a.count and (filtering or not a.groups) %}<p class="px-1 py-1.5 text-sm text-muted">{% if filtering %}Keine Treffer.{% else %}Noch keine Prozesse.{% endif %}</p>{% endif %}
+        </div>
+      </section>
+      {% endfor %}
+    </div>
+    <div class="map-side" aria-hidden="true"><span>Kundenzufriedenheit</span></div>
   </div>
 </div>
 
@@ -118,6 +116,6 @@
   <span class="flex items-center gap-1.5">{{ dot("freigegeben") }} freigegeben</span>
   <span class="flex items-center gap-1.5">{{ dot("faellig") }} Überprüfung fällig</span>
   <span class="flex items-center gap-1.5">{{ dot("entwurf") }} Entwurf</span>
-  <span>Farbige Striche = Managementsysteme</span>
+  <span>Farbige Punkte = Managementsysteme</span>
 </p>
 {% endblock %}

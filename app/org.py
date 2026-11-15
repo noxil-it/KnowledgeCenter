@@ -167,14 +167,27 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
         "DELETE FROM org_people WHERE source IN ('m365', 'ldap') AND (source <> :s OR synced_at < :now)"),
         {"s": source, "now": now})).rowcount
     plan = plan_units(people)
+    # Abteilung des Verzeichnisses -> Abteilung hier: die aus dem Verzeichnis, sonst die eine von Hand angelegte
+    # gleichen Namens, sonst eine neue (von Hand angelegte dürfen mehrfach gleich heißen)
+    existing: dict[str, list] = defaultdict(list)
+    for r in await conn.execute(text("SELECT id, name, source FROM org_units ORDER BY id")):
+        existing[r.name].append(r)
+    units = {}
     for department in plan:
-        await conn.execute(text("INSERT INTO org_units (name, source) VALUES (:n, 'verzeichnis') "
-                                "ON CONFLICT (name) DO NOTHING"), {"n": department})
-    units = {r.name: r.id for r in await conn.execute(text("SELECT id, name FROM org_units"))}
-    await conn.execute(text(
-        "UPDATE org_people p SET unit_id = u.id FROM org_units u WHERE p.source = :s AND u.name = p.department"),
-        {"s": source})
-    await conn.execute(text("UPDATE org_people SET unit_id = NULL WHERE source = :s AND department = ''"), {"s": source})
+        rows = existing.get(department, [])
+        from_directory = [r for r in rows if r.source == "verzeichnis"]
+        if from_directory:
+            units[department] = from_directory[0].id
+        elif len(rows) == 1:
+            units[department] = rows[0].id
+        else:
+            units[department] = (await conn.execute(text(
+                "INSERT INTO org_units (name, source) VALUES (:n, 'verzeichnis') RETURNING id"),
+                {"n": department})).scalar_one()
+    await conn.execute(text("UPDATE org_people SET unit_id = NULL WHERE source = :s"), {"s": source})
+    for department, unit_id in units.items():
+        await conn.execute(text("UPDATE org_people SET unit_id = :u WHERE source = :s AND department = :d"),
+                           {"u": unit_id, "s": source, "d": department})
     people_ids = {r.external_key: r.id for r in await conn.execute(
         text("SELECT id, external_key FROM org_people WHERE source = :s"), {"s": source})}
     parents = {}

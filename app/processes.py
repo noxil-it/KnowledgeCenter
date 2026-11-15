@@ -1,12 +1,12 @@
 """Prozesse: Prozesslandkarte und Steckbriefe.
 
-Ein Prozess gehört zu einem der drei Bereiche der Landkarte (Führung, Kern, Unterstützung), dort optional zu einer
-Prozessgruppe (z. B. IT unter Unterstützung, auch verschachtelt), hat einen Prozesseigner (Abteilung aus dem
+Ein Prozess gehört zu einem Bereich der Landkarte (Führung, Kern, Unterstützung; weitere legt der Administrator
+an), dort optional zu einer Prozessgruppe (z. B. IT unter Unterstützung, auch verschachtelt), hat einen Prozesseigner (Abteilung aus dem
 Organigramm), ist Managementsystemen zugeordnet (anpassbar) und beschreibt Ziel, Vorgaben, Kennzahlen, Risiken und
 die Prozesskette (Schritte mit Eingang, Ergebnis, Dokumenten, Stellen, Hilfsmitteln, Risiken).
 
-Geltungsbereich: ohne Angabe gilt ein Prozess für die ganze Unternehmensgruppe, sonst für die gewählten
-Gesellschaften. Eine Gesellschaft kann eine eigene Variante ableiten (Kopie mit eigener Freigabe und Version); in
+Geltungsbereich: ohne Angabe gilt ein Prozess für die ganze Unternehmensgruppe (global), sonst für die gewählten
+Gesellschaften und Abteilungen. Eine Gesellschaft kann eine eigene Variante ableiten (Kopie mit eigener Freigabe und Version); in
 der Ansicht dieser Gesellschaft ersetzt die Variante den Ausgangsprozess.
 
 Nur Administratoren bearbeiten; jede Änderung macht aus einem freigegebenen Prozess wieder einen Entwurf. Beim
@@ -22,9 +22,6 @@ from datetime import date
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-CATEGORIES = (("fuehrung", "Führungsprozesse", "steuern"), ("kern", "Kernprozesse", "Wertschöpfung"),
-              ("unterstuetzung", "Unterstützungsprozesse", "ermöglichen"))
-CATEGORY_LABELS = {key: label for key, label, _ in CATEGORIES}
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 RISK_LEVELS = ("niedrig", "mittel", "hoch")
 FLOW_KINDS = (("start", "Start"), ("schritt", "Schritt"), ("entscheidung", "Entscheidung"), ("ende", "Ende"))
@@ -88,15 +85,19 @@ def risks_text(risks: list[dict]) -> str:
 async def content(conn: AsyncConnection, process_id: int) -> dict | None:
     """Der ganze Steckbrief als Wörterbuch (so wird er auch als Fassung gespeichert)."""
     row = (await conn.execute(text(
-        "SELECT p.*, u.name AS owner_unit, l.name AS owner_lead, g.name AS group_name, b.title AS base_title "
-        "FROM processes p LEFT JOIN org_units u ON u.id = p.owner_unit_id LEFT JOIN org_people l ON l.id = u.lead_id "
-        "LEFT JOIN process_groups g ON g.id = p.group_id LEFT JOIN processes b ON b.id = p.variant_of "
+        "SELECT p.*, u.name AS owner_unit, l.name AS owner_lead, g.name AS group_name, b.title AS base_title, "
+        "a.name AS category_label FROM processes p LEFT JOIN org_units u ON u.id = p.owner_unit_id "
+        "LEFT JOIN org_people l ON l.id = u.lead_id LEFT JOIN process_groups g ON g.id = p.group_id "
+        "LEFT JOIN processes b ON b.id = p.variant_of LEFT JOIN process_areas a ON a.key = p.category "
         "WHERE p.id = :id"), {"id": process_id})).mappings().one_or_none()
     if row is None:
         return None
     companies = (await conn.execute(text(
         "SELECT c.id, c.name FROM process_companies pc JOIN org_companies c ON c.id = pc.company_id "
         "WHERE pc.process_id = :id ORDER BY lower(c.name)"), {"id": process_id})).mappings().all()
+    scope_units = (await conn.execute(text(
+        "SELECT u.id, u.name FROM process_units pu JOIN org_units u ON u.id = pu.unit_id "
+        "WHERE pu.process_id = :id ORDER BY lower(u.name)"), {"id": process_id})).mappings().all()
     docs = (await conn.execute(text(
         "SELECT pd.id AS link_id, pd.step_id, d.id, d.filename, d.ext FROM process_documents pd "
         "JOIN documents d ON d.id = pd.document_id WHERE pd.process_id = :id ORDER BY lower(d.filename)"),
@@ -115,6 +116,7 @@ async def content(conn: AsyncConnection, process_id: int) -> dict | None:
         "id": row["id"], "title": row["title"], "category": row["category"], "position": row["position"],
         "group_id": row["group_id"], "group_name": row["group_name"], "variant_of": row["variant_of"],
         "base_title": row["base_title"], "companies": [dict(c) for c in companies],
+        "units": [dict(u) for u in scope_units], "category_label": row["category_label"] or "",
         "owner_unit_id": row["owner_unit_id"], "owner_unit": row["owner_unit"], "owner_lead": row["owner_lead"],
         "owner_label": row["owner_label"], "systems": list(row["systems"]), "status": row["status"],
         "version": row["version"], "purpose": row["purpose"], "requirements": list(row["requirements"]),
@@ -229,8 +231,9 @@ def flow_layout(flow: list[dict]) -> dict | None:
 def _sections(c: dict) -> list[tuple[str, str]]:
     """Text des Steckbriefs in Abschnitten (Überschrift, Text) für Suche und KI."""
     owner = c.get("owner_label") or (f"Leitung {c['owner_unit']}" if c.get("owner_unit") else "")
-    place = " › ".join(p for p in (CATEGORY_LABELS.get(c["category"], ""), c.get("group_name") or "") if p)
-    scope = ", ".join(co["name"] for co in c.get("companies") or [])
+    place = " › ".join(p for p in (c.get("category_label") or "", c.get("group_name") or "") if p)
+    scope = ", ".join([co["name"] for co in c.get("companies") or []]
+                      + [f"Abteilung {u['name']}" for u in c.get("units") or []])
     head = [f"Prozess {c['title']} ({place}, Version {c['version']}).",
             f"Variante von „{c['base_title']}“." if c.get("base_title") else "",
             f"Gilt für: {scope}." if scope else "Gilt für die ganze Unternehmensgruppe.",
@@ -284,7 +287,7 @@ async def index_process(conn: AsyncConnection, c: dict) -> int:
         "filename = EXCLUDED.filename, mtime = now(), sha256 = EXCLUDED.sha256, status = 'ok', error = NULL, "
         "location = EXCLUDED.location, indexed_at = now() RETURNING id"),
         {"s": source, "p": str(c["id"]), "n": title, "v": f"prozess-v{c['version']}",
-         "loc": " › ".join(p for p in ("Prozesse", CATEGORY_LABELS.get(c["category"], ""), c.get("group_name") or "") if p)})
+         "loc": " › ".join(p for p in ("Prozesse", c.get("category_label") or "", c.get("group_name") or "") if p)})
     ).scalar_one()
     await conn.execute(text("DELETE FROM chunks WHERE document_id = :d"), {"d": document_id})
     for order, (heading, body) in enumerate(_sections(c)):
@@ -339,13 +342,20 @@ async def find_ablage_document(conn: AsyncConnection, value: str) -> int | None:
 
 # --- Managementsysteme, Prozessgruppen, Baum der Landkarte -----------------------------------------------
 
+async def areas(conn: AsyncConnection) -> list[dict]:
+    """Bereiche der Landkarte in ihrer Reihenfolge (Schlüssel, Name, Untertitel, Farbe)."""
+    rows = await conn.execute(text("SELECT id, key, name, subtitle, color, position FROM process_areas "
+                                   "ORDER BY position, lower(name)"))
+    return [dict(r) for r in rows.mappings()]
+
+
 async def systems(conn: AsyncConnection) -> list[dict]:
     rows = await conn.execute(text("SELECT id, key, name, color, position FROM process_systems ORDER BY position, lower(name)"))
     return [dict(r) for r in rows.mappings()]
 
 
 def system_key(name: str, taken: set[str]) -> str:
-    """Fester Schlüssel für ein neues System (aus dem Namen, eindeutig)."""
+    """Fester Schlüssel für ein neues System oder einen neuen Bereich (aus dem Namen, eindeutig)."""
     base = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
                   .replace("ß", "ss")).strip("-")[:40] or "system"
     key, number = base, 2
@@ -375,11 +385,12 @@ async def groups(conn: AsyncConnection) -> dict[int, Group]:
     return {r.id: Group(r.id, r.category, r.parent_id, r.name, r.position) for r in rows}
 
 
-def group_tree(by_id: dict[int, Group], items: list[dict] | None = None) -> dict[str, tuple[list[Group], list[dict]]]:
+def group_tree(area_list: list[dict], by_id: dict[int, Group],
+               items: list[dict] | None = None) -> dict[str, tuple[list[Group], list[dict]]]:
     """Je Bereich: (Gruppen der obersten Ebene, Prozesse ohne Gruppe). Prozesse hängen an ihrer Gruppe. Arbeitet auf
     Kopien, damit mehrere Bäume aus denselben Gruppen nebeneinander bestehen."""
     by_id = {k: Group(g.id, g.category, g.parent_id, g.name, g.position) for k, g in by_id.items()}
-    tree: dict[str, tuple[list[Group], list[dict]]] = {key: ([], []) for key, _, _ in CATEGORIES}
+    tree: dict[str, tuple[list[Group], list[dict]]] = {a["key"]: ([], []) for a in area_list}
     for g in by_id.values():
         parent = by_id.get(g.parent_id) if g.parent_id else None
         if parent and parent.category == g.category and not _group_cycle(by_id, g.id):
@@ -411,9 +422,9 @@ def _group_cycle(by_id: dict[int, Group], group_id: int) -> bool:
     return False
 
 
-def placements(by_id: dict[int, Group]) -> list[tuple[str, str]]:
+def placements(area_list: list[dict], by_id: dict[int, Group]) -> list[tuple[str, str]]:
     """Auswahl „Einordnung“: Bereich oder Gruppe (eingerückt), als Wert 'kern' bzw. 'g:12'."""
-    tree = group_tree(by_id)
+    tree = group_tree(area_list, by_id)
     options = []
 
     def walk(gs: list[Group]) -> None:
@@ -421,15 +432,15 @@ def placements(by_id: dict[int, Group]) -> list[tuple[str, str]]:
             options.append((f"g:{g.id}", "\u2003" * (g.depth + 1) + g.name))
             walk(g.children)
 
-    for key, label, _ in CATEGORIES:
-        options.append((key, label))
-        walk(tree[key][0])
+    for area in area_list:
+        options.append((area["key"], area["name"]))
+        walk(tree[area["key"]][0])
     return options
 
 
 async def resolve_placement(conn: AsyncConnection, value: str) -> tuple[str, int | None] | None:
     """'kern' -> ('kern', None), 'g:12' -> (Bereich der Gruppe, 12); ungültig -> None."""
-    if value in CATEGORY_LABELS:
+    if (await conn.execute(text("SELECT 1 FROM process_areas WHERE key = :k"), {"k": value})).first():
         return value, None
     if value.startswith("g:") and value[2:].isdigit():
         category = (await conn.execute(text("SELECT category FROM process_groups WHERE id = :id"),
@@ -446,17 +457,61 @@ async def companies(conn: AsyncConnection) -> list[dict]:
     return [dict(r) for r in rows.mappings()]
 
 
-# Prozesse, die für eine Gesellschaft gelten: für die ganze Gruppe oder ausdrücklich für sie, wobei ihre eigene
-# Variante den Ausgangsprozess ersetzt. Ohne Gesellschaft (:co = 0): alle Prozesse außer Varianten.
+# Prozesse, die für eine Gesellschaft bzw. Abteilung gelten. :co ist die Gesellschaft (0: keine), :units die
+# Abteilungen, deren Bezug zählt (bei einer Gesellschaft: alle ihre Abteilungen; bei einer Abteilung: sie selbst und
+# ihre Oberabteilungen). Es gilt, was global ist (kein Bezug eingetragen), ausdrücklich für die Gesellschaft oder für
+# eine der Abteilungen; die eigene Variante der Gesellschaft ersetzt den Ausgangsprozess. Ohne beides: alle Prozesse
+# außer Varianten.
 APPLIES_SQL = (
-    "((:co = 0 AND p.variant_of IS NULL) OR (:co <> 0 AND ("
-    "(p.variant_of IS NULL AND (NOT EXISTS (SELECT 1 FROM process_companies pc WHERE pc.process_id = p.id) "
-    "OR EXISTS (SELECT 1 FROM process_companies pc WHERE pc.process_id = p.id AND pc.company_id = :co)) "
+    "((:co = 0 AND cardinality(CAST(:units AS bigint[])) = 0 AND p.variant_of IS NULL) "
+    "OR ((:co <> 0 OR cardinality(CAST(:units AS bigint[])) > 0) AND ("
+    "(p.variant_of IS NULL AND ((NOT EXISTS (SELECT 1 FROM process_companies pc WHERE pc.process_id = p.id) "
+    "AND NOT EXISTS (SELECT 1 FROM process_units pu WHERE pu.process_id = p.id)) "
+    "OR EXISTS (SELECT 1 FROM process_companies pc WHERE pc.process_id = p.id AND pc.company_id = :co) "
+    "OR EXISTS (SELECT 1 FROM process_units pu WHERE pu.process_id = p.id AND pu.unit_id = ANY(CAST(:units AS bigint[])))) "
     "AND NOT EXISTS (SELECT 1 FROM processes v JOIN process_companies vc ON vc.process_id = v.id "
     "WHERE v.variant_of = p.id AND vc.company_id = :co)) "
     "OR (p.variant_of IS NOT NULL AND EXISTS (SELECT 1 FROM process_companies pc WHERE pc.process_id = p.id "
     "AND pc.company_id = :co)))))"
 )
+
+
+async def unit_scope(conn: AsyncConnection) -> tuple[dict[int, int | None], dict[int, int | None]]:
+    """Je Abteilung: Oberabteilung und Gesellschaft (die eigene, sonst die der Oberabteilung)."""
+    rows = (await conn.execute(text("SELECT id, parent_id, company_id FROM org_units"))).all()
+    parents = {r.id: r.parent_id for r in rows}
+    own = {r.id: r.company_id for r in rows}
+    company: dict[int, int | None] = {}
+    for unit in parents:
+        seen, current = set(), unit
+        while current is not None and current not in seen and own.get(current) is None:
+            seen.add(current)
+            current = parents.get(current)
+        company[unit] = own.get(current) if current is not None and current not in seen else None
+    return parents, company
+
+
+async def unit_options(conn: AsyncConnection) -> list[dict]:
+    """Abteilungen für Auswahllisten; gleiche Namen sind über die Gesellschaft unterscheidbar."""
+    _, company = await unit_scope(conn)
+    names = dict((await conn.execute(text("SELECT id, name FROM org_companies"))).all())
+    rows = (await conn.execute(text("SELECT id, name FROM org_units ORDER BY lower(name), id"))).all()
+    return [{"id": r.id, "name": f"{r.name} · {names[company[r.id]]}" if company.get(r.id) in names else r.name}
+            for r in rows]
+
+
+def scope_for(parents: dict[int, int | None], company: dict[int, int | None], *, company_id: int = 0,
+              unit_id: int = 0) -> tuple[int, list[int]]:
+    """Werte für APPLIES_SQL: (Gesellschaft, Abteilungen)."""
+    if unit_id in parents:
+        chain, current = [], unit_id
+        while current is not None and current not in chain:
+            chain.append(current)
+            current = parents.get(current)
+        return company.get(unit_id) or 0, chain
+    if company_id:
+        return company_id, [u for u, c in company.items() if c == company_id]
+    return 0, []
 
 
 async def derive_variant(conn: AsyncConnection, base_id: int, company_id: int, user_id: int) -> int:

@@ -23,9 +23,15 @@
   </fieldset>
   {% if p.variant_of %}
   <p class="text-sm sm:col-span-2"><span class="field-label">Geltungsbereich</span><br>Variante für {{ p.companies | map(attribute="name") | join(", ") }} (abgeleitet aus <a class="text-link" href="/prozesse/{{ p.variant_of }}">{{ p.base_title }}</a>)</p>
-  {% elif companies %}
-  <fieldset class="sm:col-span-2"><legend class="field-label">Gilt für (keine Auswahl: ganze Gruppe)</legend>
-    <div class="mt-1 flex flex-wrap gap-4">{% for c in companies %}<label class="flex items-center gap-2"><input type="checkbox" name="companies" value="{{ c.id }}" {{ "checked" if c.id in scope }}>{{ c.name }}</label>{% endfor %}</div>
+  {% elif companies or units %}
+  <fieldset class="sm:col-span-2"><legend class="field-label">Gilt für (keine Auswahl: global, also für alle)</legend>
+    {% if companies %}<div class="mt-1 flex flex-wrap gap-4">{% for c in companies %}<label class="flex items-center gap-2"><input type="checkbox" name="companies" value="{{ c.id }}" {{ "checked" if c.id in scope }}>{{ c.name }}</label>{% endfor %}</div>{% endif %}
+    {% if units %}
+    <details class="mt-2" {{ "open" if scope_units }}>
+      <summary class="cursor-pointer text-sm text-link">Abteilungen{% if scope_units %} ({{ scope_units | length }}){% endif %}</summary>
+      <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">{% for u in units %}<label class="flex items-center gap-2"><input type="checkbox" name="units" value="{{ u.id }}" {{ "checked" if u.id in scope_units }}>{{ u.name }}</label>{% endfor %}</div>
+    </details>
+    {% endif %}
   </fieldset>
   {% endif %}
   <div class="sm:col-span-2"><label class="field-label" for="p-ziel">Ziel und Zweck</label><textarea class="input min-h-24" id="p-ziel" name="purpose" maxlength="3000">{{ p.purpose }}</textarea></div>

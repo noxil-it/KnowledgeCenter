@@ -16,12 +16,13 @@ Stand 0.10:
   werden, für alle Angemeldeten sichtbar) mit eigener Ordnergliederung, Hochladen, Ersetzen mit Versionsstand,
   Verschieben, Löschen; darunter Freigaben und Microsoft 365 als Ordner, mit dem Rechtefilter der Suche
 - **Freigaben**: SMB-Freigaben direkt in der Verwaltung eintragen (oder Ordner des Servers) und nur lesend durchsuchen
-- **Organigramm**: Unternehmensgruppe (Gesellschaften mit Beteiligungsquote) und Abteilungen als Baum, Leitungen,
-  fachliche Zuständigkeiten (Matrix), dazu Personen und Standorte; aus Microsoft 365 oder Active Directory
-  abgeglichen und von Hand ergänzt
-- **Prozesse**: Prozesslandkarte (Führungs-, Kern-, Unterstützungsprozesse mit eigenen Gruppen, anpassbare
-  Managementsysteme) mit Steckbrief je Prozess, Prozesskette als Spalten, Ablaufdiagramm, Geltungsbereich und
-  Varianten je Gesellschaft, Freigabe mit Versionen und Überprüfung im Turnus
+- **Organigramm**: Unternehmensgruppe (Gesellschaften mit Beteiligungsquote), Abteilungen und Stellen; links der
+  Baum, ein Klick auf einen Knoten zeigt das Organigramm darunter; fachliche Zuständigkeiten (Matrix), Personen
+  und Standorte; aus Microsoft 365 oder Active Directory abgeglichen und von Hand schnell angelegt
+- **Prozesse**: Prozesslandkarte als Bänder (Führungs-, Kern-, Unterstützungsprozesse und eigene Bereiche, Gruppen,
+  anpassbare Managementsysteme) mit Steckbrief je Prozess, Prozesskette als Spalten, Ablaufdiagramm; Prozesse
+  gelten global, je Gesellschaft oder je Abteilung, Varianten je Gesellschaft, Freigabe mit Versionen und
+  Überprüfung im Turnus
 - **Microsoft 365**: SharePoint, Teams und das OneDrive aller Benutzer durchsuchen, mit den Rechten je Datei
   aus Microsoft 365
 - **Indexer** als Dienst: liest PDF, Word, Excel, PowerPoint, Text, Markdown und HTML; Texterkennung für
@@ -99,13 +100,27 @@ Dokumenten.
 
 ## Organigramm
 
-Der Reiter **Organigramm** zeigt die Unternehmensgruppe und die Abteilungen als Baum (Leitung, Zahl der
-Mitarbeitenden einschließlich Unterabteilungen), dazu die Ansichten **Personen** (Position, Abteilung, Standort,
-Kontakt) und **Standorte**, eine Suche nach Person, Abteilung oder Gesellschaft und „Als PDF exportieren“
-(Druckansicht des Browsers). Ein Klick auf eine Abteilung zeigt Leitung, Stellvertretung, Mitarbeitende, Standort,
-Gesellschaft, Aufgaben, fachliche Zuständigkeiten, die Dokumente und Prozesse, für die sie zuständig ist, und
-„KI fragen“.
+Der Reiter **Organigramm** zeigt links die ganze Organisation als Baum (Gesellschaften, Abteilungen, Stellen) und
+rechts das Organigramm ab dem gewählten Knoten: ein Klick auf eine Gesellschaft, eine Abteilung oder einen Kasten
+zeigt, was darunter liegt, darüber steht der Knoten, zu dem er gehört. „Ebenen“ (− / +) legt fest, wie tief das
+Bild reicht; ein kleiner Pfeil im Kasten heißt, dass darunter noch mehr liegt. Der Pfad darüber führt zurück bis
+„Gesamt“. Dazu die Ansichten **Personen** (Position, Abteilung, Standort, Kontakt) und **Standorte**, eine Suche
+nach Person, Abteilung oder Gesellschaft mit Treffern zum Anklicken und „Als PDF exportieren“ (Druckansicht des
+Browsers). Unter dem Bild stehen die Angaben zum gewählten Knoten: Leitung, Stellvertretung, Mitarbeitende,
+Standort, Gesellschaft, Aufgaben, fachliche Zuständigkeiten, Dokumente und Prozesse, dazu „KI fragen“.
 
+- **Stellen**: Alle Personen einer Abteilung mit derselben Bezeichnung bilden eine Stelle (z. B.
+  „Systemadministration“ mit fünf Personen); die Stelle der Leitung steht vorn und ist farblich abgesetzt. Ein
+  Klick auf eine Stelle zeigt ihre Personen mit Kontakt. Die Geschäftsführung einer Gesellschaft steht im Kasten
+  der Gesellschaft und als Stelle darunter.
+- **Bearbeiten** (Redakteure und Administratoren): Knoten wählen, dann unter „Neu unter …“ mehrere Einträge auf
+  einmal anlegen, einer je Zeile – Gesellschaften (`Name | Quote`), Abteilungen, Stellen
+  (`Bezeichnung: Name, Name`; ohne Namen ist die Stelle unbesetzt) oder die Geschäftsführung einer Gesellschaft
+  (`Name` oder `Bezeichnung: Name, Name`; gibt es die Person schon, wird sie genommen). Nach dem Anlegen bleibt
+  man am Knoten und kann weitermachen. Eine Bezeichnung wie „Leitung IT“ macht die Person zur Leitung der
+  Abteilung, solange keine eingetragen ist. Von Hand angelegte Abteilungen lassen sich umbenennen und über
+  „Reihenfolge“ sortieren; sie dürfen in verschiedenen Gesellschaften gleich heißen (in Auswahllisten steht die
+  Gesellschaft dabei).
 - **Unternehmensgruppe**: Gesellschaften stehen als eigene Kästen über ihren Abteilungen, Tochtergesellschaften
   unter der Muttergesellschaft; die Beteiligungsquote (optional) steht an der Verbindung. Eine Abteilung gehört
   zur Gesellschaft, die bei ihr eingetragen ist, sonst zu der ihrer Oberabteilung. Ein Klick auf eine
@@ -134,10 +149,12 @@ Gesellschaft, Aufgaben, fachliche Zuständigkeiten, die Dokumente und Prozesse, 
 ## Prozesse
 
 Der Reiter **Prozesse** zeigt die Prozesslandkarte: Führungsprozesse, die Kette der Kernprozesse (von der Anfrage
-bis zum zufriedenen Kunden) und Unterstützungsprozesse, jeweils mit ihren Prozessgruppen; links derselbe Inhalt
-als Baum. Ein Punkt zeigt den Stand (freigegeben, Überprüfung fällig, Entwurf), farbige Striche die
-Managementsysteme, nach denen sich die Karte filtern lässt; gibt es Gesellschaften, auch nach Gesellschaft. Die
-Suche findet Prozesse auch über Stellen und verknüpfte Dokumente. Fällige Überprüfungen stehen oben.
+bis zum zufriedenen Kunden) und Unterstützungsprozesse als farbige Bänder zwischen „Kundenerwartungen“ und
+„Kundenzufriedenheit“, jeder Prozess ein Balken, Prozessgruppen als Zwischenüberschrift; links derselbe Inhalt als
+Baum. Weitere Bänder (z. B. Arbeitssicherheit, Umwelt, Energie) legt der Administrator als eigene Bereiche an.
+Am Balken stehen Stand (freigegeben mit Version, Überprüfung fällig, Entwurf), Geltungsbereich und als farbige
+Punkte die Managementsysteme, nach denen sich die Karte filtern lässt; ebenso nach Gesellschaft und Abteilung.
+Die Suche findet Prozesse auch über Stellen und verknüpfte Dokumente. Fällige Überprüfungen stehen oben.
 
 Der **Steckbrief** eines Prozesses zeigt in der **Sicht** die Prozesskette als Spalten: oben Inputs und Outputs, in
 der Mitte die Schritte als Pfeilkette, darunter Beschreibung, Dokumente, Hilfsmittel, Stellen und Risiken; jede
@@ -146,13 +163,16 @@ Normen/Gesetze/Vorgaben, Ziel und Zweck, Risiken des ganzen Prozesses und Kennza
 alle verknüpften Dokumente, die Historie der freigegebenen Versionen (jede lässt sich nachlesen) und die
 Überprüfung. „PDF“ druckt den Steckbrief. Auf breiten Bildschirmen steht links der Prozessbaum.
 
-- **Systeme und Gruppen** (Administratoren, Knopf auf der Landkarte): Managementsysteme anlegen, umbenennen,
+- **Systeme und Gruppen** (Administratoren, Knopf auf der Landkarte): Bereiche der Landkarte anlegen, umbenennen,
+  umfärben und sortieren (löschen nur, wenn leer); Managementsysteme anlegen, umbenennen,
   umfärben, sortieren und löschen (die Zuordnung verschwindet dann bei allen Prozessen; freigegebene Fassungen
   bleiben unverändert). Prozessgruppen unter Führung, Kern oder Unterstützung anlegen, auch verschachtelt
   (z. B. Unterstützung › IT › Netzwerk); beim Löschen rücken Prozesse und Untergruppen eine Ebene nach oben. Der
   Prozess wird über „Einordnung“ einem Bereich oder einer Gruppe zugeordnet.
-- **Geltungsbereich**: Ohne Auswahl gilt ein Prozess für die ganze Unternehmensgruppe, sonst nur für die
-  angekreuzten Gesellschaften. **Variante ableiten** kopiert den aktuellen Stand (Schritte, Ablauf, Dokumente) für
+- **Geltungsbereich**: Ohne Auswahl gilt ein Prozess global, also für die ganze Unternehmensgruppe, sonst nur für
+  die angekreuzten Gesellschaften und Abteilungen. Die Landkarte einer Gesellschaft zeigt die globalen Prozesse,
+  ihre eigenen und die ihrer Abteilungen; die einer Abteilung die globalen, die ihrer Gesellschaft, ihre eigenen
+  und die ihrer Oberabteilungen. Im Organigramm führt „Prozesse dieser Abteilung“ dorthin. **Variante ableiten** kopiert den aktuellen Stand (Schritte, Ablauf, Dokumente) für
   eine Gesellschaft als Entwurf mit eigener Freigabe und Version; je Gesellschaft gibt es höchstens eine Variante.
   In der Landkarte dieser Gesellschaft ersetzt die Variante den Ausgangsprozess, in der Ansicht „Ganze Gruppe“
   steht beim Ausgangsprozess die Zahl seiner Varianten.

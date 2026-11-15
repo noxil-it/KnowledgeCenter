@@ -28,57 +28,64 @@ def _url(process_id: int, suffix: str = "") -> str:
     return f"{PAGE}/{process_id}{suffix}"
 
 
-async def _items(conn, *, system: str = "", q: str = "", company: int = 0) -> list[dict]:
+async def _items(conn, *, system: str = "", q: str = "", company: int = 0, units: list[int] | None = None) -> list[dict]:
     """Prozesse der Landkarte (gefiltert) mit Stand, Geltungsbereich und Zahl der Varianten."""
     rows = (await conn.execute(text(
         "SELECT p.id, p.title, p.category, p.group_id, p.position, p.status, p.version, p.next_review, p.systems, "
         "p.variant_of, COALESCE(NULLIF(p.owner_label, ''), u.name, '') AS owner, "
         "ARRAY(SELECT c.name FROM process_companies pc JOIN org_companies c ON c.id = pc.company_id "
-        "WHERE pc.process_id = p.id ORDER BY lower(c.name)) AS scope, "
+        "WHERE pc.process_id = p.id ORDER BY lower(c.name)) || ARRAY(SELECT 'Abt. ' || ou.name FROM process_units pu "
+        "JOIN org_units ou ON ou.id = pu.unit_id WHERE pu.process_id = p.id ORDER BY lower(ou.name)) AS scope, "
         "(SELECT count(*) FROM processes v WHERE v.variant_of = p.id) AS variants "
         "FROM processes p LEFT JOIN org_units u ON u.id = p.owner_unit_id "
         f"WHERE {proc.APPLIES_SQL} AND (:sys = '' OR :sys = ANY(p.systems)) AND (:q = '' OR p.title ILIKE :p "
         "OR p.owner_label ILIKE :p OR u.name ILIKE :p OR EXISTS (SELECT 1 FROM process_steps s WHERE s.process_id = p.id "
         "AND (s.title ILIKE :p OR array_to_string(s.roles, ' ') ILIKE :p)) OR EXISTS (SELECT 1 FROM process_documents pd "
         "JOIN documents d ON d.id = pd.document_id WHERE pd.process_id = p.id AND d.filename ILIKE :p)) "
-        "ORDER BY p.position, lower(p.title)"), {"sys": system, "q": q, "p": f"%{q}%", "co": company})).mappings().all()
+        "ORDER BY p.position, lower(p.title)"), {"sys": system, "q": q, "p": f"%{q}%", "co": company, "units": units or []})).mappings().all()
     today = date.today()
     return [{**r, "state": proc.state(r["status"], r["next_review"], today)} for r in rows]
 
 
-def _areas(tree: dict) -> list[tuple]:
-    """Je Bereich: Schlüssel, Name, Untertitel, Gruppen, Prozesse ohne Gruppe, Zahl aller Prozesse darin."""
-    return [(key, label, sub, groups, loose, len(loose) + sum(g.count() for g in groups))
-            for key, label, sub in proc.CATEGORIES for groups, loose in [tree[key]]]
+def _areas(area_list: list[dict], tree: dict) -> list[dict]:
+    """Je Bereich der Landkarte: Stammdaten, Gruppen, Prozesse ohne Gruppe, Zahl aller Prozesse darin."""
+    return [{**area, "groups": tree[area["key"]][0], "loose": tree[area["key"]][1],
+             "count": len(tree[area["key"]][1]) + sum(g.count() for g in tree[area["key"]][0])} for area in area_list]
 
 
 @router.get(PAGE)
-async def landscape(request: Request, system: str = "", q: str = "", gesellschaft: int = 0,
+async def landscape(request: Request, system: str = "", q: str = "", gesellschaft: int = 0, abteilung: int = 0,
                     user: User = Depends(require("leser")), session: Session = Depends(current_session)):
     q = q.strip()[:100]
     async with request.app.state.engine.connect() as conn:
         systems = await proc.systems(conn)
         system = system if system in {s["key"] for s in systems} else ""
         companies = await proc.companies(conn)
-        gesellschaft = gesellschaft if gesellschaft in {c["id"] for c in companies} else 0
-        items = await _items(conn, system=system, q=q, company=gesellschaft)
+        parents, unit_company = await proc.unit_scope(conn)
+        units = await proc.unit_options(conn)
+        abteilung = abteilung if abteilung in parents else 0
+        gesellschaft = 0 if abteilung else (gesellschaft if gesellschaft in {c["id"] for c in companies} else 0)
+        company, scope_units = proc.scope_for(parents, unit_company, company_id=gesellschaft, unit_id=abteilung)
+        items = await _items(conn, system=system, q=q, company=company, units=scope_units)
         by_id = await proc.groups(conn)
+        area_list = await proc.areas(conn)
         total = (await conn.execute(text(
             "SELECT count(*) AS all, count(*) FILTER (WHERE status = 'freigegeben') AS released FROM processes"))).one()
-    tree = proc.group_tree(by_id, items)
-    current = {"system": system, "q": q, "gesellschaft": gesellschaft or ""}
+    tree = proc.group_tree(area_list, by_id, items)
+    current = {"system": system, "q": q, "gesellschaft": gesellschaft or "", "abteilung": abteilung or ""}
 
     def link(**changes) -> str:
         values = {k: v for k, v in {**current, **changes}.items() if v}
         return PAGE + ("?" + urlencode(values) if values else "")
 
     return render(request, "processes.html", {
-        "areas": _areas(tree),
+        "areas": _areas(area_list, tree),
         "systems": systems, "system_colors": {s["key"]: s["color"] for s in systems},
         "system_names": {s["key"]: s["name"] for s in systems}, "system": system, "q": q,
-        "companies": companies, "company": gesellschaft, "filtering": bool(q or system),
+        "companies": companies, "company": gesellschaft, "units": units, "unit": abteilung,
+        "filtering": bool(q or system or gesellschaft or abteilung),
         "total": total, "due": [i for i in items if i["state"] == "faellig"], "today": date.today(),
-        "can_edit": user.has("admin"), "placements": proc.placements(by_id), "link": link,
+        "can_edit": user.has("admin"), "placements": proc.placements(area_list, by_id), "link": link,
     }, session=session, active="processes")
 
 
@@ -111,7 +118,9 @@ async def setup_page(request: Request, user: User = ADMIN, session: Session = De
         by_id = await proc.groups(conn)
         counts = dict((await conn.execute(text(
             "SELECT group_id, count(*) FROM processes WHERE group_id IS NOT NULL GROUP BY group_id"))).all())
-    tree = proc.group_tree(by_id)
+        area_list = await proc.areas(conn)
+        area_usage = dict((await conn.execute(text("SELECT category, count(*) FROM processes GROUP BY category"))).all())
+    tree = proc.group_tree(area_list, by_id)
     flat = []
 
     def walk(groups):
@@ -119,12 +128,76 @@ async def setup_page(request: Request, user: User = ADMIN, session: Session = De
             flat.append(g)
             walk(g.children)
 
-    for key, _, _ in proc.CATEGORIES:
-        walk(tree[key][0])
+    for area in area_list:
+        walk(tree[area["key"]][0])
     return render(request, "process_setup.html", {
         "systems": systems, "usage": usage, "groups": flat, "counts": counts, "by_id": by_id,
-        "categories": proc.CATEGORIES, "category_labels": proc.CATEGORY_LABELS, "placements": proc.placements(by_id),
+        "areas": area_list, "area_usage": area_usage, "placements": proc.placements(area_list, by_id),
     }, session=session, active="processes")
+
+
+def _area_form(name: str, subtitle: str, color: str, position: str) -> tuple[str, str, str, int]:
+    name = " ".join(name.split())[:60]
+    if not name or not proc.COLOR_RE.match(color):
+        raise ValueError("Bitte einen Namen und eine Farbe angeben.")
+    try:
+        return name, " ".join(subtitle.split())[:60], color.lower(), max(0, min(999, int(position or 0)))
+    except ValueError as exc:
+        raise ValueError("Die Position ist eine Zahl.") from exc
+
+
+@router.post(SETUP + "/bereiche", dependencies=[Depends(csrf_protect)])
+async def add_area(request: Request, name: str = Form(""), subtitle: str = Form(""), color: str = Form("#a3e635"),
+                   user: User = ADMIN):
+    try:
+        name, subtitle, color, _ = _area_form(name, subtitle, color, "0")
+    except ValueError as exc:
+        return redirect(SETUP + "#bereiche", error=str(exc))
+    async with request.app.state.engine.begin() as conn:
+        rows = (await conn.execute(text("SELECT key, lower(name) FROM process_areas"))).all()
+        if name.lower() in {r[1] for r in rows}:
+            return redirect(SETUP + "#bereiche", error=f"„{name}“ gibt es schon.")
+        await conn.execute(text(
+            "INSERT INTO process_areas (key, name, subtitle, color, position) SELECT :k, :n, :s, :c, "
+            "COALESCE(max(position), 0) + 1 FROM process_areas"),
+            {"k": proc.system_key(name, {r[0] for r in rows}), "n": name, "s": subtitle, "c": color})
+    return redirect(SETUP + "#bereiche", ok=f"Bereich „{name}“ angelegt.")
+
+
+@router.post(SETUP + "/bereiche/{area_id}", dependencies=[Depends(csrf_protect)])
+async def save_area(request: Request, area_id: int, name: str = Form(""), subtitle: str = Form(""),
+                    color: str = Form(""), position: str = Form("0"), user: User = ADMIN):
+    try:
+        name, subtitle, color, number = _area_form(name, subtitle, color, position)
+    except ValueError as exc:
+        return redirect(SETUP + "#bereiche", error=str(exc))
+    async with request.app.state.engine.begin() as conn:
+        if (await conn.execute(text("SELECT 1 FROM process_areas WHERE lower(name) = lower(:n) AND id <> :id"),
+                               {"n": name, "id": area_id})).first():
+            return redirect(SETUP + "#bereiche", error=f"„{name}“ gibt es schon.")
+        done = await conn.execute(text(
+            "UPDATE process_areas SET name = :n, subtitle = :s, color = :c, position = :p WHERE id = :id"),
+            {"n": name, "s": subtitle, "c": color, "p": number, "id": area_id})
+    if not done.rowcount:
+        raise HTTPException(404, "Bereich nicht gefunden")
+    return redirect(SETUP + "#bereiche", ok="Gespeichert.")
+
+
+@router.post(SETUP + "/bereiche/{area_id}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_area(request: Request, area_id: int, user: User = ADMIN):
+    async with request.app.state.engine.begin() as conn:
+        key = (await conn.execute(text("SELECT key FROM process_areas WHERE id = :id"), {"id": area_id})).scalar_one_or_none()
+        if key is None:
+            raise HTTPException(404, "Bereich nicht gefunden")
+        used = (await conn.execute(text(
+            "SELECT (SELECT count(*) FROM processes WHERE category = :k) + (SELECT count(*) FROM process_groups "
+            "WHERE category = :k)"), {"k": key})).scalar_one()
+        if used:
+            return redirect(SETUP + "#bereiche", error="Der Bereich enthält noch Prozesse oder Gruppen.")
+        if (await conn.execute(text("SELECT count(*) FROM process_areas"))).scalar_one() <= 1:
+            return redirect(SETUP + "#bereiche", error="Ein Bereich muss bleiben.")
+        await conn.execute(text("DELETE FROM process_areas WHERE id = :id"), {"id": area_id})
+    return redirect(SETUP + "#bereiche", ok="Bereich gelöscht.")
 
 
 def _system_form(name: str, color: str, position: str) -> tuple[str, str, int]:
@@ -279,7 +352,8 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         companies = await proc.companies(conn)
         systems = await proc.systems(conn)
         by_id = await proc.groups(conn)
-        tree = proc.group_tree(by_id, await _items(conn))
+        area_list = await proc.areas(conn)
+        tree = proc.group_tree(area_list, by_id, await _items(conn))
     flow = shown.get("flow") or []
     layout = proc.flow_layout(flow)
     node = None
@@ -296,8 +370,9 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         "free_companies": [c for c in companies if c["id"] not in taken] if current["variant_of"] is None else [],
         "state": proc.state(current["status"], next_review, date.today()),
         "systems": {s["key"]: (s["name"], s["color"]) for s in systems},
-        "category_label": proc.CATEGORY_LABELS[shown["category"]],
-        "areas": _areas(tree),
+        "category_label": shown.get("category_label") or next(
+            (a["name"] for a in area_list if a["key"] == shown["category"]), ""),
+        "areas": _areas(area_list, tree),
         "tree_current": current["variant_of"] or current["id"],
         "initials": initials, "can_edit": user.has("admin"), "can_release": user.has("admin"),
     }, session=session, active="processes")
@@ -322,19 +397,19 @@ async def edit_page(request: Request, process_id: int, user: User = ADMIN, sessi
         current = await proc.content(conn, process_id)
         if current is None:
             raise HTTPException(404, "Prozess nicht gefunden")
-        units = (await conn.execute(text("SELECT id, name FROM org_units ORDER BY lower(name)"))).mappings().all()
+        units = await proc.unit_options(conn)
         candidates = (await conn.execute(text(
             "SELECT d.filename FROM documents d JOIN sources s ON s.id = d.source_id WHERE s.kind = 'upload' "
             "ORDER BY lower(d.filename) LIMIT 2000"))).scalars().all()
         systems = await proc.systems(conn)
         companies = await proc.companies(conn)
-        placements = proc.placements(await proc.groups(conn))
+        placements = proc.placements(await proc.areas(conn), await proc.groups(conn))
     lanes = sorted({f["lane"] for f in current["flow"] if f["lane"]} | {r for s in current["steps"] for r in s["roles"]})
     return render(request, "process_edit.html", {
         "flow_kinds": proc.FLOW_KINDS, "lanes": lanes, "placements": placements,
         "placement": f"g:{current['group_id']}" if current["group_id"] else current["category"],
         "p": current, "units": units, "candidates": candidates, "systems": systems, "companies": companies,
-        "scope": {c["id"] for c in current["companies"]},
+        "scope": {c["id"] for c in current["companies"]}, "scope_units": {u["id"] for u in current["units"]},
         "kpis_text": proc.kpis_text(current["kpis"]), "risks_text": proc.risks_text,
         "can_release": user.has("admin"),
     }, session=session, active="processes")
@@ -353,6 +428,7 @@ async def save(request: Request, process_id: int, user: User = ADMIN):
         place = await proc.resolve_placement(conn, str(form.get("placement", "")))
         system_keys = {s["key"] for s in await proc.systems(conn)}
         company_ids = {c["id"] for c in await proc.companies(conn)}
+        unit_ids = set((await conn.execute(text("SELECT id FROM org_units"))).scalars().all())
     if not title or place is None:
         return redirect(_url(process_id, "/bearbeiten"), error="Name und Einordnung sind nötig.")
     try:
@@ -390,6 +466,11 @@ async def save(request: Request, process_id: int, user: User = ADMIN):
             for company in chosen:
                 await conn.execute(text("INSERT INTO process_companies (process_id, company_id) VALUES (:p, :c)"),
                                    {"p": process_id, "c": company})
+            chosen_units = {int(u) for u in form.getlist("units") if str(u).isdigit() and int(u) in unit_ids}
+            await conn.execute(text("DELETE FROM process_units WHERE process_id = :id"), {"id": process_id})
+            for unit in chosen_units:
+                await conn.execute(text("INSERT INTO process_units (process_id, unit_id) VALUES (:p, :u)"),
+                                   {"p": process_id, "u": unit})
         await proc.touch(conn, process_id, user.id)
     return redirect(_url(process_id, "/bearbeiten"), ok="Gespeichert. Der Prozess ist bis zur Freigabe ein Entwurf.")
 

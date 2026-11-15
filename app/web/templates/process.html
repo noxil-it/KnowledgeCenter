@@ -30,8 +30,8 @@
   {% if next_review %}<span class="rounded-full border border-line px-2.5 py-1 {{ 'font-medium text-warning' if state == 'faellig' }}">Nächste Überprüfung {{ next_review.strftime("%m/%Y") }}</span>{% endif %}
   {% if current.variant_of %}
   <span class="rounded-full bg-accent-surface px-2.5 py-1 text-link">Variante für {{ current.companies | map(attribute="name") | join(", ") }} · <a class="underline-offset-2 hover:underline" href="/prozesse/{{ current.variant_of }}">Ausgangsprozess</a></span>
-  {% elif current.companies %}
-  <span class="rounded-full border border-line px-2.5 py-1">Gilt für {{ current.companies | map(attribute="name") | join(", ") }}</span>
+  {% elif current.companies or current.units %}
+  <span class="rounded-full border border-line px-2.5 py-1">Gilt für {% for c in current.companies %}{{ c.name }}{{ ", " if not loop.last or current.units }}{% endfor %}{% for u in current.units %}Abteilung {{ u.name }}{{ ", " if not loop.last }}{% endfor %}</span>
   {% elif free_companies or variants %}
   <span class="rounded-full border border-line px-2.5 py-1">Gilt für die ganze Gruppe</span>
   {% endif %}

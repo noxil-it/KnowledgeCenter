@@ -183,6 +183,10 @@
     @apply border-danger text-danger;
   }
   /* Organigramm: Abteilungen als Baum mit Verbindungslinien */
+  .orgchart {
+    /* mindestens so breit wie der Inhalt: sonst schneidet das Zentrieren breite Diagramme links ab */
+    @apply w-max min-w-full;
+  }
   .orgchart ul {
     @apply relative flex justify-center pt-5;
   }
@@ -255,11 +259,59 @@
   .chevron-first {
     clip-path: polygon(0 0, calc(100% - 1.1rem) 0, 100% 50%, calc(100% - 1.1rem) 100%, 0 100%);
   }
+  /* Prozesslandkarte: Bänder je Bereich, Prozesse als Balken, außen Kundenerwartungen und Kundenzufriedenheit */
+  .process-map {
+    @apply flex items-stretch gap-1;
+  }
+  .map-side {
+    @apply hidden w-9 shrink-0 items-center justify-center rounded-md bg-[#94a3b8] text-sm font-medium text-white sm:flex;
+  }
+  .map-side span {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    @apply whitespace-nowrap tracking-wide;
+  }
+  .map-band {
+    background: color-mix(in srgb, var(--band) 16%, transparent);
+    @apply flex flex-col overflow-hidden rounded-md md:flex-row;
+  }
+  .map-band-label {
+    background: var(--band);
+    @apply shrink-0 px-3 py-2 text-[0.95rem] font-semibold text-[#0f172a] md:w-52;
+  }
+  .map-band-body {
+    @apply min-w-0 flex-1 space-y-1 p-1.5;
+  }
+  .map-bar {
+    clip-path: polygon(0 0, calc(100% - 0.6rem) 0, 100% 50%, calc(100% - 0.6rem) 100%, 0 100%, 0.6rem 50%);
+    @apply flex min-h-9 items-center gap-3 bg-surface px-5 py-1 hover:bg-accent-surface hover:text-link;
+  }
   .org-company {
     @apply block min-w-[10rem] max-w-[15rem] rounded-xl border-2 border-accent/60 bg-accent-surface px-3 py-2 text-center hover:border-link;
   }
   .org-company-on {
     @apply border-accent bg-accent text-white;
+  }
+  .org-stelle {
+    @apply block min-w-[9rem] max-w-[14rem] rounded-lg border border-[#eab308]/70 bg-[#eab308]/20 px-3 py-1.5 text-center text-sm font-semibold hover:border-link;
+  }
+  .org-stelle-lead {
+    @apply border-[#f97316]/80 bg-[#f97316]/25;
+  }
+  .org-stelle-on {
+    @apply ring-2 ring-accent;
+  }
+  .org-more {
+    @apply mt-0.5 block text-xs leading-3 opacity-70;
+  }
+  .tree-caret {
+    @apply inline-block w-3 shrink-0 text-center text-muted transition-transform;
+  }
+  details[open] > summary .tree-caret {
+    transform: rotate(90deg);
+  }
+  summary.list-none::-webkit-details-marker {
+    display: none;
   }
   .org-share {
     /* sitzt auf der senkrechten Verbindung über der Tochtergesellschaft */

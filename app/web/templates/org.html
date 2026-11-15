@@ -1,30 +1,68 @@
 {% extends "base.html" %}
 {% block title %}Organigramm{% endblock %}
 
-{% macro box(unit) %}
-<a href="/organigramm?einheit={{ unit.id }}{% if q %}&amp;q={{ q | urlencode }}{% endif %}#einheit"
-   class="org-box {{ 'org-box-on' if detail and detail.unit.id == unit.id }} {{ 'org-box-match' if unit.id in matching }}">
-  <span class="block font-semibold [overflow-wrap:anywhere]">{{ unit.name }}</span>
-  <span class="block text-xs {{ 'text-white/85' if detail and detail.unit.id == unit.id else 'text-muted' }} [overflow-wrap:anywhere]">{{ unit.lead or "Leitung offen" }}{% if unit.total %} · {{ unit.total }} MA{% endif %}</span>
-  {% if unit.matrix %}<span class="org-matrix mt-1 inline-block text-[0.7rem] {{ 'border-white text-white' if detail and detail.unit.id == unit.id }}" title="fachliche Zuständigkeiten">fachlich ⇢ {{ unit.matrix }}</span>{% endif %}
-</a>
-{% endmacro %}
-
-{% macro unit_item(unit) %}
-<li>{{ box(unit) }}{% if unit.children %}<ul>{% for child in unit.children %}{{ unit_item(child) }}{% endfor %}</ul>{% endif %}</li>
-{% endmacro %}
-
-{% macro company_item(c) %}
-{% set on = company_detail and company_detail.company.id == c.id %}
+{% macro node_item(n) %}
 <li>
-  {% if c.share is not none %}<span class="org-share" title="Beteiligungsquote">{{ share_text(c.share) }} %</span>{% endif %}
-  <a href="/organigramm?gesellschaft={{ c.id }}{% if q %}&amp;q={{ q | urlencode }}{% endif %}#gesellschaft"
-     class="org-company {{ 'org-company-on' if on }} {{ 'org-box-match' if c.id in matching_companies }}">
-    <span class="block text-[0.7rem] uppercase tracking-wide {{ 'text-white/80' if on else 'text-link' }}">Gesellschaft</span>
-    <span class="block font-semibold [overflow-wrap:anywhere]">{{ c.name }}</span>
-    <span class="block text-xs {{ 'text-white/85' if on else 'text-muted' }}">{{ c.location ~ " · " if c.location }}{{ c.total }} MA</span>
+  {% if n.share %}<span class="org-share" title="Beteiligungsquote">{{ n.share }} %</span>{% endif %}
+  {% if n.kind == "gesellschaft" %}
+  <a href="{{ n.url }}" class="org-company {{ 'org-company-on' if n.on }}">
+    <span class="block text-[0.7rem] uppercase tracking-wide {{ 'text-white/80' if n.on else 'text-link' }}">Gesellschaft</span>
+    <span class="block font-semibold [overflow-wrap:anywhere]">{{ n.title }}</span>
+    {% for line in n.lines %}<span class="block text-xs [overflow-wrap:anywhere]">{{ line }}</span>{% endfor %}
+    {% if n.meta %}<span class="block text-xs {{ 'text-white/85' if n.on else 'text-muted' }}">{{ n.meta }}</span>{% endif %}
+    {% if n.more %}<span class="org-more" title="weitere Ebenen darunter" aria-label="weitere Ebenen darunter">▾</span>{% endif %}
   </a>
-  {% if c.children or c.units %}<ul>{% for k in c.children %}{{ company_item(k) }}{% endfor %}{% for u in c.units %}{{ unit_item(u) }}{% endfor %}</ul>{% endif %}
+  {% elif n.kind == "abteilung" %}
+  <a href="{{ n.url }}" class="org-box {{ 'org-box-on' if n.on }}">
+    <span class="block font-semibold [overflow-wrap:anywhere]">{{ n.title }}</span>
+    <span class="block text-xs {{ 'text-white/85' if n.on else 'text-muted' }} [overflow-wrap:anywhere]">{{ n.lines[0] if n.lines else "Leitung offen" }}{% if n.meta %} · {{ n.meta }}{% endif %}</span>
+    {% if n.matrix %}<span class="org-matrix mt-1 inline-block text-[0.7rem] {{ 'border-white text-white' if n.on }}" title="fachliche Zuständigkeiten">fachlich ⇢ {{ n.matrix }}</span>{% endif %}
+    {% if n.more %}<span class="org-more" title="weitere Ebenen darunter" aria-label="weitere Ebenen darunter">▾</span>{% endif %}
+  </a>
+  {% else %}
+  <a href="{{ n.url }}" class="org-stelle {{ 'org-stelle-lead' if n.lead }} {{ 'org-stelle-on' if n.on }}">{{ n.title }}</a>
+  <span class="mt-1 block text-left text-sm">{% for name in n.people %}<span class="block {{ 'text-muted' if name == 'unbesetzt' or name.startswith('+ ') }}">{{ name }}</span>{% endfor %}</span>
+  {% endif %}
+  {% if n.children %}<ul>{% for child in n.children %}{{ node_item(child) }}{% endfor %}</ul>{% endif %}
+</li>
+{% endmacro %}
+
+{% macro tree_stellen(positions, target) %}
+{% for s in positions %}
+<li><a href="{{ link(stelle=s.title, **target) }}" class="tree-link {{ 'tree-link-on' if stelle and stelle | lower == s.title | lower and focus_key == target.key }}">
+  <span class="h-2.5 w-2.5 shrink-0 rounded-sm {{ 'bg-[#f97316]' if s.lead else 'bg-[#eab308]' }}" aria-hidden="true"></span><span class="min-w-0 truncate">{{ s.title }}</span><span class="ml-auto text-xs text-muted">{{ s.people | length }}</span></a></li>
+{% endfor %}
+{% endmacro %}
+
+{% macro tree_row(key, url, name, color, has_children) %}
+<span class="tree-link {{ 'tree-link-on' if focus_key == key and not stelle }}">
+  {% if has_children %}<span class="tree-caret" aria-hidden="true">›</span>{% else %}<span class="w-3 shrink-0"></span>{% endif %}
+  <span class="h-2.5 w-2.5 shrink-0 rounded-sm {{ color }}" aria-hidden="true"></span>
+  <a href="{{ url }}" class="min-w-0 flex-1 truncate" {% if focus_key == key %}aria-current="true"{% endif %}>{{ name }}</a>
+</span>
+{% endmacro %}
+
+{% macro tree_unit(u) %}
+{% set key = "u:" ~ u.id %}
+<li>
+  {% if u.children or u.positions %}
+  <details {{ "open" if key in opened }}>
+    <summary class="list-none">{{ tree_row(key, link(einheit=u.id), u.name, "bg-[#38bdf8]", true) }}</summary>
+    <ul class="ml-4 border-l border-line pl-1.5">{{ tree_stellen(u.positions, {"einheit": u.id, "key": key}) }}{% for c in u.children %}{{ tree_unit(c) }}{% endfor %}</ul>
+  </details>
+  {% else %}{{ tree_row(key, link(einheit=u.id), u.name, "bg-[#38bdf8]", false) }}{% endif %}
+</li>
+{% endmacro %}
+
+{% macro tree_company(c) %}
+{% set key = "c:" ~ c.id %}
+<li>
+  {% if c.children or c.units or c.positions %}
+  <details {{ "open" if key in opened or not c.above }}>
+    <summary class="list-none">{{ tree_row(key, link(gesellschaft=c.id), c.name, "bg-accent", true) }}</summary>
+    <ul class="ml-4 border-l border-line pl-1.5">{{ tree_stellen(c.positions, {"gesellschaft": c.id, "key": key}) }}{% for k in c.children %}{{ tree_company(k) }}{% endfor %}{% for u in c.units %}{{ tree_unit(u) }}{% endfor %}</ul>
+  </details>
+  {% else %}{{ tree_row(key, link(gesellschaft=c.id), c.name, "bg-accent", false) }}{% endif %}
 </li>
 {% endmacro %}
 
@@ -60,48 +98,12 @@
   </form>
   {% endif %}
   <button type="button" class="btn btn-quiet" x-data @click="window.print()">Als PDF exportieren</button>
-  {% if can_edit %}
-  <details class="relative">
-    <summary class="btn btn-primary cursor-pointer list-none">+ Neu</summary>
-    <div class="card absolute z-10 mt-2 w-[min(28rem,90vw)] space-y-4 p-4">
-      <form method="post" action="/organigramm/einheiten" class="space-y-2">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <label class="field-label" for="neue-einheit">Neue Abteilung</label>
-        <input class="input" id="neue-einheit" name="name" maxlength="120" required>
-        <label class="sr-only" for="neue-einheit-ober">Oberabteilung</label>
-        <select class="input" id="neue-einheit-ober" name="parent_id"><option value="">ohne Oberabteilung</option>{% for u in units %}<option value="{{ u.id }}">unter {{ u.name }}</option>{% endfor %}</select>
-        <button type="submit" class="btn btn-quiet btn-small">Abteilung anlegen</button>
-      </form>
-      <form method="post" action="/organigramm/gesellschaften" class="space-y-2 border-t border-line pt-4">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <label class="field-label" for="neue-gesellschaft">Neue Gesellschaft</label>
-        <input class="input" id="neue-gesellschaft" name="name" maxlength="120" required>
-        <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
-          <div><label class="sr-only" for="neue-gesellschaft-mutter">Muttergesellschaft</label>
-            <select class="input" id="neue-gesellschaft-mutter" name="parent_id"><option value="">ohne Muttergesellschaft</option>{% for c in companies %}<option value="{{ c.id }}">unter {{ c.name }}</option>{% endfor %}</select></div>
-          <div><label class="sr-only" for="neue-gesellschaft-quote">Beteiligungsquote in Prozent</label>
-            <input class="input" id="neue-gesellschaft-quote" name="share" inputmode="decimal" placeholder="Quote %"></div>
-        </div>
-        <button type="submit" class="btn btn-quiet btn-small">Gesellschaft anlegen</button>
-      </form>
-      <form method="post" action="/organigramm/personen" class="space-y-2 border-t border-line pt-4">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <label class="field-label" for="neue-person">Neue Position</label>
-        <input class="input" id="neue-person" name="name" maxlength="120" placeholder="Name oder „offen“" required>
-        <label class="sr-only" for="neue-person-titel">Bezeichnung</label>
-        <input class="input" id="neue-person-titel" name="title" maxlength="120" placeholder="Bezeichnung, z. B. Leitung Einkauf">
-        <label class="sr-only" for="neue-person-einheit">Abteilung</label>
-        <select class="input" id="neue-person-einheit" name="unit_id"><option value="">ohne Abteilung</option>{% for u in units %}<option value="{{ u.id }}" {{ "selected" if detail and detail.unit.id == u.id }}>{{ u.name }}</option>{% endfor %}</select>
-        <button type="submit" class="btn btn-quiet btn-small">Position anlegen</button>
-      </form>
-    </div>
-  </details>
-  {% endif %}
+  {% if can_edit and ansicht == "abteilungen" %}<a class="btn {{ 'btn-primary' if editing else 'btn-quiet' }}" href="{{ toggle_url }}">{{ "Fertig" if editing else "Bearbeiten" }}</a>{% endif %}
 </div>
 
 <div class="mt-5 flex flex-wrap items-center gap-3 print:hidden">
   <nav aria-label="Ansicht" class="flex flex-wrap gap-1">
-    {% for key, label in (("abteilungen", "Abteilungen"), ("personen", "Personen"), ("standorte", "Standorte")) %}
+    {% for key, label in (("abteilungen", "Organigramm"), ("personen", "Personen"), ("standorte", "Standorte")) %}
     <a href="/organigramm?ansicht={{ key }}{% if q %}&amp;q={{ q | urlencode }}{% endif %}" class="chip {{ 'chip-on' if ansicht == key }}" {% if ansicht == key %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
@@ -112,43 +114,82 @@
   </form>
 </div>
 
-<div class="mt-5 grid items-start gap-5 {{ 'xl:grid-cols-[minmax(0,1fr)_22rem]' if detail or company_detail }}">
+{% if ansicht == "abteilungen" %}
+<div class="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-[16rem_minmax(0,1fr)] {{ '2xl:grid-cols-[16rem_minmax(0,1fr)_22rem]' if detail or company_detail or editing }}">
+  <aside class="card min-w-0 p-3 print:hidden" aria-label="Organisation">
+    <p class="label-caps px-2 pb-1">Organisation</p>
+    {% if company_roots or roots %}
+    <ul class="text-sm">{% for c in company_roots %}{{ tree_company(c) }}{% endfor %}{% for u in roots %}{{ tree_unit(u) }}{% endfor %}</ul>
+    {% else %}<p class="px-2 text-sm text-muted">Noch leer.</p>{% endif %}
+  </aside>
+
   <div class="min-w-0">
-    {% if ansicht == "abteilungen" %}
-    <div class="card relative overflow-x-auto p-5">
-      {% if roots or company_roots %}<div class="orgchart"><ul>{% for c in company_roots %}{{ company_item(c) }}{% endfor %}{% for u in roots %}{{ unit_item(u) }}{% endfor %}</ul></div>
-      {% else %}<p class="text-muted">Noch keine Abteilungen.{% if source and can_sync %} „Jetzt abgleichen“ holt sie aus dem Verzeichnis.{% endif %}</p>{% endif %}
+    <div class="flex flex-wrap items-center gap-2 text-sm print:hidden">
+      <nav aria-label="Pfad" class="flex min-w-0 flex-wrap items-center gap-1">
+        <a class="chip {{ 'chip-on' if not crumbs }}" href="{{ link() }}">Gesamt</a>
+        {% for name, url in crumbs %}<span class="text-muted" aria-hidden="true">›</span><a class="chip {{ 'chip-on' if loop.last }}" href="{{ url }}">{{ name }}</a>{% endfor %}
+      </nav>
+      <span class="ml-auto flex items-center gap-1" role="group" aria-label="Ebenen">
+        <span class="text-muted">Ebenen</span>
+        {% if fewer_url %}<a class="btn btn-quiet btn-small" href="{{ fewer_url }}" aria-label="eine Ebene weniger">−</a>{% else %}<span class="btn btn-quiet btn-small opacity-40" aria-hidden="true">−</span>{% endif %}
+        <span class="w-5 text-center font-semibold">{{ ebenen }}</span>
+        {% if more_url %}<a class="btn btn-quiet btn-small" href="{{ more_url }}" aria-label="eine Ebene mehr">+</a>{% else %}<span class="btn btn-quiet btn-small opacity-40" aria-hidden="true">+</span>{% endif %}
+      </span>
     </div>
-    {% elif ansicht == "personen" %}
-    <div class="card relative overflow-x-auto">
-      <table class="data-table">
-        <thead><tr><th>Name</th><th>Position</th><th>Abteilung</th><th>Standort</th><th>Kontakt</th></tr></thead>
-        <tbody>
-          {% for p in people %}
-          <tr>
-            <td class="font-medium">{{ p.name }}</td>
-            <td>{{ p.title }}</td>
-            <td>{% if p.unit_id %}<a class="text-link" href="/organigramm?einheit={{ p.unit_id }}#einheit">{{ p.unit }}</a>{% endif %}</td>
-            <td>{{ p.location }}</td>
-            <td class="text-sm [overflow-wrap:anywhere]">{% if p.email %}<a class="text-link" href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %}{% if p.phone %}<br>{{ p.phone }}{% endif %}</td>
-          </tr>
-          {% else %}<tr><td colspan="5" class="text-muted">Keine Personen{% if q %} zu „{{ q }}“{% endif %}.</td></tr>{% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}
-    <div class="grid gap-4 md:grid-cols-2">
-      {% for location, members in locations %}
-      <section class="card p-4">
-        <h2 class="font-semibold">{{ location }} <span class="text-sm font-normal text-muted">· {{ members | length }} {{ "Person" if members | length == 1 else "Personen" }}</span></h2>
-        <ul class="mt-2 space-y-1 text-sm">
-          {% for p in members %}<li>{{ p.name }}{% if p.unit %} <span class="text-muted">· {{ p.unit }}</span>{% endif %}</li>{% endfor %}
-        </ul>
-      </section>
-      {% else %}<p class="text-muted">Keine Personen{% if q %} zu „{{ q }}“{% endif %}.</p>{% endfor %}
-    </div>
+
+    {% if q %}
+    <section class="card mt-3 p-4" aria-label="Treffer">
+      <p class="label-caps">Treffer zu „{{ q }}“</p>
+      <ul class="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+        {% for kind, name, extra, url in hits %}<li class="flex min-w-0 items-baseline gap-2"><span class="shrink-0 text-xs text-muted">{{ kind }}</span><a class="min-w-0 truncate text-link" href="{{ url }}">{{ name }}</a>{% if extra %}<span class="min-w-0 truncate text-muted">{{ extra }}</span>{% endif %}</li>
+        {% else %}<li class="text-muted">Nichts gefunden.</li>{% endfor %}
+      </ul>
+    </section>
     {% endif %}
+
+    <div class="card relative mt-3 overflow-x-auto p-5">
+      {% if chart %}<div class="orgchart"><ul>{% for n in chart %}{{ node_item(n) }}{% endfor %}</ul></div>
+      {% else %}<p class="text-muted">Noch kein Organigramm.{% if source and can_sync %} „Jetzt abgleichen“ holt es aus dem Verzeichnis.{% endif %}{% if can_edit and not editing %} Mit „Bearbeiten“ von Hand anlegen.{% endif %}</p>{% endif %}
+    </div>
   </div>
+
+  <div class="min-w-0 space-y-5 lg:col-start-2 2xl:col-start-3">
+  {% if editing and not position %}
+  <section class="card p-5 print:hidden" aria-label="Schnell anlegen">
+    <p class="label-caps">Neu {{ ("unter " ~ (detail.unit.name if detail else company_detail.company.name)) if detail or company_detail else "auf oberster Ebene" }}</p>
+    <form method="post" action="/organigramm/anlegen" class="mt-2 space-y-2" x-data='{ kind: "{{ kinds[0][0] }}", hints: {{ hints | tojson }} }'>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="parent" value="{{ focus_key }}">
+      <label class="sr-only" for="neu-art">Was anlegen</label>
+      <select class="input" id="neu-art" name="kind" x-model="kind">{% for key, label in kinds %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+      <label class="sr-only" for="neu-zeilen">Einträge, einer je Zeile</label>
+      <textarea class="input min-h-32" id="neu-zeilen" name="lines" required placeholder="{{ hints[kinds[0][0]] }}" :placeholder="hints[kind]"></textarea>
+      <button type="submit" class="btn btn-primary btn-small">Anlegen</button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if position %}
+  <section class="card p-5" aria-label="Stelle {{ position.title }}">
+    <p class="label-caps">Stelle</p>
+    <h2 class="heading mt-1 text-xl [overflow-wrap:anywhere]">{{ position.title }}</h2>
+    <ul class="mt-3 space-y-2 text-sm">
+      {% for p in position.people %}
+      <li class="flex items-start gap-2">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-white" aria-hidden="true">{{ initials(p.name) }}</span>
+        <span class="min-w-0"><span class="block font-medium [overflow-wrap:anywhere]">{{ p.name }}</span>
+          {% if p.email %}<a class="block text-link [overflow-wrap:anywhere]" href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %}
+          {% if p.phone or p.location %}<span class="block text-muted">{{ [p.phone, p.location] | select | join(" · ") }}</span>{% endif %}</span>
+        {% if can_edit and p.lead_id %}
+        <form method="post" action="/organigramm/leitung/{{ p.lead_id }}/loeschen" class="ml-auto print:hidden"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="text-xs text-muted hover:text-danger" aria-label="{{ p.name }} entfernen">entfernen</button></form>
+        {% elif can_edit and p.source == "hand" and detail %}
+        <form method="post" action="/organigramm/personen/{{ p.id }}/loeschen" class="ml-auto print:hidden"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="unit_id" value="{{ detail.unit.id }}"><button type="submit" class="text-xs text-muted hover:text-danger" aria-label="{{ p.name }} entfernen">entfernen</button></form>
+        {% endif %}
+      </li>
+      {% else %}<li class="text-muted">unbesetzt</li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 
   {% if detail %}
   {% set u = detail.unit %}
@@ -170,6 +211,11 @@
     </dl>
     {% if u.description %}<p class="mt-3 whitespace-pre-line text-sm">{{ u.description }}</p>{% endif %}
     {{ matrix_lists(detail.matrix_out, detail.matrix_in) }}
+
+    {% if detail.scoped %}
+    <p class="label-caps mt-5">Prozesse nur für diese Abteilung</p>
+    <ul class="mt-2 space-y-1.5">{% for pr in detail.scoped %}<li class="flex items-center gap-2"><span class="badge text-link">Prozess</span><a class="min-w-0 truncate text-sm hover:text-link" href="/prozesse/{{ pr.id }}">{{ pr.title }}</a></li>{% endfor %}</ul>
+    {% endif %}
 
     {% if detail.links or detail.processes %}
     <p class="label-caps mt-5">Verantwortlich für</p>
@@ -197,7 +243,7 @@
       <summary class="cursor-pointer text-sm text-link">{{ detail.members | length }} {{ "Person" if detail.members | length == 1 else "Personen" }} direkt in der Abteilung</summary>
       <ul class="mt-2 space-y-1 text-sm">
         {% for m in detail.members %}
-        <li class="flex items-center gap-2"><span class="min-w-0">{{ m.name }}{% if m.title %} <span class="text-muted">· {{ m.title }}</span>{% endif %}</span>
+        <li class="flex items-center gap-2"><span class="min-w-0 {{ 'text-muted' if m.vacant }}">{{ m.name }}{% if m.title %} <span class="text-muted">· {{ m.title }}</span>{% endif %}</span>
           {% if can_edit and m.source == "hand" %}
           <form method="post" action="/organigramm/personen/{{ m.id }}/loeschen" class="ml-auto print:hidden">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="unit_id" value="{{ u.id }}">
@@ -210,14 +256,19 @@
     </details>
     {% endif %}
 
-    <a class="btn btn-quiet mt-5 w-full justify-center print:hidden" href="/?frage={{ ('Wer ist in der Abteilung ' ~ u.name ~ ' wofür zuständig?') | urlencode }}">KI fragen: „Wer ist in {{ u.name }} wofür zuständig?“</a>
+    <a class="btn btn-quiet mt-5 w-full justify-center print:hidden" href="/prozesse?abteilung={{ u.id }}">Prozesse dieser Abteilung</a>
+    <a class="btn btn-quiet mt-2 w-full justify-center print:hidden" href="/?frage={{ ('Wer ist in der Abteilung ' ~ u.name ~ ' wofür zuständig?') | urlencode }}">KI fragen: „Wer ist in {{ u.name }} wofür zuständig?“</a>
 
     {% if can_edit %}
-    <details class="mt-5 border-t border-line pt-4 print:hidden">
+    <details class="mt-5 border-t border-line pt-4 print:hidden" {{ "open" if editing }}>
       <summary class="cursor-pointer text-sm text-link">Bearbeiten</summary>
       <form method="post" action="/organigramm/einheiten/{{ u.id }}" class="mt-3 space-y-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         {% set auto = u.source == "verzeichnis" %}
+        <div class="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2">
+          <div><label class="field-label" for="e-name">Name</label><input class="input" id="e-name" name="name" value="{{ u.name }}" maxlength="120" {{ "readonly" if auto }} required></div>
+          <div><label class="field-label" for="e-pos">Reihenfolge</label><input class="input" id="e-pos" name="position" type="number" min="0" max="999" value="{{ u.position }}"></div>
+        </div>
         <label class="field-label" for="e-leitung">Leitung</label>
         <select class="input" id="e-leitung" name="lead_id">
           {% if auto %}<option value="auto" {{ "selected" if not u.lead_fixed }}>aus dem Verzeichnis</option>{% endif %}
@@ -230,7 +281,7 @@
         <select class="input" id="e-ober" name="parent_id">
           {% if auto %}<option value="auto" {{ "selected" if not u.parent_fixed }}>aus dem Verzeichnis</option>{% endif %}
           <option value="" {{ "selected" if (u.parent_fixed or not auto) and not u.parent_id }}>keine Oberabteilung</option>
-          {% for o in units if o.id != u.id %}<option value="{{ o.id }}" {{ "selected" if (u.parent_fixed or not auto) and o.id == u.parent_id }}>{{ o.name }}</option>{% endfor %}
+          {% for o in units if o.id != u.id %}<option value="{{ o.id }}" {{ "selected" if (u.parent_fixed or not auto) and o.id == u.parent_id }}>{{ o.label }}</option>{% endfor %}
         </select>
         {% if companies %}
         <label class="field-label" for="e-gesellschaft">Gesellschaft</label>
@@ -252,7 +303,7 @@
         <select class="input" id="e-matrix" name="target" required>
           <option value="">–</option>
           {% if companies %}<optgroup label="Gesellschaften">{% for c in companies %}<option value="c:{{ c.id }}">{{ c.name }}</option>{% endfor %}</optgroup>{% endif %}
-          <optgroup label="Abteilungen">{% for o in units if o.id != u.id %}<option value="u:{{ o.id }}">{{ o.name }}</option>{% endfor %}</optgroup>
+          <optgroup label="Abteilungen">{% for o in units if o.id != u.id %}<option value="u:{{ o.id }}">{{ o.label }}</option>{% endfor %}</optgroup>
         </select>
         <label class="sr-only" for="e-matrix-text">Wofür</label>
         <input class="input" id="e-matrix-text" name="label" maxlength="120" placeholder="wofür, z. B. IT-Sicherheit (optional)">
@@ -303,7 +354,7 @@
     <a class="btn btn-quiet mt-5 w-full justify-center print:hidden" href="/prozesse?gesellschaft={{ c.id }}">Prozesslandkarte dieser Gesellschaft</a>
 
     {% if can_edit %}
-    <details class="mt-5 border-t border-line pt-4 print:hidden">
+    <details class="mt-5 border-t border-line pt-4 print:hidden" {{ "open" if editing }}>
       <summary class="cursor-pointer text-sm text-link">Bearbeiten</summary>
       <form method="post" action="/organigramm/gesellschaften/{{ c.id }}" class="mt-3 space-y-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -331,5 +382,35 @@
     {% endif %}
   </aside>
   {% endif %}
+  </div>
 </div>
+{% elif ansicht == "personen" %}
+<div class="card relative mt-5 overflow-x-auto">
+  <table class="data-table">
+    <thead><tr><th>Name</th><th>Position</th><th>Abteilung</th><th>Standort</th><th>Kontakt</th></tr></thead>
+    <tbody>
+      {% for p in people if not p.vacant %}
+      <tr>
+        <td class="font-medium">{{ p.name }}</td>
+        <td>{{ p.title }}</td>
+        <td>{% if p.unit_id %}<a class="text-link" href="/organigramm?einheit={{ p.unit_id }}">{{ p.unit }}</a>{% endif %}</td>
+        <td>{{ p.location }}</td>
+        <td class="text-sm [overflow-wrap:anywhere]">{% if p.email %}<a class="text-link" href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %}{% if p.phone %}<br>{{ p.phone }}{% endif %}</td>
+      </tr>
+      {% else %}<tr><td colspan="5" class="text-muted">Keine Personen{% if q %} zu „{{ q }}“{% endif %}.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="mt-5 grid gap-4 md:grid-cols-2">
+  {% for location, members in locations %}
+  <section class="card p-4">
+    <h2 class="font-semibold">{{ location }} <span class="text-sm font-normal text-muted">· {{ members | length }} {{ "Person" if members | length == 1 else "Personen" }}</span></h2>
+    <ul class="mt-2 space-y-1 text-sm">
+      {% for p in members %}<li>{{ p.name }}{% if p.unit %} <span class="text-muted">· {{ p.unit }}</span>{% endif %}</li>{% endfor %}
+    </ul>
+  </section>
+  {% else %}<p class="text-muted">Keine Personen{% if q %} zu „{{ q }}“{% endif %}.</p>{% endfor %}
+</div>
+{% endif %}
 {% endblock %}

@@ -20,11 +20,11 @@
 
 {% macro process_tree(areas) %}
 <ul class="space-y-1 text-sm">
-  {% for key, label, sub, groups, loose, count in areas %}
+  {% for a in areas %}
   <li>
     <details open>
-      <summary class="tree-link cursor-pointer"><span class="min-w-0 truncate font-semibold">{{ label }}</span><span class="ml-auto text-xs text-muted">{{ count }}</span></summary>
-      <ul class="ml-3 border-l border-line pl-2">{{ tree_groups(groups) }}{{ tree_items(loose) }}</ul>
+      <summary class="tree-link cursor-pointer"><span class="h-2.5 w-2.5 shrink-0 rounded-sm" style="background: {{ a.color }}" aria-hidden="true"></span><span class="min-w-0 truncate font-semibold">{{ a.name }}</span><span class="ml-auto text-xs text-muted">{{ a.count }}</span></summary>
+      <ul class="ml-3 border-l border-line pl-2">{{ tree_groups(a.groups) }}{{ tree_items(a.loose) }}</ul>
     </details>
   </li>
   {% endfor %}
