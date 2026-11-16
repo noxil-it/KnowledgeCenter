@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Telefonliste – Verwaltung{% endblock %}
+{% macro box(key) %}{% set f = fields[key] %}
+<label class="flex items-center gap-2"><input type="checkbox" name="{{ key }}" {{ "checked" if state[key].value == "true" }}> {{ f.label }}</label>
+{% endmacro %}
+{% macro select(key) %}{% set f = fields[key] %}
+<div>
+  <label class="field-label" for="e-{{ key }}">{{ f.label }}</label>
+  <select class="input" id="e-{{ key }}" name="{{ key }}">
+    {% for value, label in f.options %}<option value="{{ value }}" {{ "selected" if value == state[key].value }}>{{ label }}</option>{% endfor %}
+  </select>
+</div>
+{% endmacro %}
+{% block content %}
+<h1 class="page-title">Telefonliste</h1>
+<p class="mt-3 text-[1.05rem] text-muted">Quellen, Durchwahl und Sichtbarkeit. <a class="text-link hover:underline" href="/telefonliste">Zur Telefonliste</a></p>
+
+<form method="post" action="/verwaltung/telefonliste" class="mt-6 grid items-start gap-5 xl:grid-cols-2" autocomplete="off" x-data='kcExtension({{ state.phone_ext_digits.value | int }})'>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <section class="card space-y-4 p-6" aria-labelledby="q-titel">
+    <h2 id="q-titel" class="heading text-xl">Datenquellen</h2>
+    {% for key, where in (("phone_m365", "Anbindungen › Microsoft 365"), ("phone_ldap", "Anbindungen › Active Directory")) %}
+    <div class="rounded-xl border border-line p-4">
+      {{ box(key) }}
+      <p class="mt-1 text-xs {{ 'text-muted' if ready[key] else 'text-warning' }}">
+        {% if not ready[key] %}Noch nicht eingerichtet: <a class="underline" href="/verwaltung/anbindungen">{{ where }}</a>
+        {% elif sync.at and (key[6:] in sync.counts) %}{{ sync.counts[key[6:]] }} Einträge · abgeglichen {{ sync.at | dt }}
+        {% else %}Verbunden{% endif %}
+      </p>
+    </div>
+    {% endfor %}
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{ select("phone_prefer") }}
+      <div>
+        <label class="field-label" for="e-phone_sync_hours">{{ fields.phone_sync_hours.label }}</label>
+        <input class="input" id="e-phone_sync_hours" name="phone_sync_hours" type="number" min="0" max="720" value="{{ state.phone_sync_hours.value }}">
+        <p class="mt-1 text-xs text-muted">{{ fields.phone_sync_hours.help }}</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card space-y-4 p-6" aria-labelledby="d-titel">
+    <h2 id="d-titel" class="heading text-xl">Durchwahl und Sortierung</h2>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="field-label" for="e-phone_ext_digits">{{ fields.phone_ext_digits.label }}</label>
+        <div class="flex items-center gap-2">
+          <button type="button" class="btn btn-quiet" aria-label="Eine Ziffer weniger" @click="n = Math.max(1, Number(n) - 1)">−</button>
+          <input class="input w-20 text-center font-mono text-lg" id="e-phone_ext_digits" name="phone_ext_digits" type="number" min="1" max="6" x-model.number="n" value="{{ state.phone_ext_digits.value }}">
+          <button type="button" class="btn btn-quiet" aria-label="Eine Ziffer mehr" @click="n = Math.min(6, Number(n) + 1)">+</button>
+          <span class="text-sm text-muted">1–6</span>
+        </div>
+      </div>
+      <div>
+        <p class="field-label">Vorschau</p>
+        <ul class="mt-1 space-y-1 font-mono text-sm">
+          {% for number in samples %}<li><span class="text-muted">{{ number }} →</span> <span class="font-semibold text-link" x-text="ext({{ number | tojson | forceescape }})"></span></li>{% endfor %}
+        </ul>
+      </div>
+      {{ select("phone_ext_source") }}
+      {{ select("phone_sort") }}
+    </div>
+    {{ box("phone_group_sites") }}
+  </section>
+
+  <section class="card space-y-4 p-6" aria-labelledby="s-titel">
+    <h2 id="s-titel" class="heading text-xl">Datenschutz und Sichtbarkeit</h2>
+    {{ box("phone_hide_mobile") }}
+    {{ box("phone_print") }}
+    <div>
+      <label class="field-label" for="e-phone_exclude_group">{{ fields.phone_exclude_group.label }}</label>
+      <input class="input" id="e-phone_exclude_group" name="phone_exclude_group" type="text" value="{{ state.phone_exclude_group.value }}" placeholder="{{ fields.phone_exclude_group.placeholder }}" spellcheck="false">
+    </div>
+    <p class="text-xs text-muted">Private Nummern werden nie gelesen, deaktivierte Konten beim Abgleich entfernt.</p>
+  </section>
+
+  <section class="card space-y-4 p-6" aria-labelledby="m-titel">
+    <h2 id="m-titel" class="heading text-xl">Manuelle Einträge · {{ hand }}</h2>
+    <div class="flex flex-wrap gap-2">
+      <a class="btn btn-quiet" href="/telefonliste/eintrag">+ Manueller Eintrag</a>
+      <a class="btn btn-quiet" href="/telefonliste?quelle=hand">Anzeigen</a>
+    </div>
+  </section>
+
+  <div class="xl:col-span-2"><button type="submit" class="btn btn-primary">Speichern</button></div>
+</form>
+{% endblock %}

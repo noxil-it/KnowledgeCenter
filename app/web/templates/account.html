@@ -41,6 +41,13 @@
     </div>
     <button type="submit" class="btn btn-quiet">Speichern</button>
   </form>
+  {% if may_hide_mobile %}
+  <form method="post" action="/konto/mobilnummer" class="card mt-6 space-y-4 p-6">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="flex items-center gap-2"><input type="checkbox" name="hide" {{ "checked" if hide_mobile }}> Meine Mobilnummer in der Telefonliste ausblenden</label>
+    <button type="submit" class="btn btn-quiet">Speichern</button>
+  </form>
+  {% endif %}
   {% endif %}
 </div>
 {% endblock %}

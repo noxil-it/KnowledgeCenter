@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Versionen – {{ page.title }}{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/bereiche/seite/{{ page.id }}">← {{ page.title }}</a></p>
+<h1 class="page-title mt-2">Versionen</h1>
+<div class="card mt-6 overflow-x-auto">
+  <table class="data-table">
+    <thead><tr><th>Version</th><th>Titel</th><th>Von</th><th>Am</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+    <tbody>
+      {% for v in versions %}
+      <tr>
+        <td class="font-mono font-semibold text-link">{{ v.version }}</td>
+        <td class="[overflow-wrap:anywhere]">{{ v.title }}</td>
+        <td>{{ v.author or "–" }}</td>
+        <td class="whitespace-nowrap">{{ v.created_at | dt }}</td>
+        <td class="text-right">{% if v.version == page.version %}<span class="text-muted">aktuell</span>{% else %}<a class="btn btn-quiet btn-small" href="/bereiche/seite/{{ page.id }}?version={{ v.version }}">Ansehen</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ space.name }} – Einstellungen{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/bereiche/{{ space.id }}">← {{ space.name }}</a></p>
+<h1 class="page-title mt-2">Bereich einstellen</h1>
+
+<form method="post" action="/bereiche/{{ space.id }}/einstellungen" class="mt-6 grid items-start gap-5 xl:grid-cols-2" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="card space-y-4 p-6 xl:col-span-2">
+    <div>
+      <label class="field-label" for="b-name">Name</label>
+      <input class="input max-w-xl" id="b-name" name="name" type="text" value="{{ space.name }}" maxlength="80" required>
+    </div>
+    <div>
+      <label class="field-label" for="b-text">Beschreibung (optional)</label>
+      <input class="input" id="b-text" name="description" type="text" value="{{ space.description }}" maxlength="500">
+    </div>
+  </section>
+
+  {% for level, label in levels %}
+  <section class="card space-y-3 p-6" aria-labelledby="r-{{ level }}" x-data='kcAudience({{ access[level] | tojson }}, {{ choices | tojson }}, {{ dict(audience_kinds) | tojson }})'>
+    <h2 id="r-{{ level }}" class="heading text-lg">{{ label }}</h2>
+    <input type="hidden" name="{{ level }}" :value="json">
+    <ul class="space-y-2">
+      <template x-for="(e, i) in entries" :key="e.kind + e.value">
+        <li class="flex items-center gap-2 rounded-lg border border-line bg-bg px-3 py-2 text-sm">
+          <span class="min-w-0 flex-1 [overflow-wrap:anywhere]" x-text="e.label"></span>
+          <button type="button" class="text-muted hover:text-danger" :aria-label="e.label + ' entfernen'" @click="entries.splice(i, 1)">×</button>
+        </li>
+      </template>
+      <li class="text-sm text-muted" x-show="!entries.length">{{ "Nur Administratoren." if level == "bearbeiten" else "Noch niemand." }}</li>
+    </ul>
+    <div class="grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_auto]">
+      <select class="input" x-model="kind" @change="value = ''" aria-label="Art">
+        {% for key, name in audience_kinds %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
+      </select>
+      <select class="input" x-model="value" x-show="kind === 'benutzer'" x-cloak aria-label="Benutzer">
+        <option value="">Benutzer wählen</option>
+        <template x-for="u in choices.benutzer" :key="u.id"><option :value="u.id" x-text="u.name"></option></template>
+      </select>
+      <input class="input" type="text" x-model="value" x-show="kind !== 'benutzer'" :disabled="kind === 'alle'" list="werte-{{ level }}" maxlength="200" aria-label="Name" :placeholder="kind === 'alle' ? '' : kind === 'gruppe' ? 'Gruppe aus dem Verzeichnis' : kind === 'standort' ? 'Standort' : 'Abteilung'" @keydown.enter.prevent="add()">
+      <datalist id="werte-{{ level }}"><template x-for="c in (kind === 'benutzer' ? [] : choices[kind] || [])" :key="c"><option :value="c"></option></template></datalist>
+      <button type="button" class="btn btn-quiet" @click="add()">Hinzufügen</button>
+    </div>
+  </section>
+  {% endfor %}
+
+  <div class="flex flex-wrap gap-2 xl:col-span-2">
+    <button type="submit" class="btn btn-primary">Speichern</button>
+    <a class="btn btn-quiet" href="/bereiche/{{ space.id }}">Abbrechen</a>
+    <button type="submit" class="btn btn-danger ml-auto" formaction="/bereiche/{{ space.id }}/loeschen" formnovalidate onclick="return confirm('Bereich mit allen Seiten löschen?')">Bereich löschen</button>
+  </div>
+</form>
+{% endblock %}

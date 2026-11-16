@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Formulare{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <h1 class="page-title">Formulare</h1>
+  {% if can_write %}
+  <form method="post" action="/formulare">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn btn-primary">+ Neues Formular</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if can_write %}
+<div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Ansicht">
+  {% for key, label in (("fuermich", "Für mich · " ~ (waiting | length)), ("meine", "Meine"), ("vorlagen", "Vorlagen")) %}
+  <a class="chip {{ 'chip-on' if view == key }}" href="/formulare?ansicht={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if view == "fuermich" %}
+<section class="card mt-6 overflow-x-auto" aria-label="Offene Formulare">
+  <ul class="divide-y divide-line">
+    {% for f in waiting %}
+    <li class="flex flex-wrap items-center gap-3 px-5 py-4">
+      <a class="min-w-0 flex-1 font-semibold hover:text-link [overflow-wrap:anywhere]" href="/formulare/{{ f.id }}">{{ f.title }}</a>
+      {% if f.anonymous %}<span class="badge">anonym</span>{% endif %}
+      {% if f.deadline %}<span class="text-sm text-warning">bis {{ f.deadline.strftime("%d.%m.%Y") }}</span>{% endif %}
+      <a class="btn btn-quiet btn-small" href="/formulare/{{ f.id }}">Ausfüllen</a>
+    </li>
+    {% else %}
+    <li class="px-5 py-4 text-muted">Nichts offen.</li>
+    {% endfor %}
+  </ul>
+</section>
+{% if answered %}
+<h2 class="label-caps mt-8">Beantwortet</h2>
+<ul class="mt-2 space-y-1 text-sm text-muted">{% for f in answered %}<li>✓ {{ f.title }}</li>{% endfor %}</ul>
+{% endif %}
+{% else %}
+<section class="card mt-6 overflow-x-auto" aria-label="{{ 'Vorlagen' if view == 'vorlagen' else 'Meine Formulare' }}">
+  {% if rows %}
+  <table class="data-table">
+    <thead><tr><th>Formular</th><th>{{ "Von" if view == "vorlagen" else "Stand" }}</th>{% if view == "meine" %}<th>Rücklauf</th><th>Frist</th>{% endif %}<th><span class="sr-only">Aktionen</span></th></tr></thead>
+    <tbody>
+      {% for f in rows %}
+      <tr>
+        <td class="font-semibold [overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/{{ f.id }}/bearbeiten">{{ f.title }}</a></td>
+        {% if view == "vorlagen" %}
+        <td>{{ f.owner or "–" }}</td>
+        <td class="text-right">
+          <form method="post" action="/formulare" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="vorlage" value="{{ f.id }}">
+            <button type="submit" class="btn btn-quiet btn-small">Verwenden</button>
+          </form>
+        </td>
+        {% else %}
+        <td><span class="badge {{ 'badge-sheet' if f.status == 'laeuft' else 'badge-slide' if f.status == 'entwurf' else '' }}">{{ status_labels[f.status] }}</span></td>
+        <td class="whitespace-nowrap">{% if f.status == "entwurf" %}–{% else %}{{ f.done }} von {{ f.total }}{% endif %}</td>
+        <td class="whitespace-nowrap">{{ f.deadline.strftime("%d.%m.%Y") if f.deadline else "–" }}</td>
+        <td class="text-right">{% if f.status != "entwurf" %}<a class="btn btn-quiet btn-small" href="/formulare/{{ f.id }}/antworten">Antworten</a>{% endif %}</td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="p-6 text-muted">{{ "Noch keine Vorlagen." if view == "vorlagen" else "Noch keine Formulare." }}</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

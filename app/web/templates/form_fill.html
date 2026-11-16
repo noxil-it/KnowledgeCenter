@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ form.title }}{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/formulare">← Formulare</a></p>
+<h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ form.title }}</h1>
+<p class="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+  {% if form.owner %}<span>{{ form.owner }}</span>{% endif %}
+  {% if form.deadline %}<span>· bis {{ form.deadline.strftime("%d.%m.%Y") }}</span>{% endif %}
+  {% if form.anonymous %}<span class="badge">anonym</span>{% endif %}
+</p>
+{% if form.description %}<p class="mt-4 max-w-3xl whitespace-pre-line [overflow-wrap:anywhere]">{{ form.description }}</p>{% endif %}
+
+{% if done %}<p class="notice notice-ok mt-6" role="status">Sie haben dieses Formular beantwortet.</p>
+{% elif not may_answer %}<p class="notice mt-6 border-line text-muted" role="status">{{ "Vorschau" if owns and not is_recipient or form.status == "entwurf" else "Dieses Formular ist beendet." }}{% if owns %} · <a class="text-link underline" href="/formulare/{{ form.id }}/bearbeiten">Bearbeiten</a>{% endif %}</p>{% endif %}
+
+{% if not done %}
+<form method="post" action="/formulare/{{ form.id }}" class="mt-6 max-w-3xl space-y-4">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset class="space-y-4" {{ "disabled" if not may_answer }}>
+  {% set ns = namespace(n=0) %}
+  {% for q in questions %}
+  {% if q.kind == "abschnitt" %}
+  <h2 class="heading pt-4 text-xl">{{ q.label }}</h2>
+  {% else %}
+  {% set ns.n = ns.n + 1 %}
+  {% set name = "q" ~ q.id %}
+  <section class="card p-5">
+    {% set label_text %}<span class="mr-2 font-mono text-sm text-link" aria-hidden="true">{{ "%02d" | format(ns.n) }}</span>{{ q.label }}{% if q.required %} <span class="text-danger" title="Pflichtfrage">*</span>{% endif %}{% endset %}
+    {% if q.kind in ("text", "datum") %}
+    <label class="block font-semibold" for="{{ name }}">{{ label_text }}</label>
+    {% if q.kind == "text" %}<textarea class="input mt-3 min-h-24 py-2" id="{{ name }}" name="{{ name }}" maxlength="4000" {{ "required" if q.required }}></textarea>
+    {% else %}<input class="input mt-3 max-w-xs" id="{{ name }}" name="{{ name }}" type="date" {{ "required" if q.required }}>{% endif %}
+    {% else %}
+    <fieldset>
+      <legend class="font-semibold">{{ label_text }}</legend>
+      <div class="mt-3 flex {{ 'flex-wrap gap-2' if q.kind in ('bewertung', 'janein') else 'flex-col gap-2' }}">
+        {% if q.kind == "bewertung" %}
+          {% for v in range(1, 6) %}<label class="chip has-[:checked]:border-accent has-[:checked]:bg-accent-surface has-[:checked]:text-link"><input class="sr-only" type="radio" name="{{ name }}" value="{{ v }}" {{ "required" if q.required }}>{{ v }}</label>{% endfor %}
+          <span class="self-center text-xs text-muted">1 = gar nicht · 5 = sehr</span>
+        {% elif q.kind == "janein" %}
+          {% for v, l in (("ja", "Ja"), ("nein", "Nein")) %}<label class="chip has-[:checked]:border-accent has-[:checked]:bg-accent-surface has-[:checked]:text-link"><input class="sr-only" type="radio" name="{{ name }}" value="{{ v }}" {{ "required" if q.required }}>{{ l }}</label>{% endfor %}
+        {% else %}
+          {% set type = "checkbox" if q.kind == "mehrfach" else "radio" %}
+          {% for o in q.options %}<label class="flex items-center gap-2"><input type="{{ type }}" name="{{ name }}" value="{{ o }}" {{ "required" if q.required and type == "radio" }}> {{ o }}</label>{% endfor %}
+          {% if q.other %}
+          <label class="flex flex-wrap items-center gap-2"><input type="{{ type }}" name="{{ name }}" value="{{ other }}"> {{ other }}:
+            <input class="input min-w-40 flex-1" type="text" name="{{ name }}_sonstiges" maxlength="300" aria-label="{{ other }}, Text"></label>
+          {% endif %}
+        {% endif %}
+      </div>
+    </fieldset>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% endfor %}
+  </fieldset>
+  {% if may_answer %}<button type="submit" class="btn btn-primary">Absenden</button>{% endif %}
+</form>
+{% endif %}
+{% endblock %}

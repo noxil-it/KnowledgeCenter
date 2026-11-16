@@ -10,6 +10,10 @@
   {%- elif name == "theme" %}<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>
   {%- elif name == "reviews" %}<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/>
   {%- elif name == "notifications" %}<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/>
+  {%- elif name == "start" %}<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/>
+  {%- elif name == "phones" %}<path d="M5 4h3.5l1.5 4.5-2 1.5a12 12 0 0 0 6 6l1.5-2 4.5 1.5V19a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>
+  {%- elif name == "spaces" %}<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>
+  {%- elif name == "forms" %}<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>
   {%- elif name == "logout" %}<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>
   {%- endif %}
 </svg>
@@ -20,7 +24,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token }}">
-  <title>{% block title %}Suchen{% endblock %} – NOXIL Knowledge Center</title>
+  <title>{% block title %}Start{% endblock %} – NOXIL Knowledge Center</title>
   <link rel="icon" href="/favicon.ico" sizes="48x48">
   <link rel="icon" type="image/png" sizes="32x32" href="/static/img/icon-32.png">
   <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
@@ -46,18 +50,29 @@
       </a>
 
       {% if user %}
-      <nav aria-label="Hauptnavigation" class="-mx-1 flex gap-1 overflow-x-auto px-1 md:mx-0 md:flex-col md:gap-1.5 md:overflow-visible md:px-0">
-        {% set nav_items = [("search", "/", "Suchen", "leser"), ("files", "/dokumente", "Dokumente", "leser"), ("org", "/organigramm", "Organigramm", "leser"), ("processes", "/prozesse", "Prozesse", "leser"), ("reviews", "/ueberpruefungen", "Überprüfungen", "leser"), ("notifications", "/mitteilungen", "Mitteilungen", "leser")] %}
-        {% for key, href, label, role in nav_items if user.has(role) %}
-        <a href="{{ href }}" {% if active == key %}aria-current="page"{% endif %}
-           class="flex min-h-11 shrink-0 items-center gap-3 rounded-xl border px-3.5 text-[0.95rem] {{ 'border-[#3D3D7A] bg-[#2D2D5E] font-semibold text-white' if active == key else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">
-          {{ icon(key) }}<span>{{ label }}</span>
-          {% if key == "notifications" and unread %}<span class="ml-auto rounded-full bg-[#7C3AED] px-2 py-0.5 text-xs font-semibold text-white" aria-label="{{ unread }} ungelesen">{{ unread }}</span>{% endif %}
-        </a>
+      <nav aria-label="Hauptnavigation" class="-mx-1 flex gap-1 overflow-x-auto px-1 md:mx-0 md:flex-col md:gap-1.5 md:overflow-y-auto md:px-0">
+        {% set nav_groups = [
+          ("Intranet", [("start", "/", "Start"), ("spaces", "/bereiche", "Bereiche"), ("forms", "/formulare", "Formulare"), ("phones", "/telefonliste", "Telefonliste"), ("notifications", "/mitteilungen", "Mitteilungen")]),
+          ("Wissen", [("search", "/suchen", "Fragen & Suchen"), ("files", "/dokumente", "Dokumente"), ("org", "/organigramm", "Organigramm"), ("processes", "/prozesse", "Prozesse"), ("reviews", "/ueberpruefungen", "Überprüfungen")]),
+        ] %}
+        {% if user.has("leser") %}
+        {% for group, items in nav_groups %}
+        <div class="contents md:flex md:flex-col md:gap-1.5">
+          <p class="hidden px-3.5 pt-3 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-[#94A3B8] md:block">{{ group }}</p>
+          {% for key, href, label in items %}
+          <a href="{{ href }}" {% if active == key %}aria-current="page"{% endif %}
+             class="flex min-h-11 shrink-0 items-center gap-3 rounded-xl border px-3.5 text-[0.95rem] {{ 'border-[#3D3D7A] bg-[#2D2D5E] font-semibold text-white' if active == key else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">
+            {{ icon(key) }}<span>{{ label }}</span>
+            {% if key == "notifications" and unread %}<span class="ml-auto rounded-full bg-[#7C3AED] px-2 py-0.5 text-xs font-semibold text-white" aria-label="{{ unread }} ungelesen">{{ unread }}</span>{% endif %}
+          </a>
+          {% endfor %}
+        </div>
         {% endfor %}
+        {% endif %}
         {% if user.has("admin") %}
         {% set admin_active = active.startswith("admin") %}
-        {% set admin_items = [("admin", "/verwaltung", "Übersicht"), ("admin-users", "/verwaltung/benutzer", "Benutzer"), ("admin-connections", "/verwaltung/anbindungen", "Anbindungen")] %}
+        {% set admin_items = [("admin", "/verwaltung", "Übersicht"), ("admin-users", "/verwaltung/benutzer", "Benutzer"), ("admin-connections", "/verwaltung/anbindungen", "Anbindungen"), ("admin-phones", "/verwaltung/telefonliste", "Telefonliste")] %}
+        <p class="hidden px-3.5 pt-3 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-[#94A3B8] md:block">System</p>
         <details class="group shrink-0" {{ "open" if admin_active }}>
           <summary class="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl border px-3.5 text-[0.95rem] [&::-webkit-details-marker]:hidden {{ 'border-[#3D3D7A] bg-[#2D2D5E] font-semibold text-white' if admin_active else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">
             {{ icon("admin") }}<span>Verwaltung</span>

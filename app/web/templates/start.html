@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Start{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <h1 class="page-title">{{ greeting }}</h1>
+    <p class="mt-2 text-[1.05rem] text-muted">{{ today }}{% if profile.department %} · {{ profile.department }}{% endif %}{% if profile.location %} · {{ profile.location }}{% endif %}</p>
+  </div>
+  <form method="get" action="/suchen" class="flex w-full max-w-xl gap-2" role="search">
+    <label class="sr-only" for="start-frage">Fragen und suchen</label>
+    <input class="input" id="start-frage" name="frage" type="search" placeholder="Fragen oder suchen" maxlength="1000" autocomplete="off">
+    <button type="submit" class="btn btn-primary">Suchen</button>
+  </form>
+</div>
+
+<section class="mt-6 grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))]" aria-label="Heute für Sie">
+  <div class="card p-5">
+    <p class="label-caps flex items-center justify-between">Offene Formulare <span class="font-mono text-xl text-link">{{ open_forms_count }}</span></p>
+    <ul class="mt-2 space-y-1 text-sm">
+      {% for f in open_forms %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/{{ f.id }}">{{ f.title }}</a>{% if f.deadline %} <span class="text-warning">· bis {{ f.deadline.strftime("%d.%m.") }}</span>{% endif %}</li>
+      {% else %}<li class="text-muted">Nichts offen.</li>{% endfor %}
+    </ul>
+    <a class="mt-3 inline-block text-sm text-link hover:underline" href="/formulare">Zu meinen Formularen →</a>
+  </div>
+  <div class="card p-5">
+    <p class="label-caps flex items-center justify-between">Überprüfungen <span class="font-mono text-xl text-link">{{ due_count }}</span></p>
+    <ul class="mt-2 space-y-1 text-sm">
+      {% for r in due %}<li class="[overflow-wrap:anywhere]">{{ r.filename }} <span class="text-warning">· bis {{ r.next_due.strftime("%d.%m.") }}</span></li>
+      {% else %}<li class="text-muted">Nichts fällig.</li>{% endfor %}
+    </ul>
+    <a class="mt-3 inline-block text-sm text-link hover:underline" href="/ueberpruefungen">Zu meinen Überprüfungen →</a>
+  </div>
+  <div class="card p-5">
+    <p class="label-caps">Systemstatus</p>
+    <p class="mt-2 flex items-center gap-2 text-sm font-medium"><span class="h-2.5 w-2.5 shrink-0 rounded-full {{ 'bg-success' if status.ok else 'bg-danger' }}" aria-hidden="true"></span>{{ "Alle Systeme verfügbar" if status.ok else "Störung" }}</p>
+    {% if status.text %}<p class="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{{ status.text }}</p>{% endif %}
+    {% if status.at %}<p class="mt-2 text-xs text-muted">{{ status.by }} · {{ status.at | dt }}</p>{% endif %}
+    {% if is_admin %}
+    <details class="mt-3 text-sm">
+      <summary class="cursor-pointer text-link">Ändern</summary>
+      <form method="post" action="/systemstatus" class="mt-3 space-y-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <select class="input" name="state" aria-label="Status">
+          <option value="ok" {{ "selected" if status.ok }}>Alle Systeme verfügbar</option>
+          <option value="stoerung" {{ "selected" if not status.ok }}>Störung</option>
+        </select>
+        <input class="input" name="note" type="text" value="{{ status.text }}" maxlength="300" placeholder="Hinweis, z. B. geplante Wartung" aria-label="Hinweis">
+        <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  <div class="card p-5">
+    <p class="label-caps">Neu in Ihren Bereichen</p>
+    <ul class="mt-2 space-y-1 text-sm">
+      {% for p in recent_pages %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/bereiche/seite/{{ p.id }}">{{ p.title }}</a> <span class="text-muted">· {{ p.space }}</span></li>
+      {% else %}<li class="text-muted">Nichts Neues.</li>{% endfor %}
+    </ul>
+    <a class="mt-3 inline-block text-sm text-link hover:underline" href="/bereiche">Alle Bereiche →</a>
+  </div>
+</section>
+
+<div class="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+  <section class="card p-6" aria-labelledby="news-titel">
+    <div class="flex flex-wrap items-center gap-3">
+      <h2 id="news-titel" class="heading mr-auto text-xl">Nachrichten für Sie</h2>
+      {% if can_write %}<a class="btn btn-quiet btn-small" href="/nachrichten/neu">+ Nachricht</a>{% endif %}
+    </div>
+    <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Auswahl">
+      {% for key, label in filters %}
+      <a class="chip {{ 'chip-on' if filter == key }}" href="/{% if key %}?nachrichten={{ key }}{% endif %}#news-titel" {% if filter == key %}aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </div>
+    <div class="mt-4 space-y-4">
+      {% for n in news %}
+      <article id="nachricht-{{ n.id }}" class="scroll-mt-6 rounded-xl border border-line bg-bg p-5">
+        <p class="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <span class="badge">Für: {{ n.for }}</span>
+          {% if n.must_confirm %}<span class="badge badge-slide">Lesebestätigung</span>{% endif %}
+          <span>{{ n.author or "–" }} · {{ n.created_at | date }}</span>
+        </p>
+        <h3 class="mt-2 text-lg font-semibold [overflow-wrap:anywhere]">{{ n.title }}</h3>
+        {% if n.body %}<p class="mt-1 whitespace-pre-line text-muted [overflow-wrap:anywhere]">{{ n.body }}</p>{% endif %}
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          {% if n.link_url %}<a class="btn btn-quiet btn-small" href="{{ n.link_url }}" {% if not n.link_url.startswith("/") %}target="_blank" rel="noopener noreferrer"{% endif %}>{{ n.link_label or "Öffnen" }}</a>{% endif %}
+          {% if n.must_confirm %}
+            {% if n.confirmed_at %}<span class="text-sm text-success">✓ Gelesen bestätigt</span>
+            {% else %}
+            <form method="post" action="/nachrichten/{{ n.id }}/gelesen">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-quiet btn-small">Gelesen bestätigen</button>
+            </form>
+            {% endif %}
+          {% endif %}
+          {% if is_admin or n.author_id == user.id %}
+          <span class="ml-auto flex items-center gap-3 text-sm">
+            {% if n.must_confirm %}<span class="text-muted">{{ n.confirmed }} bestätigt</span>{% endif %}
+            <a class="text-link hover:underline" href="/nachrichten/{{ n.id }}">Bearbeiten</a>
+          </span>
+          {% endif %}
+        </div>
+      </article>
+      {% else %}
+      <p class="text-muted">Keine Nachrichten.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="space-y-5">
+    <section class="card p-6" aria-labelledby="apps-titel">
+      <div class="flex items-center justify-between gap-3">
+        <h2 id="apps-titel" class="heading text-lg">Ihre Anwendungen</h2>
+        <a class="btn btn-quiet btn-small" href="/anwendungen">Anpassen</a>
+      </div>
+      <ul class="mt-4 grid grid-cols-2 gap-2.5">
+        {% for t in tiles %}
+        <li><a class="flex h-full items-center gap-3 rounded-xl border border-line bg-bg p-3 hover:border-link" href="{{ t.url }}" target="_blank" rel="noopener noreferrer">
+          <span class="badge {{ t.color }} flex h-9 w-9 items-center justify-center px-0" aria-hidden="true">{{ t.short }}</span>
+          <span class="min-w-0 hyphens-auto break-words"><span class="block text-sm font-semibold">{{ t.name }}</span>{% if t.hint %}<span class="block text-xs text-muted">{{ t.hint }}</span>{% endif %}</span>
+        </a></li>
+        {% else %}
+        <li class="col-span-2 text-sm text-muted">Noch keine Kacheln.</li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="card p-6" aria-labelledby="tel-titel">
+      <div class="flex items-center justify-between gap-3">
+        <h2 id="tel-titel" class="heading text-lg">Telefonliste</h2>
+        <a class="text-sm text-link hover:underline" href="/telefonliste">Alle →</a>
+      </div>
+      <form method="get" action="/telefonliste" class="mt-4" role="search">
+        <label class="sr-only" for="start-tel">Telefonliste durchsuchen</label>
+        <input class="input" id="start-tel" name="q" type="search" placeholder="Name oder Durchwahl" autocomplete="off">
+      </form>
+      {% if favorites %}
+      <p class="label-caps mt-4 text-xs">Favoriten</p>
+      <ul class="mt-1 divide-y divide-line">
+        {% for f in favorites %}
+        <li><a class="flex items-center gap-4 py-2 text-sm hover:text-link" href="{{ f.tel or '/telefonliste?eintrag=' ~ f.id }}">
+          <span class="w-12 shrink-0 font-mono font-semibold text-link">{{ f.ext or "–" }}</span>
+          <span class="min-w-0 [overflow-wrap:anywhere]">{{ f.name }}{% if f.department %} <span class="text-muted">· {{ f.department }}</span>{% endif %}</span>
+        </a></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    {% if colleagues %}
+    <section class="card p-6" aria-labelledby="neu-titel">
+      <h2 id="neu-titel" class="heading text-lg">Neu im Team</h2>
+      <ul class="mt-3 space-y-3">
+        {% for c in colleagues %}
+        <li class="text-sm"><span class="font-semibold">{{ c.name }}</span>
+          <span class="block text-xs text-muted">{{ [c.title, c.department, c.location] | select | join(" · ") }} · seit {{ c.created_at.strftime("%d.%m.") }}</span></li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -124,7 +124,25 @@ AREAS: tuple[Area, ...] = (
           Field("llm_parallel", "Antwort-KI: Antworten gleichzeitig", "int"))),
 )
 AREAS_BY_KEY = {area.key: area for area in AREAS}
-FIELDS = {f.key: f for area in AREAS for f in area.fields}
+# Eigene Seite statt Anbindungen: Verwaltung › Telefonliste
+PHONE_AREA = Area("telefonliste", "Telefonliste", (
+    Field("phone_m365", "Microsoft 365", "bool"),
+    Field("phone_ldap", "Active Directory", "bool"),
+    Field("phone_prefer", "Konto in beiden Quellen: Vorrang hat", "select",
+          options=(("m365", "Microsoft 365"), ("ldap", "Active Directory"))),
+    Field("phone_sync_hours", "Abgleich alle … Stunden", "int", help="0: nur auf Knopfdruck."),
+    Field("phone_ext_digits", "Länge der Durchwahl", "int"),
+    Field("phone_ext_source", "Durchwahl ermitteln aus", "select",
+          options=(("ziffern", "den letzten Ziffern der Festnetznummer"),
+                   ("ipphone", "Feld ipPhone aus dem Active Directory, sonst letzte Ziffern"))),
+    Field("phone_sort", "Sortierung", "select",
+          options=(("durchwahl", "Durchwahl"), ("name", "Name"), ("abteilung", "Abteilung"))),
+    Field("phone_group_sites", "Nach Standort gruppieren", "bool"),
+    Field("phone_hide_mobile", "Mitarbeitende dürfen ihre Mobilnummer ausblenden", "bool"),
+    Field("phone_print", "Drucken und PDF erlauben", "bool"),
+    Field("phone_exclude_group", "Nicht anzeigen: Mitglieder der Gruppe", placeholder="GG_Telefonliste_Ausblenden"),
+), testable=False)
+FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA) for f in area.fields}
 EDITABLE_KEYS = set(FIELDS)
 # Von der Einrichtung über Microsoft gespeichert; werden mit geladen, aber nicht im Formular geändert
 M365_STATE_KEYS = ("m365_tenant_id", "m365_app_object_id", "m365_secret_key_id", "m365_secret_expires")
@@ -212,6 +230,10 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         raise SettingsError("Größte Datei: Bitte eine Zahl von 1 bis 1024.")
     if f.key == "org_sync_hours" and not 0 <= value <= 720:
         raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 720 Stunden.")
+    if f.key == "phone_sync_hours" and not 0 <= value <= 720:
+        raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 720 Stunden.")
+    if f.key == "phone_ext_digits" and not 1 <= value <= 6:
+        raise SettingsError("Länge der Durchwahl: Bitte eine Zahl von 1 bis 6.")
     if f.key == "m365_sync_minutes" and not 0 <= value <= 10080:
         raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 10080 Minuten.")
     if f.key == "llm_parallel" and not 1 <= value <= 16:

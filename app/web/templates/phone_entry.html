@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Manueller Eintrag{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/telefonliste">← Telefonliste</a></p>
+<h1 class="page-title mt-2">{{ "Eintrag bearbeiten" if entry else "Neuer manueller Eintrag" }}</h1>
+
+<div class="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
+  <form method="post" action="/telefonliste/eintrag{{ '/' ~ entry.id if entry }}" class="card grid gap-4 p-6 sm:grid-cols-2" autocomplete="off"
+        x-data='kcExtension({{ digits }}, { kind: {{ (entry.kind if entry else "person") | tojson }}, fest: {{ (entry.landline if entry else "") | tojson }} })'>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <fieldset class="sm:col-span-2">
+      <legend class="field-label">Art</legend>
+      <div class="mt-1 flex flex-wrap gap-2">
+        {% for key, label in kinds %}
+        <label class="chip {{ 'chip-on' if (entry.kind if entry else 'person') == key }}" :class="{ 'chip-on': kind === '{{ key }}' }">
+          <input class="sr-only" type="radio" name="kind" value="{{ key }}" x-model="kind" {{ "checked" if (entry.kind if entry else "person") == key }}> {{ label }}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div>
+      <label class="field-label" for="t-name" x-text="kind === 'person' ? 'Name' : 'Bezeichnung'">Name</label>
+      <input class="input" id="t-name" name="name" type="text" value="{{ entry.name if entry }}" maxlength="120" required>
+    </div>
+    <div>
+      <label class="field-label" for="t-title" x-text="kind === 'person' ? 'Position (optional)' : 'Hinweis (optional)'">Hinweis (optional)</label>
+      <input class="input" id="t-title" name="title" type="text" value="{{ entry.title if entry }}" maxlength="120">
+    </div>
+    <div>
+      <label class="field-label" for="t-dep">Abteilung</label>
+      <input class="input" id="t-dep" name="department" type="text" value="{{ entry.department if entry }}" list="t-abteilungen" maxlength="120">
+      <datalist id="t-abteilungen">{% for d in departments %}<option value="{{ d }}">{% endfor %}</datalist>
+    </div>
+    <div>
+      <label class="field-label" for="t-loc">Standort</label>
+      <input class="input" id="t-loc" name="location" type="text" value="{{ entry.location if entry }}" list="t-standorte" maxlength="120">
+      <datalist id="t-standorte">{% for l in locations %}<option value="{{ l }}">{% endfor %}</datalist>
+    </div>
+    <div>
+      <label class="field-label" for="t-fest">Festnetz</label>
+      <input class="input font-mono" id="t-fest" name="landline" type="tel" value="{{ entry.landline if entry }}" x-model="fest" maxlength="40">
+      <p class="mt-1 text-xs text-muted">Durchwahl <span class="font-mono font-semibold text-link" x-text="ext(fest)">–</span></p>
+    </div>
+    <div>
+      <label class="field-label" for="t-mobil">Mobil (optional)</label>
+      <input class="input font-mono" id="t-mobil" name="mobile" type="tel" value="{{ entry.mobile if entry }}" maxlength="40">
+    </div>
+    <div class="sm:col-span-2">
+      <label class="field-label" for="t-mail">E-Mail (optional)</label>
+      <input class="input" id="t-mail" name="email" type="email" value="{{ entry.email if entry }}" maxlength="200">
+    </div>
+    <div class="flex flex-wrap gap-2 sm:col-span-2">
+      <button type="submit" class="btn btn-primary">Eintrag speichern</button>
+      <a class="btn btn-quiet" href="/telefonliste">Abbrechen</a>
+      {% if entry %}<button type="submit" class="btn btn-danger ml-auto" formaction="/telefonliste/eintrag/{{ entry.id }}/loeschen" formnovalidate onclick="return confirm('Eintrag löschen?')">Löschen</button>{% endif %}
+    </div>
+  </form>
+
+  <section class="card p-6" aria-labelledby="hand-titel">
+    <h2 id="hand-titel" class="heading text-lg">Manuelle Einträge · {{ hand | length }}</h2>
+    <ul class="mt-3 divide-y divide-line">
+      {% for h in hand %}
+      <li class="flex items-center gap-3 py-2 text-sm">
+        <span class="w-12 shrink-0 font-mono font-semibold text-link">{{ h.ext or "–" }}</span>
+        <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ h.name }}</span>
+        <a class="text-link hover:underline" href="/telefonliste/eintrag/{{ h.id }}" {% if entry and entry.id == h.id %}aria-current="page"{% endif %}>Bearbeiten</a>
+      </li>
+      {% else %}
+      <li class="py-2 text-sm text-muted">Noch keine.</li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

@@ -173,6 +173,48 @@
   .data-table td {
     @apply border-b border-line px-3 py-2.5 align-top;
   }
+  /* Seitentext der Bereiche (app/richtext.py) */
+  .page-text {
+    @apply max-w-3xl leading-relaxed [overflow-wrap:anywhere];
+  }
+  .page-text h2 {
+    @apply mt-8 mb-2 scroll-mt-6 font-mono text-xl font-semibold tracking-tight;
+  }
+  .page-text h3,
+  .page-text h4 {
+    @apply mt-6 mb-2 scroll-mt-6 text-lg font-semibold;
+  }
+  .page-text p,
+  .page-text ul,
+  .page-text ol {
+    @apply mt-3;
+  }
+  .page-text ul {
+    @apply list-disc space-y-1 pl-6;
+  }
+  .page-text ol {
+    @apply list-decimal space-y-1 pl-6;
+  }
+  .page-text a {
+    @apply text-link underline underline-offset-2;
+  }
+  .page-text code {
+    @apply rounded bg-bg px-1.5 py-0.5 font-mono text-[0.9em];
+  }
+  .data-table .row-on td {
+    @apply bg-accent-surface;
+  }
+  .data-table .group-row th {
+    @apply bg-bg pt-4 text-fg;
+  }
+  .avatar {
+    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-surface text-xs font-bold text-link;
+  }
+  .avatar-thing {
+    @apply rounded-lg;
+    background: var(--nkc-slide-bg);
+    color: var(--nkc-slide-fg);
+  }
   .notice {
     @apply rounded-xl border px-4 py-3 text-sm;
   }

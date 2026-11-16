@@ -1,0 +1,219 @@
+"""Telefonliste: Liste mit Suche und Details, Einträge von Hand, Favoriten, Einstellungen in der Verwaltung."""
+
+import logging
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import Response
+from sqlalchemy import text
+
+from app import phones
+from app.admin_settings import PHONE_AREA, SettingsError, page_state, read_form, reload_settings, save_area
+from app.auth.deps import csrf_protect, current_session, require
+from app.auth.service import Session, User
+from app.web.common import redirect, render
+
+router = APIRouter(include_in_schema=False)
+log = logging.getLogger("kc.phones")
+PAGE = "/telefonliste"
+ADMIN_PAGE = "/verwaltung/telefonliste"
+READER = Depends(require("leser"))
+EDITOR = Depends(require("redakteur"))
+ADMIN = Depends(require("admin"))
+SOURCE_FILTERS = (("", "Alle"), ("m365", "Microsoft 365"), ("ldap", "Active Directory"), ("hand", "Manuell"))
+SORT_LABELS = (("durchwahl", "Durchwahl"), ("name", "Name"), ("abteilung", "Abteilung"))
+
+
+@router.get(PAGE)
+async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung: str = "", eintrag: int | None = None,
+                     user: User = READER, session: Session = Depends(current_session)):
+    settings = request.app.state.settings
+    order = sortierung if sortierung in phones.SORTS else settings.phone_sort
+    async with request.app.state.engine.connect() as conn:
+        rows = await phones.list_rows(conn, settings, user.id)
+        state = await phones.sync_state(conn)
+        own_email = (await conn.execute(text("SELECT lower(email) FROM users WHERE id = :u"),
+                                        {"u": user.id})).scalar_one_or_none()
+    used = {r["source"] for r in rows}
+    total = len(rows)
+    if quelle in phones.SOURCE_LABELS:
+        rows = [r for r in rows if r["source"] == quelle]
+    rows = phones.sort_rows(rows, order, settings.phone_group_sites)
+    for r in rows:
+        r.pop("created_at")
+    selected = (next((r for r in rows if r["id"] == eintrag), None)
+                or next((r for r in rows if own_email and r["email"].lower() == own_email), None)
+                or (rows[0] if rows else None))
+    n = max(1, min(6, settings.phone_ext_digits))
+    return render(request, "phones.html", {
+        "rows": rows, "total": total, "selected": selected, "q": q.strip(), "quelle": quelle, "order": order,
+        "filters": [f for f in SOURCE_FILTERS if not f[0] or f[0] in used], "sorts": SORT_LABELS,
+        "synced_at": state["at"], "group_sites": settings.phone_group_sites, "may_print": settings.phone_print,
+        "can_edit": user.has("redakteur"), "can_sync": user.has("admin") and (settings.phone_m365 or settings.phone_ldap),
+        "is_admin": user.has("admin"),
+        "sort_hint": {"durchwahl": ("Feld ipPhone, sonst " if settings.phone_ext_source == "ipphone" else "")
+                      + f"letzte {n} Ziffer{'n' if n != 1 else ''} der Festnetznummer · ohne Festnetz am Ende"}.get(order, ""),
+    }, session=session, active="phones")
+
+
+@router.post(PAGE + "/abgleich", dependencies=[Depends(csrf_protect)])
+async def sync_now(request: Request, user: User = ADMIN):
+    try:
+        counts = await phones.sync(request.app)
+    except Exception as exc:
+        log.warning("Telefonliste nicht abgeglichen", extra={"grund": str(exc)[:200], "by": user.id})
+        known = isinstance(exc, (phones.PhoneError, phones.M365Error))
+        return redirect(PAGE, error=str(exc) if known else "Der Abgleich ist fehlgeschlagen; es wurde nichts geändert.")
+    return redirect(PAGE, ok=f"Abgeglichen: {counts['eintraege']} Einträge, {counts['entfernt']} entfernt.")
+
+
+@router.post(PAGE + "/favorit/{entry_id}", dependencies=[Depends(csrf_protect)])
+async def toggle_favorite(request: Request, entry_id: int, user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        gone = (await conn.execute(text("DELETE FROM phone_favorites WHERE user_id = :u AND entry_id = :e"),
+                                   {"u": user.id, "e": entry_id})).rowcount
+        if not gone and (await conn.execute(text("SELECT 1 FROM phone_entries WHERE id = :e"),
+                                            {"e": entry_id})).scalar_one_or_none():
+            await conn.execute(text("INSERT INTO phone_favorites (user_id, entry_id) VALUES (:u, :e)"),
+                               {"u": user.id, "e": entry_id})
+    return redirect(f"{PAGE}?eintrag={entry_id}")
+
+
+@router.get(PAGE + "/{entry_id}/vcard")
+async def entry_vcard(request: Request, entry_id: int, user: User = READER):
+    async with request.app.state.engine.connect() as conn:
+        rows = await phones.list_rows(conn, request.app.state.settings, user.id)
+    row = next((r for r in rows if r["id"] == entry_id), None)
+    if row is None:
+        raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
+    name = quote(row["name"].replace("/", "-") + ".vcf")
+    return Response(phones.vcard(row), media_type="text/vcard; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
+
+
+# --- Einträge von Hand --------------------------------------------------------------------------------
+
+async def _choices(conn) -> dict:
+    """Vorschläge für Abteilung und Standort: was in der Liste und im Organigramm schon vorkommt."""
+    departments = (await conn.execute(text(
+        "SELECT DISTINCT department FROM phone_entries WHERE department <> '' "
+        "UNION SELECT name FROM org_units ORDER BY 1"))).scalars().all()
+    locations = (await conn.execute(text(
+        "SELECT DISTINCT location FROM phone_entries WHERE location <> '' ORDER BY 1"))).scalars().all()
+    return {"departments": departments, "locations": locations}
+
+
+@router.get(PAGE + "/eintrag")
+@router.get(PAGE + "/eintrag/{entry_id}")
+async def entry_form(request: Request, entry_id: int | None = None, user: User = EDITOR,
+                     session: Session = Depends(current_session)):
+    settings = request.app.state.settings
+    async with request.app.state.engine.connect() as conn:
+        entry = None
+        if entry_id is not None:
+            entry = (await conn.execute(text("SELECT * FROM phone_entries WHERE id = :e AND source = 'hand'"),
+                                        {"e": entry_id})).mappings().one_or_none()
+            if entry is None:
+                raise HTTPException(404, "Diesen Eintrag gibt es nicht oder er kommt aus dem Verzeichnis.")
+        hand = (await conn.execute(text(
+            "SELECT id, kind, name, title, landline, extension FROM phone_entries WHERE source = 'hand' "
+            "ORDER BY lower(name)"))).mappings().all()
+        choices = await _choices(conn)
+    return render(request, "phone_entry.html", {
+        "entry": entry, "kinds": phones.KINDS, "digits": max(1, min(6, settings.phone_ext_digits)), **choices,
+        "hand": [{**h, "ext": phones.extension_of(h["landline"], h["extension"], settings)} for h in hand],
+    }, session=session, active="phones")
+
+
+def _entry_values(kind: str, name: str, title: str, department: str, location: str, landline: str, mobile: str,
+                  email: str) -> dict:
+    values = {"k": kind if kind in dict(phones.KINDS) else "person", "n": " ".join(name.split())[:120],
+              "t": title.strip()[:120], "d": department.strip()[:120], "l": location.strip()[:120],
+              "f": landline.strip()[:40], "m": mobile.strip()[:40], "e": email.strip()[:200]}
+    if not values["n"]:
+        raise ValueError("Bitte einen Namen oder eine Bezeichnung angeben.")
+    if not (phones.digits(values["f"]) or phones.digits(values["m"])):
+        raise ValueError("Bitte eine Festnetz- oder Mobilnummer angeben.")
+    return values
+
+
+@router.post(PAGE + "/eintrag", dependencies=[Depends(csrf_protect)])
+@router.post(PAGE + "/eintrag/{entry_id}", dependencies=[Depends(csrf_protect)])
+async def save_entry(request: Request, entry_id: int | None = None, kind: str = Form("person"), name: str = Form(""),
+                     title: str = Form(""), department: str = Form(""), location: str = Form(""),
+                     landline: str = Form(""), mobile: str = Form(""), email: str = Form(""), user: User = EDITOR):
+    back = f"{PAGE}/eintrag" + (f"/{entry_id}" if entry_id is not None else "")
+    try:
+        values = _entry_values(kind, name, title, department, location, landline, mobile, email)
+    except ValueError as exc:
+        return redirect(back, error=str(exc))
+    async with request.app.state.engine.begin() as conn:
+        if entry_id is None:
+            entry_id = (await conn.execute(text(
+                "INSERT INTO phone_entries (source, kind, name, title, department, location, landline, mobile, email, "
+                "updated_by) VALUES ('hand', :k, :n, :t, :d, :l, :f, :m, :e, :u) RETURNING id"),
+                {**values, "u": user.id})).scalar_one()
+        elif not (await conn.execute(text(
+                "UPDATE phone_entries SET kind = :k, name = :n, title = :t, department = :d, location = :l, "
+                "landline = :f, mobile = :m, email = :e, updated_by = :u, updated_at = now() "
+                "WHERE id = :id AND source = 'hand'"), {**values, "u": user.id, "id": entry_id})).rowcount:
+            raise HTTPException(404, "Diesen Eintrag gibt es nicht oder er kommt aus dem Verzeichnis.")
+    log.info("Telefonliste: Eintrag gespeichert", extra={"by": user.id, "entry_id": entry_id})
+    return redirect(f"{PAGE}?eintrag={entry_id}", ok="Eintrag gespeichert.")
+
+
+@router.post(PAGE + "/eintrag/{entry_id}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_entry(request: Request, entry_id: int, user: User = EDITOR):
+    async with request.app.state.engine.begin() as conn:
+        gone = (await conn.execute(text("DELETE FROM phone_entries WHERE id = :e AND source = 'hand'"),
+                                   {"e": entry_id})).rowcount
+    if not gone:
+        raise HTTPException(404, "Diesen Eintrag gibt es nicht oder er kommt aus dem Verzeichnis.")
+    log.info("Telefonliste: Eintrag gelöscht", extra={"by": user.id, "entry_id": entry_id})
+    return redirect(PAGE, ok="Eintrag gelöscht.")
+
+
+# --- Eigene Mobilnummer ausblenden (Mein Konto) -------------------------------------------------------
+
+@router.post("/konto/mobilnummer", dependencies=[Depends(csrf_protect)])
+async def hide_mobile(request: Request, hide: str = Form(""), session: Session = Depends(current_session)):
+    if not request.app.state.settings.phone_hide_mobile:
+        return redirect("/konto", error="Das Ausblenden ist in der Verwaltung abgeschaltet.")
+    async with request.app.state.engine.begin() as conn:
+        await conn.execute(text("UPDATE users SET hide_mobile = :h WHERE id = :u"),
+                           {"h": hide == "on", "u": session.user.id})
+    return redirect("/konto", ok="Mobilnummer ausgeblendet." if hide == "on" else "Mobilnummer wird wieder angezeigt.")
+
+
+# --- Verwaltung ---------------------------------------------------------------------------------------
+
+@router.get(ADMIN_PAGE)
+async def admin_page(request: Request, user: User = ADMIN, session: Session = Depends(current_session)):
+    settings = request.app.state.settings
+    async with request.app.state.engine.connect() as conn:
+        state = await page_state(conn, settings)
+        sync = await phones.sync_state(conn)
+        samples = (await conn.execute(text(
+            "SELECT landline FROM phone_entries WHERE landline <> '' ORDER BY id LIMIT 3"))).scalars().all()
+        hand = (await conn.execute(text("SELECT count(*) FROM phone_entries WHERE source = 'hand'"))).scalar_one()
+    return render(request, "phone_admin.html", {
+        "fields": {f.key: f for f in PHONE_AREA.fields}, "state": state["values"], "sync": sync, "hand": hand,
+        "samples": samples or ["+49 123 45678-410", "+49 123 98765-535", "+49 123 45678-200"],
+        "ready": {"phone_m365": bool(settings.m365_app_object_id), "phone_ldap": request.app.state.ldap.enabled},
+    }, session=session, active="admin-phones")
+
+
+@router.post(ADMIN_PAGE, dependencies=[Depends(csrf_protect)])
+async def save_admin(request: Request, user: User = ADMIN):
+    settings = request.app.state.settings
+    try:
+        values = read_form(PHONE_AREA, await request.form(), settings)
+        async with request.app.state.engine.begin() as conn:
+            result = await save_area(conn, PHONE_AREA, values, settings, request.app.state.box, user.id)
+    except SettingsError as exc:
+        return redirect(ADMIN_PAGE, error=str(exc))
+    if not result.changed:
+        return redirect(ADMIN_PAGE, ok="Nichts geändert.")
+    await reload_settings(request.app)
+    log.info("Einstellungen geändert", extra={"by": user.id, "bereich": PHONE_AREA.key, "keys": result.changed})
+    return redirect(ADMIN_PAGE, ok="Gespeichert. Die Änderung gilt ab sofort.")

@@ -189,9 +189,12 @@ async def logout(request: Request, session: Session = Depends(current_session)):
 @router.get("/konto")
 async def account_page(request: Request, session: Session = Depends(current_session)):
     async with request.app.state.engine.connect() as conn:
-        email = (await conn.execute(text("SELECT email FROM users WHERE id = :id"), {"id": session.user.id})).scalar_one()
+        row = (await conn.execute(text("SELECT email, hide_mobile FROM users WHERE id = :id"),
+                                  {"id": session.user.id})).one()
+    email = row.email
     return render(request, "account.html",
                   {"min_length": request.app.state.settings.password_min_length, "email": email or "",
+                   "hide_mobile": row.hide_mobile, "may_hide_mobile": request.app.state.settings.phone_hide_mobile,
                    "mail_enabled": request.app.state.mailer.enabled, "is_local": session.user.auth_provider == "local"},
                   session=session, active="account")
 

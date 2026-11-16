@@ -59,6 +59,18 @@ class Settings(BaseSettings):
     # Organigramm: woher Personen und Abteilungen kommen (m365, ldap, leer: nur von Hand) und wie oft
     org_source: str = ""
     org_sync_hours: int = 24
+    # Telefonliste (Verwaltung › Telefonliste): Quellen, Durchwahl, Sichtbarkeit
+    phone_m365: bool = False
+    phone_ldap: bool = False
+    phone_prefer: str = "m365"  # wer gewinnt, wenn ein Konto in beiden Quellen steht (m365, ldap)
+    phone_sync_hours: int = 24
+    phone_ext_digits: int = 3  # Durchwahl: die letzten … Ziffern der Festnetznummer
+    phone_ext_source: str = "ziffern"  # ziffern | ipphone (Feld ipPhone aus dem Active Directory, wenn gepflegt)
+    phone_sort: str = "durchwahl"  # durchwahl | name | abteilung
+    phone_group_sites: bool = False
+    phone_hide_mobile: bool = True  # Mitarbeitende dürfen ihre Mobilnummer ausblenden
+    phone_print: bool = True
+    phone_exclude_group: str = ""  # Mitglieder dieser Gruppe erscheinen nicht
 
     # Anmeldung über Active Directory oder ein anderes LDAP-Verzeichnis. Leere Adresse = aus.
     ldap_url: str = ""  # z. B. ldaps://dc01.firma.local:636

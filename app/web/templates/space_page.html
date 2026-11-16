@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}{{ page.title if page else space.name }}{% endblock %}
+{% macro post(action, label, cls="btn btn-quiet btn-small") %}
+<form method="post" action="{{ action }}" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="{{ cls }}">{{ label }}</button>
+</form>
+{% endmacro %}
+{% block content %}
+<div class="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] 2xl:grid-cols-[15rem_minmax(0,1fr)_20rem]">
+
+  <nav class="card p-3 print:hidden lg:sticky lg:top-6" aria-label="Bereiche und Seiten">
+    <ul class="space-y-0.5">
+      {% for s in spaces %}
+      <li>
+        <a class="tree-link {{ 'tree-link-on' if s.id == space.id and not page }}" href="/bereiche/{{ s.id }}" {% if s.id == space.id and not page %}aria-current="page"{% endif %}>
+          <span class="avatar avatar-thing h-6 w-6 text-[0.6rem]" aria-hidden="true">{{ s.name[:2] | upper }}</span><span class="min-w-0 font-semibold [overflow-wrap:anywhere]">{{ s.name }}</span>
+        </a>
+        {% if s.id == space.id and pages %}
+        <ul class="mb-2 space-y-0.5">
+          {% for p in pages %}
+          <li><a class="tree-link min-h-8 text-sm {{ 'tree-link-on' if page and p.id == page.id }}" style="padding-left: {{ 1.25 + p.depth * 0.9 }}rem" href="/bereiche/seite/{{ p.id }}" {% if page and p.id == page.id %}aria-current="page"{% endif %}><span class="min-w-0 [overflow-wrap:anywhere]">{{ p.title }}</span></a></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if can_edit %}<a class="btn btn-quiet btn-small mt-3 w-full" href="/bereiche/{{ space.id }}/neu{% if page %}?unter={{ page.id }}{% endif %}">+ Neue Seite</a>{% endif %}
+    <a class="mt-3 block px-2 text-xs text-link hover:underline" href="/bereiche">Alle Bereiche</a>
+  </nav>
+
+  {% if not page %}
+  <article class="card p-6 lg:p-8">
+    <div class="flex flex-wrap items-center gap-3">
+      <h1 class="page-title mr-auto [overflow-wrap:anywhere]">{{ space.name }}</h1>
+      {% if is_admin %}<a class="btn btn-quiet btn-small" href="/bereiche/{{ space.id }}/einstellungen">Einstellungen</a>{% endif %}
+    </div>
+    {% if space.description %}<p class="mt-3 max-w-3xl text-muted [overflow-wrap:anywhere]">{{ space.description }}</p>{% endif %}
+    <ul class="mt-6 divide-y divide-line">
+      {% for p in pages if p.depth == 0 %}
+      <li class="py-2.5"><a class="font-semibold hover:text-link [overflow-wrap:anywhere]" href="/bereiche/seite/{{ p.id }}">{{ p.title }}</a></li>
+      {% else %}
+      <li class="py-2.5 text-muted">Noch keine Seiten.</li>
+      {% endfor %}
+    </ul>
+  </article>
+  {% else %}
+
+  <article class="card min-w-0 p-6 lg:p-8">
+    <p class="text-sm text-muted print:hidden">
+      <a class="text-link hover:underline" href="/bereiche/{{ space.id }}">{{ space.name }}</a>
+      {% for t in trail %} › <a class="text-link hover:underline" href="/bereiche/seite/{{ t.id }}">{{ t.title }}</a>{% endfor %}
+    </p>
+    <h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ shown.title if shown else page.title }}</h1>
+    <p class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+      {% if shown %}<span>{{ shown.author or "–" }} · {{ shown.created_at | date }}</span><span class="badge badge-slide">Version {{ shown.version }} von {{ page.version }}</span>
+      {% else %}<span>{{ page.editor or "–" }} · bearbeitet {{ page.updated_at | date }} · Version {{ page.version }}</span>
+      {% if page.must_confirm and page.read_by %}<span class="badge {{ 'badge-pdf' if page.read_by < today and not confirmed else 'badge-slide' }}">Lesen bis {{ page.read_by.strftime("%d.%m.") }}</span>{% endif %}{% endif %}
+    </p>
+    <div class="mt-4 flex flex-wrap gap-2 print:hidden">
+      {% if shown %}
+      <a class="btn btn-quiet btn-small" href="/bereiche/seite/{{ page.id }}">Zur aktuellen Version</a>
+      {% if can_edit %}{{ post("/bereiche/seite/" ~ page.id ~ "/versionen/" ~ shown.version ~ "/wiederherstellen", "Diese Version wiederherstellen") }}{% endif %}
+      {% else %}
+      {% if can_edit %}<a class="btn btn-primary btn-small" href="/bereiche/seite/{{ page.id }}/bearbeiten">Bearbeiten</a>{% endif %}
+      {{ post("/bereiche/seite/" ~ page.id ~ "/beobachten", "✓ Beobachtet" if watching else "Beobachten") }}
+      <a class="btn btn-quiet btn-small" href="/bereiche/seite/{{ page.id }}/versionen">Versionen</a>
+      <button type="button" class="btn btn-quiet btn-small" onclick="window.print()">Drucken / PDF</button>
+      {% endif %}
+    </div>
+
+    <div class="page-text mt-6">{{ html }}</div>
+
+    {% if not shown %}
+    {% if documents or can_edit %}
+    <section id="dateien" class="mt-10 scroll-mt-6" aria-labelledby="dateien-titel">
+      <h2 id="dateien-titel" class="heading text-xl">Dateien</h2>
+      <ul class="mt-3 space-y-2">
+        {% for d in documents %}
+        <li class="flex items-center gap-3 rounded-xl border border-line bg-bg px-3 py-2.5 text-sm">
+          <span class="badge {{ badge_class(d.ext) }}">{{ d.ext }}</span>
+          <a class="min-w-0 flex-1 font-semibold hover:text-link [overflow-wrap:anywhere]" href="/dokumente/{{ d.document_id }}/oeffnen">{{ d.filename }}<span class="block text-xs font-normal text-muted">{{ d.source }}</span></a>
+          {% if can_edit %}{{ post("/bereiche/verknuepfungen/" ~ d.id ~ "/loeschen", "entfernen", "text-danger hover:underline print:hidden") }}{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% if can_edit %}
+      <form method="post" action="/bereiche/seite/{{ page.id }}/verknuepfungen" class="mt-3 flex flex-wrap gap-2 print:hidden" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="dokument">
+        <label class="sr-only" for="v-dokument">Dateiname</label>
+        <input class="input max-w-md flex-1 basis-56" id="v-dokument" name="target" type="text" required placeholder="Dateiname aus Dokumente">
+        <button type="submit" class="btn btn-quiet">Verknüpfen</button>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if tasks or can_edit %}
+    <section id="aufgaben" class="mt-10 scroll-mt-6" aria-labelledby="aufgaben-titel">
+      <h2 id="aufgaben-titel" class="heading text-xl">Aufgaben</h2>
+      <ul class="mt-3 space-y-2">
+        {% for t in tasks %}
+        <li class="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-bg px-3 py-2 text-sm">
+          {% if can_edit or t.assignee_id == user.id %}
+          <form method="post" action="/bereiche/aufgaben/{{ t.id }}" class="print:hidden">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="flex h-6 w-6 items-center justify-center rounded border border-line {{ 'bg-accent text-white' if t.done }}" aria-label="{{ t.text }}: {{ 'wieder öffnen' if t.done else 'erledigen' }}">{{ "✓" if t.done }}</button>
+          </form>
+          {% else %}<span aria-hidden="true">{{ "✓" if t.done else "○" }}</span>{% endif %}
+          <span class="min-w-0 flex-1 [overflow-wrap:anywhere] {{ 'text-muted line-through' if t.done }}">{{ t.text }}</span>
+          <span class="text-xs text-muted">{{ [t.assignee, ("bis " ~ t.due.strftime("%d.%m.")) if t.due] | select | join(" · ") }}</span>
+          {% if can_edit %}{{ post("/bereiche/aufgaben/" ~ t.id ~ "/loeschen", "entfernen", "text-danger hover:underline print:hidden") }}{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% if can_edit %}
+      <form method="post" action="/bereiche/seite/{{ page.id }}/aufgaben" class="mt-3 flex flex-wrap gap-2 print:hidden" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="sr-only" for="a-text">Aufgabe</label>
+        <input class="input min-w-0 flex-1 basis-56" id="a-text" name="task" type="text" maxlength="300" required placeholder="Aufgabe">
+        <label class="sr-only" for="a-wer">Zuständig</label>
+        <select class="input w-auto" id="a-wer" name="assignee_id"><option value="">Zuständig …</option>{% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select>
+        <label class="sr-only" for="a-bis">Termin</label>
+        <input class="input w-auto" id="a-bis" name="due" type="date">
+        <button type="submit" class="btn btn-quiet">Hinzufügen</button>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if related or can_edit %}
+    <section id="verknuepft" class="mt-10 scroll-mt-6" aria-labelledby="verknuepft-titel">
+      <h2 id="verknuepft-titel" class="heading text-xl">Verknüpft</h2>
+      <ul class="mt-3 flex flex-wrap gap-2">
+        {% for r in related %}
+        <li class="flex items-center gap-2 rounded-xl border border-line bg-bg px-3 py-2 text-sm">
+          <span class="badge badge-process">{{ link_kinds[r.kind] }}</span>
+          <a class="font-semibold hover:text-link" href="{{ '/prozesse/' if r.kind == 'prozess' else '/formulare/' }}{{ r.target_id }}">{{ r.title }}</a>
+          {% if can_edit %}{{ post("/bereiche/verknuepfungen/" ~ r.id ~ "/loeschen", "×", "text-muted hover:text-danger print:hidden") }}{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% if can_edit and (processes or forms) %}
+      <div class="mt-3 flex flex-wrap gap-4 print:hidden">
+        {% for kind, items in (("prozess", processes), ("formular", forms)) if items %}
+        <form method="post" action="/bereiche/seite/{{ page.id }}/verknuepfungen" class="flex gap-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="{{ kind }}">
+          <label class="sr-only" for="v-{{ kind }}">{{ link_kinds[kind] }}</label>
+          <select class="input w-auto max-w-56" id="v-{{ kind }}" name="target" required><option value="">{{ link_kinds[kind] }} …</option>{% for i in items %}<option value="{{ i.id }}">{{ i.title }}</option>{% endfor %}</select>
+          <button type="submit" class="btn btn-quiet">Verknüpfen</button>
+        </form>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if page.must_confirm %}
+    <section id="gelesen" class="mt-10 flex scroll-mt-6 flex-wrap items-center gap-3 rounded-xl border border-line bg-bg px-4 py-3 print:hidden" aria-label="Lesebestätigung">
+      {% if can_edit %}<span class="mr-auto text-sm text-muted">{{ confirmations }} von {{ readers }} haben bestätigt</span>{% else %}<span class="mr-auto text-sm text-muted">Bitte bestätigen Sie, dass Sie diese Seite gelesen haben.</span>{% endif %}
+      {% if confirmed %}<span class="text-sm text-success">✓ Gelesen bestätigt</span>
+      {% else %}{{ post("/bereiche/seite/" ~ page.id ~ "/gelesen", "Als gelesen bestätigen", "btn btn-primary btn-small") }}{% endif %}
+    </section>
+    {% endif %}
+    {% endif %}
+  </article>
+
+  {% if not shown %}
+  <aside class="space-y-5 print:hidden lg:col-start-2 2xl:col-start-3" aria-label="Zur Seite">
+    {% if toc %}
+    <section class="card p-5">
+      <h2 class="label-caps text-xs">Auf dieser Seite</h2>
+      <ul class="mt-2 space-y-1 text-sm">{% for anchor, title in toc %}<li><a class="hover:text-link" href="#{{ anchor }}">{{ title }}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    <section class="card p-5">
+      <h2 class="label-caps text-xs">Berechtigungen</h2>
+      <dl class="mt-2 space-y-2 text-sm">
+        <div><dt class="text-muted">Lesen</dt><dd class="[overflow-wrap:anywhere]">{{ (access.lesen + access.bearbeiten) | join(", ") or "nur Administratoren" }}</dd></div>
+        <div><dt class="text-muted">Bearbeiten</dt><dd class="[overflow-wrap:anywhere]">{{ access.bearbeiten | join(", ") or "nur Administratoren" }}</dd></div>
+      </dl>
+      <p class="mt-2 text-xs text-muted">vom Bereich {{ space.name }} übernommen</p>
+    </section>
+    <section id="kommentare" class="card scroll-mt-6 p-5">
+      <h2 class="label-caps text-xs">Kommentare · {{ comments | length }}</h2>
+      <ul class="mt-2 space-y-3">
+        {% for c in comments %}
+        <li class="text-sm">
+          <div class="flex items-center justify-between gap-2 text-xs text-muted"><span>{{ c.author or "–" }} · {{ c.created_at | dt }}</span>
+            {% if can_edit or c.user_id == user.id %}{{ post("/bereiche/kommentare/" ~ c.id ~ "/loeschen", "löschen", "text-danger hover:underline") }}{% endif %}</div>
+          <p class="mt-0.5 whitespace-pre-line [overflow-wrap:anywhere]">{{ c.body }}</p>
+        </li>
+        {% endfor %}
+      </ul>
+      <form method="post" action="/bereiche/seite/{{ page.id }}/kommentare" class="mt-3 space-y-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="sr-only" for="k-text">Kommentar schreiben</label>
+        <textarea class="input min-h-16 py-2" id="k-text" name="body" maxlength="2000" required placeholder="Kommentar schreiben"></textarea>
+        <button type="submit" class="btn btn-quiet btn-small">Senden</button>
+      </form>
+    </section>
+  </aside>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

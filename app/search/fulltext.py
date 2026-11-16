@@ -13,6 +13,7 @@ from pathlib import PurePosixPath
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.audience import PROFILES, matches
 from app.auth.service import User
 from shared.smb import unc_of_stored
 
@@ -29,10 +30,11 @@ class AccessScope:
     roles: tuple[str, ...]
     groups: tuple[str, ...] = ()
     m365: tuple[str, ...] = ()  # Kennungen aus Microsoft 365 (u:…, g:…, org); leer: keine Dokumente aus M365
+    user_id: int = 0  # für Seiten der Bereiche: Leserecht je Bereich; 0: keine Seiten
 
     @classmethod
     def of(cls, user: User) -> "AccessScope":
-        return cls(user.roles, user.groups, user.m365_principals)
+        return cls(user.roles, user.groups, user.m365_principals, user.id)
 
 
 def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[str, dict]:
@@ -45,8 +47,13 @@ def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[
     clauses = ["s.enabled",
                "(s.min_role = ANY(CAST(:scope_roles AS text[])) OR s.allowed_groups && CAST(:scope_groups AS text[]))",
                "(s.kind <> 'm365' OR EXISTS (SELECT 1 FROM document_access da WHERE da.document_id = d.id "
-               "AND da.principal = ANY(CAST(:scope_m365 AS text[]))))"]
-    params: dict = {"scope_roles": list(scope.roles), "scope_groups": list(scope.groups), "scope_m365": list(scope.m365)}
+               "AND da.principal = ANY(CAST(:scope_m365 AS text[]))))",
+               # Seiten der Bereiche: nur mit Leserecht im Bereich (Administratoren sehen alle)
+               "(s.kind <> 'seite' OR 'admin' = ANY(CAST(:scope_roles AS text[])) OR EXISTS (SELECT 1 FROM pages pg "
+               f"JOIN space_access r ON r.space_id = pg.space_id, ({PROFILES}) prof WHERE prof.id = :scope_user "
+               f"AND CAST(pg.id AS text) = d.path AND {matches()}))"]
+    params: dict = {"scope_roles": list(scope.roles), "scope_groups": list(scope.groups), "scope_m365": list(scope.m365),
+                    "scope_user": scope.user_id}
     if source_ids:
         clauses.append("s.id = ANY(CAST(:scope_sources AS bigint[]))")
         params["scope_sources"] = source_ids

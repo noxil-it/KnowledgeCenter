@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Telefonliste{% endblock %}
+{% macro avatar(kind, ini) %}<span class="avatar {{ 'avatar-thing' if kind != 'person' }}" aria-hidden="true">{{ ini }}</span>{% endmacro %}
+{% set badges = {"m365": "badge-doc", "ldap": "badge-sheet", "hand": "badge-slide"} %}
+{% block content %}
+<div x-data='kcPhones({{ selected.id if selected else "null" }}, {{ q | tojson }})'>
+<script type="application/json" id="phone-data">{{ rows | tojson }}</script>
+<h1 class="page-title">Telefonliste</h1>
+<p class="mt-3 text-[1.05rem] text-muted">{{ total }} {{ "Eintrag" if total == 1 else "Einträge" }}{% if synced_at %} · abgeglichen {{ synced_at | dt }}{% endif %}</p>
+
+<div class="mt-5 flex flex-wrap gap-2.5 print:hidden">
+  {% if can_sync %}
+  <form method="post" action="/telefonliste/abgleich">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn btn-quiet">Jetzt abgleichen</button>
+  </form>
+  {% endif %}
+  {% if may_print %}<button type="button" class="btn btn-quiet" onclick="window.print()">Drucken / PDF</button>{% endif %}
+  {% if can_edit %}<a class="btn btn-primary" href="/telefonliste/eintrag">+ Manueller Eintrag</a>{% endif %}
+  {% if is_admin %}<a class="btn btn-quiet" href="/verwaltung/telefonliste">Einstellungen</a>{% endif %}
+</div>
+
+<form method="get" action="/telefonliste" class="mt-5 flex flex-wrap items-center gap-2.5 print:hidden" role="search">
+  <label class="sr-only" for="tel-suche">Suchen</label>
+  <input class="input max-w-md flex-1 basis-64" id="tel-suche" name="q" type="search" x-model="q" value="{{ q }}" placeholder="Name, Abteilung, Durchwahl oder Nummer" autocomplete="off">
+  {% if quelle %}<input type="hidden" name="quelle" value="{{ quelle }}">{% endif %}
+  {% if filters | length > 2 %}
+  <div class="flex flex-wrap gap-2" role="group" aria-label="Quelle">
+    {% for key, label in filters %}
+    <a class="chip {{ 'chip-on' if quelle == key }}" href="/telefonliste?sortierung={{ order }}{% if key %}&amp;quelle={{ key }}{% endif %}" {% if quelle == key %}aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <label class="ml-auto flex items-center gap-2 text-sm text-muted">Sortierung
+    <select class="input w-auto" name="sortierung" onchange="this.form.submit()">
+      {% for key, label in sorts %}<option value="{{ key }}" {{ "selected" if key == order }}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+</form>
+
+<div class="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
+  <section class="card overflow-x-auto" aria-label="Einträge">
+    {% if rows %}
+    {% if sort_hint %}<p class="border-b border-line px-4 py-2.5 text-xs text-muted print:hidden">{{ sort_hint }}</p>{% endif %}
+    <table class="data-table">
+      <thead><tr><th>Durchwahl</th><th>Name</th><th>Abteilung</th><th>Standort</th><th class="hidden print:table-cell">Festnetz</th><th>Mobil</th><th class="print:hidden">Quelle</th></tr></thead>
+      <tbody>
+        {% set ns = namespace(site=none) %}
+        {% for r in rows %}
+        {% if group_sites and r.location != ns.site %}
+        {% set ns.site = r.location %}
+        <tr class="group-row"><th colspan="7" scope="colgroup">{{ r.location or "Ohne Standort" }}</th></tr>
+        {% endif %}
+        <tr x-show="match({{ r.id }})" class="{{ 'row-on' if selected.id == r.id }}" :class="{ 'row-on': sel === {{ r.id }} }">
+          <td class="whitespace-nowrap font-mono text-lg font-semibold text-link">{{ r.ext or "–" }}</td>
+          <td>
+            <button type="button" class="flex items-center gap-3 text-left" @click="sel = {{ r.id }}" :aria-pressed="(sel === {{ r.id }}).toString()">
+              {{ avatar(r.kind, r.ini) }}
+              <span class="min-w-32"><span class="block font-semibold">{{ r.name }}</span>{% if r.title %}<span class="block text-xs text-muted">{{ r.title }}</span>{% endif %}</span>
+            </button>
+          </td>
+          <td>{{ r.department or "–" }}</td>
+          <td>{{ r.location or "–" }}</td>
+          <td class="hidden whitespace-nowrap font-mono text-xs print:table-cell">{{ r.landline or "–" }}</td>
+          <td class="whitespace-nowrap font-mono text-xs">{{ r.mobile or "–" }}</td>
+          <td class="print:hidden"><span class="badge {{ badges[r.source] }}">{{ r.source_label }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="p-6 text-muted" x-show="none" x-cloak>Kein Eintrag gefunden.</p>
+    {% else %}
+    <p class="p-6 text-muted">Noch keine Einträge.{% if is_admin %} <a class="text-link underline" href="/verwaltung/telefonliste">Quellen einrichten</a>{% endif %}</p>
+    {% endif %}
+  </section>
+
+  {% if selected %}
+  <aside class="card p-6 print:hidden xl:sticky xl:top-6" aria-label="Details">
+    <p class="label-caps">Durchwahl</p>
+    <p class="mt-1 font-mono text-5xl font-bold text-link" x-text="cur.ext || '–'">{{ selected.ext or "–" }}</p>
+    <div class="mt-4 flex items-center gap-3">
+      <span class="avatar h-11 w-11 {{ 'avatar-thing' if selected.kind != 'person' }}" :class="{ 'avatar-thing': cur.kind !== 'person' }" aria-hidden="true" x-text="cur.ini">{{ selected.ini }}</span>
+      <div>
+        <p class="heading text-lg" x-text="cur.name">{{ selected.name }}</p>
+        <p class="text-sm text-muted" x-text="cur.title">{{ selected.title }}</p>
+      </div>
+    </div>
+    <dl class="mt-5 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+      <dt class="text-muted">Abteilung</dt><dd x-text="cur.department || '–'">{{ selected.department or "–" }}</dd>
+      <dt class="text-muted">Standort</dt><dd x-text="cur.location || '–'">{{ selected.location or "–" }}</dd>
+      <dt class="text-muted">Festnetz</dt><dd class="font-mono" x-text="cur.landline || '–'">{{ selected.landline or "–" }}</dd>
+      <dt class="text-muted">Mobil</dt><dd class="font-mono" x-text="cur.mobile || '–'">{{ selected.mobile or "–" }}</dd>
+      <dt class="text-muted">E-Mail</dt><dd class="[overflow-wrap:anywhere]"><a class="hover:underline" href="mailto:{{ selected.email }}" :href="'mailto:' + cur.email" x-text="cur.email || '–'">{{ selected.email or "–" }}</a></dd>
+    </dl>
+    <p class="mt-5 rounded-xl border border-line bg-bg px-3 py-2.5 text-xs text-muted" x-text="cur.note">{{ selected.note }}</p>
+    <div class="mt-5 flex flex-wrap gap-2">
+      <a class="btn btn-primary" href="{{ selected.tel }}" :href="cur.tel" x-show="cur.tel">Anrufen</a>
+      <a class="btn btn-quiet" href="/telefonliste/{{ selected.id }}/vcard" :href="'/telefonliste/' + cur.id + '/vcard'">vCard</a>
+      <a class="btn btn-quiet" href="/organigramm?q={{ selected.name | urlencode }}" :href="'/organigramm?q=' + encodeURIComponent(cur.name)" x-show="!cur.hand">Im Organigramm</a>
+      {% if can_edit %}<a class="btn btn-quiet" href="/telefonliste/eintrag/{{ selected.id }}" :href="'/telefonliste/eintrag/' + cur.id" x-show="cur.hand" {% if not selected.hand %}x-cloak{% endif %}>Bearbeiten</a>{% endif %}
+      <form method="post" action="/telefonliste/favorit/{{ selected.id }}" :action="'/telefonliste/favorit/' + cur.id">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-quiet" x-text="cur.fav ? 'Favorit entfernen' : 'Als Favorit merken'">{{ "Favorit entfernen" if selected.fav else "Als Favorit merken" }}</button>
+      </form>
+    </div>
+  </aside>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

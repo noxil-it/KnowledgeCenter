@@ -1,0 +1,464 @@
+"""Bereiche: Übersicht, Seiten lesen und bearbeiten, Versionen, Aufgaben, Kommentare, Verknüpfungen, Rechte."""
+
+import logging
+from datetime import date
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from app import audience, richtext, spaces
+from app.auth.deps import Forbidden, csrf_protect, current_session, require
+from app.auth.service import Session, User
+from app.notify import add_notification
+from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
+from app.web.common import redirect, render
+
+router = APIRouter(include_in_schema=False)
+log = logging.getLogger("kc.spaces")
+PAGE = "/bereiche"
+READER = Depends(require("leser"))
+ADMIN = Depends(require("admin"))
+
+
+def _page_url(page_id: int) -> str:
+    return f"{PAGE}/seite/{page_id}"
+
+
+async def _space(conn, space_id: int, user: User, *, edit: bool = False) -> tuple[dict, str]:
+    """Bereich mit dem Recht dieser Person; ohne Leserecht gibt es ihn für sie nicht."""
+    space = (await conn.execute(text("SELECT * FROM spaces WHERE id = :s"), {"s": space_id})).mappings().one_or_none()
+    level = await spaces.access_of(conn, user, space_id) if space else None
+    if space is None or level is None:
+        raise HTTPException(404, "Diesen Bereich gibt es nicht.")
+    if edit and level != "bearbeiten":
+        raise Forbidden("In diesem Bereich dürfen Sie lesen, aber nicht bearbeiten.")
+    return dict(space), level
+
+
+async def _page(conn, page_id: int, user: User, *, edit: bool = False) -> tuple[dict, dict, str]:
+    page = (await conn.execute(text(
+        "SELECT p.*, u.display_name AS editor FROM pages p LEFT JOIN users u ON u.id = p.updated_by WHERE p.id = :p"),
+        {"p": page_id})).mappings().one_or_none()
+    if page is None:
+        raise HTTPException(404, "Diese Seite gibt es nicht.")
+    try:
+        space, level = await _space(conn, page["space_id"], user, edit=edit)
+    except HTTPException:
+        raise HTTPException(404, "Diese Seite gibt es nicht.") from None
+    return dict(page), space, level
+
+
+def _date(value: str, what: str) -> date | None:
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        raise ValueError(f"{what} ist kein gültiges Datum.") from None
+
+
+# --- Übersicht und Bereich ----------------------------------------------------------------------------
+
+@router.get(PAGE)
+async def spaces_page(request: Request, user: User = READER, session: Session = Depends(current_session)):
+    async with request.app.state.engine.connect() as conn:
+        found = await spaces.readable_spaces(conn, user)
+        recent = await spaces.recent_for(conn, user, days=30, limit=8)
+    return render(request, "spaces.html", {"spaces": found, "recent": recent, "is_admin": user.has("admin")},
+                  session=session, active="spaces")
+
+
+@router.post(PAGE, dependencies=[Depends(csrf_protect)])
+async def add_space(request: Request, name: str = Form(""), user: User = ADMIN):
+    name = " ".join(name.split())[:80]
+    if not name:
+        return redirect(PAGE, error="Bitte einen Namen angeben.")
+    try:
+        async with request.app.state.engine.begin() as conn:
+            space_id = (await conn.execute(text("INSERT INTO spaces (name, created_by) VALUES (:n, :u) RETURNING id"),
+                                           {"n": name, "u": user.id})).scalar_one()
+    except IntegrityError:
+        return redirect(PAGE, error="Einen Bereich mit diesem Namen gibt es schon.")
+    log.info("Bereich angelegt", extra={"by": user.id, "space_id": space_id})
+    return redirect(f"{PAGE}/{space_id}/einstellungen")
+
+
+@router.get(PAGE + "/{space_id:int}")
+async def space_page(request: Request, space_id: int, user: User = READER, session: Session = Depends(current_session)):
+    async with request.app.state.engine.connect() as conn:
+        space, level = await _space(conn, space_id, user)
+        pages = await spaces.tree(conn, space_id)
+        all_spaces = await spaces.readable_spaces(conn, user)
+    return render(request, "space_page.html", {
+        "space": space, "page": None, "pages": pages, "spaces": all_spaces, "can_edit": level == "bearbeiten",
+        "is_admin": user.has("admin"), "trail": []}, session=session, active="spaces")
+
+
+@router.get(PAGE + "/{space_id:int}/einstellungen")
+async def space_settings(request: Request, space_id: int, user: User = ADMIN,
+                         session: Session = Depends(current_session)):
+    async with request.app.state.engine.connect() as conn:
+        space, _ = await _space(conn, space_id, user)
+        access = {}
+        for level, _label in spaces.LEVELS:
+            access[level] = await audience.describe(conn, (await conn.execute(text(
+                "SELECT kind, value FROM space_access WHERE space_id = :s AND level = :l ORDER BY kind, value"),
+                {"s": space_id, "l": level})).all())
+        choices = await audience.choices(conn)
+    return render(request, "space_edit.html", {"space": space, "access": access, "choices": choices,
+                                               "levels": spaces.LEVELS, "audience_kinds": audience.KINDS},
+                  session=session, active="spaces")
+
+
+@router.post(PAGE + "/{space_id:int}/einstellungen", dependencies=[Depends(csrf_protect)])
+async def save_space(request: Request, space_id: int, name: str = Form(""), description: str = Form(""),
+                     lesen: str = Form("[]"), bearbeiten: str = Form("[]"), user: User = ADMIN):
+    back = f"{PAGE}/{space_id}/einstellungen"
+    name = " ".join(name.split())[:80]
+    try:
+        if not name:
+            raise ValueError("Bitte einen Namen angeben.")
+        access = {"lesen": audience.clean(lesen), "bearbeiten": audience.clean(bearbeiten)}
+        async with request.app.state.engine.begin() as conn:
+            await _space(conn, space_id, user)
+            await conn.execute(text("UPDATE spaces SET name = :n, description = :d WHERE id = :s"),
+                               {"n": name, "d": description.strip()[:500], "s": space_id})
+            await conn.execute(text("DELETE FROM space_access WHERE space_id = :s"), {"s": space_id})
+            for level, entries in access.items():
+                for kind, value in entries:
+                    await conn.execute(text("INSERT INTO space_access (space_id, level, kind, value) "
+                                            "VALUES (:s, :l, :k, :v)"), {"s": space_id, "l": level, "k": kind, "v": value})
+            # der Name des Bereichs steht in der Suche am Fundort
+            await conn.execute(text(
+                "UPDATE documents d SET location = 'Bereiche › ' || :n FROM sources s, pages p WHERE s.id = d.source_id "
+                "AND s.kind = 'seite' AND d.path = CAST(p.id AS text) AND p.space_id = :s"), {"n": name, "s": space_id})
+    except ValueError as exc:
+        return redirect(back, error=str(exc))
+    except IntegrityError:
+        return redirect(back, error="Einen Bereich mit diesem Namen gibt es schon.")
+    log.info("Bereich geändert", extra={"by": user.id, "space_id": space_id})
+    return redirect(f"{PAGE}/{space_id}", ok="Bereich gespeichert.")
+
+
+@router.post(PAGE + "/{space_id:int}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_space(request: Request, space_id: int, user: User = ADMIN):
+    async with request.app.state.engine.begin() as conn:
+        await _space(conn, space_id, user)
+        await spaces.unindex_pages(conn, [p["id"] for p in await spaces.tree(conn, space_id)])
+        await conn.execute(text("DELETE FROM spaces WHERE id = :s"), {"s": space_id})
+    log.info("Bereich gelöscht", extra={"by": user.id, "space_id": space_id})
+    return redirect(PAGE, ok="Bereich gelöscht.")
+
+
+# --- Seite lesen --------------------------------------------------------------------------------------
+
+@router.get(PAGE + "/seite/{page_id:int}")
+async def page_view(request: Request, page_id: int, version: int | None = None, user: User = READER,
+                    session: Session = Depends(current_session)):
+    async with request.app.state.engine.connect() as conn:
+        page, space, level = await _page(conn, page_id, user)
+        shown = None
+        if version is not None and version != page["version"]:
+            shown = (await conn.execute(text(
+                "SELECT v.version, v.title, v.body, v.created_at, u.display_name AS author FROM page_versions v "
+                "LEFT JOIN users u ON u.id = v.author_id WHERE v.page_id = :p AND v.version = :v"),
+                {"p": page_id, "v": version})).mappings().one_or_none()
+            if shown is None:
+                raise HTTPException(404, "Diese Version gibt es nicht.")
+        pages = await spaces.tree(conn, space["id"])
+        all_spaces = await spaces.readable_spaces(conn, user)
+        where, params = scope_sql(AccessScope.of(user))  # nur Dokumente, die diese Person auch finden darf
+        documents = (await conn.execute(text(
+            f"SELECT l.id, d.id AS document_id, d.filename, d.ext, s.name AS source FROM page_links l "
+            f"JOIN {FROM_DOCUMENTS} ON d.id = l.target_id WHERE l.page_id = :p AND l.kind = 'dokument' AND {where} "
+            "ORDER BY lower(d.filename)"), {**params, "p": page_id})).mappings().all()
+        related = (await conn.execute(text(
+            "SELECT l.id, l.kind, l.target_id, coalesce(pr.title, f.title) AS title FROM page_links l "
+            "LEFT JOIN processes pr ON l.kind = 'prozess' AND pr.id = l.target_id "
+            "LEFT JOIN forms f ON l.kind = 'formular' AND f.id = l.target_id "
+            "WHERE l.page_id = :p AND l.kind <> 'dokument' AND coalesce(pr.title, f.title) IS NOT NULL "
+            "ORDER BY l.kind, 4"), {"p": page_id})).mappings().all()
+        tasks = (await conn.execute(text(
+            "SELECT t.id, t.text, t.due, t.done, t.assignee_id, u.display_name AS assignee FROM page_tasks t "
+            "LEFT JOIN users u ON u.id = t.assignee_id WHERE t.page_id = :p ORDER BY t.done, t.due NULLS LAST, t.id"),
+            {"p": page_id})).mappings().all()
+        comments = (await conn.execute(text(
+            "SELECT c.id, c.body, c.created_at, c.user_id, u.display_name AS author FROM page_comments c "
+            "LEFT JOIN users u ON u.id = c.user_id WHERE c.page_id = :p ORDER BY c.id"), {"p": page_id})).mappings().all()
+        mine = (await conn.execute(text(
+            "SELECT EXISTS (SELECT 1 FROM page_watchers WHERE page_id = :p AND user_id = :u) AS watching, "
+            "EXISTS (SELECT 1 FROM page_reads WHERE page_id = :p AND user_id = :u) AS confirmed, "
+            "(SELECT count(*) FROM page_reads WHERE page_id = :p) AS confirmations"),
+            {"p": page_id, "u": user.id})).one()
+        can_edit = level == "bearbeiten"
+        extra: dict = {}
+        if can_edit:
+            extra = {"users": (await audience.choices(conn))["benutzer"], "readers": await spaces.reader_count(conn, space["id"]),
+                     "processes": (await conn.execute(text(
+                         "SELECT id, title FROM processes ORDER BY lower(title)"))).mappings().all(),
+                     "forms": (await conn.execute(text(
+                         "SELECT id, title FROM forms WHERE NOT is_template AND status <> 'entwurf' "
+                         "ORDER BY lower(title)"))).mappings().all()}
+        access = {}
+        for lvl, _label in spaces.LEVELS:
+            access[lvl] = [e["label"] for e in await audience.describe(conn, (await conn.execute(text(
+                "SELECT kind, value FROM space_access WHERE space_id = :s AND level = :l ORDER BY kind, value"),
+                {"s": space["id"], "l": lvl})).all())]
+    html, toc = richtext.render(shown["body"] if shown else page["body"])
+    return render(request, "space_page.html", {
+        "space": space, "page": page, "shown": shown, "html": html, "toc": toc, "pages": pages, "spaces": all_spaces,
+        "trail": spaces.trail(pages, page_id), "can_edit": can_edit, "is_admin": user.has("admin"),
+        "documents": documents, "related": related, "tasks": tasks, "comments": comments, "watching": mine.watching,
+        "confirmed": mine.confirmed, "confirmations": mine.confirmations, "access": access,
+        "link_kinds": spaces.LINK_KINDS, "today": date.today(), **extra,
+    }, session=session, active="spaces")
+
+
+@router.get(PAGE + "/seite/{page_id:int}/versionen")
+async def versions_page(request: Request, page_id: int, user: User = READER,
+                        session: Session = Depends(current_session)):
+    async with request.app.state.engine.connect() as conn:
+        page, space, level = await _page(conn, page_id, user)
+        versions = (await conn.execute(text(
+            "SELECT v.version, v.title, v.created_at, u.display_name AS author FROM page_versions v "
+            "LEFT JOIN users u ON u.id = v.author_id WHERE v.page_id = :p ORDER BY v.version DESC"),
+            {"p": page_id})).mappings().all()
+    return render(request, "space_versions.html", {"space": space, "page": page, "versions": versions,
+                                                   "can_edit": level == "bearbeiten"}, session=session, active="spaces")
+
+
+# --- Seite bearbeiten ---------------------------------------------------------------------------------
+
+@router.get(PAGE + "/{space_id:int}/neu")
+async def new_page(request: Request, space_id: int, unter: int | None = None, user: User = READER,
+                   session: Session = Depends(current_session)):
+    async with request.app.state.engine.connect() as conn:
+        space, _ = await _space(conn, space_id, user, edit=True)
+        pages = await spaces.tree(conn, space_id)
+    return render(request, "space_page_edit.html", {"space": space, "page": None, "pages": pages, "parent_id": unter,
+                                                    "blocked": set()}, session=session, active="spaces")
+
+
+@router.get(PAGE + "/seite/{page_id:int}/bearbeiten")
+async def edit_page(request: Request, page_id: int, user: User = READER, session: Session = Depends(current_session)):
+    async with request.app.state.engine.connect() as conn:
+        page, space, _ = await _page(conn, page_id, user, edit=True)
+        pages = await spaces.tree(conn, space["id"])
+    return render(request, "space_page_edit.html", {
+        "space": space, "page": page, "pages": pages, "parent_id": page["parent_id"],
+        "blocked": spaces.descendants(pages, page_id)}, session=session, active="spaces")
+
+
+@router.post(PAGE + "/{space_id:int}/neu", dependencies=[Depends(csrf_protect)])
+@router.post(PAGE + "/seite/{page_id:int}/bearbeiten", dependencies=[Depends(csrf_protect)])
+async def save_page(request: Request, space_id: int | None = None, page_id: int | None = None, title: str = Form(""),
+                    body: str = Form(""), parent_id: str = Form(""), must_confirm: str = Form(""),
+                    read_by: str = Form(""), reset_reads: str = Form(""), as_news: str = Form(""), user: User = READER):
+    back = f"{_page_url(page_id)}/bearbeiten" if page_id is not None else f"{PAGE}/{space_id}/neu"
+    title = " ".join(title.split())[:200]
+    async with request.app.state.engine.begin() as conn:
+        if page_id is not None:
+            _, space, _ = await _page(conn, page_id, user, edit=True)
+        else:
+            space, _ = await _space(conn, space_id, user, edit=True)
+        pages = await spaces.tree(conn, space["id"])
+        parent = int(parent_id) if parent_id.isdigit() else None
+        try:
+            if not title:
+                raise ValueError("Bitte einen Titel angeben.")
+            if parent is not None and parent not in {p["id"] for p in pages}:
+                raise ValueError("Die übergeordnete Seite gibt es in diesem Bereich nicht.")
+            if page_id is not None and parent in spaces.descendants(pages, page_id):
+                raise ValueError("Eine Seite kann nicht unter sich selbst liegen.")
+            due = _date(read_by, "„Lesen bis“")
+        except ValueError as exc:
+            return redirect(back, error=str(exc))
+        page_id = await spaces.save_page(conn, space_id=space["id"], page_id=page_id, parent_id=parent, title=title,
+                                         body=body.replace("\r\n", "\n").strip()[:100_000],
+                                         must_confirm=must_confirm == "on", read_by=due, user=user)
+        if reset_reads == "on":
+            await conn.execute(text("DELETE FROM page_reads WHERE page_id = :p"), {"p": page_id})
+        if as_news == "on":
+            targets = (await conn.execute(text(
+                "SELECT DISTINCT kind, value FROM space_access WHERE space_id = :s AND kind IN ('alle', 'abteilung', "
+                "'standort')"), {"s": space["id"]})).all()
+            for target in targets:
+                await conn.execute(text(
+                    "INSERT INTO news (title, body, audience, audience_value, must_confirm, link_url, link_label, author_id) "
+                    "VALUES (:t, :b, :a, :v, false, :l, 'Seite öffnen', :u)"),
+                    {"t": title, "b": f"Bereich {space['name']}", "a": target.kind, "v": target.value,
+                     "l": _page_url(page_id), "u": user.id})
+    log.info("Seite gespeichert", extra={"by": user.id, "page_id": page_id})
+    return redirect(_page_url(page_id), ok="Seite gespeichert.")
+
+
+@router.post(PAGE + "/seite/{page_id:int}/versionen/{version:int}/wiederherstellen", dependencies=[Depends(csrf_protect)])
+async def restore_version(request: Request, page_id: int, version: int, user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        page, space, _ = await _page(conn, page_id, user, edit=True)
+        old = (await conn.execute(text("SELECT title, body FROM page_versions WHERE page_id = :p AND version = :v"),
+                                  {"p": page_id, "v": version})).one_or_none()
+        if old is None:
+            raise HTTPException(404, "Diese Version gibt es nicht.")
+        await spaces.save_page(conn, space_id=space["id"], page_id=page_id, parent_id=page["parent_id"],
+                               title=old.title, body=old.body, must_confirm=page["must_confirm"],
+                               read_by=page["read_by"], user=user)
+    return redirect(_page_url(page_id), ok=f"Version {version} wiederhergestellt.")
+
+
+@router.post(PAGE + "/seite/{page_id:int}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_page(request: Request, page_id: int, user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        page, space, _ = await _page(conn, page_id, user, edit=True)
+        gone = spaces.descendants(await spaces.tree(conn, space["id"]), page_id)
+        await spaces.unindex_pages(conn, gone)
+        await conn.execute(text("DELETE FROM pages WHERE id = :p"), {"p": page_id})
+    log.info("Seite gelöscht", extra={"by": user.id, "page_id": page_id, "seiten": len(gone)})
+    target = _page_url(page["parent_id"]) if page["parent_id"] else f"{PAGE}/{space['id']}"
+    return redirect(target, ok="Seite gelöscht." if len(gone) == 1 else f"{len(gone)} Seiten gelöscht.")
+
+
+# --- Beobachten, Lesebestätigung, Kommentare ----------------------------------------------------------
+
+@router.post(PAGE + "/seite/{page_id:int}/beobachten", dependencies=[Depends(csrf_protect)])
+async def toggle_watch(request: Request, page_id: int, user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        await _page(conn, page_id, user)
+        gone = (await conn.execute(text("DELETE FROM page_watchers WHERE page_id = :p AND user_id = :u"),
+                                   {"p": page_id, "u": user.id})).rowcount
+        if not gone:
+            await conn.execute(text("INSERT INTO page_watchers (page_id, user_id) VALUES (:p, :u)"),
+                               {"p": page_id, "u": user.id})
+    return redirect(_page_url(page_id))
+
+
+@router.post(PAGE + "/seite/{page_id:int}/gelesen", dependencies=[Depends(csrf_protect)])
+async def confirm_read(request: Request, page_id: int, user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        await _page(conn, page_id, user)
+        await conn.execute(text("INSERT INTO page_reads (page_id, user_id) VALUES (:p, :u) ON CONFLICT DO NOTHING"),
+                           {"p": page_id, "u": user.id})
+    return redirect(_page_url(page_id) + "#gelesen")
+
+
+@router.post(PAGE + "/seite/{page_id:int}/kommentare", dependencies=[Depends(csrf_protect)])
+async def add_comment(request: Request, page_id: int, body: str = Form(""), user: User = READER):
+    body = body.strip()[:2000]
+    async with request.app.state.engine.begin() as conn:
+        page, _, _ = await _page(conn, page_id, user)
+        if not body:
+            return redirect(_page_url(page_id) + "#kommentare", error="Der Kommentar ist leer.")
+        await conn.execute(text("INSERT INTO page_comments (page_id, user_id, body) VALUES (:p, :u, :b)"),
+                           {"p": page_id, "u": user.id, "b": body})
+        watchers = (await conn.execute(text("SELECT user_id FROM page_watchers WHERE page_id = :p AND user_id <> :u"),
+                                       {"p": page_id, "u": user.id})).scalars().all()
+        for watcher in watchers:
+            await add_notification(conn, watcher, "page_comment", f"Kommentar zu: {page['title']}",
+                                   f"{user.display_name}: {body[:200]}", _page_url(page_id) + "#kommentare")
+    return redirect(_page_url(page_id) + "#kommentare")
+
+
+@router.post(PAGE + "/kommentare/{comment_id:int}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_comment(request: Request, comment_id: int, user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        row = (await conn.execute(text("SELECT page_id, user_id FROM page_comments WHERE id = :c"),
+                                  {"c": comment_id})).one_or_none()
+        if row is None:
+            raise HTTPException(404, "Diesen Kommentar gibt es nicht.")
+        _, _, level = await _page(conn, row.page_id, user)
+        if row.user_id != user.id and level != "bearbeiten":
+            raise Forbidden("Kommentare löscht, wer sie geschrieben hat oder die Seite bearbeiten darf.")
+        await conn.execute(text("DELETE FROM page_comments WHERE id = :c"), {"c": comment_id})
+    return redirect(_page_url(row.page_id) + "#kommentare")
+
+
+# --- Aufgaben -----------------------------------------------------------------------------------------
+
+@router.post(PAGE + "/seite/{page_id:int}/aufgaben", dependencies=[Depends(csrf_protect)])
+async def add_task(request: Request, page_id: int, task: str = Form(""), assignee_id: str = Form(""),
+                   due: str = Form(""), user: User = READER):
+    back = _page_url(page_id) + "#aufgaben"
+    async with request.app.state.engine.begin() as conn:
+        page, _, _ = await _page(conn, page_id, user, edit=True)
+        try:
+            due_on = _date(due, "Der Termin")
+            if not task.strip():
+                raise ValueError("Bitte die Aufgabe beschreiben.")
+        except ValueError as exc:
+            return redirect(back, error=str(exc))
+        assignee = None
+        if assignee_id.isdigit():
+            assignee = (await conn.execute(text("SELECT id FROM users WHERE id = :u AND active"),
+                                           {"u": int(assignee_id)})).scalar_one_or_none()
+        await conn.execute(text("INSERT INTO page_tasks (page_id, text, assignee_id, due) VALUES (:p, :t, :a, :d)"),
+                           {"p": page_id, "t": task.strip()[:300], "a": assignee, "d": due_on})
+        if assignee and assignee != user.id:
+            await add_notification(conn, assignee, "page_task", f"Aufgabe: {task.strip()[:150]}",
+                                   f"Seite {page['title']}" + (f", bis {due_on:%d.%m.%Y}" if due_on else ""), back)
+    return redirect(back)
+
+
+async def _task(conn, task_id: int, user: User):
+    task = (await conn.execute(text("SELECT id, page_id, assignee_id FROM page_tasks WHERE id = :t"),
+                               {"t": task_id})).one_or_none()
+    if task is None:
+        raise HTTPException(404, "Diese Aufgabe gibt es nicht.")
+    _, _, level = await _page(conn, task.page_id, user)
+    return task, level
+
+
+@router.post(PAGE + "/aufgaben/{task_id:int}", dependencies=[Depends(csrf_protect)])
+async def toggle_task(request: Request, task_id: int, user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        task, level = await _task(conn, task_id, user)
+        if level != "bearbeiten" and task.assignee_id != user.id:
+            raise Forbidden("Aufgaben hakt ab, wem sie zugewiesen sind oder wer die Seite bearbeiten darf.")
+        await conn.execute(text("UPDATE page_tasks SET done = NOT done WHERE id = :t"), {"t": task_id})
+    return redirect(_page_url(task.page_id) + "#aufgaben")
+
+
+@router.post(PAGE + "/aufgaben/{task_id:int}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_task(request: Request, task_id: int, user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        task, level = await _task(conn, task_id, user)
+        if level != "bearbeiten":
+            raise Forbidden("Aufgaben löscht, wer die Seite bearbeiten darf.")
+        await conn.execute(text("DELETE FROM page_tasks WHERE id = :t"), {"t": task_id})
+    return redirect(_page_url(task.page_id) + "#aufgaben")
+
+
+# --- Verknüpfungen: Dokumente, Prozesse, Formulare ----------------------------------------------------
+
+@router.post(PAGE + "/seite/{page_id:int}/verknuepfungen", dependencies=[Depends(csrf_protect)])
+async def add_link(request: Request, page_id: int, kind: str = Form(""), target: str = Form(""), user: User = READER):
+    back = _page_url(page_id) + ("#dateien" if kind == "dokument" else "#verknuepft")
+    async with request.app.state.engine.begin() as conn:
+        await _page(conn, page_id, user, edit=True)
+        target_id = None
+        if kind == "dokument":
+            where, params = scope_sql(AccessScope.of(user))
+            target_id = (await conn.execute(text(
+                f"SELECT d.id FROM {FROM_DOCUMENTS} WHERE s.kind IN ('upload', 'share', 'm365') AND {where} "
+                "AND (CAST(d.id AS text) = :v OR lower(d.filename) = lower(:v)) ORDER BY d.id LIMIT 1"),
+                {**params, "v": target.strip()})).scalar_one_or_none()
+        elif kind in ("prozess", "formular") and target.isdigit():
+            table = "processes" if kind == "prozess" else "forms"
+            target_id = (await conn.execute(text(f"SELECT id FROM {table} WHERE id = :t"),
+                                            {"t": int(target)})).scalar_one_or_none()
+        if target_id is None:
+            return redirect(back, error="Das Dokument wurde nicht gefunden." if kind == "dokument"
+                            else "Bitte etwas zum Verknüpfen wählen.")
+        await conn.execute(text("INSERT INTO page_links (page_id, kind, target_id) VALUES (:p, :k, :t) "
+                                "ON CONFLICT DO NOTHING"), {"p": page_id, "k": kind, "t": target_id})
+    return redirect(back)
+
+
+@router.post(PAGE + "/verknuepfungen/{link_id:int}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_link(request: Request, link_id: int, user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        link = (await conn.execute(text("SELECT page_id, kind FROM page_links WHERE id = :l"),
+                                   {"l": link_id})).one_or_none()
+        if link is None:
+            raise HTTPException(404, "Diese Verknüpfung gibt es nicht.")
+        await _page(conn, link.page_id, user, edit=True)
+        await conn.execute(text("DELETE FROM page_links WHERE id = :l"), {"l": link_id})
+    return redirect(_page_url(link.page_id) + ("#dateien" if link.kind == "dokument" else "#verknuepft"))

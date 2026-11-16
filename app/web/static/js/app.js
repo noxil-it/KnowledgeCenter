@@ -111,6 +111,132 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Telefonliste: Suche über die geladenen Zeilen, Details zum gewählten Eintrag
+  Alpine.data("kcPhones", (selected, q) => ({
+    sel: selected,
+    q,
+    byId: {},
+    init() {
+      for (const row of JSON.parse(document.getElementById("phone-data").textContent)) this.byId[row.id] = row;
+    },
+    get cur() {
+      return this.byId[this.sel] || {};
+    },
+    get words() {
+      return this.q
+        .toLowerCase()
+        .split(/\s+/)
+        .map((word) => (/^[\d+()\/-]+$/.test(word) ? word.replace(/\D/g, "") : word))
+        .filter(Boolean);
+    },
+    match(id) {
+      const text = this.byId[id] ? this.byId[id].text : "";
+      return this.words.every((word) => text.includes(word));
+    },
+    get none() {
+      const rows = Object.values(this.byId);
+      return rows.length > 0 && !rows.some((row) => this.match(row.id));
+    },
+  }));
+
+  // Verwaltung › Telefonliste: Vorschau der Durchwahl für die gewählte Länge
+  Alpine.data("kcExtension", (n, state = {}) => ({
+    ...state,
+    n,
+    ext(number) {
+      const digits = String(number || "").replace(/\D/g, "");
+      return digits ? digits.slice(-Math.max(1, Math.min(6, Number(this.n) || 3))) : "–";
+    },
+  }));
+
+  // Formulare: Fragen und Empfänger im Baukasten zusammenstellen; gespeichert wird beides als JSON
+  Alpine.data("kcFormBuilder", (questions, recipients, choices, kindLabels) => ({
+    questions: [],
+    recipients,
+    choices,
+    kind: "alle",
+    value: "",
+    serial: 0,
+    init() {
+      this.questions = questions.map((q) => this.prepared(q));
+    },
+    prepared(q) {
+      return { ...q, key: ++this.serial, options: q.options.map((text) => ({ text })) };
+    },
+    hasOptions(q) {
+      return q.kind === "auswahl" || q.kind === "mehrfach";
+    },
+    add(kind) {
+      const options = kind === "auswahl" || kind === "mehrfach" ? ["", ""] : [];
+      this.questions.push(this.prepared({ kind, label: "", required: false, other: false, options }));
+      // der Knopf gibt den Fokus sofort ab: Sonst legt ein Leerzeichen beim Lostippen noch eine Frage an
+      if (document.activeElement) document.activeElement.blur();
+      this.$nextTick(() => {
+        const fields = this.$root.querySelectorAll("[data-frage]");
+        if (fields.length) fields[fields.length - 1].focus();
+      });
+    },
+    copy(index) {
+      const q = this.questions[index];
+      this.questions.splice(index + 1, 0, this.prepared({ ...q, options: q.options.map((o) => o.text) }));
+    },
+    move(index, step) {
+      const target = index + step;
+      if (target < 0 || target >= this.questions.length) return;
+      const [q] = this.questions.splice(index, 1);
+      this.questions.splice(target, 0, q);
+    },
+    setKind(q) {
+      if (this.hasOptions(q) && !q.options.length) q.options = [{ text: "" }, { text: "" }];
+    },
+    number(index) {
+      return this.questions.slice(0, index + 1).filter((q) => q.kind !== "abschnitt").length;
+    },
+    get questionsJson() {
+      return JSON.stringify(
+        this.questions.map((q) => ({
+          kind: q.kind,
+          label: q.label,
+          required: q.required,
+          other: q.other,
+          options: this.hasOptions(q) ? q.options.map((o) => o.text) : [],
+        })),
+      );
+    },
+    addRecipient() {
+      const value = this.kind === "alle" ? "" : String(this.value).trim();
+      if (this.kind !== "alle" && !value) return;
+      if (this.recipients.some((r) => r.kind === this.kind && r.value === value)) return;
+      const user = this.kind === "benutzer" ? this.choices.benutzer.find((u) => u.id === value) : null;
+      const label = this.kind === "alle" ? "Alle" : `${kindLabels[this.kind]}: ${user ? user.name : value}`;
+      this.recipients.push({ kind: this.kind, value, label });
+      this.value = "";
+    },
+    get recipientsJson() {
+      return JSON.stringify(this.recipients.map(({ kind, value }) => ({ kind, value })));
+    },
+  }));
+
+  // Zielgruppe zusammenstellen (Rechte eines Bereichs); gespeichert wird sie als JSON
+  Alpine.data("kcAudience", (entries, choices, kindLabels) => ({
+    entries,
+    choices,
+    kind: "alle",
+    value: "",
+    add() {
+      const value = this.kind === "alle" ? "" : String(this.value).trim();
+      if (this.kind !== "alle" && !value) return;
+      if (this.entries.some((e) => e.kind === this.kind && e.value === value)) return;
+      const user = this.kind === "benutzer" ? this.choices.benutzer.find((u) => u.id === value) : null;
+      const label = this.kind === "alle" ? "Alle" : `${kindLabels[this.kind]}: ${user ? user.name : value}`;
+      this.entries.push({ kind: this.kind, value, label });
+      this.value = "";
+    },
+    get json() {
+      return JSON.stringify(this.entries.map(({ kind, value }) => ({ kind, value })));
+    },
+  }));
+
   Alpine.data("kcTheme", () => ({
     dark: window.nkcTheme.current() === "dark",
     toggle() {
@@ -273,7 +399,7 @@ document.addEventListener("alpine:init", () => {
       return new Date(value).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
     },
     badgeClass(ext) {
-      return { pdf: "badge-pdf", xlsx: "badge-sheet", docx: "badge-doc", pptx: "badge-slide", prozess: "badge-process" }[ext] || "";
+      return { pdf: "badge-pdf", xlsx: "badge-sheet", docx: "badge-doc", pptx: "badge-slide", prozess: "badge-process", seite: "badge-process" }[ext] || "";
     },
   }));
 });

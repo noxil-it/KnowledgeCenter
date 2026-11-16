@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Nachricht{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/">← Start</a></p>
+<h1 class="page-title mt-2">{{ "Nachricht bearbeiten" if item else "Neue Nachricht" }}</h1>
+{% set aud = item.audience if item else "alle" %}
+<form method="post" action="/nachrichten/{{ item.id if item else 'neu' }}" class="card mt-6 grid max-w-3xl gap-4 p-6 sm:grid-cols-2" x-data='{ aud: {{ aud | tojson }} }'>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="sm:col-span-2">
+    <label class="field-label" for="n-titel">Titel</label>
+    <input class="input" id="n-titel" name="title" type="text" value="{{ item.title if item }}" maxlength="200" required>
+  </div>
+  <div class="sm:col-span-2">
+    <label class="field-label" for="n-text">Text</label>
+    <textarea class="input min-h-32 py-2" id="n-text" name="body" maxlength="4000">{{ item.body if item }}</textarea>
+  </div>
+  <div>
+    <label class="field-label" for="n-fuer">Für</label>
+    <select class="input" id="n-fuer" name="audience" x-model="aud">
+      {% for key, label in audiences %}<option value="{{ key }}" {{ "selected" if aud == key }}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div x-show="aud === 'abteilung'" {% if aud != "abteilung" %}x-cloak{% endif %}>
+    <label class="field-label" for="n-abt">Abteilung</label>
+    <input class="input" id="n-abt" name="department" type="text" list="n-abteilungen" value="{{ item.audience_value if item and aud == 'abteilung' }}" maxlength="120">
+    <datalist id="n-abteilungen">{% for d in departments %}<option value="{{ d }}">{% endfor %}</datalist>
+  </div>
+  <div x-show="aud === 'standort'" {% if aud != "standort" %}x-cloak{% endif %}>
+    <label class="field-label" for="n-ort">Standort</label>
+    <input class="input" id="n-ort" name="location" type="text" list="n-standorte" value="{{ item.audience_value if item and aud == 'standort' }}" maxlength="120">
+    <datalist id="n-standorte">{% for l in locations %}<option value="{{ l }}">{% endfor %}</datalist>
+  </div>
+  <div class="sm:col-span-2"><label class="flex items-center gap-2"><input type="checkbox" name="must_confirm" {{ "checked" if item and item.must_confirm }}> Lesebestätigung erforderlich</label></div>
+  <div>
+    <label class="field-label" for="n-link">Verweis (optional)</label>
+    <input class="input" id="n-link" name="link_url" type="text" value="{{ item.link_url if item }}" maxlength="500" placeholder="https://… oder /dokumente" spellcheck="false">
+  </div>
+  <div>
+    <label class="field-label" for="n-linktext">Beschriftung des Verweises</label>
+    <input class="input" id="n-linktext" name="link_label" type="text" value="{{ item.link_label if item }}" maxlength="60" placeholder="Öffnen">
+  </div>
+  <div>
+    <label class="field-label" for="n-bis">Anzeigen bis (optional)</label>
+    <input class="input" id="n-bis" name="expires_on" type="date" value="{{ item.expires_on.isoformat() if item and item.expires_on }}">
+  </div>
+  <div class="flex flex-wrap gap-2 sm:col-span-2">
+    <button type="submit" class="btn btn-primary">Speichern</button>
+    <a class="btn btn-quiet" href="/">Abbrechen</a>
+    {% if item %}<button type="submit" class="btn btn-danger ml-auto" formaction="/nachrichten/{{ item.id }}/loeschen" formnovalidate onclick="return confirm('Nachricht löschen?')">Löschen</button>{% endif %}
+  </div>
+</form>
+{% endblock %}

@@ -10,7 +10,17 @@ Stand 0.10:
   drei Rollen (Leser, Redakteur, Administrator), bei Verzeichnisbenutzern aus Gruppen oder fest vergeben.
   Microsoft 365 richtet sich per Anmeldung eines Administrators selbst ein; Benutzer lassen sich vorab aus
   Microsoft 365 übernehmen ([ANMELDUNG.md](ANMELDUNG.md))
-- **Suche** als Startseite: Volltext über Inhalt und Dateiname, mit Fundstelle; ein Klick öffnet den Treffer
+- **Startseite** je Person: Nachrichten für die eigene Abteilung und den eigenen Standort mit Lesebestätigung,
+  Kacheln für Anwendungen, Systemstatus, fällige Überprüfungen, Favoriten der Telefonliste
+  ([INTRANET.md](INTRANET.md))
+- **Telefonliste** aus Microsoft 365 und Active Directory, ergänzt um Einträge von Hand (Personen ohne Konto,
+  Räume, Funktionsnummern), sortiert nach Durchwahl ([INTRANET.md](INTRANET.md))
+- **Bereiche**: Seiten je Abteilung oder Thema mit Seitenbaum, Versionen, Aufgaben, Kommentaren, verknüpften
+  Dateien, Prozessen und Formularen; Lese- und Bearbeitungsrecht je Bereich, durchsuchbar nur für
+  Leseberechtigte ([INTRANET.md](INTRANET.md))
+- **Formulare**: Umfragen und Abfragen mit Baukasten, an Abteilungen, Standorte, Gruppen oder einzelne Benutzer,
+  mit Frist, Erinnerung, anonymer Auswertung und Export ([INTRANET.md](INTRANET.md))
+- **Fragen & Suchen**: Volltext über Inhalt und Dateiname, mit Fundstelle; ein Klick öffnet den Treffer
   (siehe „Dokumente öffnen“)
 - **Dokumente**: alle Quellen zum Durchblättern. Oben die **Ablage** (Dateien, die direkt in die Anwendung geladen
   werden, für alle Angemeldeten sichtbar) mit eigener Ordnergliederung, Hochladen, Ersetzen mit Versionsstand,

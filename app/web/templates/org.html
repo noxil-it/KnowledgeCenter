@@ -315,7 +315,7 @@
     {% endif %}
 
     <a class="btn btn-quiet mt-5 w-full justify-center print:hidden" href="/prozesse?abteilung={{ u.id }}">Prozesse dieser Abteilung</a>
-    <a class="btn btn-quiet mt-2 w-full justify-center print:hidden" href="/?frage={{ ('Wer ist in der Abteilung ' ~ u.name ~ ' wofür zuständig?') | urlencode }}">KI fragen: „Wer ist in {{ u.name }} wofür zuständig?“</a>
+    <a class="btn btn-quiet mt-2 w-full justify-center print:hidden" href="/suchen?frage={{ ('Wer ist in der Abteilung ' ~ u.name ~ ' wofür zuständig?') | urlencode }}">KI fragen: „Wer ist in {{ u.name }} wofür zuständig?“</a>
 
     {% if can_edit %}
     <details class="mt-5 border-t border-line pt-4 print:hidden" {{ "open" if editing }}>

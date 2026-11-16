@@ -54,7 +54,7 @@ def ai_info(request: Request) -> dict:
     }
 
 
-@router.get("/")
+@router.get("/suchen")
 async def search_page(request: Request, user: User = Depends(require("leser")),
                       session: Session = Depends(current_session)):
     where, params = scope_sql(AccessScope.of(user))
@@ -246,6 +246,8 @@ async def open_document(request: Request, document_id: int, user: User = Depends
         raise HTTPException(404, "Dokument nicht gefunden")
     if doc.kind == "prozess":
         return RedirectResponse(f"/prozesse/{int(doc.path)}", status_code=303)
+    if doc.kind == "seite":
+        return RedirectResponse(f"/bereiche/seite/{int(doc.path)}", status_code=303)
     inline = doc.ext in INLINE_TYPES
     headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"}
     if doc.ext != "pdf":  # mit sandbox zeigen Chrome und Edge ein PDF nicht an; Skripte im PDF laufen nur im Betrachter
@@ -283,6 +285,8 @@ async def view_document(request: Request, document_id: int, seite: int | None = 
         raise HTTPException(404, "Dokument nicht gefunden")
     if doc.kind == "prozess":
         return RedirectResponse(f"/prozesse/{int(doc.path)}", status_code=303)
+    if doc.kind == "seite":
+        return RedirectResponse(f"/bereiche/seite/{int(doc.path)}", status_code=303)
     if doc.kind == "m365":  # dort prüft Microsoft die Rechte noch einmal
         if not (doc.web_url or "").startswith("https://"):
             raise HTTPException(404, "Die Datei ist in Microsoft 365 nicht mehr vorhanden")

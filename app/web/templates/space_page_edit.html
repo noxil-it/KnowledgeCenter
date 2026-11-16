@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ page.title if page else "Neue Seite" }}{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="{{ '/bereiche/seite/' ~ page.id if page else '/bereiche/' ~ space.id }}">← {{ page.title if page else space.name }}</a></p>
+<h1 class="page-title mt-2">{{ "Seite bearbeiten" if page else "Neue Seite" }}</h1>
+
+<form method="post" action="{{ '/bereiche/seite/' ~ page.id ~ '/bearbeiten' if page else '/bereiche/' ~ space.id ~ '/neu' }}" class="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="card space-y-4 p-6">
+    <div>
+      <label class="field-label" for="s-titel">Titel</label>
+      <input class="input" id="s-titel" name="title" type="text" value="{{ page.title if page }}" maxlength="200" required>
+    </div>
+    <div>
+      <label class="field-label" for="s-text">Text</label>
+      <textarea class="input min-h-[26rem] py-2 font-mono text-sm" id="s-text" name="body" maxlength="100000" aria-describedby="s-hilfe">{{ page.body if page }}</textarea>
+      <p id="s-hilfe" class="mt-1 text-xs text-muted"><code># Überschrift</code> · <code>- Liste</code> · <code>**fett**</code> · <code>*kursiv*</code> · <code>[Text](https://…)</code></p>
+    </div>
+  </section>
+
+  <aside class="space-y-4">
+    <section class="card space-y-4 p-6">
+      <div>
+        <label class="field-label" for="s-unter">Liegt unter</label>
+        <select class="input" id="s-unter" name="parent_id">
+          <option value="">{{ space.name }} (oberste Ebene)</option>
+          {% for p in pages if p.id not in blocked %}<option value="{{ p.id }}" {{ "selected" if p.id == parent_id }}>{{ "– " * p.depth }}{{ p.title }}</option>{% endfor %}
+        </select>
+      </div>
+      <label class="flex items-center gap-2"><input type="checkbox" name="must_confirm" {{ "checked" if page and page.must_confirm }}> Lesebestätigung erforderlich</label>
+      <div>
+        <label class="field-label" for="s-bis">Lesen bis (optional)</label>
+        <input class="input" id="s-bis" name="read_by" type="date" value="{{ page.read_by.isoformat() if page and page.read_by }}">
+      </div>
+      {% if page %}<label class="flex items-center gap-2"><input type="checkbox" name="reset_reads"> Bestätigungen neu anfordern</label>{% endif %}
+      <label class="flex items-center gap-2"><input type="checkbox" name="as_news"> Als Nachricht auf der Startseite</label>
+    </section>
+    <div class="flex flex-wrap gap-2">
+      <button type="submit" class="btn btn-primary">Speichern</button>
+      <a class="btn btn-quiet" href="{{ '/bereiche/seite/' ~ page.id if page else '/bereiche/' ~ space.id }}">Abbrechen</a>
+      {% if page %}<button type="submit" class="btn btn-danger ml-auto" formaction="/bereiche/seite/{{ page.id }}/loeschen" formnovalidate onclick="return confirm('Seite mit allen Unterseiten löschen?')">Löschen</button>{% endif %}
+    </div>
+  </aside>
+</form>
+{% endblock %}

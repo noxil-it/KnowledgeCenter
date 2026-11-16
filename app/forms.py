@@ -1,0 +1,259 @@
+"""Formulare: Umfragen und Abfragen an Benutzer, Abteilungen, Standorte oder Gruppen.
+
+Ein Formular entsteht als Entwurf, wird gesendet (läuft) und endet von Hand oder mit der Frist. Fragen lassen sich
+nur im Entwurf ändern. Empfänger bekommen eine Mitteilung (und damit eine E-Mail, wenn der Versand eingerichtet
+ist), auf Wunsch eine Erinnerung vor der Frist. Bei anonymen Formularen steht an der Antwort kein Benutzer; wer
+geantwortet hat, steht getrennt davon, und Ergebnisse gibt es erst ab ANONYMOUS_MIN Antworten.
+"""
+
+import csv
+import io
+import json
+from collections import Counter
+from datetime import date
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app import audience
+from app.notify import add_notification
+
+KINDS = (("auswahl", "Auswahl (einfach)"), ("mehrfach", "Auswahl (mehrfach)"), ("text", "Text"),
+         ("bewertung", "Bewertung 1–5"), ("janein", "Ja / Nein"), ("datum", "Datum"), ("abschnitt", "Abschnitt"))
+KIND_LABELS = dict(KINDS)
+STATUS_LABELS = {"entwurf": "Entwurf", "laeuft": "Läuft", "beendet": "Beendet"}
+ANONYMOUS_MIN = 5
+OTHER = "Sonstiges"
+
+
+class FormError(ValueError):
+    """Ungültige Eingabe, mit einer Meldung für die Oberfläche."""
+
+
+# --- Fragen -------------------------------------------------------------------------------------------
+
+def clean_questions(raw: str) -> list[dict]:
+    """Fragen aus dem Baukasten (JSON) prüfen."""
+    try:
+        items = json.loads(raw or "[]")
+    except ValueError:
+        raise FormError("Die Fragen sind nicht lesbar.") from None
+    if not isinstance(items, list) or len(items) > 100:
+        raise FormError("Ein Formular hat höchstens 100 Fragen.")
+    questions = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("kind") not in KIND_LABELS:
+            raise FormError("Die Fragen sind nicht lesbar.")
+        label = " ".join(str(item.get("label", "")).split())[:300]
+        if not label:
+            raise FormError("Jede Frage braucht einen Text.")
+        kind = item["kind"]
+        options = []
+        if kind in ("auswahl", "mehrfach"):
+            raw_options = item.get("options") if isinstance(item.get("options"), list) else []
+            options = list(dict.fromkeys(o for o in (" ".join(str(o).split())[:120] for o in raw_options[:30]) if o))
+            if not options:
+                raise FormError(f"„{label}“ braucht mindestens eine Option.")
+        questions.append({"kind": kind, "label": label, "options": options,
+                          "required": bool(item.get("required")) and kind != "abschnitt",
+                          "other": bool(item.get("other")) and kind in ("auswahl", "mehrfach")})
+    return questions
+
+
+async def questions_of(conn: AsyncConnection, form_id: int) -> list[dict]:
+    rows = (await conn.execute(text(
+        "SELECT id, kind, label, required, other, options FROM form_questions WHERE form_id = :f ORDER BY position, id"),
+        {"f": form_id})).mappings().all()
+    return [dict(r) for r in rows]
+
+
+async def replace_questions(conn: AsyncConnection, form_id: int, questions: list[dict]) -> None:
+    await conn.execute(text("DELETE FROM form_questions WHERE form_id = :f"), {"f": form_id})
+    for position, q in enumerate(questions, 1):
+        await conn.execute(text(
+            "INSERT INTO form_questions (form_id, position, kind, label, required, other, options) "
+            "VALUES (:f, :p, :k, :l, :r, :o, cast(:opt AS jsonb))"),
+            {"f": form_id, "p": position, "k": q["kind"], "l": q["label"], "r": q["required"], "o": q["other"],
+             "opt": json.dumps(q["options"])})
+
+
+async def copy_form(conn: AsyncConnection, form_id: int, owner_id: int, *, template: bool) -> int:
+    """Formular samt Fragen kopieren: als Vorlage ablegen oder aus einer Vorlage ein neues beginnen."""
+    new_id = (await conn.execute(text(
+        "INSERT INTO forms (title, description, anonymous, is_template, owner_id) "
+        "SELECT title, description, anonymous, :t, :o FROM forms WHERE id = :f RETURNING id"),
+        {"f": form_id, "t": template, "o": owner_id})).scalar_one()
+    await conn.execute(text(
+        "INSERT INTO form_questions (form_id, position, kind, label, required, other, options) "
+        "SELECT :n, position, kind, label, required, other, options FROM form_questions WHERE form_id = :f"),
+        {"n": new_id, "f": form_id})
+    return new_id
+
+
+# --- Empfänger ----------------------------------------------------------------------------------------
+
+async def recipient_ids(conn: AsyncConnection, form_id: int) -> list[int]:
+    return list((await conn.execute(text(
+        f"SELECT prof.id FROM ({audience.PROFILES}) prof WHERE EXISTS (SELECT 1 FROM form_recipients r "
+        f"WHERE r.form_id = :f AND {audience.matches()})"), {"f": form_id})).scalars())
+
+
+async def open_for(conn: AsyncConnection, user_id: int) -> list:
+    """Laufende Formulare, die diese Person noch nicht beantwortet hat, nach Frist."""
+    return (await conn.execute(text(
+        f"SELECT f.id, f.title, f.deadline, f.anonymous FROM forms f, ({audience.PROFILES}) prof "
+        "WHERE prof.id = :u AND f.status = 'laeuft' AND NOT f.is_template "
+        "AND (f.deadline IS NULL OR f.deadline >= current_date) "
+        f"AND EXISTS (SELECT 1 FROM form_recipients r WHERE r.form_id = f.id AND {audience.matches()}) "
+        "AND NOT EXISTS (SELECT 1 FROM form_done d WHERE d.form_id = f.id AND d.user_id = :u) "
+        "ORDER BY f.deadline NULLS LAST, f.id"), {"u": user_id})).mappings().all()
+
+
+async def notify_recipients(conn: AsyncConnection, form, *, reminder: bool) -> int:
+    """Mitteilung an alle Empfänger, die noch nicht geantwortet haben. Liefert die Anzahl."""
+    done = set((await conn.execute(text("SELECT user_id FROM form_done WHERE form_id = :f"),
+                                   {"f": form["id"]})).scalars())
+    until = f" Bitte bis {form['deadline']:%d.%m.%Y} ausfüllen." if form["deadline"] else ""
+    targets = [u for u in await recipient_ids(conn, form["id"]) if u not in done]
+    for user_id in targets:
+        await add_notification(conn, user_id, "form_reminder" if reminder else "form_new",
+                               ("Erinnerung: " if reminder else "Neues Formular: ") + form["title"],
+                               (form["description"][:300] + until).strip(), f"/formulare/{form['id']}")
+    return len(targets)
+
+
+async def send_due_reminders(conn: AsyncConnection, today: date) -> int:
+    """Für die Hintergrundschleife: abgelaufene Formulare beenden, fällige Erinnerungen verschicken."""
+    await conn.execute(text("UPDATE forms SET status = 'beendet' WHERE status = 'laeuft' AND deadline < :t"),
+                       {"t": today})
+    due = (await conn.execute(text(
+        "SELECT id, title, description, deadline FROM forms WHERE status = 'laeuft' AND NOT reminded "
+        "AND remind_days > 0 AND deadline IS NOT NULL AND deadline - remind_days <= :t"), {"t": today})).mappings().all()
+    sent = 0
+    for form in due:
+        sent += await notify_recipients(conn, form, reminder=True)
+        await conn.execute(text("UPDATE forms SET reminded = true WHERE id = :f"), {"f": form["id"]})
+    return sent
+
+
+# --- Antworten ----------------------------------------------------------------------------------------
+
+def read_answers(questions: list[dict], form) -> dict[int, object]:
+    """Antworten aus dem abgesendeten Formular lesen und prüfen. Schlüssel: Nummer der Frage."""
+    answers: dict[int, object] = {}
+    for q in questions:
+        if q["kind"] == "abschnitt":
+            continue
+        name = f"q{q['id']}"
+        other = " ".join(str(form.get(f"{name}_sonstiges", "")).split())[:300]
+        value: object = None
+        if q["kind"] == "mehrfach":
+            picked = [str(v) for v in form.getlist(name)]
+            chosen = [o for o in q["options"] if o in picked]
+            if q["other"] and OTHER in picked and other:
+                chosen.append(f"{OTHER}: {other}")
+            value = chosen or None
+        elif q["kind"] == "auswahl":
+            raw = str(form.get(name, ""))
+            if raw in q["options"]:
+                value = raw
+            elif q["other"] and raw == OTHER and other:
+                value = f"{OTHER}: {other}"
+        elif q["kind"] == "bewertung":
+            raw = str(form.get(name, ""))
+            value = int(raw) if raw in ("1", "2", "3", "4", "5") else None
+        elif q["kind"] == "janein":
+            raw = str(form.get(name, ""))
+            value = raw if raw in ("ja", "nein") else None
+        elif q["kind"] == "datum":
+            raw = str(form.get(name, ""))
+            try:
+                value = date.fromisoformat(raw).isoformat() if raw else None
+            except ValueError:
+                raise FormError(f"„{q['label']}“: kein gültiges Datum.") from None
+        else:
+            value = str(form.get(name, "")).strip()[:4000] or None
+        if value is None:
+            if q["required"]:
+                raise FormError(f"Bitte beantworten: „{q['label']}“.")
+            continue
+        answers[q["id"]] = value
+    return answers
+
+
+async def store_response(conn: AsyncConnection, form, user_id: int, answers: dict[int, object]) -> None:
+    await conn.execute(text("INSERT INTO form_done (form_id, user_id) VALUES (:f, :u)"),
+                       {"f": form["id"], "u": user_id})
+    response_id = (await conn.execute(text(
+        "INSERT INTO form_responses (form_id, user_id, created_at) VALUES (:f, :u, "
+        "CASE WHEN :anon THEN date_trunc('day', now()) ELSE now() END) RETURNING id"),
+        {"f": form["id"], "u": None if form["anonymous"] else user_id, "anon": form["anonymous"]})).scalar_one()
+    for question_id, value in answers.items():
+        await conn.execute(text("INSERT INTO form_answers (response_id, question_id, value) "
+                                "VALUES (:r, :q, cast(:v AS jsonb))"),
+                           {"r": response_id, "q": question_id, "v": json.dumps(value)})
+
+
+async def responses_of(conn: AsyncConnection, form_id: int) -> list[dict]:
+    rows = (await conn.execute(text(
+        "SELECT r.id, r.created_at, u.display_name AS name, "
+        "coalesce(jsonb_object_agg(a.question_id::text, a.value) FILTER (WHERE a.question_id IS NOT NULL), '{}') "
+        "AS answers FROM form_responses r LEFT JOIN users u ON u.id = r.user_id "
+        "LEFT JOIN form_answers a ON a.response_id = r.id WHERE r.form_id = :f "
+        "GROUP BY r.id, u.display_name ORDER BY r.id"), {"f": form_id})).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def _is_other(value: str) -> bool:
+    return value.startswith(f"{OTHER}: ")
+
+
+def summarize(questions: list[dict], responses: list[dict]) -> list[dict]:
+    """Je Frage die Auswertung: Balken für Auswahl, Bewertung und Ja/Nein, sonst die Texte."""
+    result = []
+    number = 0
+    for q in questions:
+        if q["kind"] == "abschnitt":
+            result.append({"kind": "abschnitt", "label": q["label"]})
+            continue
+        number += 1
+        values = [r["answers"][str(q["id"])] for r in responses if str(q["id"]) in r["answers"]]
+        entry = {"kind": q["kind"], "label": q["label"], "number": number, "count": len(values), "bars": [],
+                 "texts": [], "average": None}
+        if q["kind"] in ("auswahl", "mehrfach", "janein", "bewertung"):
+            flat = [v for value in values for v in (value if isinstance(value, list) else [value])]
+            counts = Counter(OTHER if isinstance(v, str) and _is_other(v) else str(v) for v in flat)
+            if q["kind"] == "bewertung":
+                keys = ["5", "4", "3", "2", "1"]
+                entry["average"] = round(sum(int(v) for v in flat) / len(flat), 1) if flat else None
+            elif q["kind"] == "janein":
+                keys = ["ja", "nein"]
+            else:
+                keys = [*q["options"], *([OTHER] if q["other"] else [])]
+            top = max([counts[k] for k in keys] or [0]) or 1
+            entry["bars"] = [{"label": {"ja": "Ja", "nein": "Nein"}.get(k, k), "count": counts[k],
+                              "width": round(counts[k] / top * 100)} for k in keys]
+            entry["texts"] = [v[len(OTHER) + 2:] for v in flat if isinstance(v, str) and _is_other(v)]
+        elif q["kind"] == "datum":
+            entry["texts"] = [f"{v[8:10]}.{v[5:7]}.{v[:4]}" for v in sorted(values)]
+        else:
+            entry["texts"] = values
+        result.append(entry)
+    return result
+
+
+def _cell(value) -> str:
+    cell = ", ".join(str(v) for v in value) if isinstance(value, list) else "" if value is None else str(value)
+    return "'" + cell if cell[:1] in ("=", "+", "-", "@") else cell  # keine Formeln in der Tabellenkalkulation
+
+
+def export_csv(form, questions: list[dict], responses: list[dict]) -> str:
+    """Antworten als CSV für Excel (Semikolon, eine Zeile je Antwort)."""
+    asked = [q for q in questions if q["kind"] != "abschnitt"]
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter=";", lineterminator="\r\n")
+    writer.writerow([*([] if form["anonymous"] else ["Zeitpunkt", "Name"]), *[_cell(q["label"]) for q in asked]])
+    for r in responses:
+        who = [] if form["anonymous"] else [f"{r['created_at'].astimezone():%d.%m.%Y %H:%M}", _cell(r["name"] or "")]
+        writer.writerow([*who, *[_cell(r["answers"].get(str(q["id"]))) for q in asked]])
+    return "﻿" + out.getvalue()
