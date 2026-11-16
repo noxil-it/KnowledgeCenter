@@ -16,6 +16,13 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("/static/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+}
+
 /* Design-Tokens: Farben für hellen und dunklen Modus */
 :root {
   --nkc-bg: #f5f6fa;
@@ -80,6 +87,7 @@
   --color-warning: var(--nkc-warning);
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-brand: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif; /* Schriftzug in der Seitenleiste */
 }
 
 @layer base {
