@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.access import MEMBER, member_ids
 from app.auth.service import User
 from app.notify import add_notification
 
@@ -106,7 +107,7 @@ async def mark_reviewed(conn: AsyncConnection, *, document_id: int, user: User, 
     ).one_or_none()
     if review is None:
         raise ReviewError("Für dieses Dokument ist keine Überprüfung eingerichtet.")
-    if not (user.has("redakteur") or review.responsible_id == user.id):
+    if not (user.can("docs.responsible") or review.responsible_id == user.id):
         raise NotAllowed
     next_due = await _add_months(conn, today, review.interval_months)
     await conn.execute(
@@ -120,6 +121,8 @@ async def mark_reviewed(conn: AsyncConnection, *, document_id: int, user: User, 
     # neuer Turnus: Die Prüfer prüfen beim nächsten Termin erneut
     await conn.execute(text("UPDATE review_reviewers SET checked_at = NULL, note = '' WHERE document_id = :d"),
                        {"d": document_id})
+    await conn.execute(text("UPDATE review_groups SET checked_at = NULL, checked_by = NULL, note = '' "
+                            "WHERE document_id = :d"), {"d": document_id})
     return next_due
 
 
@@ -132,11 +135,13 @@ async def _review(conn: AsyncConnection, document_id: int):
     return row
 
 
-async def set_reviewers(conn: AsyncConnection, *, document_id: int, user_ids: list[int], user: User) -> int:
-    """Prüfer eines Dokuments festlegen. Das dürfen die verantwortliche Person und jeder ab der Rolle Redakteur.
-    Wer neu dazukommt, bekommt eine Mitteilung; wer bleibt, behält seinen Vermerk. Liefert die Zahl der Prüfer."""
+async def set_reviewers(conn: AsyncConnection, *, document_id: int, user_ids: list[int], user: User,
+                        group_ids: list[int] | None = None) -> int:
+    """Prüfende eines Dokuments festlegen: einzelne Personen und Gruppen. Das dürfen die verantwortliche Person
+    und wer Überprüfungen einrichten darf. Wer neu dazukommt, bekommt eine Mitteilung; wer bleibt, behält seinen
+    Vermerk. Liefert die Zahl der Einträge."""
     review = await _review(conn, document_id)
-    if not (user.has("redakteur") or review.responsible_id == user.id):
+    if not (user.can("docs.responsible") or review.responsible_id == user.id):
         raise NotAllowed
     wanted = set((await conn.execute(text("SELECT id FROM users WHERE id = ANY(:ids) AND active"),
                                      {"ids": user_ids})).scalars())
@@ -145,33 +150,55 @@ async def set_reviewers(conn: AsyncConnection, *, document_id: int, user_ids: li
                                       {"d": document_id})).scalars())
     await conn.execute(text("DELETE FROM review_reviewers WHERE document_id = :d AND NOT (user_id = ANY(:keep))"),
                        {"d": document_id, "keep": list(wanted)})
+    told = {user.id}
+    body = f"Fällig am {german_date(review.next_due)}. Eingetragen von {user.display_name}."
     for user_id in sorted(wanted - current):
         await conn.execute(text("INSERT INTO review_reviewers (document_id, user_id) VALUES (:d, :u)"),
                            {"d": document_id, "u": user_id})
-        if user_id != user.id:
-            await add_notification(
-                conn, user_id, "review_assigned", f"Sie sind Prüfer für „{review.filename}“",
-                f"Fällig am {german_date(review.next_due)}. Eingetragen von {user.display_name}.", LINK)
-    return len(wanted)
+        if user_id not in told:
+            told.add(user_id)
+            await add_notification(conn, user_id, "review_assigned", f"Sie sind Prüfer für „{review.filename}“", body, LINK)
+    groups = set((await conn.execute(text("SELECT id FROM user_groups WHERE id = ANY(:ids)"),
+                                     {"ids": group_ids or []})).scalars())
+    current_groups = set((await conn.execute(text("SELECT group_id FROM review_groups WHERE document_id = :d"),
+                                             {"d": document_id})).scalars())
+    await conn.execute(text("DELETE FROM review_groups WHERE document_id = :d AND NOT (group_id = ANY(:keep))"),
+                       {"d": document_id, "keep": list(groups)})
+    for group_id in sorted(groups - current_groups):
+        await conn.execute(text("INSERT INTO review_groups (document_id, group_id) VALUES (:d, :g)"),
+                           {"d": document_id, "g": group_id})
+        name = (await conn.execute(text("SELECT name FROM user_groups WHERE id = :g"), {"g": group_id})).scalar_one()
+        for member in await member_ids(conn, group_id):
+            if member not in told:
+                told.add(member)
+                await add_notification(conn, member, "review_assigned",
+                                       f"Ihre Gruppe {name} prüft „{review.filename}“", body, LINK)
+    return len(wanted) + len(groups)
 
 
 async def mark_checked(conn: AsyncConnection, *, document_id: int, user: User, note: str) -> None:
-    """Ein Prüfer vermerkt, dass er das Dokument geprüft hat; die verantwortliche Person erfährt es."""
+    """Jemand vermerkt, dass er das Dokument geprüft hat: als eingetragener Prüfer und für jede prüfende Gruppe,
+    der er angehört (ein Vermerk gilt für die ganze Gruppe). Die verantwortliche Person erfährt es."""
     review = await _review(conn, document_id)
+    note = note.strip()[:500]
     done = (await conn.execute(text(
         "UPDATE review_reviewers SET checked_at = now(), note = :n WHERE document_id = :d AND user_id = :u"),
-        {"n": note.strip()[:500], "d": document_id, "u": user.id})).rowcount
+        {"n": note, "d": document_id, "u": user.id})).rowcount
+    done += (await conn.execute(text(
+        "UPDATE review_groups rg SET checked_at = now(), checked_by = :u, note = :n FROM user_groups g, users u "
+        f"WHERE rg.document_id = :d AND rg.checked_at IS NULL AND g.id = rg.group_id AND u.id = :u AND {MEMBER}"),
+        {"n": note, "d": document_id, "u": user.id})).rowcount
     if not done:
         raise NotAllowed
     if review.responsible_id and review.responsible_id != user.id:
         await add_notification(conn, review.responsible_id, "review_checked",
-                               f"{user.display_name} hat „{review.filename}“ geprüft", note.strip()[:500], LINK)
+                               f"{user.display_name} hat „{review.filename}“ geprüft", note, LINK)
 
 
 async def list_reviews(conn: AsyncConnection, *, user: User, only_mine: bool) -> list:
     """Überprüfungen nach Termin. Wer nicht mindestens Redakteur ist, sieht nur die eigenen: die, für die er
     verantwortlich ist, und die, bei denen er als Prüfer eingetragen ist."""
-    mine = only_mine or not user.has("redakteur")
+    mine = only_mine or not user.can("docs.responsible")
     result = await conn.execute(
         text(
             "SELECT r.document_id, r.interval_months, r.next_due, r.responsible_id, d.filename, d.ext, d.folder_id, "
@@ -179,14 +206,21 @@ async def list_reviews(conn: AsyncConnection, *, user: User, only_mine: bool) ->
             "l.reviewed_at AS last_reviewed_at, lu.display_name AS last_reviewed_by, l.note AS last_note, "
             "coalesce((SELECT json_agg(json_build_object('id', x.user_id, 'name', xu.display_name, 'checked', "
             "x.checked_at IS NOT NULL, 'note', x.note) ORDER BY lower(xu.display_name)) FROM review_reviewers x "
-            "JOIN users xu ON xu.id = x.user_id WHERE x.document_id = r.document_id), '[]') AS reviewers "
+            "JOIN users xu ON xu.id = x.user_id WHERE x.document_id = r.document_id), '[]') AS reviewers, "
+            "coalesce((SELECT json_agg(json_build_object('id', rg.group_id, 'name', g.name, 'checked', "
+            "rg.checked_at IS NOT NULL, 'note', rg.note, 'by', cu.display_name, 'member', "
+            f"EXISTS (SELECT 1 FROM users u WHERE u.id = :uid AND {MEMBER})) ORDER BY lower(g.name)) "
+            "FROM review_groups rg JOIN user_groups g ON g.id = rg.group_id LEFT JOIN users cu ON cu.id = rg.checked_by "
+            "WHERE rg.document_id = r.document_id), '[]') AS review_groups "
             "FROM reviews r JOIN documents d ON d.id = r.document_id "
             "LEFT JOIN users u ON u.id = r.responsible_id "
             "LEFT JOIN LATERAL (SELECT reviewed_at, reviewed_by, note FROM review_log WHERE document_id = r.document_id "
             "                   ORDER BY reviewed_at DESC, id DESC LIMIT 1) l ON true "
             "LEFT JOIN users lu ON lu.id = l.reviewed_by "
             "WHERE (NOT :mine OR r.responsible_id = :uid OR EXISTS (SELECT 1 FROM review_reviewers x "
-            "WHERE x.document_id = r.document_id AND x.user_id = :uid)) ORDER BY r.next_due, lower(d.filename)"
+            "WHERE x.document_id = r.document_id AND x.user_id = :uid) OR EXISTS (SELECT 1 FROM review_groups rg "
+            "JOIN user_groups g ON g.id = rg.group_id JOIN users u ON u.id = :uid "
+            f"WHERE rg.document_id = r.document_id AND {MEMBER})) ORDER BY r.next_due, lower(d.filename)"
         ),
         {"mine": mine, "uid": user.id},
     )
@@ -194,11 +228,15 @@ async def list_reviews(conn: AsyncConnection, *, user: User, only_mine: bool) ->
 
 
 async def _recipients(conn: AsyncConnection, responsible_id: int | None, document_id: int) -> list[int]:
-    """Die verantwortliche Person (gibt es sie nicht mehr oder ist sie gesperrt: alle Administratoren) und die
-    Prüfer, die in diesem Turnus noch nicht geprüft haben."""
+    """Die verantwortliche Person (gibt es sie nicht mehr oder ist sie gesperrt: alle Administratoren), die Prüfer
+    und die Mitglieder der prüfenden Gruppen, die in diesem Turnus noch nicht geprüft haben."""
     reviewers = list((await conn.execute(text(
         "SELECT x.user_id FROM review_reviewers x JOIN users u ON u.id = x.user_id WHERE x.document_id = :d "
         "AND x.checked_at IS NULL AND u.active ORDER BY x.user_id"), {"d": document_id})).scalars())
+    reviewers += list((await conn.execute(text(
+        "SELECT DISTINCT u.id FROM review_groups rg JOIN user_groups g ON g.id = rg.group_id, users u "
+        f"WHERE rg.document_id = :d AND rg.checked_at IS NULL AND u.active AND {MEMBER} ORDER BY u.id"),
+        {"d": document_id})).scalars())
     first: list[int] = []
     if responsible_id is not None:
         active = (await conn.execute(text("SELECT 1 FROM users WHERE id = :id AND active"), {"id": responsible_id})).first()

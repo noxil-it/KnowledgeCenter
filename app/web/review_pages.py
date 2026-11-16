@@ -14,7 +14,7 @@ from app.web.common import redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.reviews")
-EDITOR = Depends(require("redakteur"))
+EDITOR = Depends(require("docs.responsible"))
 READER = Depends(require("leser"))
 
 
@@ -27,22 +27,25 @@ def _back(folder_id: str) -> str:
 async def reviews_page(request: Request, ansicht: str = "meine", user: User = READER,
                        session: Session = Depends(current_session)):
     settings = request.app.state.settings
-    show_all = ansicht == "alle" and user.has("redakteur")
+    show_all = ansicht == "alle" and user.can("docs.responsible")
     today = date.today()
     async with request.app.state.engine.connect() as conn:
         rows = await reviews.list_reviews(conn, user=user, only_mine=not show_all)
         paths = folder_paths((await conn.execute(text("SELECT id, parent_id, name FROM folders"))).all())
         people = (await conn.execute(text(
             "SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))).mappings().all()
+        groups = (await conn.execute(text("SELECT id, name FROM user_groups ORDER BY lower(name)"))).mappings().all()
     items = [
         {**row, "status": reviews.status_of(row["next_due"], today, settings.review_notice_days),
          "location": paths.get(row["folder_id"], ""), "days": (row["next_due"] - today).days,
-         "may_complete": user.has("redakteur") or row["responsible_id"] == user.id,
-         "my_check": next((r for r in row["reviewers"] if r["id"] == user.id), None)}
+         "may_complete": user.can("docs.responsible") or row["responsible_id"] == user.id,
+         # „Als geprüft melden“: als eingetragener Prüfer oder für eine prüfende Gruppe, der man angehört
+         "can_check": any(r["id"] == user.id and not r["checked"] for r in row["reviewers"])
+         or any(g["member"] and not g["checked"] for g in row["review_groups"])}
         for row in rows
     ]
-    return render(request, "reviews.html", {"items": items, "show_all": show_all, "can_see_all": user.has("redakteur"),
-                                            "people": people}, session=session, active="reviews")
+    return render(request, "reviews.html", {"items": items, "show_all": show_all, "can_see_all": user.can("docs.responsible"),
+                                            "people": people, "groups": groups}, session=session, active="reviews")
 
 
 @router.post("/ueberpruefungen/dokument/{document_id}", dependencies=[Depends(csrf_protect)])
@@ -77,7 +80,7 @@ async def complete_review(request: Request, document_id: int, note: str = Form("
         async with request.app.state.engine.begin() as conn:
             due = await reviews.mark_reviewed(conn, document_id=document_id, user=user, note=note, today=date.today())
     except reviews.NotAllowed:
-        raise Forbidden("Diese Überprüfung darf nur die verantwortliche Person oder ein Redakteur erledigen.") from None
+        raise Forbidden("Diese Überprüfung erledigt die verantwortliche Person oder wer Überprüfungen einrichten darf.") from None
     except reviews.ReviewError as exc:
         return redirect(target, error=str(exc))
     log.info("Überprüfung erledigt", extra={"by": user.id, "document_id": document_id})
@@ -89,11 +92,13 @@ async def set_reviewers(request: Request, document_id: int, ansicht: str = Form(
     target = f"/ueberpruefungen?ansicht={'alle' if ansicht == 'alle' else 'meine'}"
     form = await request.form()
     chosen = [int(v) for v in form.getlist("reviewers") if str(v).isdigit()]
+    chosen_groups = [int(v) for v in form.getlist("groups") if str(v).isdigit()]
     try:
         async with request.app.state.engine.begin() as conn:
-            count = await reviews.set_reviewers(conn, document_id=document_id, user_ids=chosen, user=user)
+            count = await reviews.set_reviewers(conn, document_id=document_id, user_ids=chosen, user=user,
+                                                group_ids=chosen_groups)
     except reviews.NotAllowed:
-        raise Forbidden("Prüfer legt die verantwortliche Person oder ein Redakteur fest.") from None
+        raise Forbidden("Prüfer legt die verantwortliche Person fest oder wer Überprüfungen einrichten darf.") from None
     except reviews.ReviewError as exc:
         return redirect(target, error=str(exc))
     log.info("Prüfer festgelegt", extra={"by": user.id, "document_id": document_id, "pruefer": count})

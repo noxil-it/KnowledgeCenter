@@ -28,7 +28,7 @@
       {% for i in status.running %}<li class="[overflow-wrap:anywhere]">{{ i.system }}: {{ i.title }} <span class="text-muted">· seit {{ i.started_at.astimezone().strftime("%d.%m. %H:%M") }}</span></li>{% endfor %}
       {% for i in status.maintenance %}<li class="text-muted [overflow-wrap:anywhere]">Wartung {{ i.system }}: {{ i.started_at.astimezone().strftime("%d.%m. %H:%M") }}{% if i.ended_at %}–{{ i.ended_at.astimezone().strftime("%H:%M") }}{% endif %} Uhr</li>{% endfor %}
     </ul>
-    <a class="mt-3 inline-block text-sm text-link hover:underline" href="/it-infrastruktur">IT-Infrastruktur →</a>
+    {% if can_it %}<a class="mt-3 inline-block text-sm text-link hover:underline" href="/it-infrastruktur">IT-Infrastruktur →</a>{% endif %}
   </div>
 {% elif key == "bereiche" %}
   <div class="card p-5">
@@ -145,11 +145,13 @@
     <h1 class="page-title">{{ greeting }}</h1>
     <p class="mt-2 text-[1.05rem] text-muted">{{ today }}{% if profile.department %} · {{ profile.department }}{% endif %}{% if profile.location %} · {{ profile.location }}{% endif %}</p>
   </div>
+{% if can_search %}
   <form method="get" action="/suchen" class="flex w-full max-w-xl gap-2" role="search">
     <label class="sr-only" for="start-frage">Fragen und suchen</label>
     <input class="input" id="start-frage" name="frage" type="search" placeholder="Fragen oder suchen" maxlength="1000" autocomplete="off">
     <button type="submit" class="btn btn-primary">Suchen</button>
   </form>
+  {% endif %}
 </div>
 
 {% if layout.oben %}

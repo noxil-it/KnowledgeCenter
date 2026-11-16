@@ -49,6 +49,37 @@ templates.env.globals["roles"] = ROLES
 templates.env.globals["status_labels"] = STATUS_LABELS
 
 
+# Seitenleiste: Gruppe -> (Schlüssel, Adresse, Beschriftung, Modul)
+NAV = (
+    ("Intranet", (("start", "/", "Start", None), ("news", "/nachrichten", "Nachrichten", "nachrichten"),
+                  ("spaces", "/bereiche", "Bereiche", "bereiche"), ("forms", "/formulare", "Formulare", "formulare"),
+                  ("phones", "/telefonliste", "Telefonliste", "telefonliste"),
+                  ("it", "/it-infrastruktur", "IT-Infrastruktur", "it"),
+                  ("notifications", "/mitteilungen", "Mitteilungen", None))),
+    ("Wissen", (("search", "/suchen", "Fragen & Suchen", "suche"), ("files", "/dokumente", "Dokumente", "dokumente"),
+                ("org", "/organigramm", "Organigramm", "organigramm"), ("processes", "/prozesse", "Prozesse", "prozesse"),
+                ("reviews", "/ueberpruefungen", "Überprüfungen", "ueberpruefungen"))),
+)
+
+
+def nav_for(session: Session | None) -> list[tuple[str, list[tuple[str, str, str]]]]:
+    """Die Reiter, die diese Person sieht: Das Modul muss für sie offen sein; IT-Infrastruktur braucht das Recht
+    dazu, Überprüfungen zeigt sich nur, wer damit zu tun hat (verantwortlich, Prüfer oder mit dem Recht, sie
+    einzurichten)."""
+    if session is None:
+        return []
+    user = session.user
+    groups = []
+    for label, items in NAV:
+        shown = [(key, href, text_) for key, href, text_, module in items
+                 if (module is None or user.sees(module))
+                 and (key != "it" or user.can("it.view"))
+                 and (key != "reviews" or session.has_reviews or user.can("docs.responsible"))]
+        if shown:
+            groups.append((label, shown))
+    return groups
+
+
 def render(request: Request, name: str, context: dict | None = None, *, session: Session | None = None,
            active: str = "", status_code: int = 200) -> HTMLResponse:
     """Seite rendern. Eine wartende Meldung (siehe redirect) wird angezeigt und danach verworfen."""
@@ -65,6 +96,7 @@ def render(request: Request, name: str, context: dict | None = None, *, session:
         "unread": session.unread if session else 0,
         "news_unread": session.news_unread if session else 0,
         "design_css": Markup(design.css_for(request.app.state.settings)),
+        "nav_groups": nav_for(session),
         **(context or {}),
     }
     response = templates.TemplateResponse(request, name, values, status_code=status_code)

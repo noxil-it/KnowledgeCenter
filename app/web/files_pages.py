@@ -18,7 +18,7 @@ from shared.smb import unc_of_stored
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.files")
-EDITOR = Depends(require("redakteur"))
+EDITOR = Depends(require("docs.edit"))
 
 
 async def limit_body(request: Request) -> None:
@@ -71,7 +71,7 @@ async def documents_page(request: Request, ordner: int | None = None, quelle: in
             text("SELECT id, filename, ext FROM documents WHERE folder_id = :f ORDER BY lower(filename)"),
             {"f": root.id})).mappings().all()
         people = []
-        if user.has("redakteur"):
+        if user.can("docs.responsible"):
             people = (await conn.execute(
                 text("SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))).mappings().all()
         sources = await browse.visible_sources(conn, scope)
@@ -97,7 +97,7 @@ async def documents_page(request: Request, ordner: int | None = None, quelle: in
          "top": trail[1] if len(trail) > 1 else None, "documents": documents, "root_documents": root_documents,
          "all_folders": sorted(((files.breadcrumb(by_id, f.id), f) for f in by_id.values()),
                                key=lambda item: [x.name.lower() for x in item[0]]),
-         "can_edit": user.has("redakteur"), "people": people, "me": user.id, "today": today.isoformat(),
+         "can_edit": user.can("docs.edit"), "can_review": user.can("docs.responsible"), "people": people, "me": user.id, "today": today.isoformat(),
          "max_mb": settings.upload_max_mb, "allowed_exts": sorted(settings.allowed_exts),
          "sources": sources, "chosen": chosen, "pfad": pfad, "pfad_parts": [p for p in pfad.split("/") if p],
          "tree": tree, "entries": entries, "total": total, "folder_unc": folder_unc},

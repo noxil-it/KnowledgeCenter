@@ -1,9 +1,9 @@
 """Zielgruppen: an wen sich ein Formular oder ein Bereich richtet.
 
-Eine Zielgruppe ist eine Liste aus Einträgen (Art, Wert): alle, eine Abteilung, ein Standort, eine Gruppe aus dem
-Verzeichnis oder ein einzelner Benutzer. Abteilung und Standort einer Person kommen aus dem Organigramm, sonst aus
-der Telefonliste, zugeordnet über die E-Mail-Adresse des Kontos; Gruppen bringt die Anmeldung über Microsoft 365
-oder Active Directory mit.
+Eine Zielgruppe ist eine Liste aus Einträgen (Art, Wert): alle, eine Abteilung, ein Standort, eine Gruppe oder ein
+einzelner Benutzer. Abteilung und Standort einer Person kommen aus dem Organigramm, sonst aus der Telefonliste,
+zugeordnet über die E-Mail-Adresse des Kontos. Als Gruppe zählt der Name einer Gruppe der Anwendung (Verwaltung ›
+Berechtigungen) ebenso wie eine Gruppe, die die Anmeldung über Microsoft 365 oder Active Directory mitbringt.
 """
 
 import json
@@ -11,6 +11,7 @@ import json
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.access import GROUP_NAMES_SQL
 from app.notify import add_notification
 
 KINDS = (("alle", "Alle"), ("abteilung", "Abteilung"), ("standort", "Standort"), ("gruppe", "Gruppe"),
@@ -27,8 +28,8 @@ def _lookup(column: str) -> str:
 
 
 # Aktive Benutzer mit Abteilung (dep), Standort (loc) und Gruppen
-PROFILES = (f"SELECT u.id, u.display_name, u.groups, {_lookup('department')} AS dep, {_lookup('location')} AS loc "
-            "FROM users u WHERE u.active")
+PROFILES = (f"SELECT u.id, u.display_name, u.groups || {GROUP_NAMES_SQL} AS groups, {_lookup('department')} AS dep, "
+            f"{_lookup('location')} AS loc FROM users u WHERE u.active")
 
 
 def matches(entry: str = "r", profile: str = "prof") -> str:
@@ -81,7 +82,7 @@ async def choices(conn: AsyncConnection) -> dict:
         "SELECT location FROM org_people WHERE location <> '' UNION SELECT location FROM phone_entries "
         "WHERE location <> '' ORDER BY 1"))).scalars().all()
     groups = (await conn.execute(text(
-        "SELECT DISTINCT unnest(groups) FROM users WHERE active ORDER BY 1"))).scalars().all()
+        "SELECT name FROM user_groups UNION SELECT unnest(groups) FROM users WHERE active ORDER BY 1"))).scalars().all()
     users = [{"id": str(r.id), "name": r.display_name} for r in await conn.execute(text(
         "SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))]
     return {"abteilung": list(departments), "standort": list(locations), "gruppe": list(groups), "benutzer": users}

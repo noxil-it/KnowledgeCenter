@@ -15,8 +15,8 @@ from app.web.common import redirect, render
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.it")
 PAGE = "/it-infrastruktur"
-READER = Depends(require("leser"))
-ADMIN = Depends(require("admin"))
+READER = Depends(require("it.view"))
+ADMIN = Depends(require("it.manage"))
 PRESETS = (("30", "30 Tage", 30), ("90", "90 Tage", 90), ("365", "12 Monate", 365))
 NOTIFY_KINDS = (("", "niemanden"), ("alle", "alle"), ("abteilung", "eine Abteilung"), ("standort", "einen Standort"))
 
@@ -58,7 +58,7 @@ async def it_page(request: Request, von: str = "", bis: str = "", system: int | 
     presets.append((str(today.year), date(today.year, 1, 1).isoformat(), today.isoformat()))
     return render(request, "it.html", {
         "stats": stats, "total": total, "history": history, "chosen": chosen, "current": now_state,
-        "von": first.isoformat(), "bis": last.isoformat(), "presets": presets, "is_admin": user.has("admin"),
+        "von": first.isoformat(), "bis": last.isoformat(), "presets": presets, "is_admin": user.can("it.manage"),
     }, session=session, active="it")
 
 

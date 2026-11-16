@@ -17,19 +17,19 @@ router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.news")
 PAGE = "/nachrichten"
 READER = Depends(require("leser"))
-EDITOR = Depends(require("redakteur"))
+EDITOR = Depends(require("news.write"))
 VIEWS = (("", "Alle"), ("neu", "Neu"), ("wichtig", "Wichtig"), ("offen", "Bestätigung offen"))
 EDITOR_VIEWS = (("zielgruppen", "Alle Zielgruppen"), ("vorlagen", "Vorlagen"))
 
 
 def _may_edit(item, user: User) -> bool:
-    return user.has("admin") or (user.has("redakteur") and item["author_id"] == user.id)
+    return user.can("news.write")
 
 
 @router.get(PAGE)
 async def news_page(request: Request, ansicht: str = "", user: User = READER,
                     session: Session = Depends(current_session)):
-    can_write = user.has("redakteur")
+    can_write = user.can("news.write")
     view = ansicht if ansicht in dict(VIEWS) or (can_write and ansicht in dict(EDITOR_VIEWS)) else ""
     async with request.app.state.engine.connect() as conn:
         items = await news.list_news(conn, user.id, everything=view == "zielgruppen")
@@ -58,7 +58,7 @@ async def all_seen(request: Request, user: User = READER):
 @router.get(PAGE + "/{news_id:int}")
 async def news_view(request: Request, news_id: int, user: User = READER, session: Session = Depends(current_session)):
     async with request.app.state.engine.begin() as conn:
-        item = await news.get_news(conn, news_id, user.id, everything=user.has("redakteur"))
+        item = await news.get_news(conn, news_id, user.id, everything=user.can("news.write"))
         if item is None or item["is_template"]:
             raise HTTPException(404, "Diese Nachricht gibt es nicht.")
         images = await news.image_ids(conn, news_id)
@@ -75,7 +75,7 @@ async def news_image(request: Request, image_id: int, user: User = READER):
     async with request.app.state.engine.connect() as conn:
         row = (await conn.execute(text("SELECT news_id, media_type, data FROM news_images WHERE id = :i"),
                                   {"i": image_id})).one_or_none()
-        if row is None or await news.get_news(conn, row.news_id, user.id, everything=user.has("redakteur")) is None:
+        if row is None or await news.get_news(conn, row.news_id, user.id, everything=user.can("news.write")) is None:
             raise HTTPException(404, "Dieses Bild gibt es nicht.")
     return Response(bytes(row.data), media_type=row.media_type,
                     headers={"Cache-Control": "private, max-age=86400", "Content-Security-Policy": "default-src 'none'"})
@@ -100,7 +100,7 @@ async def _editable(conn, news_id: int, user: User) -> dict:
     if row is None:
         raise HTTPException(404, "Diese Nachricht gibt es nicht.")
     if not _may_edit(row, user):
-        raise Forbidden("Nachrichten ändert, wer sie geschrieben hat, oder ein Administrator.")
+        raise Forbidden("Nachrichten ändert, wer Nachrichten schreiben darf.")
     return dict(row)
 
 

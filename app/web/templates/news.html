@@ -28,7 +28,7 @@
       <span class="min-w-0 flex-1 basis-64"><span class="font-semibold [overflow-wrap:anywhere]">{{ t.title }}</span>
         <span class="block text-xs text-muted">{{ t.author or "Vorgabe" }}{% if t.must_confirm %} · mit Lesebestätigung{% endif %}{% if t.important %} · wichtig{% endif %}</span></span>
       <a class="btn btn-quiet btn-small" href="/nachrichten/neu?vorlage={{ t.id }}">Verwenden</a>
-      {% if is_admin or t.author_id == user.id %}<a class="btn btn-quiet btn-small" href="/nachrichten/{{ t.id }}/bearbeiten">Bearbeiten</a>{% endif %}
+      <a class="btn btn-quiet btn-small" href="/nachrichten/{{ t.id }}/bearbeiten">Bearbeiten</a>
     </li>
     {% else %}
     <li class="px-5 py-4 text-muted">Noch keine Vorlagen.</li>

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ group.name }} – Gruppe{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/verwaltung/berechtigungen?ansicht=gruppen">← Gruppen</a></p>
+<h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ group.name }}</h1>
+
+<form method="post" action="/verwaltung/gruppen/{{ group.id }}" class="mt-6 grid items-start gap-5 xl:grid-cols-2" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="card space-y-4 p-6">
+    <div>
+      <label class="field-label" for="g-name">Name</label>
+      <input class="input" id="g-name" name="name" type="text" value="{{ group.name }}" maxlength="80" required>
+    </div>
+    <div>
+      <label class="field-label" for="g-text">Beschreibung (optional)</label>
+      <input class="input" id="g-text" name="description" type="text" value="{{ group.description }}" maxlength="300">
+    </div>
+    <div>
+      <label class="field-label" for="g-verz">Verknüpft mit einer Gruppe aus dem Verzeichnis</label>
+      <select class="input" id="g-verz" name="directory_key">
+        <option value="">keine</option>
+        {% set known = directory | map(attribute=0) | list %}
+        {% for key, name in directory %}<option value="{{ key }}" {{ "selected" if key == group.directory_key | lower }}>{{ name }}</option>{% endfor %}
+        {% if group.directory_key and group.directory_key | lower not in known %}<option value="{{ group.directory_key }}" selected>{{ group.directory_key }}</option>{% endif %}
+      </select>
+    </div>
+    {% if used %}
+    <div>
+      <p class="field-label">Rechte dieser Gruppe</p>
+      <ul class="mt-1 list-disc space-y-0.5 pl-5 text-sm">{% for label in used %}<li>{{ label }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card p-6" aria-labelledby="m-titel">
+    <h2 id="m-titel" class="heading text-lg">Mitglieder</h2>
+    <fieldset class="mt-3 max-h-[28rem] overflow-y-auto rounded-lg border border-line p-3">
+      <legend class="sr-only">Mitglieder von Hand</legend>
+      {% for p in people %}
+      <label class="flex items-center gap-2 py-1 text-sm">
+        <input type="checkbox" name="members" value="{{ p.id }}" {{ "checked" if p.by_hand }}> {{ p.display_name }}
+        {% if p.by_directory %}<span class="badge badge-doc">Verzeichnis</span>{% endif %}
+      </label>
+      {% endfor %}
+    </fieldset>
+  </section>
+
+  <div class="flex flex-wrap gap-2 xl:col-span-2">
+    <button type="submit" class="btn btn-primary">Speichern</button>
+    <a class="btn btn-quiet" href="/verwaltung/berechtigungen?ansicht=gruppen">Abbrechen</a>
+    <button type="submit" class="btn btn-danger ml-auto" formaction="/verwaltung/gruppen/{{ group.id }}/loeschen" formnovalidate onclick="return confirm('Gruppe löschen? Ihre Rechte werden entzogen.')">Gruppe löschen</button>
+  </div>
+</form>
+{% endblock %}

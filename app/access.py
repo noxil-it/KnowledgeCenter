@@ -1,0 +1,109 @@
+"""Berechtigungen: Gruppen, einzeln vergebbare Rechte und Module.
+
+- **Gruppen** legt ein Administrator an. Mitglieder sind von Hand eingetragene Benutzer und, wenn die Gruppe mit
+  einer Gruppe aus dem Verzeichnis verknüpft ist (Microsoft 365: Objekt-ID, Active Directory: Name), alle, die
+  diese Gruppe bei der Anmeldung mitbringen.
+- **Rechte** werden an Rollen („ab Redakteur“), Gruppen oder einzelne Benutzer vergeben. Administratoren haben
+  immer alle Rechte.
+- **Module** sind an, aus oder im Testbetrieb. Im Testbetrieb sieht ein Modul nur, wer dafür eingetragen ist
+  (Recht `modul.<Schlüssel>`), und jeder Administrator. Ein ausgeschaltetes Modul sieht niemand.
+"""
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+# Schlüssel, Modul, Beschriftung
+RIGHTS = (
+    ("news.write", "nachrichten", "Nachrichten erstellen, veröffentlichen und bearbeiten"),
+    ("forms.create", "formulare", "Formulare erstellen und veröffentlichen"),
+    ("phones.edit", "telefonliste", "Telefonliste bearbeiten"),
+    ("phones.export", "telefonliste", "Telefonliste drucken und exportieren"),
+    ("it.view", "it", "IT-Infrastruktur ansehen"),
+    ("it.manage", "it", "Systeme, Störungen und Wartungen pflegen"),
+    ("docs.edit", "dokumente", "Dokumente hochladen und bearbeiten"),
+    ("docs.responsible", "dokumente", "Überprüfungen einrichten und Verantwortliche ändern"),
+    ("org.edit", "organigramm", "Organigramm bearbeiten"),
+    ("processes.edit", "prozesse", "Prozesse erstellen und bearbeiten"),
+    ("processes.release", "prozesse", "Prozesse freigeben"),
+)
+RIGHT_KEYS = {key for key, _module, _label in RIGHTS}
+MODULES = (("nachrichten", "Nachrichten"), ("bereiche", "Bereiche"), ("formulare", "Formulare"),
+           ("telefonliste", "Telefonliste"), ("it", "IT-Infrastruktur"), ("suche", "Fragen & Suchen"),
+           ("dokumente", "Dokumente"), ("organigramm", "Organigramm"), ("prozesse", "Prozesse"),
+           ("ueberpruefungen", "Überprüfungen"))
+MODULE_LABELS = dict(MODULES)
+STATES = (("an", "an"), ("test", "Testbetrieb"), ("aus", "aus"))
+ROLE_TARGETS = (("leser", "alle Angemeldeten"), ("redakteur", "ab Rolle Redakteur"))
+# Welcher Pfad zu welchem Modul gehört. Einzelne Dokumente (/dokumente/<Nummer>/…) bleiben erreichbar, auch wenn
+# der Reiter Dokumente aus ist: Suche, Bereiche und Prozesse verweisen darauf.
+MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), ("/formulare", "formulare"),
+                   ("/telefonliste", "telefonliste"), ("/it-infrastruktur", "it"), ("/suchen", "suche"),
+                   ("/api/search", "suche"), ("/api/answer", "suche"), ("/api/feedback", "suche"),
+                   ("/ablage", "dokumente"), ("/organigramm", "organigramm"), ("/prozesse", "prozesse"),
+                   ("/ueberpruefungen", "ueberpruefungen"))
+# Quellenarten der Suche, die zu einem Modul gehören: Ist es zu, erscheinen ihre Treffer nicht
+SOURCE_MODULES = {"seite": "bereiche", "prozess": "prozesse"}
+
+# `u` ist die Zeile aus users, `g` die aus user_groups
+MEMBER = ("(EXISTS (SELECT 1 FROM user_group_members m WHERE m.group_id = g.id AND m.user_id = u.id) "
+          "OR (g.directory_key <> '' AND lower(g.directory_key) = ANY(u.groups)))")
+# Rechte eines Benutzers als text[] (ohne die, die Administratoren ohnehin haben)
+RIGHTS_SQL = (
+    "(SELECT coalesce(array_agg(DISTINCT r.right_key), '{}') FROM right_grants r WHERE "
+    "(r.kind = 'rolle' AND (r.value = 'leser' OR (r.value = 'redakteur' AND u.role IN ('redakteur', 'admin')))) "
+    "OR (r.kind = 'benutzer' AND r.value = CAST(u.id AS text)) "
+    f"OR (r.kind = 'gruppe' AND EXISTS (SELECT 1 FROM user_groups g WHERE CAST(g.id AS text) = r.value AND {MEMBER})))")
+# Hat der Benutzer mit Überprüfungen zu tun: verantwortlich, als Prüfer eingetragen oder in einer prüfenden Gruppe
+HAS_REVIEWS_SQL = (
+    "(EXISTS (SELECT 1 FROM reviews rv WHERE rv.responsible_id = u.id) "
+    "OR EXISTS (SELECT 1 FROM review_reviewers rr WHERE rr.user_id = u.id) "
+    f"OR EXISTS (SELECT 1 FROM review_groups rg JOIN user_groups g ON g.id = rg.group_id WHERE {MEMBER}))")
+# Namen der Gruppen eines Benutzers, klein geschrieben (für Zielgruppen neben den Gruppen aus dem Verzeichnis)
+GROUP_NAMES_SQL = f"ARRAY(SELECT lower(g.name) FROM user_groups g WHERE {MEMBER})"
+
+
+def module_of(path: str) -> str | None:
+    if path == "/dokumente":
+        return "dokumente"
+    return next((module for prefix, module in MODULE_PREFIXES if path == prefix or path.startswith(prefix + "/")), None)
+
+
+async def module_states(conn: AsyncConnection) -> dict[str, str]:
+    return {r.key: r.state for r in await conn.execute(text("SELECT key, state FROM modules"))}
+
+
+def closed_modules(states: dict[str, str], is_admin: bool, rights: frozenset[str]) -> frozenset[str]:
+    """Module, die diese Person nicht sieht: ausgeschaltete und solche im Testbetrieb, für die sie nicht eingetragen ist."""
+    return frozenset(key for key, _label in MODULES
+                     if states.get(key, "an") == "aus"
+                     or (states.get(key, "an") == "test" and not (is_admin or f"modul.{key}" in rights)))
+
+
+async def groups(conn: AsyncConnection) -> list[dict]:
+    rows = (await conn.execute(text(
+        "SELECT g.id, g.name, g.description, g.directory_key, "
+        f"(SELECT count(*) FROM users u WHERE u.active AND {MEMBER}) AS members FROM user_groups g "
+        "ORDER BY lower(g.name)"))).mappings().all()
+    return [dict(r) for r in rows]
+
+
+async def member_ids(conn: AsyncConnection, group_id: int) -> list[int]:
+    """Aktive Mitglieder einer Gruppe: von Hand eingetragen oder über die verknüpfte Verzeichnisgruppe."""
+    return list((await conn.execute(text(
+        f"SELECT u.id FROM users u, user_groups g WHERE g.id = :g AND u.active AND {MEMBER} ORDER BY u.id"),
+        {"g": group_id})).scalars())
+
+
+async def grants(conn: AsyncConnection) -> dict[str, list[dict]]:
+    """Vergebene Rechte je Schlüssel, mit Beschriftung des Empfängers."""
+    rows = (await conn.execute(text(
+        "SELECT r.right_key, r.kind, r.value, coalesce(g.name, u.display_name) AS name FROM right_grants r "
+        "LEFT JOIN user_groups g ON r.kind = 'gruppe' AND CAST(g.id AS text) = r.value "
+        "LEFT JOIN users u ON r.kind = 'benutzer' AND CAST(u.id AS text) = r.value "
+        "ORDER BY r.kind DESC, lower(coalesce(g.name, u.display_name, r.value))"))).mappings().all()
+    found: dict[str, list[dict]] = {}
+    for r in rows:
+        label = dict(ROLE_TARGETS).get(r["value"], r["value"]) if r["kind"] == "rolle" else \
+            f"{'Gruppe' if r['kind'] == 'gruppe' else 'Benutzer'}: {r['name'] or 'gelöscht'}"
+        found.setdefault(r["right_key"], []).append({"kind": r["kind"], "value": r["value"], "label": label})
+    return found

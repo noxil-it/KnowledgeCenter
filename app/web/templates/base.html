@@ -54,11 +54,7 @@
 
       {% if user %}
       <nav aria-label="Hauptnavigation" class="-mx-1 flex gap-1 overflow-x-auto px-1 md:mx-0 md:flex-col md:gap-1 md:overflow-y-auto md:px-0">
-        {% set nav_groups = [
-          ("Intranet", [("start", "/", "Start"), ("news", "/nachrichten", "Nachrichten"), ("spaces", "/bereiche", "Bereiche"), ("forms", "/formulare", "Formulare"), ("phones", "/telefonliste", "Telefonliste"), ("it", "/it-infrastruktur", "IT-Infrastruktur"), ("notifications", "/mitteilungen", "Mitteilungen")]),
-          ("Wissen", [("search", "/suchen", "Fragen & Suchen"), ("files", "/dokumente", "Dokumente"), ("org", "/organigramm", "Organigramm"), ("processes", "/prozesse", "Prozesse"), ("reviews", "/ueberpruefungen", "Überprüfungen")]),
-        ] %}
-        {% if user.has("leser") %}
+        {% if nav_groups %}
         {% for group, items in nav_groups %}
         <div class="contents md:flex md:flex-col md:gap-1">
           <p class="hidden px-3.5 pt-2.5 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-[#94A3B8] md:block">{{ group }}</p>
@@ -75,7 +71,7 @@
         {% endif %}
         {% if user.has("admin") %}
         {% set admin_active = active.startswith("admin") %}
-        {% set admin_items = [("admin", "/verwaltung", "Übersicht"), ("admin-users", "/verwaltung/benutzer", "Benutzer"), ("admin-connections", "/verwaltung/anbindungen", "Anbindungen"), ("admin-phones", "/verwaltung/telefonliste", "Telefonliste"), ("admin-design", "/verwaltung/design", "Design")] %}
+        {% set admin_items = [("admin", "/verwaltung", "Übersicht"), ("admin-users", "/verwaltung/benutzer", "Benutzer"), ("admin-connections", "/verwaltung/anbindungen", "Anbindungen"), ("admin-phones", "/verwaltung/telefonliste", "Telefonliste"), ("admin-access", "/verwaltung/berechtigungen", "Berechtigungen"), ("admin-design", "/verwaltung/design", "Design")] %}
         <p class="hidden px-3.5 pt-2.5 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-[#94A3B8] md:block">System</p>
         <details class="group shrink-0" {{ "open" if admin_active }}>
           <summary class="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl border px-3.5 text-[0.95rem] [&::-webkit-details-marker]:hidden {{ 'nav-on font-semibold text-white' if admin_active else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">

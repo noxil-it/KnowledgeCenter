@@ -24,6 +24,7 @@ from app.m365 import remind_secret_expiry
 from app.notify import deliver_pending_mails
 from app.processes import index_missing
 from app.reviews import create_due_notifications
+from app.web.access_pages import router as access_router
 from app.web.admin_pages import router as admin_router
 from app.web.auth_pages import router as auth_router
 from app.web.common import STATIC_DIR, render
@@ -45,6 +46,10 @@ from shared.secretbox import SecretBox
 mimetypes.add_type("font/woff2", ".woff2")  # fehlt in der Typliste von Python 3.12
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 log = logging.getLogger("kc.app")
+# Ohne JIT: Die Abfragen der Anwendung sind kurz, haben aber viele Unterabfragen. Auf einer frischen Datenbank
+# ohne Statistik hält PostgreSQL sie für teuer und übersetzt sie bei jeder Anfrage neu, was sie um ein Vielfaches
+# verlangsamt.
+ENGINE_ARGS = {"options": "-c jit=off"}
 
 
 async def notifier_loop(app: FastAPI) -> None:
@@ -78,7 +83,7 @@ def read_version() -> str:
 async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
     if getattr(app.state, "engine", None) is None:  # Tests setzen ihre eigene Verbindung
-        app.state.engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+        app.state.engine = create_async_engine(settings.database_url, pool_pre_ping=True, connect_args=ENGINE_ARGS)
     app.state.has_users = await ensure_first_admin(app.state.engine, settings)
     await reload_settings(app)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
     async with app.state.engine.begin() as conn:  # vor 0.15.0 freigegebene Prozesse in die Suche
@@ -171,5 +176,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_router)
     app.include_router(settings_router)
     app.include_router(design_router)
+    app.include_router(access_router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

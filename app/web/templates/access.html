@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Berechtigungen – Verwaltung{% endblock %}
+{# Wer ein Recht hat: Marken mit „entfernen“, darunter die Auswahl zum Hinzufügen #}
+{% macro grant_list(key) %}
+<ul class="flex flex-wrap gap-2">
+  {% for g in grants.get(key, []) %}
+  <li>
+    <form method="post" action="/verwaltung/berechtigungen/recht/entfernen" class="flex items-center gap-1.5 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-sm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="right_key" value="{{ key }}">
+      <input type="hidden" name="kind" value="{{ g.kind }}"><input type="hidden" name="value" value="{{ g.value }}">
+      <span>{{ g.label }}</span>
+      <button type="submit" class="text-muted hover:text-danger" aria-label="{{ g.label }} entfernen">×</button>
+    </form>
+  </li>
+  {% else %}
+  <li class="text-sm text-muted">nur Administratoren</li>
+  {% endfor %}
+</ul>
+<form method="post" action="/verwaltung/berechtigungen/recht" class="mt-2 flex flex-wrap gap-2">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="right_key" value="{{ key }}">
+  <label class="sr-only" for="ziel-{{ key }}">Rolle, Gruppe oder Person</label>
+  <select class="input w-auto max-w-64 min-h-9" id="ziel-{{ key }}" name="target" required>
+    <option value="">+ hinzufügen</option>
+    <optgroup label="Rollen">{% for value, label in roles %}<option value="rolle:{{ value }}">{{ label }}</option>{% endfor %}</optgroup>
+    {% if groups %}<optgroup label="Gruppen">{% for g in groups %}<option value="gruppe:{{ g.id }}">{{ g.name }}</option>{% endfor %}</optgroup>{% endif %}
+    <optgroup label="Benutzer">{% for p in people %}<option value="benutzer:{{ p.id }}">{{ p.display_name }}</option>{% endfor %}</optgroup>
+  </select>
+  <button type="submit" class="btn btn-quiet btn-small">Hinzufügen</button>
+</form>
+{% endmacro %}
+{% block content %}
+<h1 class="page-title">Berechtigungen</h1>
+<div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Ansicht">
+  {% for key, label in views %}
+  <a class="chip {{ 'chip-on' if view == key }}" href="/verwaltung/berechtigungen?ansicht={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</div>
+
+{% if view == "rechte" %}
+<p class="mt-4 text-sm text-muted">Administratoren haben immer alle Rechte.</p>
+<div class="card relative mt-3 overflow-x-auto">
+  <table class="data-table">
+    <thead><tr><th>Modul</th><th>Recht</th><th>Wer</th></tr></thead>
+    <tbody>
+      {% for r in rights %}
+      <tr id="{{ r.key }}" class="scroll-mt-6">
+        <td class="whitespace-nowrap text-muted">{{ r.module }}</td>
+        <td class="min-w-[14rem] font-semibold">{{ r.label }}</td>
+        <td class="min-w-[18rem]">{{ grant_list(r.key) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% elif view == "gruppen" %}
+<div class="mt-4 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+  <section class="card relative overflow-x-auto" aria-label="Gruppen">
+    {% if groups %}
+    <table class="data-table">
+      <thead><tr><th>Gruppe</th><th>Herkunft</th><th class="text-right">Mitglieder</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+      <tbody>
+        {% for g in groups %}
+        <tr>
+          <td class="font-semibold [overflow-wrap:anywhere]">{{ g.name }}{% if g.description %}<span class="block text-xs font-normal text-muted">{{ g.description }}</span>{% endif %}</td>
+          <td>{% if g.directory_key %}<span class="badge badge-doc">Verzeichnis</span>{% else %}<span class="badge badge-slide">von Hand</span>{% endif %}</td>
+          <td class="text-right font-mono">{{ g.members }}</td>
+          <td class="text-right"><a class="text-link hover:underline" href="/verwaltung/gruppen/{{ g.id }}">Bearbeiten</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="p-6 text-muted">Noch keine Gruppen.</p>
+    {% endif %}
+  </section>
+  <div class="space-y-4">
+    <form method="post" action="/verwaltung/gruppen" class="card space-y-3 p-5" autocomplete="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label class="field-label" for="g-name">Neue Gruppe</label>
+      <input class="input" id="g-name" name="name" type="text" maxlength="80" required placeholder="z. B. IT">
+      <button type="submit" class="btn btn-primary">Anlegen</button>
+    </form>
+    <form method="post" action="/verwaltung/gruppen" class="card space-y-3 p-5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label class="field-label" for="g-verz">Gruppe aus Microsoft 365 oder Active Directory</label>
+      {% if directory %}
+      <select class="input" id="g-verz" name="directory" required>
+        <option value="">Gruppe wählen</option>
+        {% for key, name in directory %}<option value="{{ key }}|{{ name }}">{{ name }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="btn btn-quiet">Übernehmen</button>
+      {% else %}
+      <p class="text-sm text-muted">Keine weiteren Gruppen im Verzeichnis gefunden.</p>
+      {% endif %}
+    </form>
+  </div>
+</div>
+
+{% else %}
+<p class="mt-4 text-sm text-muted">Im Testbetrieb sehen ein Modul nur die eingetragenen Tester und Administratoren.</p>
+<div class="card relative mt-3 overflow-x-auto">
+  <table class="data-table">
+    <thead><tr><th>Modul</th><th>Stand</th><th>Tester im Testbetrieb</th></tr></thead>
+    <tbody>
+      {% for m in modules %}
+      <tr id="{{ m.key }}" class="scroll-mt-6">
+        <td class="whitespace-nowrap font-semibold">{{ m.label }}</td>
+        <td>
+          <form method="post" action="/verwaltung/berechtigungen/modul/{{ m.key }}" class="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label class="sr-only" for="stand-{{ m.key }}">Stand von {{ m.label }}</label>
+            <select class="input w-auto min-h-9" id="stand-{{ m.key }}" name="state">
+              {% for value, label in states %}<option value="{{ value }}" {{ "selected" if value == m.state }}>{{ label }}</option>{% endfor %}
+            </select>
+            <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
+            <span class="badge {{ 'badge-sheet' if m.state == 'an' else 'badge-slide' if m.state == 'test' else 'badge-pdf' }}">{{ dict(states)[m.state] }}</span>
+          </form>
+        </td>
+        <td class="min-w-[18rem]">{% if m.state == "test" %}{{ grant_list("modul." ~ m.key) }}{% else %}<span class="text-sm text-muted">–</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

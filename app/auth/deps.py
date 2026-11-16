@@ -2,8 +2,9 @@
 
 import hmac
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 
+from app.access import module_of
 from app.auth.service import Session, User, load_session
 
 SESSION_COOKIE = "kc_session"
@@ -36,16 +37,20 @@ async def current_session(request: Request) -> Session:
     if session is None:
         raise NotAuthenticated
     request.state.session = session
+    module = module_of(request.url.path)
+    if module and not session.user.sees(module):
+        raise HTTPException(404, "Diese Seite gibt es nicht.")
     return session
 
 
-def require(role: str):
-    """Abhängigkeit: Benutzer mit mindestens dieser Rolle, dessen Kennwort nicht mehr geändert werden muss."""
+def require(need: str):
+    """Abhängigkeit: Benutzer mit mindestens dieser Rolle (leser, redakteur, admin) oder mit diesem Recht
+    (Schlüssel mit Punkt, siehe app.access.RIGHTS), dessen Kennwort nicht mehr geändert werden muss."""
 
     async def dependency(session: Session = Depends(current_session)) -> User:
         if session.user.must_change_password:
             raise PasswordChangeRequired
-        if not session.user.has(role):
+        if not (session.user.can(need) if "." in need else session.user.has(need)):
             raise Forbidden
         return session.user
 

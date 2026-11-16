@@ -44,6 +44,12 @@ function csrfHeaders() {
   };
 }
 
+// Seitenleiste: den gewählten Eintrag in den sichtbaren Teil holen (bei vielen Reitern rollt die Leiste)
+document.addEventListener("DOMContentLoaded", () => {
+  const current = document.querySelector('nav[aria-label="Hauptnavigation"] [aria-current="page"]');
+  if (current) current.scrollIntoView({ block: "nearest" });
+});
+
 document.addEventListener("alpine:init", () => {
   // Verwaltung: Verbindung mit den eingegebenen Werten prüfen, ohne zu speichern
   Alpine.data("kcSettingsTest", (url) => ({

@@ -8,7 +8,7 @@ import hashlib
 import logging
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from app.access import HAS_REVIEWS_SQL, RIGHTS_SQL, closed_modules, module_states
 from app.config import Settings
 from app.news import UNREAD_SQL
 
@@ -39,9 +40,17 @@ class User:
     auth_provider: str = "local"  # local | oidc | ldap
     groups: tuple[str, ...] = ()  # Gruppen aus dem Verzeichnis, klein geschrieben
     m365_principals: tuple[str, ...] = ()  # Kennungen für Dokumente aus Microsoft 365 (u:…, g:…, org)
+    rights: frozenset[str] = frozenset()  # einzeln vergebene Rechte (app.access); Administratoren haben alle
+    closed: frozenset[str] = frozenset()  # Module, die diese Person nicht sieht (aus oder im Testbetrieb)
 
     def has(self, role: str) -> bool:
         return ROLES.index(self.role) >= ROLES.index(role)
+
+    def can(self, right: str) -> bool:
+        return self.role == "admin" or right in self.rights
+
+    def sees(self, module: str) -> bool:
+        return module not in self.closed
 
     @property
     def roles(self) -> tuple[str, ...]:
@@ -56,6 +65,7 @@ class Session:
     token_hash: str
     unread: int = 0  # ungelesene Mitteilungen, für die Marke in der Seitenleiste
     news_unread: int = 0  # neue Nachrichten, ebenfalls für die Seitenleiste
+    has_reviews: bool = False  # verantwortlich oder Prüfer bei mindestens einem Dokument
 
 
 def hash_password(password: str) -> str:
@@ -116,7 +126,8 @@ _USER_COLUMNS = ("u.id, u.username, u.display_name, u.role, u.must_change_passwo
 
 def user_from_row(row) -> User:
     return User(row.id, row.username, row.display_name, row.role, row.must_change_password, row.auth_provider,
-                tuple(row.groups or ()), tuple(getattr(row, "m365_principals", None) or ()))
+                tuple(row.groups or ()), tuple(getattr(row, "m365_principals", None) or ()),
+                frozenset(getattr(row, "rights", None) or ()))
 
 
 async def authenticate(conn: AsyncConnection, username: str, password: str) -> User | None:
@@ -154,7 +165,7 @@ async def load_session(conn: AsyncConnection, token: str, hours: int) -> Session
         await conn.execute(
             text(f"SELECT {_USER_COLUMNS}, s.csrf_token, s.last_seen_at < now() - interval '5 minutes' AS stale, "
                  "(SELECT count(*) FROM notifications n WHERE n.user_id = u.id AND n.read_at IS NULL) AS unread, "
-                 f"{UNREAD_SQL} AS news_unread "
+                 f"{UNREAD_SQL} AS news_unread, {RIGHTS_SQL} AS rights, {HAS_REVIEWS_SQL} AS has_reviews "
                  "FROM sessions s JOIN users u ON u.id = s.user_id "
                  "WHERE s.token_hash = :t AND s.expires_at > now() AND u.active"),
             {"t": hashed},
@@ -168,7 +179,9 @@ async def load_session(conn: AsyncConnection, token: str, hours: int) -> Session
                  "WHERE token_hash = :t"),
             {"t": hashed, "h": hours},
         )
-    return Session(user_from_row(row), row.csrf_token, hashed, row.unread, row.news_unread)
+    user = user_from_row(row)
+    closed = closed_modules(await module_states(conn), user.role == "admin", user.rights)
+    return Session(replace(user, closed=closed), row.csrf_token, hashed, row.unread, row.news_unread, row.has_reviews)
 
 
 async def delete_session(conn: AsyncConnection, hashed: str) -> None:

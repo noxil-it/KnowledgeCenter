@@ -41,7 +41,11 @@
           <ul class="space-y-0.5">
             {% for r in item.reviewers %}
             <li>{{ r.name }}{% if r.checked %} <span class="text-success" title="{{ r.note }}">✓ geprüft</span>{% if r.note %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ r.note }}</span>{% endif %}{% endif %}</li>
-            {% else %}<li class="text-muted">–</li>{% endfor %}
+            {% endfor %}
+            {% for g in item.review_groups %}
+            <li>Gruppe {{ g.name }}{% if g.checked %} <span class="text-success">✓ geprüft</span><span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ [g.by, g.note] | select | join(" · ") }}</span>{% endif %}</li>
+            {% endfor %}
+            {% if not item.reviewers and not item.review_groups %}<li class="text-muted">–</li>{% endif %}
           </ul>
           {% if item.may_complete %}
           <details class="mt-1">
@@ -51,6 +55,10 @@
               <input type="hidden" name="ansicht" value="{{ view }}">
               <fieldset class="max-h-44 overflow-y-auto rounded-lg border border-line p-2">
                 <legend class="sr-only">Prüfer für {{ item.filename }}</legend>
+                {% set chosen_groups = item.review_groups | map(attribute="id") | list %}
+                {% for g in groups %}
+                <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="groups" value="{{ g.id }}" {{ "checked" if g.id in chosen_groups }}> Gruppe {{ g.name }}</label>
+                {% endfor %}
                 {% set chosen = item.reviewers | map(attribute="id") | list %}
                 {% for p in people if p.id != item.responsible_id %}
                 <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="reviewers" value="{{ p.id }}" {{ "checked" if p.id in chosen }}> {{ p.display_name }}</label>
@@ -65,7 +73,7 @@
           {% if item.last_reviewed_at %}{{ item.last_reviewed_at | date }}<p class="text-xs text-muted">{{ item.last_reviewed_by or "–" }}{% if item.last_note %} · {{ item.last_note[:120] }}{% endif %}</p>{% else %}<span class="text-muted">noch nie</span>{% endif %}
         </td>
         <td class="min-w-[13rem]">
-          {% if item.my_check and not item.my_check.checked %}
+          {% if item.can_check %}
           <details class="mb-2">
             <summary class="cursor-pointer text-link">Geprüft</summary>
             <form method="post" action="/ueberpruefungen/dokument/{{ item.document_id }}/geprueft" class="mt-2 space-y-2">

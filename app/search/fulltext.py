@@ -13,6 +13,7 @@ from pathlib import PurePosixPath
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.access import SOURCE_MODULES
 from app.audience import PROFILES, matches
 from app.auth.service import User
 from shared.smb import unc_of_stored
@@ -31,10 +32,12 @@ class AccessScope:
     groups: tuple[str, ...] = ()
     m365: tuple[str, ...] = ()  # Kennungen aus Microsoft 365 (u:…, g:…, org); leer: keine Dokumente aus M365
     user_id: int = 0  # für Seiten der Bereiche: Leserecht je Bereich; 0: keine Seiten
+    off: tuple[str, ...] = ()  # Quellenarten, deren Modul für die Person zu ist (seite, prozess)
 
     @classmethod
     def of(cls, user: User) -> "AccessScope":
-        return cls(user.roles, user.groups, user.m365_principals, user.id)
+        off = tuple(sorted(kind for kind, module in SOURCE_MODULES.items() if not user.sees(module)))
+        return cls(user.roles, user.groups, user.m365_principals, user.id, off)
 
 
 def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[str, dict]:
@@ -54,6 +57,9 @@ def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[
                f"AND CAST(pg.id AS text) = d.path AND {matches()}))"]
     params: dict = {"scope_roles": list(scope.roles), "scope_groups": list(scope.groups), "scope_m365": list(scope.m365),
                     "scope_user": scope.user_id}
+    if scope.off:
+        clauses.append("NOT (s.kind = ANY(CAST(:scope_off AS text[])))")
+        params["scope_off"] = list(scope.off)
     if source_ids:
         clauses.append("s.id = ANY(CAST(:scope_sources AS bigint[]))")
         params["scope_sources"] = source_ids

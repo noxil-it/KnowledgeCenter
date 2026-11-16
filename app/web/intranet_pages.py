@@ -31,7 +31,11 @@ async def start_page(request: Request, user: User = READER, session: Session = D
         open_forms = await forms.open_for(conn, user.id)
         recent_pages = await spaces.recent_for(conn, user)
         favorites = [r for r in await phones.list_rows(conn, settings, user.id) if r["fav"]]
-        layout = intranet.clean_layout(settings.start_layout)
+        # Felder geschlossener Module entfallen; Überprüfungen sieht nur, wer damit zu tun hat (wie der Reiter)
+        reviewing = session.has_reviews or user.can("docs.responsible")
+        layout = {zone: [key for key in keys if user.sees(intranet.WIDGET_MODULES.get(key, ""))
+                         and (key != "ueberpruefungen" or reviewing)]
+                  for zone, keys in intranet.clean_layout(settings.start_layout).items()}
         placed = {key for keys in layout.values() for key in keys}
         tasks = await intranet.my_tasks(conn, user.id) if "aufgaben" in placed else []
         notes = [n for n in await notify.list_notifications(conn, user.id, 20) if n["read_at"] is None][:3] \
@@ -45,8 +49,8 @@ async def start_page(request: Request, user: User = READER, session: Session = D
         "tiles": tiles, "status": status, "colleagues": colleagues, "due": due[:3], "due_count": len(due),
         "recent_pages": recent_pages, "open_forms": open_forms[:3], "open_forms_count": len(open_forms),
         "favorites": phones.sort_rows(favorites, "durchwahl", False)[:6],
-        "can_write": user.has("redakteur"), "is_admin": user.has("admin"), "layout": layout, "tasks": tasks,
-        "notes": notes,
+        "can_write": user.can("news.write"), "is_admin": user.has("admin"), "layout": layout, "tasks": tasks,
+        "notes": notes, "can_search": user.sees("suche"), "can_it": user.can("it.view"),
     }, session=session, active="start")
 
 

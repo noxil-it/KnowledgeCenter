@@ -1,0 +1,85 @@
+# Berechtigungen
+
+Wer was darf, ergibt sich aus drei Dingen: der **Rolle** des Kontos, einzeln vergebenen **Rechten** und dem Stand
+der **Module**. Eingestellt wird alles unter **Verwaltung › Berechtigungen**; Änderungen gelten sofort.
+
+## Rollen
+
+Jedes Konto hat eine Rolle: Leser, Redakteur oder Administrator. Die Rolle bestimmt die Grundlage:
+
+- **Leser** sehen, was für sie freigegeben ist, und füllen aus, bestätigen, kommentieren.
+- **Redakteur** ist eine Abkürzung: An dieser Rolle hängen in der Vorgabe die meisten Rechte der Tabelle unten.
+- **Administratoren** haben immer alle Rechte, sehen jedes Modul im Testbetrieb und verwalten Benutzer,
+  Anbindungen, Design, Gruppen und Berechtigungen. Das lässt sich nicht einschränken.
+
+## Gruppen
+
+Eine Gruppe fasst Benutzer zusammen. Es gibt zwei Wege, die sich mischen lassen:
+
+- **von Hand**: Gruppe anlegen und Mitglieder ankreuzen.
+- **aus dem Verzeichnis**: eine Gruppe aus Microsoft 365 oder Active Directory übernehmen oder eine Gruppe damit
+  verknüpfen. Mitglied ist dann, wer diese Gruppe bei der Anmeldung mitbringt (Microsoft 365: Objekt-ID der
+  Gruppe, Active Directory: ihr Name). Zur Auswahl stehen die Gruppen aus Microsoft 365, wenn die Anbindung
+  eingerichtet ist, und alle Gruppen, die Benutzer bisher mitgebracht haben. Die Mitgliedschaft folgt dem
+  Verzeichnis jeweils bei der nächsten Anmeldung der Person.
+
+Gruppen lassen sich an vier Stellen verwenden: für Rechte, als Tester eines Moduls, als Zielgruppe (Formulare,
+Bereiche: Art „Gruppe“ mit dem Namen der Gruppe) und als Prüfende bei Dokumenten. Wird eine Gruppe gelöscht, sind
+ihre Rechte entzogen.
+
+## Rechte
+
+Jedes Recht lässt sich beliebig oft vergeben: an eine Rolle („alle Angemeldeten“ oder „ab Rolle Redakteur“), an
+Gruppen und an einzelne Benutzer. Es genügt ein Treffer.
+
+| Modul | Recht | Vorgabe |
+|---|---|---|
+| Nachrichten | Nachrichten erstellen, veröffentlichen und bearbeiten (auch die anderer), Vorlagen pflegen | ab Redakteur |
+| Formulare | Formulare erstellen und veröffentlichen; Antworten sieht nur, wem das Formular gehört | ab Redakteur |
+| Telefonliste | Telefonliste bearbeiten (Einträge von Hand) | ab Redakteur |
+| Telefonliste | Telefonliste drucken und exportieren (Drucken / PDF, vCard) | alle Angemeldeten |
+| IT-Infrastruktur | IT-Infrastruktur ansehen (der Reiter mit Ausfallzeiten und Verlauf) | nur Administratoren |
+| IT-Infrastruktur | Systeme, Störungen und Wartungen pflegen | nur Administratoren |
+| Dokumente | Dokumente hochladen und bearbeiten (Ordner, Ersetzen, Verschieben, Löschen) | ab Redakteur |
+| Dokumente | Überprüfungen einrichten und Verantwortliche ändern; alle Überprüfungen sehen und erledigen | ab Redakteur |
+| Organigramm | Organigramm bearbeiten | ab Redakteur |
+| Prozesse | Prozesse erstellen und bearbeiten, Kategorien und Managementsysteme pflegen | nur Administratoren |
+| Prozesse | Prozesse freigeben | nur Administratoren |
+
+Beispiel: Die Gruppe „IT“ bekommt „IT-Infrastruktur ansehen“ und „Systeme, Störungen und Wartungen pflegen“.
+Ihre Mitglieder sehen den Reiter und pflegen ihn; alle anderen sehen nur die Karte „Systemstatus“ auf der
+Startseite.
+
+Nicht über Rechte, sondern am Gegenstand geregelt bleiben: Lesen und Bearbeiten in den **Bereichen** (je Bereich),
+die Sichtbarkeit von **Freigaben** und Microsoft 365 (Verwaltung › Anbindungen) und alles, was nur der Person
+zusteht, die es betrifft (eigene Überprüfung erledigen, zugewiesene Aufgabe abhaken, eigenes Formular auswerten).
+
+## Module
+
+Jedes Modul ist **an**, **aus** oder im **Testbetrieb**:
+
+| Stand | Wer sieht das Modul |
+|---|---|
+| an | alle, im Rahmen ihrer Rechte |
+| Testbetrieb | die eingetragenen Tester (Rollen, Gruppen, Benutzer) und alle Administratoren |
+| aus | niemand, auch kein Administrator; einschalten lässt es sich jederzeit wieder |
+
+Module: Nachrichten, Bereiche, Formulare, Telefonliste, IT-Infrastruktur, Fragen & Suchen, Dokumente, Organigramm,
+Prozesse, Überprüfungen. Start, Mitteilungen und die Verwaltung sind immer an.
+
+Ist ein Modul für eine Person zu, fehlt sein Reiter, seine Seiten antworten mit „Diese Seite gibt es nicht“, und
+seine Felder auf der Startseite entfallen. Seiten der Bereiche und Prozesse erscheinen dann auch nicht in der
+Suche. Einzelne Dokumente lassen sich weiter öffnen, wenn „Dokumente“ aus ist, weil Suche, Bereiche und Prozesse
+darauf verweisen. Daten bleiben erhalten; ein laufendes Formular oder eine fällige Überprüfung meldet sich
+weiter per Mitteilung.
+
+## Überprüfungen
+
+Den Reiter „Überprüfungen“ und die Karte auf der Startseite sieht nur, wer damit zu tun hat: wer für ein Dokument
+verantwortlich ist, wer als Prüfer eingetragen ist, wer einer prüfenden Gruppe angehört, und wer Überprüfungen
+einrichten darf (er sieht alle).
+
+Als Prüfende lassen sich einzelne Personen und **Gruppen** eintragen. Alle Mitglieder einer prüfenden Gruppe
+werden benachrichtigt, wenn die Gruppe eingetragen wird und wenn die Überprüfung ansteht oder überfällig ist. Es
+genügt, dass ein Mitglied „Als geprüft melden“ wählt: Der Vermerk gilt für die ganze Gruppe und nennt, wer
+geprüft hat. Mit „Überprüft“ beginnt der nächste Turnus, und die Vermerke sind wieder offen.

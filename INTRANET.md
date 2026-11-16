@@ -4,6 +4,9 @@ Die Seitenleiste hat drei Gruppen: **Intranet** (Start, Nachrichten, Bereiche, F
 IT-Infrastruktur, Mitteilungen), **Wissen** (Fragen & Suchen, Dokumente, Organigramm, Prozesse, Überprüfungen) und
 **System** (Verwaltung, nur für Administratoren). Die Suche liegt unter `/suchen`, die Startseite unter `/`.
 
+Wo dieses Dokument „Redakteure“ nennt, ist die Vorgabe gemeint: Die Rechte dahinter lassen sich einzeln an
+Gruppen und Benutzer vergeben, und jedes Modul lässt sich ausschalten ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)).
+
 ## Abteilung und Standort einer Person
 
 Was die Startseite zeigt, richtet sich nach Abteilung und Standort der angemeldeten Person. Beides kommt aus dem
@@ -45,18 +48,18 @@ untergeht:
 - **Lesebestätigung**: Mit „Lesebestätigung erforderlich“ bleibt die Nachricht unter „Bestätigung offen“, bis
   die Person „Gelesen bestätigen“ gewählt hat. Verfasser und Administratoren sehen, wie viele bestätigt haben.
 
-Die Übersicht lässt sich auf Neu, Wichtig und „Bestätigung offen“ einschränken. Ab Redakteur gibt es zusätzlich
-„Alle Zielgruppen“ (auch Nachrichten an andere) und „Vorlagen“.
+Die Übersicht lässt sich auf Neu, Wichtig und „Bestätigung offen“ einschränken. Wer Nachrichten schreiben
+darf, sieht zusätzlich „Alle Zielgruppen“ (auch Nachrichten an andere) und „Vorlagen“.
 
 **Schreiben** (Redakteure und Administratoren): Titel, Text mit derselben Auszeichnung wie in den Bereichen
 (Überschriften, Listen, fett, Verweise), Zielgruppe, „Wichtig“, Lesebestätigung, „Anzeigen bis“ und ein
-Verweis auf eine Seite der Anwendung (`/…`) oder ins Netz (`https://…`). Ändern und löschen kann, wer die
-Nachricht geschrieben hat, und jeder Administrator.
+Verweis auf eine Seite der Anwendung (`/…`) oder ins Netz (`https://…`). Ändern und löschen kann jeder, der
+Nachrichten schreiben darf.
 
 **Vorlagen**: Beim Schreiben lässt sich oben eine Vorlage wählen; sie füllt Titel, Text und Einstellungen vor.
 „Als Vorlage speichern“ legt den Stand des Formulars als neue Vorlage ab. Mitgeliefert sind Neueintritt,
-Wartung, Veranstaltung und Neue Richtlinie; sie lassen sich von Administratoren ändern und löschen. Vorlagen
-sehen und verwenden alle Redakteure; ändern kann sie, wer sie angelegt hat, und jeder Administrator.
+Wartung, Veranstaltung und Neue Richtlinie; sie lassen sich ändern und löschen. Vorlagen sehen, verwenden und
+ändern alle, die Nachrichten schreiben dürfen.
 
 **Bilder**: Bis zu sechs Bilder je Nachricht (PNG, JPEG, GIF, WebP, je höchstens 5 MB), etwa das Foto zu einem
 Neueintritts-Steckbrief. Das erste Bild steht neben dem Text und als Vorschau in der Übersicht, weitere darunter.
@@ -212,7 +215,9 @@ einzelner Seiten an Personen ohne Leserecht und Erwähnungen mit @ in Kommentare
 
 ## IT-Infrastruktur
 
-Alle Angemeldeten sehen den Stand der Systeme; Administratoren pflegen Systeme und Störungen.
+Den Systemstatus auf der Startseite sehen alle. Den Reiter mit Ausfallzeiten und Verlauf sieht, wer das Recht
+„IT-Infrastruktur ansehen“ hat; Systeme und Störungen pflegt, wer „Systeme, Störungen und Wartungen pflegen“
+hat. In der Vorgabe haben beides nur Administratoren ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)).
 
 **Systeme** haben Name, Kategorie und Beschreibung. Ein System außer Betrieb bleibt mit seinem Verlauf stehen,
 zählt aber nicht mehr in die Gesamtverfügbarkeit.

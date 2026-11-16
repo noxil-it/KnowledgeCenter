@@ -95,7 +95,7 @@
     <p class="mt-5 rounded-xl border border-line bg-bg px-3 py-2.5 text-xs text-muted" x-text="cur.note">{{ selected.note }}</p>
     <div class="mt-5 flex flex-wrap gap-2">
       <a class="btn btn-primary" href="{{ selected.tel }}" :href="cur.tel" x-show="cur.tel">Anrufen</a>
-      <a class="btn btn-quiet" href="/telefonliste/{{ selected.id }}/vcard" :href="'/telefonliste/' + cur.id + '/vcard'">vCard</a>
+      {% if may_export %}<a class="btn btn-quiet" href="/telefonliste/{{ selected.id }}/vcard" :href="'/telefonliste/' + cur.id + '/vcard'">vCard</a>{% endif %}
       <a class="btn btn-quiet" href="/organigramm?q={{ selected.name | urlencode }}" :href="'/organigramm?q=' + encodeURIComponent(cur.name)" x-show="!cur.hand">Im Organigramm</a>
       {% if can_edit %}<a class="btn btn-quiet" href="/telefonliste/eintrag/{{ selected.id }}" :href="'/telefonliste/eintrag/' + cur.id" x-show="cur.hand" {% if not selected.hand %}x-cloak{% endif %}>Bearbeiten</a>{% endif %}
       <form method="post" action="/telefonliste/favorit/{{ selected.id }}" :action="'/telefonliste/favorit/' + cur.id">

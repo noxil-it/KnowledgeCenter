@@ -18,7 +18,8 @@ log = logging.getLogger("kc.phones")
 PAGE = "/telefonliste"
 ADMIN_PAGE = "/verwaltung/telefonliste"
 READER = Depends(require("leser"))
-EDITOR = Depends(require("redakteur"))
+EDITOR = Depends(require("phones.edit"))
+EXPORT = Depends(require("phones.export"))
 ADMIN = Depends(require("admin"))
 SOURCE_FILTERS = (("", "Alle"), ("m365", "Microsoft 365"), ("ldap", "Active Directory"), ("hand", "Manuell"))
 SORT_LABELS = (("durchwahl", "Durchwahl"), ("name", "Name"), ("abteilung", "Abteilung"))
@@ -48,8 +49,8 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
     return render(request, "phones.html", {
         "rows": rows, "total": total, "selected": selected, "q": q.strip(), "quelle": quelle, "order": order,
         "filters": [f for f in SOURCE_FILTERS if not f[0] or f[0] in used], "sorts": SORT_LABELS,
-        "synced_at": state["at"], "group_sites": settings.phone_group_sites, "may_print": settings.phone_print,
-        "can_edit": user.has("redakteur"), "can_sync": user.has("admin") and (settings.phone_m365 or settings.phone_ldap),
+        "synced_at": state["at"], "group_sites": settings.phone_group_sites, "may_print": settings.phone_print and user.can("phones.export"),
+        "can_edit": user.can("phones.edit"), "may_export": user.can("phones.export"), "can_sync": user.has("admin") and (settings.phone_m365 or settings.phone_ldap),
         "is_admin": user.has("admin"),
         "sort_hint": {"durchwahl": ("Feld ipPhone, sonst " if settings.phone_ext_source == "ipphone" else "")
                       + f"letzte {n} Ziffer{'n' if n != 1 else ''} der Festnetznummer · ohne Festnetz am Ende"}.get(order, ""),
@@ -80,7 +81,7 @@ async def toggle_favorite(request: Request, entry_id: int, user: User = READER):
 
 
 @router.get(PAGE + "/{entry_id}/vcard")
-async def entry_vcard(request: Request, entry_id: int, user: User = READER):
+async def entry_vcard(request: Request, entry_id: int, user: User = EXPORT):
     async with request.app.state.engine.connect() as conn:
         rows = await phones.list_rows(conn, request.app.state.settings, user.id)
     row = next((r for r in rows if r["id"] == entry_id), None)

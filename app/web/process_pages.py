@@ -17,7 +17,8 @@ from app.web.org_pages import initials, logo_url
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.processes")
-ADMIN = Depends(require("admin"))
+ADMIN = Depends(require("processes.edit"))  # anlegen, bearbeiten, Kategorien und Systeme
+RELEASE = Depends(require("processes.release"))
 PAGE = "/prozesse"
 SETUP = PAGE + "/verwaltung"
 TABS = (("sicht", "Sicht"), ("ablauf", "Ablauf"), ("dokumente", "Dokumente"), ("historie", "Historie"),
@@ -75,7 +76,7 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
                                                       {"co": co, "units": co_units})).scalar_one()
             return render(request, "process_overview.html", {
                 "companies": [{**c, "logo_url": logo_url(c["id"], c["logo"]), "count": counts[c["id"]]} for c in companies],
-                "total": counts[0], "initials": initials, "can_edit": user.has("admin"),
+                "total": counts[0], "initials": initials, "can_edit": user.can("processes.edit"),
             }, session=session, active="processes")
         company, scope_units = proc.scope_for(parents, unit_company, company_id=gesellschaft, unit_id=abteilung)
         items = await _items(conn, system=system, q=q, company=company, units=scope_units)
@@ -100,7 +101,7 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
         "company_name": chosen["name"] if chosen else "", "company_logo": logo_url(chosen["id"], chosen["logo"]) if chosen else "",
         "filtering": bool(q or system or gesellschaft or abteilung),
         "total": total, "due": [i for i in items if i["state"] == "faellig"], "today": date.today(),
-        "can_edit": user.has("admin"), "placements": proc.placements(area_list, by_id), "link": link,
+        "can_edit": user.can("processes.edit"), "placements": proc.placements(area_list, by_id), "link": link,
     }, session=session, active="processes")
 
 
@@ -390,7 +391,7 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
             (a["name"] for a in area_list if a["key"] == shown["category"]), ""),
         "areas": _areas(area_list, tree),
         "tree_current": current["variant_of"] or current["id"],
-        "initials": initials, "can_edit": user.has("admin"), "can_release": user.has("admin"),
+        "initials": initials, "can_edit": user.can("processes.edit"), "can_release": user.can("processes.release"),
     }, session=session, active="processes")
 
 
@@ -427,7 +428,7 @@ async def edit_page(request: Request, process_id: int, user: User = ADMIN, sessi
         "p": current, "units": units, "candidates": candidates, "systems": systems, "companies": companies,
         "scope": {c["id"] for c in current["companies"]}, "scope_units": {u["id"] for u in current["units"]},
         "kpis_text": proc.kpis_text(current["kpis"]), "risks_text": proc.risks_text,
-        "can_release": user.has("admin"),
+        "can_release": user.can("processes.release"),
     }, session=session, active="processes")
 
 
@@ -660,7 +661,7 @@ async def delete_flow(request: Request, process_id: int, flow_id: int, user: Use
 # --- Freigeben, überprüfen, löschen ---------------------------------------------------------------------
 
 @router.post(PAGE + "/{process_id}/freigeben", dependencies=[Depends(csrf_protect)])
-async def release(request: Request, process_id: int, note: str = Form(""), user: User = ADMIN):
+async def release(request: Request, process_id: int, note: str = Form(""), user: User = RELEASE):
     try:
         async with request.app.state.engine.begin() as conn:
             version = await proc.release(conn, process_id, user.id, note, date.today())

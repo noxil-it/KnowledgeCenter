@@ -29,6 +29,10 @@ WIDGETS = {
     "nachrichten": ("Nachrichten", "block"), "anwendungen": ("Ihre Anwendungen", "block"),
     "telefonliste": ("Telefonliste", "block"), "neu_im_team": ("Neu im Team", "block"),
 }
+# Zu welchem Modul ein Feld gehört: Ist es für die Person zu, erscheint das Feld nicht
+WIDGET_MODULES = {"formulare": "formulare", "ueberpruefungen": "ueberpruefungen", "systemstatus": "it",
+                  "bereiche": "bereiche", "aufgaben": "bereiche", "nachrichten": "nachrichten",
+                  "telefonliste": "telefonliste", "neu_im_team": "telefonliste"}
 ZONES = (("oben", "Oben (Karten)"), ("haupt", "Hauptspalte"), ("seite", "Seitenspalte"))
 DEFAULT_LAYOUT = {"oben": ["formulare", "ueberpruefungen", "systemstatus", "bereiche"], "haupt": ["nachrichten"],
                   "seite": ["anwendungen", "telefonliste", "neu_im_team"]}

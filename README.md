@@ -47,6 +47,8 @@ Stand 0.10:
   eigenen Server ([KI.md](KI.md))
 - **Design** einstellbar: Akzentfarbe, Farbe der Seitenleiste, Schriften und die Felder der Startseite
   ([INTRANET.md](INTRANET.md))
+- **Berechtigungen**: Gruppen, einzeln vergebbare Rechte je Modul, Module an, aus oder im Testbetrieb
+  ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md))
 - **Verwaltung** in der Oberfläche: Übersicht über alle verbundenen Dienste, Benutzer und Rollen, Anbindungen
   (Freigaben, Microsoft 365, Active Directory, E-Mail, KI) mit Verbindungstest; nichts davon braucht einen
   Neustart
@@ -86,15 +88,18 @@ Der Betrieb mit fertigen Images aus der Registry ist in [PRODUKTION.md](PRODUKTI
 `data/uploads` muss dem Benutzer gehören, unter dem die Container laufen (`PUID`/`PGID` in `.env`,
 Standard 1000).
 
-## Rollen
+## Rollen und Berechtigungen
 
 | Rolle | darf |
 |---|---|
-| Leser | suchen, Dokumente ansehen und öffnen |
-| Redakteur | zusätzlich in der Ablage Ordner anlegen, hochladen, ersetzen, verschieben, löschen |
-| Administrator | zusätzlich Benutzer verwalten, Freigaben und Dienste anbinden, Sichtbarkeit festlegen, Prozesse bearbeiten und freigeben |
+| Leser | suchen, Dokumente ansehen und öffnen, ausfüllen, bestätigen, kommentieren |
+| Redakteur | in der Vorgabe zusätzlich: Dokumente hochladen und bearbeiten, Überprüfungen einrichten, Nachrichten und Formulare schreiben, Telefonliste und Organigramm bearbeiten |
+| Administrator | alles, dazu Benutzer verwalten, Freigaben und Dienste anbinden, Sichtbarkeit festlegen, Gruppen und Berechtigungen pflegen |
 
-Das Organigramm pflegen Redakteure und Administratoren; Prozesse nur Administratoren.
+Was an der Rolle Redakteur hängt, ist nur die Vorgabe: Unter Verwaltung › Berechtigungen lässt sich jedes Recht
+einzeln an Rollen, Gruppen (von Hand oder aus Microsoft 365 / Active Directory) und Benutzer vergeben, und jedes
+Modul lässt sich ausschalten oder im Testbetrieb nur für bestimmte Personen einschalten. Einzelheiten stehen in
+[BERECHTIGUNGEN.md](BERECHTIGUNGEN.md).
 
 Die Ablage ist immer für alle Angemeldeten sichtbar. Je weiterer Quelle (jede Freigabe, SharePoint und Teams,
 OneDrive) legt der Administrator fest, ab welcher

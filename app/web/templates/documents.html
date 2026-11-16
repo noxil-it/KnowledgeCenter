@@ -89,12 +89,12 @@
         <section aria-labelledby="ordner-titel" class="min-w-0" x-data="{ edit: false }">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h3 id="ordner-titel" class="flex items-center gap-2 text-lg font-semibold [overflow-wrap:anywhere]">{{ icon("files") }}{{ "Ohne Ordner" if is_root else current.name }}</h3>
-            {% if can_edit %}<button type="button" class="btn btn-quiet btn-small" @click="edit = !edit" x-text="edit ? 'Fertig' : 'Bearbeiten'">Bearbeiten</button>{% endif %}
+            {% if can_edit or can_review %}<button type="button" class="btn btn-quiet btn-small" @click="edit = !edit" x-text="edit ? 'Fertig' : 'Bearbeiten'">Bearbeiten</button>{% endif %}
           </div>
           <div class="mt-3" x-show="!edit">
             {% if documents %}{{ file_grid(documents) }}{% else %}<p class="text-sm text-muted">Keine Dokumente in diesem Ordner.</p>{% endif %}
           </div>
-          {% if can_edit %}
+          {% if can_edit or can_review %}
           <div class="mt-3 space-y-4" x-show="edit" x-cloak>
             {% include "documents_edit.html" %}
           </div>

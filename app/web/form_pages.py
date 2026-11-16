@@ -17,7 +17,7 @@ router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.forms")
 PAGE = "/formulare"
 READER = Depends(require("leser"))
-EDITOR = Depends(require("redakteur"))
+EDITOR = Depends(require("forms.create"))
 
 
 async def _form(conn, form_id: int):
@@ -30,7 +30,7 @@ async def _form(conn, form_id: int):
 
 
 def _owns(form, user: User) -> bool:
-    return user.has("admin") or (user.has("redakteur") and form["owner_id"] == user.id)
+    return user.has("admin") or (user.can("forms.create") and form["owner_id"] == user.id)
 
 
 async def _owned(conn, form_id: int, user: User):
@@ -43,7 +43,7 @@ async def _owned(conn, form_id: int, user: User):
 @router.get(PAGE)
 async def forms_page(request: Request, ansicht: str = "", user: User = READER,
                      session: Session = Depends(current_session)):
-    can_write = user.has("redakteur")
+    can_write = user.can("forms.create")
     async with request.app.state.engine.connect() as conn:
         waiting = await forms.open_for(conn, user.id)
         view = ansicht if ansicht in ("meine", "vorlagen") and can_write else "fuermich"

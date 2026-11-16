@@ -19,7 +19,7 @@ from app.web.common import redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.org")
-EDITOR = Depends(require("redakteur"))
+EDITOR = Depends(require("org.edit"))
 PAGE = "/organigramm"
 
 
@@ -323,7 +323,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
     q = q.strip()[:100]
     ebenen = max(1, min(6, ebenen))
     stelle = " ".join(stelle.split())[:120]
-    editing = bool(bearbeiten) and user.has("redakteur")
+    editing = bool(bearbeiten) and user.can("org.edit")
 
     def link(**target) -> str:
         values = {**{k: v for k, v in target.items() if v}, **({"ebenen": ebenen} if ebenen != 2 else {}),
@@ -332,7 +332,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
 
     async with request.app.state.engine.connect() as conn:
         roots, by_id, company_roots, companies = await _units(conn)
-        editing = editing or (user.has("redakteur") and not roots and not company_roots)  # leer: gleich anlegen
+        editing = editing or (user.can("org.edit") and not roots and not company_roots)  # leer: gleich anlegen
         pattern = f"%{q}%"
         people = (await conn.execute(text(
             "SELECT p.id, p.name, p.title, p.location, p.email, p.phone, p.source, p.vacant, u.id AS unit_id, "
@@ -376,7 +376,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
             company_detail = {"company": row, "node": companies[gesellschaft], "processes": scoped,
                               **await _matrix(conn, company_id=gesellschaft)}
         candidates = []
-        if user.has("redakteur"):
+        if user.can("org.edit"):
             candidates = (await conn.execute(text(
                 "SELECT d.id, d.filename FROM documents d JOIN sources s ON s.id = d.source_id WHERE s.kind = 'upload' "
                 "ORDER BY lower(d.filename) LIMIT 2000"))).mappings().all()
@@ -428,9 +428,9 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         "locations": sorted(locations.items(), key=lambda i: i[0].lower()), "share_text": share_text,
         "detail": detail, "company_detail": company_detail, "synced": synced,
         "synced_from": dict(org.SOURCES).get(meta.get("org_synced_from", ""), ""),
-        "source": request.app.state.settings.org_source, "can_edit": user.has("redakteur"),
+        "source": request.app.state.settings.org_source, "can_edit": user.can("org.edit"),
         "can_sync": user.has("admin"), "candidates": candidates, "initials": initials,
-        "all_people": (await _all_people(request)) if user.has("redakteur") and (detail or company_detail) else [],
+        "all_people": (await _all_people(request)) if user.can("org.edit") and (detail or company_detail) else [],
     }, session=session, active="org")
 
 
