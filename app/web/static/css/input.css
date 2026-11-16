@@ -28,6 +28,10 @@
   --nkc-bg: #f5f6fa;
   --nkc-surface: #ffffff;
   --nkc-sidebar: #1a1a2e;
+  --nkc-sidebar-active: #2d2d5e; /* gewählter Eintrag der Seitenleiste */
+  --nkc-sidebar-line: #3d3d7a;
+  --nkc-font: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --nkc-font-heading: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --nkc-line: #e2e5ee;
   --nkc-fg: #1a1a2e;
   --nkc-muted: #5a6078;
@@ -85,7 +89,8 @@
   --color-success: var(--nkc-success);
   --color-danger: var(--nkc-danger);
   --color-warning: var(--nkc-warning);
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--nkc-font);
+  --font-heading: var(--nkc-font-heading);
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --font-brand: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif; /* Schriftzug in der Seitenleiste */
 }
@@ -125,10 +130,14 @@
     @apply border-accent bg-accent-surface font-medium text-link;
   }
   .heading {
-    @apply font-mono font-semibold tracking-tight;
+    @apply font-heading font-semibold tracking-tight;
   }
   .page-title {
-    @apply font-mono text-3xl font-bold tracking-tight md:text-[2.4rem] md:leading-tight;
+    @apply font-heading text-3xl font-bold tracking-tight md:text-[2.4rem] md:leading-tight;
+  }
+  .nav-on {
+    background: var(--nkc-sidebar-active);
+    border-color: var(--nkc-sidebar-line);
   }
   .label-caps {
     @apply text-sm font-semibold uppercase tracking-[0.12em] text-muted;
@@ -181,12 +190,21 @@
   .data-table td {
     @apply border-b border-line px-3 py-2.5 align-top;
   }
-  /* Seitentext der Bereiche (app/richtext.py) */
+  .news-row {
+    @apply flex items-start gap-4 rounded-xl border border-line bg-surface p-4 hover:border-link;
+  }
+  .news-row-new {
+    @apply border-l-4 border-l-accent;
+  }
+  .news-row-important {
+    @apply border-danger;
+  }
+  /* Seitentext der Bereiche und Nachrichten (app/richtext.py) */
   .page-text {
     @apply max-w-3xl leading-relaxed [overflow-wrap:anywhere];
   }
   .page-text h2 {
-    @apply mt-8 mb-2 scroll-mt-6 font-mono text-xl font-semibold tracking-tight;
+    @apply mt-8 mb-2 scroll-mt-6 font-heading text-xl font-semibold tracking-tight;
   }
   .page-text h3,
   .page-text h4 {

@@ -9,7 +9,9 @@ from urllib.parse import quote, unquote
 from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 
+from app import design
 from app.auth.service import ROLE_LABELS, ROLES, Session
 
 WEB_DIR = Path(__file__).parent
@@ -61,6 +63,8 @@ def render(request: Request, name: str, context: dict | None = None, *, session:
         "active": active, "v": STATIC_VERSION, "version": request.app.state.version, "flash": flash,
         "user": session.user if session else None, "csrf_token": session.csrf_token if session else "",
         "unread": session.unread if session else 0,
+        "news_unread": session.news_unread if session else 0,
+        "design_css": Markup(design.css_for(request.app.state.settings)),
         **(context or {}),
     }
     response = templates.TemplateResponse(request, name, values, status_code=status_code)

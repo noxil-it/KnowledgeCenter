@@ -1,8 +1,8 @@
 # Intranet
 
-Die Seitenleiste hat drei Gruppen: **Intranet** (Start, Bereiche, Formulare, Telefonliste, Mitteilungen),
-**Wissen** (Fragen & Suchen, Dokumente, Organigramm, Prozesse, Überprüfungen) und **System** (Verwaltung, nur für
-Administratoren). Die Suche liegt unter `/suchen`, die Startseite unter `/`.
+Die Seitenleiste hat drei Gruppen: **Intranet** (Start, Nachrichten, Bereiche, Formulare, Telefonliste,
+IT-Infrastruktur, Mitteilungen), **Wissen** (Fragen & Suchen, Dokumente, Organigramm, Prozesse, Überprüfungen) und
+**System** (Verwaltung, nur für Administratoren). Die Suche liegt unter `/suchen`, die Startseite unter `/`.
 
 ## Abteilung und Standort einer Person
 
@@ -12,19 +12,18 @@ Treffer sieht die Person alles, was an alle gerichtet ist.
 
 ## Startseite
 
+Welche Felder die Startseite zeigt und wo sie stehen, legt ein Administrator unter Verwaltung › Design fest
+(siehe „Design“). Die Vorgabe:
+
 - **Suchfeld**: übergibt die Frage an „Fragen & Suchen“.
 - **Offene Formulare**: laufende Formulare, die die Person noch nicht beantwortet hat.
 - **Überprüfungen**: die eigenen fälligen und überfälligen Überprüfungen.
 - **Neu in Ihren Bereichen**: Seiten, die in den letzten 14 Tagen geändert wurden, aus den Bereichen, die die
   Person lesen darf.
-- **Systemstatus**: „Alle Systeme verfügbar“ oder „Störung“ mit einem Hinweis, etwa zu einer geplanten
-  Wartung. Administratoren ändern ihn direkt in der Karte; darunter steht, wer ihn wann gesetzt hat.
-- **Nachrichten**: Redakteure und Administratoren schreiben Nachrichten an alle, an eine Abteilung oder an einen
-  Standort. Jede Nachricht zeigt, für wen sie gilt. Mit „Lesebestätigung erforderlich“ bekommt sie den Knopf
-  „Gelesen bestätigen“; Verfasser und Administratoren sehen, wie viele bestätigt haben. Ein Verweis führt auf
-  eine Seite der Anwendung (`/…`) oder eine Adresse im Netz (`https://…`). Mit „Anzeigen bis“ verschwindet die
-  Nachricht nach dem Datum. Ändern und löschen kann, wer sie geschrieben hat, und jeder Administrator. Die
-  Auswahl „Alle Zielgruppen“ (ab Redakteur) zeigt auch Nachrichten, die an andere gerichtet sind.
+- **Systemstatus**: „Alle Systeme verfügbar“ oder „Störung“ mit den betroffenen Systemen, dazu die nächsten
+  Wartungen. Der Stand kommt aus der IT-Infrastruktur.
+- **Nachrichten**: bis zu fünf Nachrichten; zuerst, was nicht untergehen darf (Wichtiges, Neues, offene
+  Lesebestätigungen), dann das Neueste. Alles Weitere steht unter „Nachrichten“.
 - **Ihre Anwendungen**: Kacheln öffnen eine Adresse in einem neuen Tab. Unter „Anpassen“ ergänzt jede Person
   eigene Kacheln; Administratoren geben dort Kacheln für alle oder für eine Abteilung vor.
 - **Telefonliste**: Suchfeld und die eigenen Favoriten.
@@ -33,6 +32,38 @@ Treffer sieht die Person alles, was an alle gerichtet ist.
 
 Termine aus dem Kalender zeigt die Startseite nicht: Dafür müsste die Anwendung die Kalender aller Postfächer
 lesen dürfen.
+
+## Nachrichten
+
+Nachrichten gehen an alle, an eine Abteilung oder an einen Standort; jede zeigt, für wen sie gilt. Damit nichts
+untergeht:
+
+- **Neu**: Eine Nachricht bleibt für eine Person „Neu“, bis sie sie geöffnet hat. Die Zahl der neuen Nachrichten
+  steht in der Seitenleiste; „Alle als gelesen vermerken“ räumt auf.
+- **Wichtig**: Wichtige Nachrichten stehen in der Übersicht und auf der Startseite oben, bis sie ablaufen
+  („Anzeigen bis“) oder die Markierung entfernt wird.
+- **Lesebestätigung**: Mit „Lesebestätigung erforderlich“ bleibt die Nachricht unter „Bestätigung offen“, bis
+  die Person „Gelesen bestätigen“ gewählt hat. Verfasser und Administratoren sehen, wie viele bestätigt haben.
+
+Die Übersicht lässt sich auf Neu, Wichtig und „Bestätigung offen“ einschränken. Ab Redakteur gibt es zusätzlich
+„Alle Zielgruppen“ (auch Nachrichten an andere) und „Vorlagen“.
+
+**Schreiben** (Redakteure und Administratoren): Titel, Text mit derselben Auszeichnung wie in den Bereichen
+(Überschriften, Listen, fett, Verweise), Zielgruppe, „Wichtig“, Lesebestätigung, „Anzeigen bis“ und ein
+Verweis auf eine Seite der Anwendung (`/…`) oder ins Netz (`https://…`). Ändern und löschen kann, wer die
+Nachricht geschrieben hat, und jeder Administrator.
+
+**Vorlagen**: Beim Schreiben lässt sich oben eine Vorlage wählen; sie füllt Titel, Text und Einstellungen vor.
+„Als Vorlage speichern“ legt den Stand des Formulars als neue Vorlage ab. Mitgeliefert sind Neueintritt,
+Wartung, Veranstaltung und Neue Richtlinie; sie lassen sich von Administratoren ändern und löschen. Vorlagen
+sehen und verwenden alle Redakteure; ändern kann sie, wer sie angelegt hat, und jeder Administrator.
+
+**Bilder**: Bis zu sechs Bilder je Nachricht (PNG, JPEG, GIF, WebP, je höchstens 5 MB), etwa das Foto zu einem
+Neueintritts-Steckbrief. Das erste Bild steht neben dem Text und als Vorschau in der Übersicht, weitere darunter.
+Bilder liegen in der Datenbank und sind nur für die Zielgruppe der Nachricht abrufbar.
+
+**Benachrichtigen**: Mit „Benutzer benachrichtigen“ bekommt die Zielgruppe beim Speichern eine Mitteilung; ist
+der E-Mail-Versand eingerichtet und im Konto eine Adresse hinterlegt, geht sie auch per E-Mail.
 
 ## Telefonliste
 
@@ -107,6 +138,23 @@ beginnt daraus ein neues Formular. Vorlagen sehen alle Redakteure.
 Nicht enthalten: Datei-Upload als Fragetyp, Ablage der Antworten auf einem Laufwerk (die Freigaben sind nur
 lesend eingebunden) und die KI-Funktionen aus dem Entwurf (Fragen vorschlagen, Freitexte zusammenfassen).
 
+## Ablage oder Bereich?
+
+Beides hält Wissen fest, aber auf verschiedene Art. Derselbe Inhalt gehört nur an eine der beiden Stellen:
+
+| | Ablage (unter Dokumente) | Bereiche |
+|---|---|---|
+| Was | fertige **Dateien**: PDF, Word, Excel, PowerPoint | **Seiten**, die in der Anwendung geschrieben werden |
+| Wofür | verbindliche Dokumente, Formblätter, Verträge, alles mit festem Stand | Anleitungen, Regeln, Ansprechpartner, laufend gepflegter Text |
+| Sichtbar für | alle Angemeldeten | wer im Bereich Leserecht hat |
+| Stand | Ersetzen mit Versionsstand | Version bei jeder Änderung |
+| Pflege | Überprüfung im Turnus mit verantwortlicher Person und Prüfern | Lesebestätigung, Aufgaben, Kommentare |
+
+Eine Seite **verknüpft** Dateien aus der Ablage, den Freigaben oder Microsoft 365 unter „Dateien“, statt ihren
+Inhalt zu wiederholen: Die Seite erklärt und ordnet ein, die Datei bleibt an ihrem Ort und ist immer aktuell.
+Beispiel: Die Reisekostenrichtlinie liegt als Datei in der Ablage und wird dort im Turnus überprüft; die Seite
+„Reisekostenrichtlinie“ im Bereich Personal fasst zusammen, wen sie betrifft, und hängt die Datei an.
+
 ## Bereiche
 
 Ein Bereich sammelt Seiten zu einer Abteilung oder einem Thema. Administratoren legen Bereiche an und stellen
@@ -161,3 +209,58 @@ jeweils nur für Personen mit Leserecht im Bereich. Ein Klick auf den Treffer ö
 
 Nicht enthalten: „Seite zusammenfassen“ und „Frage zu dieser Seite“ aus dem Entwurf (KI-Funktionen), Teilen
 einzelner Seiten an Personen ohne Leserecht und Erwähnungen mit @ in Kommentaren.
+
+## IT-Infrastruktur
+
+Alle Angemeldeten sehen den Stand der Systeme; Administratoren pflegen Systeme und Störungen.
+
+**Systeme** haben Name, Kategorie und Beschreibung. Ein System außer Betrieb bleibt mit seinem Verlauf stehen,
+zählt aber nicht mehr in die Gesamtverfügbarkeit.
+
+**Störungen und Wartungen** gehören zu einem System und haben Beginn und Ende; ohne Ende läuft der Eintrag noch.
+„Behoben“ setzt das Ende auf jetzt. Es gibt drei Arten:
+
+| Art | Bedeutung | zählt als Ausfallzeit |
+|---|---|---|
+| Ausfall | das System steht | ja |
+| Beeinträchtigung | das System läuft eingeschränkt | nein |
+| Wartung | geplante Arbeiten, auch im Voraus eingetragen | nein, wird getrennt ausgewiesen |
+
+**Ausfallzeiten**: Für einen frei wählbaren Zeitraum (Vorgabe: die letzten 30 Tage) zeigt die Tabelle je System
+die Zahl der Störungen, die Ausfallzeit, die Wartungszeit und die Verfügbarkeit, darunter die Summe. Die
+Verfügbarkeit ist der Anteil der vergangenen Zeit des Zeitraums ohne Ausfall; überlappende Ausfälle eines
+Systems zählen einmal. Die Gesamtverfügbarkeit ist der Mittelwert der Systeme in Betrieb. Ein Klick auf ein
+System beschränkt den Verlauf darunter auf dieses System. Die Seite lässt sich drucken.
+
+**Benachrichtigen**: Beim Speichern einer Störung oder Wartung und bei „Behoben“ lassen sich alle Benutzer, eine
+Abteilung oder ein Standort benachrichtigen. Sie bekommen eine Mitteilung in der Anwendung; ist der
+E-Mail-Versand eingerichtet und im Konto eine Adresse hinterlegt, geht sie auch per E-Mail. An Adressen mit den
+reservierten Endungen `.invalid`, `.example`, `.test` und `.localhost` verschickt die Anwendung nie etwas.
+
+## Design
+
+Unter **Verwaltung › Design** stellen Administratoren das Aussehen für alle ein; es gilt sofort, ohne Neustart.
+
+**Farben**: die Akzentfarbe (Schaltflächen, Verweise, Markierungen) und die Farbe der Seitenleiste, jeweils als
+Farbwähler oder Wert wie `#0f766e`. Aus der Akzentfarbe leitet die Anwendung die übrigen Töne für den hellen
+und den dunklen Modus ab und passt sie so an, dass Schrift lesbar bleibt (Kontrast mindestens 4,5:1): Eine sehr
+helle Akzentfarbe wird für Schaltflächen und Verweise abgedunkelt. Die Seitenleiste braucht eine dunkle Farbe,
+weil ihre Schrift hell ist; eine zu helle Farbe lehnt die Seite ab.
+
+**Schrift**: für den Text Inter (Vorgabe), Space Grotesk, die Schrift des Geräts oder dessen Serifenschrift; für
+Überschriften JetBrains Mono (Vorgabe), Space Grotesk oder dieselbe Schrift wie der Text. Angeboten werden nur
+mitgelieferte Schriften und die des Geräts; aus dem Netz wird nichts geladen.
+
+**Felder der Startseite**: Die Startseite hat drei Zonen: oben eine Zeile aus Karten, darunter Hauptspalte und
+Seitenspalte. Jedes Feld lässt sich in eine Zone setzen, innerhalb der Zone verschieben und entfernen; entfernte
+Felder stehen unter „Feld hinzufügen“ wieder bereit.
+
+| Feld | Art | Vorgabe |
+|---|---|---|
+| Offene Formulare, Überprüfungen, Systemstatus, Neu in Ihren Bereichen | Karte | oben |
+| Meine Aufgaben (offene Aufgaben aus den Bereichen), Mitteilungen (ungelesene) | Karte | nicht eingeblendet |
+| Nachrichten | Block | Hauptspalte |
+| Ihre Anwendungen, Telefonliste, Neu im Team | Block | Seitenspalte |
+
+Karten passen in jede Zone, Blöcke nur in Haupt- und Seitenspalte. Die Anordnung gilt für alle Benutzer.
+„Auf Vorgabe zurücksetzen“ stellt Farben, Schrift und Startseite wieder her.

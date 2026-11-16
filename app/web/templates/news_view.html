@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title }}{% endblock %}
+{% block content %}
+<p class="text-sm print:hidden"><a class="text-link hover:underline" href="/nachrichten">← Nachrichten</a></p>
+<article class="card mt-3 max-w-4xl p-6 lg:p-8">
+  <p class="flex flex-wrap items-center gap-2 text-xs text-muted">
+    {% if item.important %}<span class="badge badge-pdf">Wichtig</span>{% endif %}
+    <span class="badge">Für: {{ item.for }}</span>
+    <span>{{ item.author or "–" }} · {{ item.created_at | dt }}</span>
+    {% if item.expires_on %}<span>· bis {{ item.expires_on.strftime("%d.%m.%Y") }}</span>{% endif %}
+  </p>
+  <h1 class="page-title mt-3 [overflow-wrap:anywhere]">{{ item.title }}</h1>
+  <div class="mt-5 {{ 'grid items-start gap-6 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]' if images }}">
+    {% if images %}<a href="/nachrichten/bild/{{ images[0] }}"><img class="w-full rounded-xl border border-line object-cover" src="/nachrichten/bild/{{ images[0] }}" alt="Bild zur Nachricht"></a>{% endif %}
+    <div class="page-text {{ '[&>*:first-child]:mt-0' }}">{{ html }}</div>
+  </div>
+  {% if images | length > 1 %}
+  <ul class="mt-6 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(11rem,100%),1fr))]" aria-label="Weitere Bilder">
+    {% for image in images[1:] %}<li><a href="/nachrichten/bild/{{ image }}"><img class="aspect-[4/3] w-full rounded-xl border border-line object-cover" src="/nachrichten/bild/{{ image }}" alt="Bild {{ loop.index + 1 }} zur Nachricht" loading="lazy"></a></li>{% endfor %}
+  </ul>
+  {% endif %}
+  <div class="mt-6 flex flex-wrap items-center gap-2 print:hidden">
+    {% if item.link_url %}<a class="btn btn-quiet" href="{{ item.link_url }}" {% if not item.link_url.startswith("/") %}target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.link_label or "Öffnen" }}</a>{% endif %}
+    {% if item.must_confirm %}
+      {% if item.confirmed_at %}<span class="text-sm text-success">✓ Gelesen bestätigt am {{ item.confirmed_at | date }}</span>
+      {% else %}
+      <form method="post" action="/nachrichten/{{ item.id }}/gelesen">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-primary">Gelesen bestätigen</button>
+      </form>
+      {% endif %}
+    {% endif %}
+    {% if may_edit %}
+    <span class="ml-auto flex flex-wrap items-center gap-3 text-sm text-muted">
+      {% if item.must_confirm %}<span>{{ item.confirmed }} bestätigt</span>{% endif %}
+      {% if item.notified_at %}<span>benachrichtigt {{ item.notified_at | date }}</span>{% endif %}
+      <a class="btn btn-quiet btn-small" href="/nachrichten/{{ item.id }}/bearbeiten">Bearbeiten</a>
+    </span>
+    {% endif %}
+  </div>
+</article>
+{% endblock %}

@@ -11,6 +11,8 @@ import json
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.notify import add_notification
+
 KINDS = (("alle", "Alle"), ("abteilung", "Abteilung"), ("standort", "Standort"), ("gruppe", "Gruppe"),
          ("benutzer", "Benutzer"))
 KIND_LABELS = dict(KINDS)
@@ -83,3 +85,22 @@ async def choices(conn: AsyncConnection) -> dict:
     users = [{"id": str(r.id), "name": r.display_name} for r in await conn.execute(text(
         "SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))]
     return {"abteilung": list(departments), "standort": list(locations), "gruppe": list(groups), "benutzer": users}
+
+
+async def user_ids(conn: AsyncConnection, entries: list[tuple[str, str]]) -> list[int]:
+    """Aktive Benutzer, auf die mindestens einer der Einträge (Art, Wert) zutrifft."""
+    if not entries:
+        return []
+    return list((await conn.execute(text(
+        f"SELECT prof.id FROM ({PROFILES}) prof WHERE EXISTS (SELECT 1 FROM unnest(CAST(:kinds AS text[]), "
+        f"CAST(:vals AS text[])) AS r(kind, value) WHERE {matches()}) ORDER BY prof.id"),
+        {"kinds": [k for k, _ in entries], "vals": [v for _, v in entries]})).scalars())
+
+
+async def notify(conn: AsyncConnection, entries: list[tuple[str, str]], kind: str, title: str, body: str, link: str,
+                 *, skip: int | None = None) -> int:
+    """Mitteilung an eine Zielgruppe; mit eingerichtetem Versand geht sie auch per E-Mail. Liefert die Anzahl."""
+    targets = [u for u in await user_ids(conn, entries) if u != skip]
+    for user_id in targets:
+        await add_notification(conn, user_id, kind, title[:300], body[:1000], link)
+    return len(targets)

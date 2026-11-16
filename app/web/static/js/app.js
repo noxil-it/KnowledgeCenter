@@ -237,6 +237,33 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Verwaltung › Design: Felder der Startseite zwischen den Zonen anordnen; gespeichert wird JSON
+  Alpine.data("kcLayout", (layout, widgets) => ({
+    layout,
+    widgets,
+    move(zone, index, step) {
+      const target = index + step;
+      if (target < 0 || target >= this.layout[zone].length) return;
+      const [key] = this.layout[zone].splice(index, 1);
+      this.layout[zone].splice(target, 0, key);
+    },
+    remove(zone, index) {
+      this.layout[zone].splice(index, 1);
+    },
+    free(zone) {
+      const placed = Object.values(this.layout).flat();
+      return Object.keys(this.widgets).filter(
+        (key) => !placed.includes(key) && !(zone === "oben" && this.widgets[key].kind === "block"),
+      );
+    },
+    add(zone, key) {
+      if (key && this.free(zone).includes(key)) this.layout[zone].push(key);
+    },
+    get json() {
+      return JSON.stringify(this.layout);
+    },
+  }));
+
   Alpine.data("kcTheme", () => ({
     dark: window.nkcTheme.current() === "dark",
     toggle() {

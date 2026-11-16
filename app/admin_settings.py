@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from app import design
 from app.ai.clients import AiClients
 from app.ai.queue import LlmQueue
 from app.auth.ldap import LdapAuthenticator
@@ -142,7 +143,15 @@ PHONE_AREA = Area("telefonliste", "Telefonliste", (
     Field("phone_print", "Drucken und PDF erlauben", "bool"),
     Field("phone_exclude_group", "Nicht anzeigen: Mitglieder der Gruppe", placeholder="GG_Telefonliste_Ausblenden"),
 ), testable=False)
-FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA) for f in area.fields}
+# Eigene Seite: Verwaltung › Design
+DESIGN_AREA = Area("design", "Design", (
+    Field("design_accent", "Akzentfarbe", placeholder=design.DEFAULT_ACCENT),
+    Field("design_sidebar", "Seitenleiste", placeholder=design.DEFAULT_SIDEBAR),
+    Field("design_font", "Schrift", "select", options=design.FONTS),
+    Field("design_heading_font", "Schrift der Überschriften", "select", options=design.HEADING_FONTS),
+    Field("start_layout", "Felder der Startseite"),
+), testable=False)
+FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA) for f in area.fields}
 EDITABLE_KEYS = set(FIELDS)
 # Von der Einrichtung über Microsoft gespeichert; werden mit geladen, aber nicht im Formular geändert
 M365_STATE_KEYS = ("m365_tenant_id", "m365_app_object_id", "m365_secret_key_id", "m365_secret_expires")

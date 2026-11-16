@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Störung{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/it-infrastruktur">← IT-Infrastruktur</a></p>
+<h1 class="page-title mt-2">{{ "Eintrag bearbeiten" if incident else "Störung oder Wartung melden" }}</h1>
+{% if not systems %}
+<p class="notice mt-6 border-line text-muted">Zuerst ein <a class="text-link underline" href="/it-infrastruktur/system">System anlegen</a>.</p>
+{% else %}
+<form method="post" action="/it-infrastruktur/stoerung{{ '/' ~ incident.id if incident }}" class="card mt-6 grid max-w-3xl gap-4 p-6 sm:grid-cols-2" autocomplete="off" x-data="{ notify: '' }">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div>
+    <label class="field-label" for="i-system">System</label>
+    <select class="input" id="i-system" name="system_id" required>
+      {% for s in systems %}<option value="{{ s.id }}" {{ "selected" if s.id == system_id }}>{{ s.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="field-label" for="i-art">Art</label>
+    <select class="input" id="i-art" name="kind">
+      {% for key, label in kinds %}<option value="{{ key }}" {{ "selected" if incident and incident.kind == key }}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="sm:col-span-2">
+    <label class="field-label" for="i-titel">Was ist los?</label>
+    <input class="input" id="i-titel" name="title" type="text" value="{{ incident.title if incident }}" maxlength="200" required placeholder="z. B. Anmeldung nicht möglich">
+  </div>
+  <div class="sm:col-span-2">
+    <label class="field-label" for="i-text">Hinweis für die Benutzer (optional)</label>
+    <textarea class="input min-h-20 py-2" id="i-text" name="description" maxlength="2000">{{ incident.description if incident }}</textarea>
+  </div>
+  <div>
+    <label class="field-label" for="i-von">Beginn</label>
+    <input class="input" id="i-von" name="started_at" type="datetime-local" value="{{ started }}" required>
+  </div>
+  <div>
+    <label class="field-label" for="i-bis">Ende (leer: läuft noch)</label>
+    <input class="input" id="i-bis" name="ended_at" type="datetime-local" value="{{ ended }}">
+  </div>
+  <div>
+    <label class="field-label" for="i-wer">Benachrichtigen</label>
+    <select class="input" id="i-wer" name="notify" x-model="notify">
+      {% for key, label in notify_kinds %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div x-show="notify === 'abteilung'" x-cloak>
+    <label class="field-label" for="i-abt">Abteilung</label>
+    <input class="input" id="i-abt" name="department" type="text" list="i-abteilungen" maxlength="120">
+    <datalist id="i-abteilungen">{% for d in departments %}<option value="{{ d }}">{% endfor %}</datalist>
+  </div>
+  <div x-show="notify === 'standort'" x-cloak>
+    <label class="field-label" for="i-ort">Standort</label>
+    <input class="input" id="i-ort" name="location" type="text" list="i-standorte" maxlength="120">
+    <datalist id="i-standorte">{% for l in locations %}<option value="{{ l }}">{% endfor %}</datalist>
+  </div>
+  <div class="flex flex-wrap gap-2 sm:col-span-2">
+    <button type="submit" class="btn btn-primary">Speichern</button>
+    <a class="btn btn-quiet" href="/it-infrastruktur">Abbrechen</a>
+    {% if incident %}<button type="submit" class="btn btn-danger ml-auto" formaction="/it-infrastruktur/stoerung/{{ incident.id }}/loeschen" formnovalidate onclick="return confirm('Eintrag löschen?')">Löschen</button>{% endif %}
+  </div>
+</form>
+{% endif %}
+{% endblock %}

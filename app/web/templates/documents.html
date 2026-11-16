@@ -56,7 +56,7 @@
 {# --- Ablage ------------------------------------------------------------------------------------- #}
 <section aria-labelledby="ablage-titel" class="mt-7">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h2 id="ablage-titel" class="heading text-2xl">Ablage</h2>
+    <h2 id="ablage-titel" class="heading text-2xl">Ablage <span class="ml-2 align-middle font-sans text-sm font-normal tracking-normal text-muted">Dateien mit Version und Überprüfung · Seiten stehen unter <a class="text-link hover:underline" href="/bereiche">Bereiche</a></span></h2>
     {% if can_edit %}
     <form method="post" action="/ablage/ordner" class="flex flex-wrap items-center gap-2">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

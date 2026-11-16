@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Design – Verwaltung{% endblock %}
+{% block content %}
+<h1 class="page-title">Design</h1>
+
+<form method="post" action="/verwaltung/design" class="mt-6 grid items-start gap-5 xl:grid-cols-2" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <section class="card space-y-4 p-6" aria-labelledby="f-titel" x-data='{ accent: {{ accent | tojson }}, sidebar: {{ sidebar | tojson }} }'>
+    <h2 id="f-titel" class="heading text-xl">Farben</h2>
+    {% for key, model in (("design_accent", "accent"), ("design_sidebar", "sidebar")) %}
+    <div>
+      <label class="field-label" for="d-{{ key }}">{{ fields[key].label }}</label>
+      <div class="flex items-center gap-2">
+        <input class="h-11 w-14 shrink-0 cursor-pointer rounded-lg border border-line bg-surface p-1" type="color" x-model="{{ model }}" aria-label="{{ fields[key].label }} wählen">
+        <input class="input max-w-40 font-mono" id="d-{{ key }}" name="{{ key }}" type="text" x-model="{{ model }}" value="{{ accent if model == 'accent' else sidebar }}" pattern="#[0-9a-fA-F]{6}" maxlength="7" spellcheck="false">
+        <button type="button" class="btn btn-quiet btn-small" @click="{{ model }} = '{{ fields[key].placeholder }}'">Vorgabe</button>
+      </div>
+    </div>
+    {% endfor %}
+    <div class="flex flex-wrap items-center gap-3 rounded-xl border border-line p-4" aria-label="Vorschau">
+      <span class="rounded-lg px-4 py-2.5 text-sm font-semibold text-white" :style="'background:' + accent">Schaltfläche</span>
+      <span class="rounded-lg px-4 py-2.5 text-sm text-[#CBD5E1]" :style="'background:' + sidebar">Seitenleiste</span>
+      <span class="text-xs text-muted">Abgeleitete Farben passt die Anwendung an, damit Schrift lesbar bleibt.</span>
+    </div>
+  </section>
+
+  <section class="card space-y-4 p-6" aria-labelledby="s-titel">
+    <h2 id="s-titel" class="heading text-xl">Schrift</h2>
+    {% for key in ("design_font", "design_heading_font") %}
+    <div>
+      <label class="field-label" for="d-{{ key }}">{{ fields[key].label }}</label>
+      <select class="input" id="d-{{ key }}" name="{{ key }}">
+        {% for value, label in fields[key].options %}<option value="{{ value }}" {{ "selected" if value == state[key].value }}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+  </section>
+
+  <section class="card p-6 xl:col-span-2" aria-labelledby="l-titel" x-data='kcLayout({{ layout | tojson }}, {{ widgets | tojson }})'>
+    <h2 id="l-titel" class="heading text-xl">Felder der Startseite</h2>
+    <input type="hidden" name="start_layout" :value="json">
+    <div class="mt-4 grid items-start gap-4 lg:grid-cols-3">
+      {% for zone, label in zones %}
+      <div class="rounded-xl border border-line p-4">
+        <h3 class="label-caps text-xs">{{ label }}</h3>
+        <ul class="mt-3 space-y-2">
+          <template x-for="(key, index) in layout.{{ zone }}" :key="key">
+            <li class="flex items-center gap-1.5 rounded-lg border border-line bg-bg px-3 py-2 text-sm">
+              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]" x-text="widgets[key].label"></span>
+              <button type="button" class="btn btn-quiet btn-small px-2" :aria-label="widgets[key].label + ' nach oben'" @click="move('{{ zone }}', index, -1)" :disabled="index === 0">↑</button>
+              <button type="button" class="btn btn-quiet btn-small px-2" :aria-label="widgets[key].label + ' nach unten'" @click="move('{{ zone }}', index, 1)" :disabled="index === layout.{{ zone }}.length - 1">↓</button>
+              <button type="button" class="btn btn-quiet btn-small px-2 text-danger" :aria-label="widgets[key].label + ' entfernen'" @click="remove('{{ zone }}', index)">×</button>
+            </li>
+          </template>
+          <li class="text-sm text-muted" x-show="!layout.{{ zone }}.length">leer</li>
+        </ul>
+        <label class="sr-only" for="l-{{ zone }}">Feld hinzufügen: {{ label }}</label>
+        <select class="input mt-3" id="l-{{ zone }}" x-show="free('{{ zone }}').length" @change="add('{{ zone }}', $event.target.value); $event.target.value = ''">
+          <option value="">+ Feld hinzufügen</option>
+          <template x-for="key in free('{{ zone }}')" :key="key"><option :value="key" x-text="widgets[key].label"></option></template>
+        </select>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="flex flex-wrap gap-2 xl:col-span-2">
+    <button type="submit" class="btn btn-primary">Speichern</button>
+    <button type="submit" class="btn btn-quiet" formaction="/verwaltung/design/zuruecksetzen" formnovalidate onclick="return confirm('Farben, Schrift und Startseite auf die Vorgabe zurücksetzen?')">Auf Vorgabe zurücksetzen</button>
+  </div>
+</form>
+{% endblock %}

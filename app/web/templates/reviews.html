@@ -16,7 +16,7 @@
 <div class="card relative mt-6 overflow-x-auto">
   {% if items %}
   <table class="data-table">
-    <thead><tr><th>Dokument</th><th>Termin</th><th>Verantwortlich</th><th>Zuletzt überprüft</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+    <thead><tr><th>Dokument</th><th>Termin</th><th>Verantwortlich</th><th>Prüfer</th><th>Zuletzt überprüft</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
     <tbody>
       {% for item in items %}
       <tr>
@@ -36,10 +36,47 @@
           </p>
         </td>
         <td>{{ item.responsible or "–" }}{% if item.responsible and not item.responsible_active %}<p class="text-xs text-danger">gesperrt</p>{% endif %}</td>
+        <td class="min-w-[11rem]">
+          {% set view = 'alle' if show_all else 'meine' %}
+          <ul class="space-y-0.5">
+            {% for r in item.reviewers %}
+            <li>{{ r.name }}{% if r.checked %} <span class="text-success" title="{{ r.note }}">✓ geprüft</span>{% if r.note %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ r.note }}</span>{% endif %}{% endif %}</li>
+            {% else %}<li class="text-muted">–</li>{% endfor %}
+          </ul>
+          {% if item.may_complete %}
+          <details class="mt-1">
+            <summary class="cursor-pointer text-sm text-link">Prüfer festlegen</summary>
+            <form method="post" action="/ueberpruefungen/dokument/{{ item.document_id }}/pruefer" class="mt-2 space-y-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="ansicht" value="{{ view }}">
+              <fieldset class="max-h-44 overflow-y-auto rounded-lg border border-line p-2">
+                <legend class="sr-only">Prüfer für {{ item.filename }}</legend>
+                {% set chosen = item.reviewers | map(attribute="id") | list %}
+                {% for p in people if p.id != item.responsible_id %}
+                <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="reviewers" value="{{ p.id }}" {{ "checked" if p.id in chosen }}> {{ p.display_name }}</label>
+                {% endfor %}
+              </fieldset>
+              <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
+            </form>
+          </details>
+          {% endif %}
+        </td>
         <td>
           {% if item.last_reviewed_at %}{{ item.last_reviewed_at | date }}<p class="text-xs text-muted">{{ item.last_reviewed_by or "–" }}{% if item.last_note %} · {{ item.last_note[:120] }}{% endif %}</p>{% else %}<span class="text-muted">noch nie</span>{% endif %}
         </td>
         <td class="min-w-[13rem]">
+          {% if item.my_check and not item.my_check.checked %}
+          <details class="mb-2">
+            <summary class="cursor-pointer text-link">Geprüft</summary>
+            <form method="post" action="/ueberpruefungen/dokument/{{ item.document_id }}/geprueft" class="mt-2 space-y-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="ansicht" value="{{ 'alle' if show_all else 'meine' }}">
+              <label class="field-label" for="pruefnotiz-{{ item.document_id }}">Bemerkung (optional)</label>
+              <input class="input" id="pruefnotiz-{{ item.document_id }}" name="note" maxlength="500">
+              <button type="submit" class="btn btn-primary btn-small">Als geprüft melden</button>
+            </form>
+          </details>
+          {% endif %}
           {% if item.may_complete %}
           <details>
             <summary class="cursor-pointer text-link">Überprüft</summary>

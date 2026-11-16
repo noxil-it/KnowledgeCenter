@@ -32,14 +32,17 @@ async def reviews_page(request: Request, ansicht: str = "meine", user: User = RE
     async with request.app.state.engine.connect() as conn:
         rows = await reviews.list_reviews(conn, user=user, only_mine=not show_all)
         paths = folder_paths((await conn.execute(text("SELECT id, parent_id, name FROM folders"))).all())
+        people = (await conn.execute(text(
+            "SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))).mappings().all()
     items = [
         {**row, "status": reviews.status_of(row["next_due"], today, settings.review_notice_days),
          "location": paths.get(row["folder_id"], ""), "days": (row["next_due"] - today).days,
-         "may_complete": user.has("redakteur") or row["responsible_id"] == user.id}
+         "may_complete": user.has("redakteur") or row["responsible_id"] == user.id,
+         "my_check": next((r for r in row["reviewers"] if r["id"] == user.id), None)}
         for row in rows
     ]
-    return render(request, "reviews.html", {"items": items, "show_all": show_all, "can_see_all": user.has("redakteur")},
-                  session=session, active="reviews")
+    return render(request, "reviews.html", {"items": items, "show_all": show_all, "can_see_all": user.has("redakteur"),
+                                            "people": people}, session=session, active="reviews")
 
 
 @router.post("/ueberpruefungen/dokument/{document_id}", dependencies=[Depends(csrf_protect)])
@@ -79,6 +82,38 @@ async def complete_review(request: Request, document_id: int, note: str = Form("
         return redirect(target, error=str(exc))
     log.info("Überprüfung erledigt", extra={"by": user.id, "document_id": document_id})
     return redirect(target, ok=f"Als überprüft eingetragen. Nächster Termin: {reviews.german_date(due)}.")
+
+
+@router.post("/ueberpruefungen/dokument/{document_id}/pruefer", dependencies=[Depends(csrf_protect)])
+async def set_reviewers(request: Request, document_id: int, ansicht: str = Form("meine"), user: User = READER):
+    target = f"/ueberpruefungen?ansicht={'alle' if ansicht == 'alle' else 'meine'}"
+    form = await request.form()
+    chosen = [int(v) for v in form.getlist("reviewers") if str(v).isdigit()]
+    try:
+        async with request.app.state.engine.begin() as conn:
+            count = await reviews.set_reviewers(conn, document_id=document_id, user_ids=chosen, user=user)
+    except reviews.NotAllowed:
+        raise Forbidden("Prüfer legt die verantwortliche Person oder ein Redakteur fest.") from None
+    except reviews.ReviewError as exc:
+        return redirect(target, error=str(exc))
+    log.info("Prüfer festgelegt", extra={"by": user.id, "document_id": document_id, "pruefer": count})
+    return redirect(target, ok="Keine Prüfer mehr eingetragen." if not count else
+                    f"{count} Prüfer eingetragen." if count > 1 else "Ein Prüfer eingetragen.")
+
+
+@router.post("/ueberpruefungen/dokument/{document_id}/geprueft", dependencies=[Depends(csrf_protect)])
+async def checked(request: Request, document_id: int, note: str = Form(""), ansicht: str = Form("meine"),
+                  user: User = READER):
+    target = f"/ueberpruefungen?ansicht={'alle' if ansicht == 'alle' else 'meine'}"
+    try:
+        async with request.app.state.engine.begin() as conn:
+            await reviews.mark_checked(conn, document_id=document_id, user=user, note=note)
+    except reviews.NotAllowed:
+        raise Forbidden("Für dieses Dokument sind Sie nicht als Prüfer eingetragen.") from None
+    except reviews.ReviewError as exc:
+        return redirect(target, error=str(exc))
+    log.info("Prüfung vermerkt", extra={"by": user.id, "document_id": document_id})
+    return redirect(target, ok="Ihre Prüfung ist vermerkt.")
 
 
 @router.get("/mitteilungen")

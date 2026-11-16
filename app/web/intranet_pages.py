@@ -1,160 +1,58 @@
-"""Startseite des Intranets: Nachrichten, Anwendungs-Kacheln, Systemstatus."""
+"""Startseite des Intranets und Anwendungs-Kacheln."""
 
 import logging
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 
-from app import audience, forms, intranet, phones, reviews, spaces
-from app.auth.deps import Forbidden, csrf_protect, current_session, require
+from app import audience, forms, intranet, it, news, notify, phones, reviews, spaces
+from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.web.common import redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.intranet")
 READER = Depends(require("leser"))
-EDITOR = Depends(require("redakteur"))
-ADMIN = Depends(require("admin"))
 
 
 @router.get("/")
-async def start_page(request: Request, nachrichten: str = "", user: User = READER,
-                     session: Session = Depends(current_session)):
+async def start_page(request: Request, user: User = READER, session: Session = Depends(current_session)):
     settings = request.app.state.settings
     today = date.today()
-    show_all = nachrichten == "alle" and user.has("redakteur")
     async with request.app.state.engine.connect() as conn:
         profile = await intranet.profile_of(conn, user.id)
-        news = await intranet.list_news(conn, user.id, profile, everything=show_all)
+        items = await news.list_news(conn, user.id, limit=60)
         tiles = await intranet.list_tiles(conn, user.id, profile)
-        status = await intranet.system_status(conn)
+        status = await it.current(conn)
         colleagues = await intranet.new_colleagues(conn)
         due = [r for r in await reviews.list_reviews(conn, user=user, only_mine=True)
                if reviews.status_of(r["next_due"], today, settings.review_notice_days) != "planned"]
         open_forms = await forms.open_for(conn, user.id)
         recent_pages = await spaces.recent_for(conn, user)
         favorites = [r for r in await phones.list_rows(conn, settings, user.id) if r["fav"]]
-    filters = [("", "Für Sie"), ("unternehmen", "Unternehmen")]
-    if profile.department:
-        filters.append(("abteilung", profile.department))
-    if profile.location:
-        filters.append(("standort", profile.location))
-    if user.has("redakteur"):
-        filters.append(("alle", "Alle Zielgruppen"))
-    if nachrichten in ("unternehmen", "abteilung", "standort"):
-        wanted = "alle" if nachrichten == "unternehmen" else nachrichten
-        news = [n for n in news if n["audience"] == wanted]
+        layout = intranet.clean_layout(settings.start_layout)
+        placed = {key for keys in layout.values() for key in keys}
+        tasks = await intranet.my_tasks(conn, user.id) if "aufgaben" in placed else []
+        notes = [n for n in await notify.list_notifications(conn, user.id, 20) if n["read_at"] is None][:3] \
+            if "mitteilungen" in placed else []
+    # oben, was nicht untergehen darf: Wichtiges, offene Bestätigungen und Neues; dann das Neueste
+    urgent = [n for n in items if n["important"] or not n["seen"] or (n["must_confirm"] and not n["confirmed_at"])]
+    shown = (urgent + [n for n in items if n not in urgent])[:5]
     return render(request, "start.html", {
         "greeting": intranet.greeting(user.display_name, datetime.now().astimezone()),
-        "today": intranet.long_date(today), "profile": profile, "news": news, "filters": filters,
-        "filter": nachrichten if nachrichten in dict(filters) else "", "tiles": tiles, "status": status,
-        "colleagues": colleagues, "due": due[:3], "due_count": len(due),
+        "today": intranet.long_date(today), "profile": profile, "news": shown, "news_more": len(items) - len(shown),
+        "tiles": tiles, "status": status, "colleagues": colleagues, "due": due[:3], "due_count": len(due),
         "recent_pages": recent_pages, "open_forms": open_forms[:3], "open_forms_count": len(open_forms),
         "favorites": phones.sort_rows(favorites, "durchwahl", False)[:6],
-        "can_write": user.has("redakteur"), "is_admin": user.has("admin"),
+        "can_write": user.has("redakteur"), "is_admin": user.has("admin"), "layout": layout, "tasks": tasks,
+        "notes": notes,
     }, session=session, active="start")
-
-
-# --- Nachrichten --------------------------------------------------------------------------------------
-
-async def _news(conn, news_id: int, user: User):
-    row = (await conn.execute(text("SELECT * FROM news WHERE id = :n"), {"n": news_id})).mappings().one_or_none()
-    if row is None:
-        raise HTTPException(404, "Diese Nachricht gibt es nicht.")
-    if not (user.has("admin") or row["author_id"] == user.id):
-        raise Forbidden("Nachrichten ändert, wer sie geschrieben hat, oder ein Administrator.")
-    return row
 
 
 async def _audience_choices(conn) -> dict:
     found = await audience.choices(conn)
     return {"departments": found["abteilung"], "locations": found["standort"]}
-
-
-@router.get("/nachrichten/{news_id}")
-@router.get("/nachrichten/neu")  # zuerst angemeldet (Dekoratoren von unten), sonst gilt „neu“ als Nummer
-async def news_form(request: Request, news_id: int | None = None, user: User = EDITOR,
-                    session: Session = Depends(current_session)):
-    async with request.app.state.engine.connect() as conn:
-        item = await _news(conn, news_id, user) if news_id is not None else None
-        choices = await _audience_choices(conn)
-    return render(request, "news_edit.html", {"item": item, "audiences": intranet.AUDIENCES, **choices},
-                  session=session, active="start")
-
-
-@router.post("/nachrichten/{news_id}", dependencies=[Depends(csrf_protect)])
-@router.post("/nachrichten/neu", dependencies=[Depends(csrf_protect)])
-async def save_news(request: Request, news_id: int | None = None, title: str = Form(""), body: str = Form(""),
-                    audience: str = Form("alle"), department: str = Form(""), location: str = Form(""),
-                    must_confirm: str = Form(""), link_url: str = Form(""), link_label: str = Form(""),
-                    expires_on: str = Form(""), user: User = EDITOR):
-    back = f"/nachrichten/{news_id}" if news_id is not None else "/nachrichten/neu"
-    audience = audience if audience in dict(intranet.AUDIENCES) else "alle"
-    value = {"abteilung": department, "standort": location}.get(audience, "").strip()[:120]
-    link_url = link_url.strip()[:500]
-    try:
-        expires = date.fromisoformat(expires_on) if expires_on else None
-    except ValueError:
-        return redirect(back, error="Das Ablaufdatum ist kein gültiges Datum.")
-    if not title.strip():
-        return redirect(back, error="Bitte einen Titel angeben.")
-    if audience != "alle" and not value:
-        return redirect(back, error="Bitte die Abteilung oder den Standort wählen.")
-    if link_url and not (link_url.startswith(("https://", "http://", "/")) and not link_url.startswith("//")):
-        return redirect(back, error="Der Verweis muss mit https:// oder / beginnen.")
-    values = {"t": title.strip()[:200], "b": body.strip()[:4000], "a": audience, "v": value,
-              "c": must_confirm == "on", "lu": link_url, "ll": link_label.strip()[:60], "x": expires}
-    async with request.app.state.engine.begin() as conn:
-        if news_id is None:
-            news_id = (await conn.execute(text(
-                "INSERT INTO news (title, body, audience, audience_value, must_confirm, link_url, link_label, expires_on, "
-                "author_id) VALUES (:t, :b, :a, :v, :c, :lu, :ll, :x, :u) RETURNING id"),
-                {**values, "u": user.id})).scalar_one()
-        else:
-            await _news(conn, news_id, user)
-            await conn.execute(text(
-                "UPDATE news SET title = :t, body = :b, audience = :a, audience_value = :v, must_confirm = :c, "
-                "link_url = :lu, link_label = :ll, expires_on = :x WHERE id = :n"), {**values, "n": news_id})
-    log.info("Nachricht gespeichert", extra={"by": user.id, "news_id": news_id})
-    return redirect("/", ok="Nachricht gespeichert.")
-
-
-@router.post("/nachrichten/{news_id}/loeschen", dependencies=[Depends(csrf_protect)])
-async def delete_news(request: Request, news_id: int, user: User = EDITOR):
-    async with request.app.state.engine.begin() as conn:
-        await _news(conn, news_id, user)
-        await conn.execute(text("DELETE FROM news WHERE id = :n"), {"n": news_id})
-    log.info("Nachricht gelöscht", extra={"by": user.id, "news_id": news_id})
-    return redirect("/", ok="Nachricht gelöscht.")
-
-
-@router.post("/nachrichten/{news_id}/gelesen", dependencies=[Depends(csrf_protect)])
-async def confirm_news(request: Request, news_id: int, user: User = READER):
-    async with request.app.state.engine.begin() as conn:
-        profile = await intranet.profile_of(conn, user.id)
-        visible = (await conn.execute(text(
-            f"SELECT 1 FROM news n WHERE n.id = :n AND n.must_confirm AND {intranet.AUDIENCE_SQL}"),
-            {"n": news_id, **profile.params})).scalar_one_or_none()
-        if not visible:
-            raise HTTPException(404, "Diese Nachricht gibt es nicht.")
-        await conn.execute(text("INSERT INTO news_reads (news_id, user_id) VALUES (:n, :u) ON CONFLICT DO NOTHING"),
-                           {"n": news_id, "u": user.id})
-    return redirect(f"/#nachricht-{news_id}")
-
-
-# --- Systemstatus -------------------------------------------------------------------------------------
-
-@router.post("/systemstatus", dependencies=[Depends(csrf_protect)])
-async def set_status(request: Request, state: str = Form("ok"), note: str = Form(""), user: User = ADMIN):
-    values = {"intranet_status": "stoerung" if state == "stoerung" else "ok", "intranet_status_text": note.strip()[:300],
-              "intranet_status_by": user.display_name, "intranet_status_at": datetime.now(UTC).isoformat()}
-    async with request.app.state.engine.begin() as conn:
-        for key, value in values.items():
-            await conn.execute(text("INSERT INTO meta (key, value) VALUES (:k, :v) "
-                                    "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"k": key, "v": value})
-    log.info("Systemstatus gesetzt", extra={"by": user.id, "status": values["intranet_status"]})
-    return redirect("/", ok="Systemstatus gespeichert.")
 
 
 # --- Anwendungs-Kacheln -------------------------------------------------------------------------------

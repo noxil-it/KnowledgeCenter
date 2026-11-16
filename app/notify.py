@@ -121,6 +121,10 @@ def mail_text(settings: Settings, title: str, body: str, link: str | None) -> st
     return "\n".join(lines)
 
 
+# Für Tests und Beispiele reservierte Endungen (RFC 2606): dorthin geht nie eine E-Mail
+RESERVED_DOMAINS = (".invalid", ".example", ".test", ".localhost")
+
+
 async def deliver_pending_mails(engine: AsyncEngine, mailer: Mailer, settings: Settings) -> dict[str, int]:
     """Für Mitteilungen ohne Versandvermerk eine E-Mail schicken. Liefert die Zahl je Ergebnis."""
     counts = {"sent": 0, "failed": 0, "skipped": 0}
@@ -132,7 +136,7 @@ async def deliver_pending_mails(engine: AsyncEngine, mailer: Mailer, settings: S
             )
         ).all()
     for row in pending:
-        if not mailer.enabled or not row.email or not row.active:
+        if not mailer.enabled or not row.email or not row.active or row.email.lower().endswith(RESERVED_DOMAINS):
             status = "skipped"
         else:
             try:

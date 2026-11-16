@@ -20,7 +20,7 @@
 {% endif %}
 
 {% if view == "fuermich" %}
-<section class="card mt-6 overflow-x-auto" aria-label="Offene Formulare">
+<section class="card relative mt-6 overflow-x-auto" aria-label="Offene Formulare">
   <ul class="divide-y divide-line">
     {% for f in waiting %}
     <li class="flex flex-wrap items-center gap-3 px-5 py-4">
@@ -39,7 +39,7 @@
 <ul class="mt-2 space-y-1 text-sm text-muted">{% for f in answered %}<li>✓ {{ f.title }}</li>{% endfor %}</ul>
 {% endif %}
 {% else %}
-<section class="card mt-6 overflow-x-auto" aria-label="{{ 'Vorlagen' if view == 'vorlagen' else 'Meine Formulare' }}">
+<section class="card relative mt-6 overflow-x-auto" aria-label="{{ 'Vorlagen' if view == 'vorlagen' else 'Meine Formulare' }}">
   {% if rows %}
   <table class="data-table">
     <thead><tr><th>Formular</th><th>{{ "Von" if view == "vorlagen" else "Stand" }}</th>{% if view == "meine" %}<th>Rücklauf</th><th>Frist</th>{% endif %}<th><span class="sr-only">Aktionen</span></th></tr></thead>

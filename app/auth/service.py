@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.config import Settings
+from app.news import UNREAD_SQL
 
 log = logging.getLogger("kc.auth")
 
@@ -54,6 +55,7 @@ class Session:
     csrf_token: str
     token_hash: str
     unread: int = 0  # ungelesene Mitteilungen, für die Marke in der Seitenleiste
+    news_unread: int = 0  # neue Nachrichten, ebenfalls für die Seitenleiste
 
 
 def hash_password(password: str) -> str:
@@ -151,7 +153,8 @@ async def load_session(conn: AsyncConnection, token: str, hours: int) -> Session
     row = (
         await conn.execute(
             text(f"SELECT {_USER_COLUMNS}, s.csrf_token, s.last_seen_at < now() - interval '5 minutes' AS stale, "
-                 "(SELECT count(*) FROM notifications n WHERE n.user_id = u.id AND n.read_at IS NULL) AS unread "
+                 "(SELECT count(*) FROM notifications n WHERE n.user_id = u.id AND n.read_at IS NULL) AS unread, "
+                 f"{UNREAD_SQL} AS news_unread "
                  "FROM sessions s JOIN users u ON u.id = s.user_id "
                  "WHERE s.token_hash = :t AND s.expires_at > now() AND u.active"),
             {"t": hashed},
@@ -165,7 +168,7 @@ async def load_session(conn: AsyncConnection, token: str, hours: int) -> Session
                  "WHERE token_hash = :t"),
             {"t": hashed, "h": hours},
         )
-    return Session(user_from_row(row), row.csrf_token, hashed, row.unread)
+    return Session(user_from_row(row), row.csrf_token, hashed, row.unread, row.news_unread)
 
 
 async def delete_session(conn: AsyncConnection, hashed: str) -> None:

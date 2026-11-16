@@ -117,36 +117,96 @@ async def mark_reviewed(conn: AsyncConnection, *, document_id: int, user: User, 
         text("UPDATE reviews SET next_due = :next, notified_due = NULL, last_overdue_notice = NULL WHERE document_id = :d"),
         {"next": next_due, "d": document_id},
     )
+    # neuer Turnus: Die Prüfer prüfen beim nächsten Termin erneut
+    await conn.execute(text("UPDATE review_reviewers SET checked_at = NULL, note = '' WHERE document_id = :d"),
+                       {"d": document_id})
     return next_due
 
 
+async def _review(conn: AsyncConnection, document_id: int):
+    row = (await conn.execute(text(
+        "SELECT r.responsible_id, r.next_due, d.filename FROM reviews r JOIN documents d ON d.id = r.document_id "
+        "WHERE r.document_id = :d"), {"d": document_id})).one_or_none()
+    if row is None:
+        raise ReviewError("Für dieses Dokument ist keine Überprüfung eingerichtet.")
+    return row
+
+
+async def set_reviewers(conn: AsyncConnection, *, document_id: int, user_ids: list[int], user: User) -> int:
+    """Prüfer eines Dokuments festlegen. Das dürfen die verantwortliche Person und jeder ab der Rolle Redakteur.
+    Wer neu dazukommt, bekommt eine Mitteilung; wer bleibt, behält seinen Vermerk. Liefert die Zahl der Prüfer."""
+    review = await _review(conn, document_id)
+    if not (user.has("redakteur") or review.responsible_id == user.id):
+        raise NotAllowed
+    wanted = set((await conn.execute(text("SELECT id FROM users WHERE id = ANY(:ids) AND active"),
+                                     {"ids": user_ids})).scalars())
+    wanted.discard(review.responsible_id)  # die verantwortliche Person prüft ohnehin
+    current = set((await conn.execute(text("SELECT user_id FROM review_reviewers WHERE document_id = :d"),
+                                      {"d": document_id})).scalars())
+    await conn.execute(text("DELETE FROM review_reviewers WHERE document_id = :d AND NOT (user_id = ANY(:keep))"),
+                       {"d": document_id, "keep": list(wanted)})
+    for user_id in sorted(wanted - current):
+        await conn.execute(text("INSERT INTO review_reviewers (document_id, user_id) VALUES (:d, :u)"),
+                           {"d": document_id, "u": user_id})
+        if user_id != user.id:
+            await add_notification(
+                conn, user_id, "review_assigned", f"Sie sind Prüfer für „{review.filename}“",
+                f"Fällig am {german_date(review.next_due)}. Eingetragen von {user.display_name}.", LINK)
+    return len(wanted)
+
+
+async def mark_checked(conn: AsyncConnection, *, document_id: int, user: User, note: str) -> None:
+    """Ein Prüfer vermerkt, dass er das Dokument geprüft hat; die verantwortliche Person erfährt es."""
+    review = await _review(conn, document_id)
+    done = (await conn.execute(text(
+        "UPDATE review_reviewers SET checked_at = now(), note = :n WHERE document_id = :d AND user_id = :u"),
+        {"n": note.strip()[:500], "d": document_id, "u": user.id})).rowcount
+    if not done:
+        raise NotAllowed
+    if review.responsible_id and review.responsible_id != user.id:
+        await add_notification(conn, review.responsible_id, "review_checked",
+                               f"{user.display_name} hat „{review.filename}“ geprüft", note.strip()[:500], LINK)
+
+
 async def list_reviews(conn: AsyncConnection, *, user: User, only_mine: bool) -> list:
-    """Überprüfungen nach Termin. Wer nicht mindestens Redakteur ist, sieht nur die eigenen."""
+    """Überprüfungen nach Termin. Wer nicht mindestens Redakteur ist, sieht nur die eigenen: die, für die er
+    verantwortlich ist, und die, bei denen er als Prüfer eingetragen ist."""
     mine = only_mine or not user.has("redakteur")
     result = await conn.execute(
         text(
             "SELECT r.document_id, r.interval_months, r.next_due, r.responsible_id, d.filename, d.ext, d.folder_id, "
             "u.display_name AS responsible, u.active AS responsible_active, "
-            "l.reviewed_at AS last_reviewed_at, lu.display_name AS last_reviewed_by, l.note AS last_note "
+            "l.reviewed_at AS last_reviewed_at, lu.display_name AS last_reviewed_by, l.note AS last_note, "
+            "coalesce((SELECT json_agg(json_build_object('id', x.user_id, 'name', xu.display_name, 'checked', "
+            "x.checked_at IS NOT NULL, 'note', x.note) ORDER BY lower(xu.display_name)) FROM review_reviewers x "
+            "JOIN users xu ON xu.id = x.user_id WHERE x.document_id = r.document_id), '[]') AS reviewers "
             "FROM reviews r JOIN documents d ON d.id = r.document_id "
             "LEFT JOIN users u ON u.id = r.responsible_id "
             "LEFT JOIN LATERAL (SELECT reviewed_at, reviewed_by, note FROM review_log WHERE document_id = r.document_id "
             "                   ORDER BY reviewed_at DESC, id DESC LIMIT 1) l ON true "
             "LEFT JOIN users lu ON lu.id = l.reviewed_by "
-            "WHERE (NOT :mine OR r.responsible_id = :uid) ORDER BY r.next_due, lower(d.filename)"
+            "WHERE (NOT :mine OR r.responsible_id = :uid OR EXISTS (SELECT 1 FROM review_reviewers x "
+            "WHERE x.document_id = r.document_id AND x.user_id = :uid)) ORDER BY r.next_due, lower(d.filename)"
         ),
         {"mine": mine, "uid": user.id},
     )
     return result.mappings().all()
 
 
-async def _recipients(conn: AsyncConnection, responsible_id: int | None) -> list[int]:
-    """Die verantwortliche Person; gibt es sie nicht mehr oder ist sie gesperrt, alle Administratoren."""
+async def _recipients(conn: AsyncConnection, responsible_id: int | None, document_id: int) -> list[int]:
+    """Die verantwortliche Person (gibt es sie nicht mehr oder ist sie gesperrt: alle Administratoren) und die
+    Prüfer, die in diesem Turnus noch nicht geprüft haben."""
+    reviewers = list((await conn.execute(text(
+        "SELECT x.user_id FROM review_reviewers x JOIN users u ON u.id = x.user_id WHERE x.document_id = :d "
+        "AND x.checked_at IS NULL AND u.active ORDER BY x.user_id"), {"d": document_id})).scalars())
+    first: list[int] = []
     if responsible_id is not None:
         active = (await conn.execute(text("SELECT 1 FROM users WHERE id = :id AND active"), {"id": responsible_id})).first()
         if active:
-            return [responsible_id]
-    return list((await conn.execute(text("SELECT id FROM users WHERE role = 'admin' AND active ORDER BY id"))).scalars())
+            first = [responsible_id]
+    if not first:
+        first = list((await conn.execute(text("SELECT id FROM users WHERE role = 'admin' AND active ORDER BY id"))).scalars())
+    return list(dict.fromkeys(first + reviewers))
 
 
 async def create_due_notifications(conn: AsyncConnection, *, today: date, notice_days: int, repeat_days: int) -> int:
@@ -162,12 +222,12 @@ async def create_due_notifications(conn: AsyncConnection, *, today: date, notice
             "UPDATE reviews r SET notified_due = r.next_due FROM documents d "
             "WHERE d.id = r.document_id AND r.next_due >= :today AND r.next_due <= :until "
             "AND r.notified_due IS DISTINCT FROM r.next_due "
-            "RETURNING r.responsible_id, r.next_due, d.filename"
+            "RETURNING r.responsible_id, r.next_due, d.filename, r.document_id"
         ),
         {"today": today, "until": today + timedelta(days=notice_days)},
     )
     for row in due.all():
-        for user_id in await _recipients(conn, row.responsible_id):
+        for user_id in await _recipients(conn, row.responsible_id, row.document_id):
             await add_notification(conn, user_id, "review_due", f"Überprüfung fällig: „{row.filename}“",
                                    f"Fällig am {german_date(row.next_due)}.", LINK)
             created += 1
@@ -176,12 +236,12 @@ async def create_due_notifications(conn: AsyncConnection, *, today: date, notice
             "UPDATE reviews r SET last_overdue_notice = :today FROM documents d "
             "WHERE d.id = r.document_id AND r.next_due < :today AND (r.last_overdue_notice IS NULL "
             "  OR (:repeat > 0 AND r.last_overdue_notice <= CAST(:today AS date) - :repeat)) "
-            "RETURNING r.responsible_id, r.next_due, d.filename"
+            "RETURNING r.responsible_id, r.next_due, d.filename, r.document_id"
         ),
         {"today": today, "repeat": repeat_days},
     )
     for row in overdue.all():
-        for user_id in await _recipients(conn, row.responsible_id):
+        for user_id in await _recipients(conn, row.responsible_id, row.document_id):
             await add_notification(conn, user_id, "review_overdue", f"Überprüfung überfällig: „{row.filename}“",
                                    f"War fällig am {german_date(row.next_due)}.", LINK)
             created += 1

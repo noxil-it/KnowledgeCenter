@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}System{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/it-infrastruktur">← IT-Infrastruktur</a></p>
+<h1 class="page-title mt-2">{{ "System bearbeiten" if system else "Neues System" }}</h1>
+<form method="post" action="/it-infrastruktur/system{{ '/' ~ system.id if system }}" class="card mt-6 grid max-w-3xl gap-4 p-6 sm:grid-cols-2" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div>
+    <label class="field-label" for="s-name">Name</label>
+    <input class="input" id="s-name" name="name" type="text" value="{{ system.name if system }}" maxlength="80" required placeholder="z. B. ERP">
+  </div>
+  <div>
+    <label class="field-label" for="s-kat">Kategorie (optional)</label>
+    <input class="input" id="s-kat" name="category" type="text" value="{{ system.category if system }}" maxlength="60" list="s-kategorien" placeholder="z. B. Anwendung, Netzwerk, Server">
+    <datalist id="s-kategorien">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+  </div>
+  <div class="sm:col-span-2">
+    <label class="field-label" for="s-text">Beschreibung (optional)</label>
+    <input class="input" id="s-text" name="description" type="text" value="{{ system.description if system }}" maxlength="500">
+  </div>
+  {% if system %}<label class="flex items-center gap-2 sm:col-span-2"><input type="checkbox" name="active" {{ "checked" if system.active }}> In Betrieb</label>{% endif %}
+  <div class="flex flex-wrap gap-2 sm:col-span-2">
+    <button type="submit" class="btn btn-primary">Speichern</button>
+    <a class="btn btn-quiet" href="/it-infrastruktur">Abbrechen</a>
+    {% if system %}<button type="submit" class="btn btn-danger ml-auto" formaction="/it-infrastruktur/system/{{ system.id }}/loeschen" formnovalidate onclick="return confirm('System mit allen Störungen löschen?')">Löschen</button>{% endif %}
+  </div>
+</form>
+{% endblock %}

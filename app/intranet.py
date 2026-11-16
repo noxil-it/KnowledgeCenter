@@ -2,9 +2,10 @@
 
 Abteilung und Standort kommen aus dem Organigramm oder der Telefonliste, über die E-Mail-Adresse des Kontos.
 Nachrichten gehen an alle, an eine Abteilung oder an einen Standort. Kacheln für Anwendungen sind je Abteilung
-vorgegeben; eigene kann jede Person ergänzen. Den Systemstatus pflegen Administratoren.
+vorgegeben; eigene kann jede Person ergänzen. Der Systemstatus kommt aus der IT-Infrastruktur (app.it).
 """
 
+import json
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -14,15 +15,52 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.audience import PROFILES
 
-AUDIENCES = (("alle", "Alle"), ("abteilung", "Abteilung"), ("standort", "Standort"))
 WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November",
           "Dezember")
 TILE_COLORS = ("badge-doc", "badge-sheet", "badge-slide", "badge-pdf", "badge-process")
-STATUS_KEYS = ("intranet_status", "intranet_status_text", "intranet_status_by", "intranet_status_at")
-# Sichtbar für eine Person: an alle, an ihre Abteilung oder an ihren Standort
-AUDIENCE_SQL = ("(n.audience = 'alle' OR (n.audience = 'abteilung' AND :dep <> '' AND lower(n.audience_value) = lower(:dep)) "
-                "OR (n.audience = 'standort' AND :loc <> '' AND lower(n.audience_value) = lower(:loc)))")
+
+# Felder der Startseite: Schlüssel -> (Beschriftung, Art). Karten sind klein und passen in jede Zone; Blöcke
+# brauchen Platz und stehen nur in der Haupt- oder Seitenspalte.
+WIDGETS = {
+    "formulare": ("Offene Formulare", "karte"), "ueberpruefungen": ("Überprüfungen", "karte"),
+    "systemstatus": ("Systemstatus", "karte"), "bereiche": ("Neu in Ihren Bereichen", "karte"),
+    "aufgaben": ("Meine Aufgaben", "karte"), "mitteilungen": ("Mitteilungen", "karte"),
+    "nachrichten": ("Nachrichten", "block"), "anwendungen": ("Ihre Anwendungen", "block"),
+    "telefonliste": ("Telefonliste", "block"), "neu_im_team": ("Neu im Team", "block"),
+}
+ZONES = (("oben", "Oben (Karten)"), ("haupt", "Hauptspalte"), ("seite", "Seitenspalte"))
+DEFAULT_LAYOUT = {"oben": ["formulare", "ueberpruefungen", "systemstatus", "bereiche"], "haupt": ["nachrichten"],
+                  "seite": ["anwendungen", "telefonliste", "neu_im_team"]}
+
+
+def clean_layout(raw: str) -> dict[str, list[str]]:
+    """Anordnung der Startseite aus dem gespeicherten JSON; Unbekanntes, Doppeltes und Blöcke in der Kartenzeile
+    fallen weg. Leer oder unlesbar: die Vorgabe."""
+    try:
+        data = json.loads(raw) if raw else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        return {zone: list(keys) for zone, keys in DEFAULT_LAYOUT.items()}
+    seen: set[str] = set()
+    layout = {}
+    for zone, _label in ZONES:
+        keys = []
+        for key in data.get(zone) if isinstance(data.get(zone), list) else []:
+            if key in WIDGETS and key not in seen and not (zone == "oben" and WIDGETS[key][1] == "block"):
+                seen.add(key)
+                keys.append(key)
+        layout[zone] = keys
+    return layout
+
+
+async def my_tasks(conn: AsyncConnection, user_id: int, limit: int = 4) -> list:
+    """Offene Aufgaben aus den Bereichen, die dieser Person zugewiesen sind."""
+    return (await conn.execute(text(
+        "SELECT t.text, t.due, p.id AS page_id, p.title AS page FROM page_tasks t JOIN pages p ON p.id = t.page_id "
+        "WHERE t.assignee_id = :u AND NOT t.done ORDER BY t.due NULLS LAST, t.id LIMIT :l"),
+        {"u": user_id, "l": limit})).mappings().all()
 
 
 @dataclass(frozen=True)
@@ -63,19 +101,6 @@ def tile_color(name: str) -> str:
     return TILE_COLORS[sum(name.encode()) % len(TILE_COLORS)]
 
 
-async def list_news(conn: AsyncConnection, user_id: int, profile: Profile, *, everything: bool = False) -> list[dict]:
-    """Nachrichten für diese Person, neueste zuerst; `everything` zeigt auch die anderer Zielgruppen."""
-    rows = (await conn.execute(text(
-        "SELECT n.*, a.display_name AS author, r.confirmed_at, "
-        "(SELECT count(*) FROM news_reads x WHERE x.news_id = n.id) AS confirmed "
-        "FROM news n LEFT JOIN users a ON a.id = n.author_id "
-        "LEFT JOIN news_reads r ON r.news_id = n.id AND r.user_id = :u "
-        f"WHERE (n.expires_on IS NULL OR n.expires_on >= current_date) AND (:all OR {AUDIENCE_SQL}) "
-        "ORDER BY n.created_at DESC, n.id DESC LIMIT 100"),
-        {"u": user_id, "all": everything, **profile.params})).mappings().all()
-    return [{**r, "for": "Alle" if r["audience"] == "alle" else r["audience_value"]} for r in rows]
-
-
 async def list_tiles(conn: AsyncConnection, user_id: int, profile: Profile) -> list[dict]:
     """Vorgegebene Kacheln (für alle und für die eigene Abteilung), danach die eigenen."""
     rows = (await conn.execute(text(
@@ -83,14 +108,6 @@ async def list_tiles(conn: AsyncConnection, user_id: int, profile: Profile) -> l
         "(department = '' OR (:dep <> '' AND lower(department) = lower(:dep)))) "
         "ORDER BY user_id IS NOT NULL, position, lower(name)"), {"u": user_id, **profile.params})).mappings().all()
     return [{**r, "short": tile_short(r["name"]), "color": tile_color(r["name"])} for r in rows]
-
-
-async def system_status(conn: AsyncConnection) -> dict:
-    meta = {r.key: r.value for r in await conn.execute(text("SELECT key, value FROM meta WHERE key = ANY(:k)"),
-                                                       {"k": list(STATUS_KEYS)})}
-    return {"ok": meta.get("intranet_status", "ok") != "stoerung", "text": meta.get("intranet_status_text", ""),
-            "by": meta.get("intranet_status_by", ""),
-            "at": datetime.fromisoformat(meta["intranet_status_at"]) if meta.get("intranet_status_at") else None}
 
 
 async def new_colleagues(conn: AsyncConnection, days: int = 30) -> list:

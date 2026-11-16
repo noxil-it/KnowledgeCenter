@@ -27,9 +27,12 @@ from app.reviews import create_due_notifications
 from app.web.admin_pages import router as admin_router
 from app.web.auth_pages import router as auth_router
 from app.web.common import STATIC_DIR, render
+from app.web.design_pages import router as design_router
 from app.web.files_pages import router as files_router
 from app.web.form_pages import router as form_router
 from app.web.intranet_pages import router as intranet_router
+from app.web.it_pages import router as it_router
+from app.web.news_pages import router as news_router
 from app.web.org_pages import router as org_router
 from app.web.phone_pages import router as phone_router
 from app.web.process_pages import router as process_router
@@ -161,9 +164,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(phone_router)
     app.include_router(form_router)
     app.include_router(space_router)
+    app.include_router(it_router)
+    app.include_router(news_router)
     app.include_router(process_router)
     app.include_router(review_router)
     app.include_router(admin_router)
     app.include_router(settings_router)
+    app.include_router(design_router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

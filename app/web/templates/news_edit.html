@@ -1,52 +1,94 @@
 {% extends "base.html" %}
 {% block title %}Nachricht{% endblock %}
+{% set is_template = item and item.is_template %}
+{% set aud = source.audience if source else "alle" %}
 {% block content %}
-<p class="text-sm"><a class="text-link hover:underline" href="/">← Start</a></p>
-<h1 class="page-title mt-2">{{ "Nachricht bearbeiten" if item else "Neue Nachricht" }}</h1>
-{% set aud = item.audience if item else "alle" %}
-<form method="post" action="/nachrichten/{{ item.id if item else 'neu' }}" class="card mt-6 grid max-w-3xl gap-4 p-6 sm:grid-cols-2" x-data='{ aud: {{ aud | tojson }} }'>
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <div class="sm:col-span-2">
-    <label class="field-label" for="n-titel">Titel</label>
-    <input class="input" id="n-titel" name="title" type="text" value="{{ item.title if item }}" maxlength="200" required>
-  </div>
-  <div class="sm:col-span-2">
-    <label class="field-label" for="n-text">Text</label>
-    <textarea class="input min-h-32 py-2" id="n-text" name="body" maxlength="4000">{{ item.body if item }}</textarea>
-  </div>
-  <div>
-    <label class="field-label" for="n-fuer">Für</label>
-    <select class="input" id="n-fuer" name="audience" x-model="aud">
-      {% for key, label in audiences %}<option value="{{ key }}" {{ "selected" if aud == key }}>{{ label }}</option>{% endfor %}
+<p class="text-sm"><a class="text-link hover:underline" href="/nachrichten{{ '?ansicht=vorlagen' if is_template }}">← Nachrichten</a></p>
+<h1 class="page-title mt-2">{{ "Vorlage bearbeiten" if is_template else "Nachricht bearbeiten" if item else "Neue Nachricht" }}</h1>
+
+{% if not item and templates %}
+<form method="get" action="/nachrichten/neu" class="mt-5 flex max-w-3xl flex-wrap items-end gap-2">
+  <div class="min-w-0 flex-1 basis-64">
+    <label class="field-label" for="n-vorlage">Vorlage</label>
+    <select class="input" id="n-vorlage" name="vorlage" onchange="this.form.submit()">
+      <option value="">ohne Vorlage</option>
+      {% for t in templates %}<option value="{{ t.id }}" {{ "selected" if t.id == chosen }}>{{ t.title }}</option>{% endfor %}
     </select>
   </div>
-  <div x-show="aud === 'abteilung'" {% if aud != "abteilung" %}x-cloak{% endif %}>
-    <label class="field-label" for="n-abt">Abteilung</label>
-    <input class="input" id="n-abt" name="department" type="text" list="n-abteilungen" value="{{ item.audience_value if item and aud == 'abteilung' }}" maxlength="120">
-    <datalist id="n-abteilungen">{% for d in departments %}<option value="{{ d }}">{% endfor %}</datalist>
-  </div>
-  <div x-show="aud === 'standort'" {% if aud != "standort" %}x-cloak{% endif %}>
-    <label class="field-label" for="n-ort">Standort</label>
-    <input class="input" id="n-ort" name="location" type="text" list="n-standorte" value="{{ item.audience_value if item and aud == 'standort' }}" maxlength="120">
-    <datalist id="n-standorte">{% for l in locations %}<option value="{{ l }}">{% endfor %}</datalist>
-  </div>
-  <div class="sm:col-span-2"><label class="flex items-center gap-2"><input type="checkbox" name="must_confirm" {{ "checked" if item and item.must_confirm }}> Lesebestätigung erforderlich</label></div>
-  <div>
-    <label class="field-label" for="n-link">Verweis (optional)</label>
-    <input class="input" id="n-link" name="link_url" type="text" value="{{ item.link_url if item }}" maxlength="500" placeholder="https://… oder /dokumente" spellcheck="false">
-  </div>
-  <div>
-    <label class="field-label" for="n-linktext">Beschriftung des Verweises</label>
-    <input class="input" id="n-linktext" name="link_label" type="text" value="{{ item.link_label if item }}" maxlength="60" placeholder="Öffnen">
-  </div>
-  <div>
-    <label class="field-label" for="n-bis">Anzeigen bis (optional)</label>
-    <input class="input" id="n-bis" name="expires_on" type="date" value="{{ item.expires_on.isoformat() if item and item.expires_on }}">
-  </div>
-  <div class="flex flex-wrap gap-2 sm:col-span-2">
-    <button type="submit" class="btn btn-primary">Speichern</button>
-    <a class="btn btn-quiet" href="/">Abbrechen</a>
-    {% if item %}<button type="submit" class="btn btn-danger ml-auto" formaction="/nachrichten/{{ item.id }}/loeschen" formnovalidate onclick="return confirm('Nachricht löschen?')">Löschen</button>{% endif %}
-  </div>
+  <noscript><button type="submit" class="btn btn-quiet">Übernehmen</button></noscript>
+</form>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" action="/nachrichten/{{ item.id ~ '/bearbeiten' if item else 'neu' }}" class="mt-5 grid max-w-5xl items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]" autocomplete="off" x-data='{ aud: {{ aud | tojson }} }'>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="card space-y-4 p-6">
+    <div>
+      <label class="field-label" for="n-titel">Titel</label>
+      <input class="input" id="n-titel" name="title" type="text" value="{{ source.title if source }}" maxlength="200" required>
+    </div>
+    <div>
+      <label class="field-label" for="n-text">Text</label>
+      <textarea class="input min-h-64 py-2" id="n-text" name="body" maxlength="8000" aria-describedby="n-hilfe">{{ source.body if source }}</textarea>
+      <p id="n-hilfe" class="mt-1 text-xs text-muted"><code># Überschrift</code> · <code>- Liste</code> · <code>**fett**</code> · <code>[Text](https://…)</code></p>
+    </div>
+    {% if not is_template %}
+    <div>
+      <label class="field-label" for="n-bilder">Bilder (höchstens {{ max_images }}, je {{ max_mb }} MB)</label>
+      <input class="input py-2" id="n-bilder" name="images" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple>
+      {% if images %}
+      <ul class="mt-3 flex flex-wrap gap-3">
+        {% for image in images %}
+        <li class="text-center text-xs"><img class="h-20 w-20 rounded-lg border border-line object-cover" src="/nachrichten/bild/{{ image }}" alt="Bild {{ loop.index }}">
+          <label class="mt-1 flex items-center justify-center gap-1"><input type="checkbox" name="remove" value="{{ image }}"> entfernen</label></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  <aside class="space-y-4">
+    <section class="card space-y-4 p-6">
+      <div>
+        <label class="field-label" for="n-fuer">Für</label>
+        <select class="input" id="n-fuer" name="audience_kind" x-model="aud">
+          {% for key, label in audiences %}<option value="{{ key }}" {{ "selected" if aud == key }}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div x-show="aud === 'abteilung'" {% if aud != "abteilung" %}x-cloak{% endif %}>
+        <label class="field-label" for="n-abt">Abteilung</label>
+        <input class="input" id="n-abt" name="department" type="text" list="n-abteilungen" value="{{ source.audience_value if source and aud == 'abteilung' }}" maxlength="120">
+        <datalist id="n-abteilungen">{% for d in departments %}<option value="{{ d }}">{% endfor %}</datalist>
+      </div>
+      <div x-show="aud === 'standort'" {% if aud != "standort" %}x-cloak{% endif %}>
+        <label class="field-label" for="n-ort">Standort</label>
+        <input class="input" id="n-ort" name="location" type="text" list="n-standorte" value="{{ source.audience_value if source and aud == 'standort' }}" maxlength="120">
+        <datalist id="n-standorte">{% for l in locations %}<option value="{{ l }}">{% endfor %}</datalist>
+      </div>
+      <label class="flex items-center gap-2"><input type="checkbox" name="important" {{ "checked" if source and source.important }}> Wichtig (steht oben)</label>
+      <label class="flex items-center gap-2"><input type="checkbox" name="must_confirm" {{ "checked" if source and source.must_confirm }}> Lesebestätigung erforderlich</label>
+      {% if not is_template %}
+      <label class="flex items-center gap-2"><input type="checkbox" name="notify"> Benutzer benachrichtigen (auch per E-Mail)</label>
+      {% if item and item.notified_at %}<p class="text-xs text-muted">zuletzt benachrichtigt {{ item.notified_at | dt }}</p>{% endif %}
+      <div>
+        <label class="field-label" for="n-bis">Anzeigen bis (optional)</label>
+        <input class="input" id="n-bis" name="expires_on" type="date" value="{{ item.expires_on.isoformat() if item and item.expires_on }}">
+      </div>
+      {% endif %}
+      <div>
+        <label class="field-label" for="n-link">Verweis (optional)</label>
+        <input class="input" id="n-link" name="link_url" type="text" value="{{ source.link_url if source and source.link_url }}" maxlength="500" placeholder="https://… oder /dokumente" spellcheck="false">
+      </div>
+      <div>
+        <label class="field-label" for="n-linktext">Beschriftung des Verweises</label>
+        <input class="input" id="n-linktext" name="link_label" type="text" value="{{ source.link_label if source and source.link_label }}" maxlength="60" placeholder="Öffnen">
+      </div>
+    </section>
+    <div class="flex flex-wrap gap-2">
+      <button type="submit" class="btn btn-primary" name="aktion" value="speichern">{{ "Speichern" if item else "Veröffentlichen" }}</button>
+      {% if not is_template %}<button type="submit" class="btn btn-quiet" name="aktion" value="vorlage">Als Vorlage speichern</button>{% endif %}
+      {% if item %}<button type="submit" class="btn btn-danger" formaction="/nachrichten/{{ item.id }}/loeschen" formnovalidate onclick="return confirm('{{ 'Vorlage' if is_template else 'Nachricht' }} löschen?')">Löschen</button>{% endif %}
+    </div>
+  </aside>
 </form>
 {% endblock %}

@@ -10,14 +10,17 @@ Stand 0.10:
   drei Rollen (Leser, Redakteur, Administrator), bei Verzeichnisbenutzern aus Gruppen oder fest vergeben.
   Microsoft 365 richtet sich per Anmeldung eines Administrators selbst ein; Benutzer lassen sich vorab aus
   Microsoft 365 übernehmen ([ANMELDUNG.md](ANMELDUNG.md))
-- **Startseite** je Person: Nachrichten für die eigene Abteilung und den eigenen Standort mit Lesebestätigung,
-  Kacheln für Anwendungen, Systemstatus, fällige Überprüfungen, Favoriten der Telefonliste
-  ([INTRANET.md](INTRANET.md))
+- **Startseite** je Person: Nachrichten, Kacheln für Anwendungen, Systemstatus, offene Formulare, fällige
+  Überprüfungen, Favoriten der Telefonliste ([INTRANET.md](INTRANET.md))
+- **Nachrichten** an alle, eine Abteilung oder einen Standort: Neu-Markierung, Wichtiges oben,
+  Lesebestätigung, Vorlagen, Bilder, Benachrichtigung per E-Mail ([INTRANET.md](INTRANET.md))
 - **Telefonliste** aus Microsoft 365 und Active Directory, ergänzt um Einträge von Hand (Personen ohne Konto,
   Räume, Funktionsnummern), sortiert nach Durchwahl ([INTRANET.md](INTRANET.md))
 - **Bereiche**: Seiten je Abteilung oder Thema mit Seitenbaum, Versionen, Aufgaben, Kommentaren, verknüpften
   Dateien, Prozessen und Formularen; Lese- und Bearbeitungsrecht je Bereich, durchsuchbar nur für
   Leseberechtigte ([INTRANET.md](INTRANET.md))
+- **IT-Infrastruktur**: Systeme mit Störungen und Wartungen, Ausfallzeiten und Verfügbarkeit je System und
+  gesamt für einen frei wählbaren Zeitraum, Benachrichtigung der Benutzer ([INTRANET.md](INTRANET.md))
 - **Formulare**: Umfragen und Abfragen mit Baukasten, an Abteilungen, Standorte, Gruppen oder einzelne Benutzer,
   mit Frist, Erinnerung, anonymer Auswertung und Export ([INTRANET.md](INTRANET.md))
 - **Fragen & Suchen**: Volltext über Inhalt und Dateiname, mit Fundstelle; ein Klick öffnet den Treffer
@@ -37,10 +40,13 @@ Stand 0.10:
   aus Microsoft 365
 - **Indexer** als Dienst: liest PDF, Word, Excel, PowerPoint, Text, Markdown und HTML; Texterkennung für
   gescannte Seiten ist im Image enthalten
-- **Überprüfungen**: Turnus und verantwortliche Person je Dokument, Erinnerung in der Anwendung und per E-Mail
+- **Überprüfungen**: Turnus, verantwortliche Person und Prüfer je Dokument, Erinnerung in der Anwendung und
+  per E-Mail
 - **KI-Suche, zuschaltbar**: Bedeutungssuche, Reranking und Antworten mit Quellenangabe über drei einzeln
   anbindbare Dienste; Compose-Dateien für die lokale KI liegen bei, auch für eine Antwort-KI auf einem
   eigenen Server ([KI.md](KI.md))
+- **Design** einstellbar: Akzentfarbe, Farbe der Seitenleiste, Schriften und die Felder der Startseite
+  ([INTRANET.md](INTRANET.md))
 - **Verwaltung** in der Oberfläche: Übersicht über alle verbundenen Dienste, Benutzer und Rollen, Anbindungen
   (Freigaben, Microsoft 365, Active Directory, E-Mail, KI) mit Verbindungstest; nichts davon braucht einen
   Neustart
@@ -254,6 +260,12 @@ Redakteuren und Administratoren alle, nach Termin geordnet.
   nächste Termin ist das Datum der Überprüfung plus Turnus. Jede Überprüfung steht im Protokoll.
 - Gibt es die verantwortliche Person nicht mehr oder ist sie gesperrt, gehen die Mitteilungen an alle
   Administratoren.
+- **Prüfer**: Die verantwortliche Person (oder ein Redakteur) trägt in der Liste unter „Prüfer festlegen“
+  weitere Personen ein, die das Dokument prüfen sollen. Prüfer bekommen eine Mitteilung, wenn sie eingetragen
+  werden, sehen das Dokument unter ihren Überprüfungen und werden bei anstehender und überfälliger Überprüfung
+  wie die verantwortliche Person benachrichtigt, solange sie noch nicht geprüft haben. Mit „Als geprüft melden“
+  vermerkt ein Prüfer seine Prüfung samt Bemerkung; die verantwortliche Person erfährt es und trägt am Ende
+  „Überprüft“ ein. Damit beginnt der nächste Turnus, und die Vermerke der Prüfer sind wieder offen.
 - Mitteilungen erscheinen immer in der Anwendung. Ist ein Mailserver eingetragen (Verwaltung › Anbindungen ›
   E-Mail-Versand oder `SMTP_HOST`/`SMTP_FROM` in `.env`) und hat der Benutzer eine E-Mail-Adresse, gehen sie
   zusätzlich per E-Mail hinaus, gesammelt alle `NOTIFY_INTERVAL_MINUTES` Minuten (Standard 15). Die Adresse

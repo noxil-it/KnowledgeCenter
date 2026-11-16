@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     # Organigramm: woher Personen und Abteilungen kommen (m365, ldap, leer: nur von Hand) und wie oft
     org_source: str = ""
     org_sync_hours: int = 24
+    # Design (Verwaltung › Design): Farben als #rrggbb (leer: Vorgabe), Schriften, Felder der Startseite (JSON)
+    design_accent: str = ""
+    design_sidebar: str = ""
+    design_font: str = "inter"
+    design_heading_font: str = "mono"
+    start_layout: str = ""
     # Telefonliste (Verwaltung › Telefonliste): Quellen, Durchwahl, Sichtbarkeit
     phone_m365: bool = False
     phone_ldap: bool = False

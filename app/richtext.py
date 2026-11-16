@@ -108,3 +108,16 @@ def sections(title: str, source: str) -> list[tuple[str, str]]:
             plain = _LINK.sub(r"\1", line)
             found[-1][1].append(re.sub(r"[*`]", "", re.sub(r"^[-*]\s+", "", plain)))
     return [(heading, "\n".join(lines)) for heading, lines in found if lines] or [(title, title)]
+
+
+def plain(source: str, limit: int = 0) -> str:
+    """Der Text ohne Auszeichnung in einer Zeile, auf Wunsch gekürzt (für Listen und Mitteilungen)."""
+    words = []
+    for raw in source.replace("\r\n", "\n").split("\n"):
+        line = raw.strip()
+        heading = _HEADING.match(line)
+        line = heading.group(2) if heading else re.sub(r"^(?:[-*]|\d{1,3}[.)])\s+", "", line)
+        if line:
+            words.append(re.sub(r"[*`]", "", _LINK.sub(r"\1", line)))
+    text_ = " · ".join(words)
+    return text_ if not limit or len(text_) <= limit else text_[:limit].rsplit(" ", 1)[0] + " …"
