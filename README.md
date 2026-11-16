@@ -49,6 +49,9 @@ Stand 0.10:
   ([INTRANET.md](INTRANET.md))
 - **Berechtigungen**: Gruppen, einzeln vergebbare Rechte je Modul, Module an, aus oder im Testbetrieb
   ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md))
+- **Sicherung und Wartung** in der Oberfläche: sichern, herunterladen, wiederherstellen (auch aus älteren
+  Versionen), automatische Sicherungen, regelmäßige Optimierung der Datenbank, verwaiste Einträge entfernen
+  ([PRODUKTION.md](PRODUKTION.md))
 - **Verwaltung** in der Oberfläche: Übersicht über alle verbundenen Dienste, Benutzer und Rollen, Anbindungen
   (Freigaben, Microsoft 365, Active Directory, E-Mail, KI) mit Verbindungstest; nichts davon braucht einen
   Neustart

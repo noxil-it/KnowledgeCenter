@@ -59,6 +59,11 @@ class Settings(BaseSettings):
     # Organigramm: woher Personen und Abteilungen kommen (m365, ldap, leer: nur von Hand) und wie oft
     org_source: str = ""
     org_sync_hours: int = 24
+    # Sicherung und Wartung (Verwaltung › Wartung). BACKUP_DIR leer: Ordner .sicherungen in UPLOAD_DIR
+    backup_dir: str = ""
+    backup_hours: int = 0  # automatische Sicherung alle … Stunden; 0: aus
+    backup_keep: int = 7  # so viele automatische Sicherungen bleiben
+    maintenance_hours: int = 24  # Datenbank optimieren und verwaiste Einträge entfernen alle … Stunden; 0: aus
     # Design (Verwaltung › Design): Farben als #rrggbb (leer: Vorgabe), Schriften, Felder der Startseite (JSON)
     design_accent: str = ""
     design_sidebar: str = ""

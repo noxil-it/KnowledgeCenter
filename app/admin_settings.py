@@ -151,7 +151,13 @@ DESIGN_AREA = Area("design", "Design", (
     Field("design_heading_font", "Schrift der Überschriften", "select", options=design.HEADING_FONTS),
     Field("start_layout", "Felder der Startseite"),
 ), testable=False)
-FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA) for f in area.fields}
+# Eigene Seite: Verwaltung › Wartung
+MAINTENANCE_AREA = Area("wartung", "Sicherung und Wartung", (
+    Field("backup_hours", "Automatische Sicherung alle … Stunden", "int", help="0: aus."),
+    Field("backup_keep", "Automatische Sicherungen aufbewahren", "int"),
+    Field("maintenance_hours", "Datenbank optimieren alle … Stunden", "int", help="0: aus."),
+), testable=False)
+FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA, MAINTENANCE_AREA) for f in area.fields}
 EDITABLE_KEYS = set(FIELDS)
 # Von der Einrichtung über Microsoft gespeichert; werden mit geladen, aber nicht im Formular geändert
 M365_STATE_KEYS = ("m365_tenant_id", "m365_app_object_id", "m365_secret_key_id", "m365_secret_expires")
@@ -239,6 +245,10 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         raise SettingsError("Größte Datei: Bitte eine Zahl von 1 bis 1024.")
     if f.key == "org_sync_hours" and not 0 <= value <= 720:
         raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 720 Stunden.")
+    if f.key in ("backup_hours", "maintenance_hours") and not 0 <= value <= 720:
+        raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 720.")
+    if f.key == "backup_keep" and not 1 <= value <= 365:
+        raise SettingsError("Aufbewahren: Bitte eine Zahl von 1 bis 365.")
     if f.key == "phone_sync_hours" and not 0 <= value <= 720:
         raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 720 Stunden.")
     if f.key == "phone_ext_digits" and not 1 <= value <= 6:

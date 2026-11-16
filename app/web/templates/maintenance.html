@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Wartung – Verwaltung{% endblock %}
+{% macro post(action, label, cls="btn btn-quiet", ask="") %}
+<form method="post" action="{{ action }}" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="{{ cls }}" {{ "disabled" if busy }} {% if ask %}data-frage="{{ ask }}" onclick="return confirm(this.dataset.frage)"{% endif %}>{{ label }}</button>
+</form>
+{% endmacro %}
+{% block content %}
+{% if busy %}<script>setTimeout(() => window.location.reload(), 4000);</script>{% endif %}
+<h1 class="page-title">Sicherung und Wartung</h1>
+
+{% if busy %}
+<p class="notice mt-6 border-accent text-link" role="status">{{ busy }} läuft … Die Seite lädt von selbst neu.</p>
+{% elif result %}
+<p class="notice mt-6 {{ 'notice-ok' if result.ok else 'notice-error' }}" role="{{ 'status' if result.ok else 'alert' }}">{{ result.text }} <span class="text-xs">({{ result.at | dt }})</span></p>
+{% endif %}
+
+<section class="mt-8" aria-labelledby="b-titel">
+  <div class="flex flex-wrap items-center gap-3">
+    <h2 id="b-titel" class="heading mr-auto text-2xl">Sicherungen</h2>
+    {{ post("/verwaltung/wartung/sicherung", "Jetzt sichern", "btn btn-primary") }}
+  </div>
+  <p class="mt-2 text-sm text-muted">Datenbank und Dateien der Ablage · Ordner <span class="font-mono text-xs [overflow-wrap:anywhere]">{{ folder }}</span>{% if state.backup_at %} · zuletzt {{ state.backup_at | dt }}{% endif %}</p>
+  <div class="card relative mt-3 overflow-x-auto">
+    {% if backups %}
+    <table class="data-table">
+      <thead><tr><th>Sicherung</th><th>Art</th><th>Version</th><th class="text-right">Zeilen</th><th class="text-right">Dateien</th><th class="text-right">Größe</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+      <tbody>
+        {% for b in backups %}
+        <tr>
+          <td class="whitespace-nowrap">{{ b.created_at | dt }}<span class="block font-mono text-xs text-muted">{{ b.name }}</span></td>
+          <td><span class="badge {{ 'badge-doc' if b.kind == 'auto' else 'badge-slide' if b.kind == 'vorher' else '' }}">{{ kinds[b.kind] }}</span></td>
+          <td class="whitespace-nowrap">{{ b.app_version }}</td>
+          <td class="text-right font-mono">{{ b.rows | thousands }}</td>
+          <td class="text-right font-mono">{{ b.files | thousands }}</td>
+          <td class="whitespace-nowrap text-right font-mono">{{ b.size | filesize }}</td>
+          <td class="whitespace-nowrap text-right">
+            <a class="btn btn-quiet btn-small" href="/verwaltung/wartung/sicherung/{{ b.name }}">Herunterladen</a>
+            {{ post("/verwaltung/wartung/sicherung/" ~ b.name ~ "/wiederherstellen", "Wiederherstellen", "btn btn-quiet btn-small", "Den gesamten Bestand durch die Sicherung vom " ~ (b.created_at | dt) ~ " ersetzen? Alles, was danach geändert wurde, geht verloren. Vorher wird der jetzige Stand gesichert. Alle Benutzer müssen sich neu anmelden.") }}
+            {{ post("/verwaltung/wartung/sicherung/" ~ b.name ~ "/loeschen", "Löschen", "btn btn-danger btn-small", "Sicherung vom " ~ (b.created_at | dt) ~ " löschen?") }}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="p-6 text-muted">Noch keine Sicherung.</p>
+    {% endif %}
+  </div>
+  <div class="mt-4 grid items-start gap-5 xl:grid-cols-2">
+    <form method="post" action="/verwaltung/wartung/hochladen" enctype="multipart/form-data" class="card space-y-3 p-5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label class="field-label" for="b-datei">Sicherung von einem anderen Server hochladen</label>
+      <input class="block w-full text-sm" id="b-datei" name="datei" type="file" accept=".zip,application/zip" required>
+      <button type="submit" class="btn btn-quiet" {{ "disabled" if busy }}>Hochladen</button>
+    </form>
+    <form method="post" action="/verwaltung/wartung" class="card grid gap-4 p-5 sm:grid-cols-3" autocomplete="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% for key in ("backup_hours", "backup_keep", "maintenance_hours") %}
+      <div>
+        <label class="field-label" for="w-{{ key }}">{{ fields[key].label }}</label>
+        <input class="input" id="w-{{ key }}" name="{{ key }}" type="number" min="0" value="{{ values[key].value }}">
+        {% if fields[key].help %}<p class="mt-1 text-xs text-muted">{{ fields[key].help }}</p>{% endif %}
+      </div>
+      {% endfor %}
+      <div class="sm:col-span-3"><button type="submit" class="btn btn-quiet">Speichern</button></div>
+    </form>
+  </div>
+</section>
+
+<section class="mt-10" aria-labelledby="d-titel">
+  <h2 id="d-titel" class="heading text-2xl">Datenbank</h2>
+  <div class="mt-3 grid items-start gap-5 xl:grid-cols-2">
+    <div class="card p-5">
+      <p class="label-caps text-xs">Größe</p>
+      <p class="mt-1 font-mono text-3xl font-bold text-link">{{ state.size | filesize }}</p>
+      <table class="data-table mt-3">
+        <thead><tr><th>Tabelle</th><th class="text-right">Zeilen</th><th class="text-right">davon gelöscht</th><th class="text-right">Größe</th></tr></thead>
+        <tbody>
+          {% for t in state.tables %}
+          <tr><td class="font-mono text-xs">{{ t.name }}</td><td class="text-right font-mono">{{ t.rows | thousands }}</td><td class="text-right font-mono">{{ t.dead | thousands }}</td><td class="whitespace-nowrap text-right font-mono">{{ t.bytes | filesize }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="space-y-5">
+      <div class="card space-y-3 p-5">
+        <h3 class="heading text-lg">Optimieren</h3>
+        <p class="text-sm text-muted">{% if state.optimize_at %}Zuletzt {{ state.optimize_at | dt }}: {{ state.optimize.vorher | filesize }} → {{ state.optimize.nachher | filesize }}, {{ state.optimize.sitzungen }} Sitzungen, {{ state.optimize.auftraege }} Aufträge und {{ state.optimize.abgleiche }} Abgleiche entfernt.{% else %}Noch nie gelaufen.{% endif %}</p>
+        {{ post("/verwaltung/wartung/optimieren", "Jetzt optimieren") }}
+      </div>
+      <div class="card space-y-3 p-5">
+        <h3 class="heading text-lg">Verwaiste Einträge</h3>
+        <p class="text-sm text-muted">{% if state.orphans_at %}Zuletzt {{ state.orphans_at | dt }}: {{ state.orphans.dokumente }} Dokumente ohne Datei, {{ state.orphans.dateien }} Dateien ohne Dokument, {{ state.orphans.treffer }} Suchtreffer, {{ state.orphans.verknuepfungen }} Verknüpfungen und {{ state.orphans.rechte }} Rechte entfernt.{% if state.orphans.uebersprungen %} <span class="text-warning">{{ state.orphans.uebersprungen }}</span>{% endif %}{% else %}Noch nie gelaufen.{% endif %}</p>
+        {{ post("/verwaltung/wartung/verwaist", "Jetzt bereinigen") }}
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

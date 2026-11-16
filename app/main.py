@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app import forms, org, phones
+from app import forms, maintenance, org, phones
 from app.admin_settings import rebuild_services, reload_settings
 from app.api.health import router as health_router
 from app.auth.deps import Forbidden, NotAuthenticated, PasswordChangeRequired
@@ -33,6 +33,7 @@ from app.web.files_pages import router as files_router
 from app.web.form_pages import router as form_router
 from app.web.intranet_pages import router as intranet_router
 from app.web.it_pages import router as it_router
+from app.web.maintenance_pages import router as maintenance_router
 from app.web.news_pages import router as news_router
 from app.web.org_pages import router as org_router
 from app.web.phone_pages import router as phone_router
@@ -67,6 +68,7 @@ async def notifier_loop(app: FastAPI) -> None:
             mails = await deliver_pending_mails(app.state.engine, app.state.mailer, settings)
             await org.sync_if_due(app)
             await phones.sync_if_due(app)
+            await maintenance.run_if_due(app)
             if created or mails["sent"] or mails["failed"]:
                 log.info("Mitteilungen", extra={"neu": created, **mails})
         except Exception as exc:  # die Schleife darf nicht enden
@@ -177,5 +179,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(settings_router)
     app.include_router(design_router)
     app.include_router(access_router)
+    app.include_router(maintenance_router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

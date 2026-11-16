@@ -71,7 +71,7 @@
         {% endif %}
         {% if user.has("admin") %}
         {% set admin_active = active.startswith("admin") %}
-        {% set admin_items = [("admin", "/verwaltung", "Übersicht"), ("admin-users", "/verwaltung/benutzer", "Benutzer"), ("admin-connections", "/verwaltung/anbindungen", "Anbindungen"), ("admin-phones", "/verwaltung/telefonliste", "Telefonliste"), ("admin-access", "/verwaltung/berechtigungen", "Berechtigungen"), ("admin-design", "/verwaltung/design", "Design")] %}
+        {% set admin_items = [("admin", "/verwaltung", "Übersicht"), ("admin-users", "/verwaltung/benutzer", "Benutzer"), ("admin-connections", "/verwaltung/anbindungen", "Anbindungen"), ("admin-phones", "/verwaltung/telefonliste", "Telefonliste"), ("admin-access", "/verwaltung/berechtigungen", "Berechtigungen"), ("admin-design", "/verwaltung/design", "Design"), ("admin-maintenance", "/verwaltung/wartung", "Wartung")] %}
         <p class="hidden px-3.5 pt-2.5 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-[#94A3B8] md:block">System</p>
         <details class="group shrink-0" {{ "open" if admin_active }}>
           <summary class="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl border px-3.5 text-[0.95rem] [&::-webkit-details-marker]:hidden {{ 'nav-on font-semibold text-white' if admin_active else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">

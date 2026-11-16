@@ -1,0 +1,164 @@
+"""Wartung: Datenbank optimieren, verwaiste Einträge entfernen, beides auch regelmäßig; dazu die automatische
+Sicherung.
+
+**Optimieren** räumt Abgelaufenes weg (Sitzungen, erledigte Aufträge älter als 30 Tage, Abgleichsprotokolle älter als
+90 Tage) und lässt PostgreSQL danach alle Tabellen aufräumen und die Statistik erneuern (VACUUM ANALYZE). Das sperrt
+weder Suche noch Schreiben.
+
+**Verwaist** ist, was auf etwas zeigt, das es nicht mehr gibt:
+
+- Dokumente der Ablage ohne Datei und Dateien der Ablage ohne Dokument,
+- Suchtreffer zu Prozessen und Seiten, die gelöscht sind,
+- Verknüpfungen aus Bereichen zu gelöschten Dokumenten, Prozessen und Formularen,
+- Rechte für gelöschte Gruppen und Benutzer.
+
+Dateien der Freigaben gleicht der Indexer ab; sie gehören nicht hierher. Fehlen plötzlich mehr als 20 % der
+Dateien der Ablage (und mehr als 20), wird dort nichts gelöscht: Dann ist eher der Ordner nicht eingehängt.
+"""
+
+import asyncio
+import json
+import logging
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app import backup
+from app.config import Settings
+
+log = logging.getLogger("kc.maintenance")
+MIN_FILE_AGE_S = 3600  # jüngere Dateien ohne Dokument sind vielleicht ein laufender Upload
+GUARD_SHARE, GUARD_COUNT = 0.2, 20
+
+
+async def _set_meta(conn, key: str, value: str) -> None:
+    await conn.execute(text("INSERT INTO meta (key, value) VALUES (:k, :v) "
+                            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"k": key, "v": value})
+
+
+async def state(engine: AsyncEngine) -> dict:
+    """Letzte Läufe und Größe der Datenbank für die Seite."""
+    async with engine.connect() as conn:
+        meta = {r.key: r.value for r in await conn.execute(text(
+            "SELECT key, value FROM meta WHERE key IN ('optimize_at', 'optimize_result', 'orphans_at', 'orphans_result', "
+            "'backup_at')"))}
+        size = (await conn.execute(text("SELECT pg_database_size(current_database())"))).scalar_one()
+        tables = (await conn.execute(text(
+            "SELECT c.relname AS name, pg_total_relation_size(c.oid) AS bytes, s.n_live_tup AS rows, s.n_dead_tup AS dead "
+            "FROM pg_class c JOIN pg_stat_user_tables s ON s.relid = c.oid WHERE c.relkind = 'r' "
+            "ORDER BY pg_total_relation_size(c.oid) DESC LIMIT 6"))).mappings().all()
+
+    def moment(key: str) -> datetime | None:
+        return datetime.fromisoformat(meta[key]) if meta.get(key) else None
+
+    return {"size": size, "tables": tables, "optimize_at": moment("optimize_at"), "orphans_at": moment("orphans_at"),
+            "backup_at": moment("backup_at"), "optimize": json.loads(meta.get("optimize_result") or "{}"),
+            "orphans": json.loads(meta.get("orphans_result") or "{}")}
+
+
+async def optimize(engine: AsyncEngine) -> dict:
+    """Abgelaufenes löschen, dann VACUUM ANALYZE über alle Tabellen. Liefert, was geschah."""
+    started = time.monotonic()
+    async with engine.begin() as conn:
+        before = (await conn.execute(text("SELECT pg_database_size(current_database())"))).scalar_one()
+        sessions = (await conn.execute(text("DELETE FROM sessions WHERE expires_at < now()"))).rowcount
+        jobs = (await conn.execute(text(
+            "DELETE FROM jobs WHERE status IN ('done', 'error') AND finished_at < now() - interval '30 days'"))).rowcount
+        runs = (await conn.execute(text(
+            "DELETE FROM index_runs WHERE finished_at < now() - interval '90 days'"))).rowcount
+    async with engine.connect() as conn:
+        conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        await conn.execute(text("VACUUM (ANALYZE)"))
+        after = (await conn.execute(text("SELECT pg_database_size(current_database())"))).scalar_one()
+    result = {"sitzungen": sessions, "auftraege": jobs, "abgleiche": runs, "vorher": before, "nachher": after,
+              "sekunden": round(time.monotonic() - started, 1)}
+    async with engine.begin() as conn:
+        await _set_meta(conn, "optimize_at", datetime.now(UTC).isoformat())
+        await _set_meta(conn, "optimize_result", json.dumps(result))
+    log.info("Datenbank optimiert", extra=result)
+    return result
+
+
+def _orphan_files(settings: Settings, known: set[str]) -> list[Path]:
+    """Dateien der Ablage, zu denen es weder ein Dokument noch eine Version gibt (ohne ganz junge)."""
+    base = Path(settings.upload_dir)
+    now = time.time()
+    return [p for p in backup._upload_files(settings)
+            if p.relative_to(base).as_posix() not in known and now - p.stat().st_mtime > MIN_FILE_AGE_S]
+
+
+async def remove_orphans(engine: AsyncEngine, settings: Settings) -> dict:
+    """Verwaiste Einträge entfernen (siehe Modulkommentar). Liefert die Zahlen je Art."""
+    base = Path(settings.upload_dir)
+    result = {"dokumente": 0, "dateien": 0, "treffer": 0, "verknuepfungen": 0, "rechte": 0, "uebersprungen": ""}
+    async with engine.begin() as conn:
+        uploads = (await conn.execute(text(
+            "SELECT d.id, d.path FROM documents d JOIN sources s ON s.id = d.source_id WHERE s.kind = 'upload'"))).all()
+        versions = (await conn.execute(text(
+            "SELECT v.document_id, v.path FROM document_versions v JOIN documents d ON d.id = v.document_id "
+            "JOIN sources s ON s.id = d.source_id WHERE s.kind = 'upload'"))).all()
+        missing = await asyncio.to_thread(lambda: [d.id for d in uploads if not (base / d.path).is_file()])
+        if len(missing) > GUARD_COUNT and len(missing) > GUARD_SHARE * len(uploads):
+            result["uebersprungen"] = (f"{len(missing)} von {len(uploads)} Dateien der Ablage fehlen; "
+                                       "es wurde dort nichts gelöscht. Ist der Ordner eingehängt?")
+        else:
+            if missing:
+                await conn.execute(text("DELETE FROM documents WHERE id = ANY(:ids)"), {"ids": missing})
+            result["dokumente"] = len(missing)
+            gone = set(missing)  # ihre älteren Fassungen liegen noch auf der Platte und gehen gleich mit
+            known = {d.path for d in uploads if d.id not in gone} | {v.path for v in versions if v.document_id not in gone}
+            stray = await asyncio.to_thread(_orphan_files, settings, known)
+            for path in stray:
+                await asyncio.to_thread(path.unlink, True)
+            result["dateien"] = len(stray)
+        result["treffer"] = (await conn.execute(text(
+            "DELETE FROM documents d USING sources s WHERE s.id = d.source_id AND ((s.kind = 'prozess' AND NOT EXISTS "
+            "(SELECT 1 FROM processes p WHERE CAST(p.id AS text) = d.path)) OR (s.kind = 'seite' AND NOT EXISTS "
+            "(SELECT 1 FROM pages p WHERE CAST(p.id AS text) = d.path)))"))).rowcount
+        result["verknuepfungen"] = (await conn.execute(text(
+            "DELETE FROM page_links l WHERE (l.kind = 'dokument' AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = l.target_id)) "
+            "OR (l.kind = 'prozess' AND NOT EXISTS (SELECT 1 FROM processes p WHERE p.id = l.target_id)) "
+            "OR (l.kind = 'formular' AND NOT EXISTS (SELECT 1 FROM forms f WHERE f.id = l.target_id))"))).rowcount
+        result["rechte"] = (await conn.execute(text(
+            "DELETE FROM right_grants r WHERE (r.kind = 'gruppe' AND NOT EXISTS (SELECT 1 FROM user_groups g "
+            "WHERE CAST(g.id AS text) = r.value)) OR (r.kind = 'benutzer' AND NOT EXISTS (SELECT 1 FROM users u "
+            "WHERE CAST(u.id AS text) = r.value))"))).rowcount
+        await _set_meta(conn, "orphans_at", datetime.now(UTC).isoformat())
+        await _set_meta(conn, "orphans_result", json.dumps(result))
+    log.info("Verwaiste Einträge entfernt", extra=result)
+    return result
+
+
+async def make_backup(app, kind: str = "hand") -> dict:
+    """Sicherung anlegen (im Thread); bei automatischen danach die ältesten löschen."""
+    settings: Settings = app.state.settings
+    manifest = await asyncio.to_thread(backup.create, settings, app.state.version, kind)
+    if kind == "auto":
+        await asyncio.to_thread(backup.prune, settings, settings.backup_keep)
+    async with app.state.engine.begin() as conn:
+        await _set_meta(conn, "backup_at", datetime.now(UTC).isoformat())
+    return manifest
+
+
+async def run_if_due(app) -> None:
+    """Für die Hintergrundschleife: automatische Sicherung und Wartung, wenn ihr Abstand um ist."""
+    settings: Settings = app.state.settings
+    if getattr(app.state, "maintenance_job", None) and not app.state.maintenance_job.done():
+        return  # gerade läuft etwas von Hand
+    now = datetime.now(UTC)
+    current = await state(app.state.engine)
+
+    def due(last: datetime | None, hours: int) -> bool:
+        return hours > 0 and (last is None or last <= now - timedelta(hours=hours))
+
+    try:
+        if due(current["backup_at"], settings.backup_hours):
+            await make_backup(app, "auto")
+        if due(current["optimize_at"], settings.maintenance_hours):
+            await remove_orphans(app.state.engine, settings)
+            await optimize(app.state.engine)
+    except Exception as exc:
+        log.warning("Wartung fehlgeschlagen", extra={"grund": str(exc)[:200], "error_type": type(exc).__name__})

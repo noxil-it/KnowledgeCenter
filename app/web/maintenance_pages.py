@@ -1,0 +1,175 @@
+"""Verwaltung › Wartung: Sicherung und Wiederherstellung, Optimierung der Datenbank, verwaiste Einträge."""
+
+import asyncio
+import logging
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
+
+from app import backup, maintenance
+from app.admin_settings import MAINTENANCE_AREA, SettingsError, page_state, read_form, reload_settings, save_area
+from app.auth.deps import csrf_protect, current_session, require
+from app.auth.service import Session, User
+from app.web.common import format_filesize, redirect, render
+
+router = APIRouter(include_in_schema=False)
+log = logging.getLogger("kc.maintenance")
+PAGE = "/verwaltung/wartung"
+ADMIN = Depends(require("admin"))
+
+
+def _busy(app) -> str:
+    """Was gerade läuft („Sicherung“, „Wiederherstellung“ …), sonst leer."""
+    job = getattr(app.state, "maintenance_job", None)
+    return getattr(app.state, "maintenance_kind", "") if job is not None and not job.done() else ""
+
+
+def _start(app, kind: str, work, done_text) -> None:
+    """Arbeit im Hintergrund beginnen; das Ergebnis zeigt die Seite, sobald sie fertig ist."""
+
+    async def run() -> None:
+        try:
+            outcome = {"ok": True, "text": done_text(await work())}
+        except backup.BackupError as exc:
+            outcome = {"ok": False, "text": str(exc)}
+        except Exception as exc:  # die Meldung der Datenbank gehört ins Log, nicht auf die Seite
+            log.error("%s fehlgeschlagen", kind, exc_info=exc)
+            outcome = {"ok": False, "text": f"{kind} fehlgeschlagen ({type(exc).__name__}). Einzelheiten stehen im Log."}
+        app.state.maintenance_result = {**outcome, "kind": kind, "at": datetime.now().astimezone()}
+
+    app.state.maintenance_kind = kind
+    app.state.maintenance_result = None
+    app.state.maintenance_job = asyncio.create_task(run())
+
+
+def _blocked(request: Request):
+    busy = _busy(request.app)
+    return redirect(PAGE, error=f"Gerade läuft: {busy}. Bitte warten.") if busy else None
+
+
+@router.get(PAGE)
+async def maintenance_page(request: Request, user: User = ADMIN, session: Session = Depends(current_session)):
+    settings = request.app.state.settings
+    async with request.app.state.engine.connect() as conn:
+        values = await page_state(conn, settings)
+    current = await maintenance.state(request.app.state.engine)
+    backups = await asyncio.to_thread(backup.listing, settings)
+    return render(request, "maintenance.html", {
+        "busy": _busy(request.app), "result": getattr(request.app.state, "maintenance_result", None),
+        "backups": backups, "kinds": backup.KIND_LABELS, "state": current, "values": values["values"],
+        "fields": {f.key: f for f in MAINTENANCE_AREA.fields}, "folder": str(backup.directory(settings)),
+    }, session=session, active="admin-maintenance")
+
+
+@router.post(PAGE, dependencies=[Depends(csrf_protect)])
+async def save_schedule(request: Request, user: User = ADMIN):
+    settings = request.app.state.settings
+    try:
+        values = read_form(MAINTENANCE_AREA, await request.form(), settings)
+        async with request.app.state.engine.begin() as conn:
+            result = await save_area(conn, MAINTENANCE_AREA, values, settings, request.app.state.box, user.id)
+    except SettingsError as exc:
+        return redirect(PAGE, error=str(exc))
+    if result.changed:
+        await reload_settings(request.app)
+    return redirect(PAGE, ok="Gespeichert." if result.changed else "Nichts geändert.")
+
+
+@router.post(PAGE + "/sicherung", dependencies=[Depends(csrf_protect)])
+async def create_backup(request: Request, user: User = ADMIN):
+    if blocked := _blocked(request):
+        return blocked
+    app = request.app
+    _start(app, "Sicherung", lambda: maintenance.make_backup(app),
+           lambda m: f"Sicherung {m['name']} angelegt ({format_filesize(m['size'])}).")
+    log.info("Sicherung gestartet", extra={"by": user.id})
+    return redirect(PAGE)
+
+
+@router.post(PAGE + "/hochladen", dependencies=[Depends(csrf_protect)])
+async def upload_backup(request: Request, datei: UploadFile | None = File(None), user: User = ADMIN):
+    """Eine Sicherung von einem anderen Server in die Liste legen; wiederhergestellt wird sie erst von dort."""
+    folder = backup.directory(request.app.state.settings)
+    if datei is None or not datei.filename:
+        return redirect(PAGE, error="Bitte eine Sicherungsdatei wählen.")
+    name = backup.new_name(request.app.state.settings, "hochgeladen")
+    part = folder / f".{name}.teil"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with part.open("wb") as out:
+            while chunk := await datei.read(1 << 20):
+                await asyncio.to_thread(out.write, chunk)
+        await asyncio.to_thread(backup.read_manifest, part)
+        part.rename(folder / name)
+    except backup.BackupError as exc:
+        part.unlink(missing_ok=True)
+        return redirect(PAGE, error=str(exc))
+    except OSError as exc:
+        part.unlink(missing_ok=True)
+        return redirect(PAGE, error=f"Die Datei ließ sich nicht speichern ({exc.strerror}).")
+    log.info("Sicherung hochgeladen", extra={"by": user.id, "datei": name})
+    return redirect(PAGE, ok="Sicherung hochgeladen. Sie steht jetzt in der Liste.")
+
+
+def _path(request: Request, name: str) -> Path:
+    try:
+        return backup.path_of(request.app.state.settings, name)
+    except backup.BackupError as exc:
+        raise HTTPException(404, str(exc)) from None
+
+
+@router.get(PAGE + "/sicherung/{name}")
+async def download_backup(request: Request, name: str, user: User = ADMIN):
+    log.info("Sicherung heruntergeladen", extra={"by": user.id, "datei": name})
+    return FileResponse(_path(request, name), media_type="application/zip", filename=name)
+
+
+@router.post(PAGE + "/sicherung/{name}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_backup(request: Request, name: str, user: User = ADMIN):
+    _path(request, name).unlink(missing_ok=True)
+    log.info("Sicherung gelöscht", extra={"by": user.id, "datei": name})
+    return redirect(PAGE, ok="Sicherung gelöscht.")
+
+
+@router.post(PAGE + "/sicherung/{name}/wiederherstellen", dependencies=[Depends(csrf_protect)])
+async def restore_backup(request: Request, name: str, user: User = ADMIN):
+    if blocked := _blocked(request):
+        return blocked
+    _path(request, name)
+    app = request.app
+
+    async def work() -> dict:
+        outcome = await asyncio.to_thread(backup.restore, app.state.settings, name, app.state.version)
+        await reload_settings(app)  # die Einstellungen kommen jetzt aus der Sicherung
+        return outcome
+
+    _start(app, "Wiederherstellung", work,
+           lambda r: f"Stand aus {name} wiederhergestellt: {r['rows']} Zeilen, {r['files']} Dateien. "
+                     f"Der Stand von vorher liegt in {r['before']}. Alle Benutzer müssen sich neu anmelden.")
+    log.info("Wiederherstellung gestartet", extra={"by": user.id, "datei": name})
+    return redirect(PAGE)
+
+
+@router.post(PAGE + "/optimieren", dependencies=[Depends(csrf_protect)])
+async def optimize_now(request: Request, user: User = ADMIN):
+    if blocked := _blocked(request):
+        return blocked
+    engine = request.app.state.engine
+    _start(request.app, "Optimierung", lambda: maintenance.optimize(engine),
+           lambda r: f"Datenbank optimiert in {str(r['sekunden']).replace('.', ',')} s: "
+                     f"{format_filesize(r['vorher'])} → {format_filesize(r['nachher'])}.")
+    return redirect(PAGE)
+
+
+@router.post(PAGE + "/verwaist", dependencies=[Depends(csrf_protect)])
+async def orphans_now(request: Request, user: User = ADMIN):
+    if blocked := _blocked(request):
+        return blocked
+    engine, settings = request.app.state.engine, request.app.state.settings
+    _start(request.app, "Bereinigung", lambda: maintenance.remove_orphans(engine, settings),
+           lambda r: (r["uebersprungen"] + " " if r["uebersprungen"] else "")
+           + f"Entfernt: {r['dokumente']} Dokumente ohne Datei, {r['dateien']} Dateien ohne Dokument, "
+             f"{r['treffer']} Suchtreffer, {r['verknuepfungen']} Verknüpfungen, {r['rechte']} Rechte.")
+    return redirect(PAGE)

@@ -139,19 +139,47 @@ Hand die Images für App und Indexer und legt sie in der Registry ab, angemeldet
 
 Images: `ghcr.io/noxil-it/knowledgecenter-app` und `ghcr.io/noxil-it/knowledgecenter-indexer`.
 
-## Sichern
+## Sichern und Wiederherstellen
 
-Zwei Dinge gehören in die Sicherung:
+Unter **Verwaltung › Wartung** sichert und stellt ein Administrator in der Oberfläche wieder her.
+
+**Was eine Sicherung enthält**: den Inhalt aller Tabellen aus einem einzigen Schnappschuss der Datenbank (auch
+den Suchindex mit Vektoren, gespeicherte Einstellungen, Bilder der Nachrichten) und die Dateien der Ablage mit
+allen Versionen. **Nicht enthalten** sind die Anmeldesitzungen, die Dateien der Freigaben (sie liegen auf dem
+Dateiserver) und die Datei `.env`. Bewahren Sie `.env` getrennt auf, vor allem `SETTINGS_KEY`: Ohne ihn sind die
+in der Verwaltung gespeicherten Kennwörter in der Sicherung nicht lesbar.
+
+**Wo sie liegt**: als ZIP-Datei im Ordner `.sicherungen` innerhalb von `UPLOAD_DIR`. Die Liste zeigt jede
+Sicherung mit Zeitpunkt, Art, Version, Umfang und Größe; „Herunterladen“ holt sie auf den eigenen Rechner. Für
+einen anderen Ort (etwa ein eingehängtes Netzlaufwerk) den Ordner in den Container `app` einhängen und in `.env`
+`BACKUP_DIR` auf den Pfad im Container setzen. Eine Sicherung auf demselben Datenträger schützt nicht vor dessen
+Ausfall: Laden Sie Sicherungen herunter oder legen Sie den Ordner auf einen anderen Datenträger.
+
+**Automatisch**: „Automatische Sicherung alle … Stunden“ (0: aus) legt Sicherungen von selbst an; es bleiben
+die neuesten nach „Automatische Sicherungen aufbewahren“. Von Hand angelegte bleiben, bis sie gelöscht werden.
+
+**Wiederherstellen** ersetzt den gesamten Bestand durch den der Sicherung; alles, was danach geändert wurde,
+geht verloren. Der Ablauf:
+
+1. Die Anwendung sichert zuerst den jetzigen Stand („vor dem Wiederherstellen“).
+2. Sie spielt Tabellen und Dateien der Sicherung ein. Stammt die Sicherung aus einer älteren Version, stellt
+   sie zuerst deren Schema her, lädt den Inhalt und migriert danach auf den aktuellen Stand. Eine Sicherung aus
+   einer neueren Version lehnt sie ab; dann zuerst die Anwendung aktualisieren.
+3. Scheitert das Einspielen, spielt sie den Stand von vorher zurück und meldet den Fehler.
+4. Alle Benutzer müssen sich neu anmelden. Aufträge des Indexers, die beim Sichern liefen, beginnen neu.
+
+Während des Wiederherstellens ist die Anwendung kurz nicht benutzbar (bei rund 40.000 Abschnitten etwa eine
+Minute). Die Seite zeigt den Fortschritt und danach das Ergebnis.
+
+**Auf einen anderen Server umziehen**: dort dieselbe oder eine neuere Version installieren, `SETTINGS_KEY` aus
+der alten `.env` übernehmen, anmelden, unter Verwaltung › Wartung die Sicherung hochladen und wiederherstellen.
+
+Von Hand, ohne die Oberfläche, geht es weiterhin (der Ordner `.sicherungen` gehört nicht in das Archiv):
 
 ```bash
 docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > kc-$(date +%F).dump
-tar czf kc-uploads-$(date +%F).tar.gz -C data uploads
+tar czf kc-uploads-$(date +%F).tar.gz --exclude=.sicherungen -C data uploads
 ```
-
-Dazu die Datei `.env`, vor allem `SETTINGS_KEY`: Ohne ihn sind die in der Verwaltung gespeicherten Kennwörter
-in der Sicherung nicht lesbar. Freigaben werden nicht gesichert; sie liegen auf dem Dateiserver.
-
-Zurückspielen in eine leere Installation:
 
 ```bash
 docker compose up -d db
@@ -159,6 +187,29 @@ docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB
 tar xzf kc-uploads-JJJJ-MM-TT.tar.gz -C data
 docker compose up -d
 ```
+
+## Wartung der Datenbank
+
+Ebenfalls unter Verwaltung › Wartung, von Hand und regelmäßig („Datenbank optimieren alle … Stunden“, Vorgabe
+24, 0: aus):
+
+**Optimieren** löscht Abgelaufenes (Sitzungen, erledigte Aufträge älter als 30 Tage, Abgleichsprotokolle älter
+als 90 Tage) und lässt PostgreSQL danach alle Tabellen aufräumen und die Statistik erneuern (`VACUUM ANALYZE`).
+Der Platz gelöschter Zeilen wird wiederverwendet, auch im Vektorindex; Suche und Schreiben laufen dabei weiter.
+Die Dateien der Datenbank auf der Platte werden dadurch nicht kleiner. Die Seite zeigt die Größe der Datenbank
+und ihrer größten Tabellen.
+
+**Verwaiste Einträge** sind Einträge, die auf etwas zeigen, das es nicht mehr gibt. Entfernt werden:
+
+- Dokumente der Ablage, deren Datei fehlt, und Dateien der Ablage, zu denen es kein Dokument mehr gibt (nur
+  solche, die älter als eine Stunde sind),
+- Suchtreffer zu gelöschten Prozessen und Seiten,
+- Verknüpfungen aus Bereichen zu gelöschten Dokumenten, Prozessen und Formularen,
+- Rechte für gelöschte Gruppen und Benutzer.
+
+Fehlen plötzlich mehr als 20 % der Dateien der Ablage (und mehr als 20), wird dort nichts gelöscht, sondern nur
+gemeldet: Dann ist eher der Ordner nicht eingehängt. Dateien der Freigaben gleicht weiterhin der Indexer ab.
+
 
 ## Nachsehen, ob alles läuft
 
