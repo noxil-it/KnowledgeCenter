@@ -86,6 +86,12 @@
               <button type="submit" class="btn btn-quiet btn-small" {{ "disabled" if source.scanning }}>Jetzt abgleichen</button>
             </form>
             {% endif %}
+            {% if source.kind == "share" %}
+            <form method="post" action="/verwaltung/quellen/{{ source.id }}/entfernen" class="mt-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-danger btn-small" data-frage="Freigabe „{{ source.name }}“ entfernen? {{ source.documents }} Dokumente verschwinden aus Suche und Index. Die Dateien auf dem Server bleiben unberührt." onclick="return confirm(this.dataset.frage)">Entfernen</button>
+            </form>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}

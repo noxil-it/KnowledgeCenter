@@ -5,7 +5,7 @@ import json
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -234,6 +234,51 @@ async def scan_source(request: Request, source_id: int, user: User = ADMIN):
             {"s": source_id, "p": JOB_PRIORITY_SCAN},
         )
     return redirect(SOURCES, ok="Der Abgleich ist vorgemerkt.")
+
+
+# Tabellen, in denen das Entfernen einer Freigabe Zeilen löscht (über die Fremdschlüssel der Quelle)
+CLEANUP_TABLES = ("chunks", "documents", "document_versions", "document_access", "jobs", "index_runs", "page_links")
+
+
+async def tidy_database(engine) -> None:
+    """Nach großem Löschen aufräumen: Der Platz der gelöschten Zeilen wird wieder nutzbar (auch im Vektorindex),
+    und die Statistik stimmt wieder. VACUUM läuft außerhalb einer Transaktion und sperrt die Suche nicht."""
+    try:
+        async with engine.connect() as conn:
+            conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+            for table in CLEANUP_TABLES:
+                await conn.execute(text(f"VACUUM (ANALYZE) {table}"))
+        log.info("Datenbank aufgeräumt", extra={"tabellen": len(CLEANUP_TABLES)})
+    except Exception as exc:  # das Entfernen selbst ist schon abgeschlossen
+        log.warning("Aufräumen der Datenbank fehlgeschlagen", extra={"error_type": type(exc).__name__})
+
+
+@router.post("/verwaltung/quellen/{source_id}/entfernen", dependencies=[Depends(csrf_protect)])
+async def remove_source(request: Request, source_id: int, user: User = ADMIN):
+    """Eine Freigabe entfernen: die Quelle samt Zugang, alle ihre Dokumente mit Abschnitten, Vektoren, Rechten und
+    Verknüpfungen, ihre Aufträge und Abgleiche. Die Dateien auf dem Server bleiben unberührt."""
+    async with request.app.state.engine.begin() as conn:
+        source = (await conn.execute(text(
+            "SELECT s.kind, s.name, (SELECT count(*) FROM documents d WHERE d.source_id = s.id) AS documents, "
+            "(SELECT count(*) FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.source_id = s.id) AS chunks "
+            "FROM sources s WHERE s.id = :s FOR UPDATE OF s"), {"s": source_id})).one_or_none()
+        if source is None:
+            raise HTTPException(404, "Diese Quelle gibt es nicht.")
+        if source.kind != "share":
+            return redirect(SOURCES, error="Entfernen lassen sich nur Freigaben.")
+        # Verknüpfungen aus den Bereichen haben keinen Fremdschlüssel; alles andere hängt an der Quelle
+        await conn.execute(text(
+            "DELETE FROM page_links l USING documents d WHERE l.kind = 'dokument' AND l.target_id = d.id "
+            "AND d.source_id = :s"), {"s": source_id})
+        await conn.execute(text("DELETE FROM sources WHERE id = :s"), {"s": source_id})
+    log.info("Freigabe entfernt", extra={"by": user.id, "source_id": source_id, "dokumente": source.documents,
+                                         "abschnitte": source.chunks})
+    # aufräumen im Hintergrund: bei großen Freigaben dauert das länger als die Anfrage dauern soll
+    request.app.state.tidy_task = asyncio.create_task(tidy_database(request.app.state.engine))
+    return redirect(SOURCES, ok=f"Freigabe „{source.name}“ entfernt: {source.documents} "
+                    f"{'Dokument' if source.documents == 1 else 'Dokumente'} und {source.chunks} "
+                    f"{'Abschnitt' if source.chunks == 1 else 'Abschnitte'} aus dem Index gelöscht. "
+                    "Die Dateien auf dem Server bleiben unberührt.")
 
 
 # --- Freigaben über SMB -----------------------------------------------------------------------------

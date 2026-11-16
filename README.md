@@ -306,6 +306,14 @@ erreichbar oder das Kennwort falsch, endet der Abgleich mit einer Meldung und ä
 Eine eingehängte Freigabe lässt sich unter „Zugang“ auf SMB umstellen. Liegen dort dieselben Dateien, bleibt
 der Index erhalten; nichts wird neu gelesen.
 
+**Freigabe entfernen**: Unter Verwaltung › Anbindungen hat jede Freigabe den Knopf „Entfernen“. Er löscht die
+Quelle mit ihrem gespeicherten Zugang und alles, was die Anwendung dazu angelegt hat: die Dokumente im Index mit
+Abschnitten und Vektoren, Rechte, Aufträge, Abgleiche und die Verknüpfungen aus Organigramm, Prozessen und
+Bereichen. Die Dateien auf dem Server fasst das nicht an. Danach räumt die Anwendung die Datenbank im Hintergrund
+auf (`VACUUM ANALYZE`), damit der Platz wieder genutzt wird und die Suche schnell bleibt. Ein eingehängter Ordner
+steht anschließend wieder unter den neuen Freigaben zur Auswahl; eine SMB-Freigabe lässt sich neu eintragen. Wer
+eine Freigabe nur vorübergehend aus der Suche nehmen will, schaltet sie stattdessen aus.
+
 ## Dateien aus Microsoft 365
 
 SharePoint-Seiten, die Dateien der Teams und das OneDrive aller Benutzer lassen sich mit indexieren
