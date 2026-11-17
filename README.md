@@ -45,8 +45,8 @@ Stand 0.10:
 - **KI-Suche, zuschaltbar**: Bedeutungssuche, Reranking und Antworten mit Quellenangabe über drei einzeln
   anbindbare Dienste; Compose-Dateien für die lokale KI liegen bei, auch für eine Antwort-KI auf einem
   eigenen Server ([KI.md](KI.md))
-- **Design** einstellbar: Akzentfarbe, Farbe der Seitenleiste, Schriften und die Felder der Startseite
-  ([INTRANET.md](INTRANET.md))
+- **Design** einstellbar: Akzentfarbe, Farbe der Seitenleiste und Schriften; die Startseite ordnen
+  Administratoren direkt dort im Bearbeiten-Modus an, per Ziehen und Ablegen ([INTRANET.md](INTRANET.md))
 - **Berechtigungen**: Gruppen, einzeln vergebbare Rechte je Modul, Module an, aus oder im Testbetrieb
   ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md))
 - **Sicherung und Wartung** in der Oberfläche: sichern, herunterladen, wiederherstellen (auch aus älteren

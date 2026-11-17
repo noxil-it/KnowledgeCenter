@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Start{% endblock %}
-{# Ein Feld der Startseite; welche wo stehen, legt Verwaltung › Design fest (intranet.WIDGETS) #}
-{% macro widget(key, span="") %}
+{# Ein Feld der Startseite (intranet.WIDGETS); angeordnet wird im Bearbeiten-Modus dieser Seite #}
+{% macro widget(key) %}
 {% if key == "formulare" %}
-  <div class="card p-5 {{ span }}">
+  <div class="card p-5">
     <p class="label-caps flex items-center justify-between">Offene Formulare <span class="font-mono text-xl text-link">{{ open_forms_count }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for f in open_forms %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/{{ f.id }}">{{ f.title }}</a>{% if f.deadline %} <span class="text-warning">· bis {{ f.deadline.strftime("%d.%m.") }}</span>{% endif %}</li>
@@ -12,7 +12,7 @@
     <a class="mt-3 inline-block text-sm text-link hover:underline" href="/formulare">Zu meinen Formularen →</a>
   </div>
 {% elif key == "ueberpruefungen" %}
-  <div class="card p-5 {{ span }}">
+  <div class="card p-5">
     <p class="label-caps flex items-center justify-between">Überprüfungen <span class="font-mono text-xl text-link">{{ due_count }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for r in due %}<li class="[overflow-wrap:anywhere]">{{ r.filename }} <span class="text-warning">· bis {{ r.next_due.strftime("%d.%m.") }}</span></li>
@@ -21,7 +21,7 @@
     <a class="mt-3 inline-block text-sm text-link hover:underline" href="/ueberpruefungen">Zu meinen Überprüfungen →</a>
   </div>
 {% elif key == "systemstatus" %}
-  <div class="card p-5 {{ span }}">
+  <div class="card p-5">
     <p class="label-caps">Systemstatus</p>
     <p class="mt-2 flex items-center gap-2 text-sm font-medium"><span class="h-2.5 w-2.5 shrink-0 rounded-full {{ 'bg-success' if status.ok else 'bg-danger' }}" aria-hidden="true"></span>{{ "Alle Systeme verfügbar" if status.ok else "Störung" }}</p>
     <ul class="mt-1 space-y-1 text-sm">
@@ -31,7 +31,7 @@
     {% if can_it %}<a class="mt-3 inline-block text-sm text-link hover:underline" href="/it-infrastruktur">IT-Infrastruktur →</a>{% endif %}
   </div>
 {% elif key == "bereiche" %}
-  <div class="card p-5 {{ span }}">
+  <div class="card p-5">
     <p class="label-caps">Neu in Ihren Bereichen</p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for p in recent_pages %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/bereiche/seite/{{ p.id }}">{{ p.title }}</a> <span class="text-muted">· {{ p.space }}</span></li>
@@ -40,7 +40,7 @@
     <a class="mt-3 inline-block text-sm text-link hover:underline" href="/bereiche">Alle Bereiche →</a>
   </div>
 {% elif key == "aufgaben" %}
-  <div class="card p-5 {{ span }}">
+  <div class="card p-5">
     <p class="label-caps flex items-center justify-between">Meine Aufgaben <span class="font-mono text-xl text-link">{{ tasks | length }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for t in tasks %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/bereiche/seite/{{ t.page_id }}#aufgaben">{{ t.text }}</a>{% if t.due %} <span class="text-warning">· bis {{ t.due.strftime("%d.%m.") }}</span>{% endif %}</li>
@@ -49,7 +49,7 @@
     <a class="mt-3 inline-block text-sm text-link hover:underline" href="/bereiche">Zu den Bereichen →</a>
   </div>
 {% elif key == "mitteilungen" %}
-  <div class="card p-5 {{ span }}">
+  <div class="card p-5">
     <p class="label-caps flex items-center justify-between">Mitteilungen <span class="font-mono text-xl text-link">{{ unread }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for n in notes %}<li class="[overflow-wrap:anywhere]">{{ n.title }}</li>
@@ -139,43 +139,94 @@
     {% endif %}
 {% endif %}
 {% endmacro %}
+{# Feld mit Hülle: trägt den Schlüssel und im Bearbeiten-Modus die Leiste zum Ziehen, Umsetzen und Entfernen #}
+{% macro item(key) %}
+{% set body %}{{ widget(key) }}{% endset %}
+{% set label = widgets[key].label %}
+{% if body | trim or can_edit %}
+<div class="start-item" data-key="{{ key }}" {% if not body | trim %}data-empty hidden :hidden="!edit"{% endif %}>
+  {% if can_edit %}
+  <div class="start-bar" hidden :hidden="!edit">
+    <span class="text-muted" aria-hidden="true">⠿</span>
+    <span class="min-w-0 flex-1 truncate font-medium">{{ label }}</span>
+    <button type="button" class="start-btn" aria-label="{{ label }} nach vorn" :disabled="!canStep('{{ key }}', -1)" @click="step('{{ key }}', -1, $event)" x-text="arrow('{{ key }}', -1)">↑</button>
+    <button type="button" class="start-btn" aria-label="{{ label }} nach hinten" :disabled="!canStep('{{ key }}', 1)" @click="step('{{ key }}', 1, $event)" x-text="arrow('{{ key }}', 1)">↓</button>
+    <button type="button" class="start-btn text-danger" aria-label="{{ label }} entfernen" @click="remove('{{ key }}')">×</button>
+  </div>
+  {% endif %}
+  <div class="start-body" {% if can_edit %}:inert="edit ? 'true' : false"{% endif %}>
+    {% if body | trim %}{{ body }}{% else %}<div class="card p-6 text-sm text-muted">{{ label }}: zurzeit nichts anzuzeigen.</div>{% endif %}
+  </div>
+</div>
+{% endif %}
+{% endmacro %}
+{# „+ Feld“ am Ende einer Zone: bietet die Felder an, die noch nirgends stehen #}
+{% macro adder(zone) %}
+{% if can_edit %}
+<div class="start-add" hidden :hidden="!edit || !free('{{ zone }}').length" @click.outside="if (menu === '{{ zone }}') menu = null" @keydown.escape="menu = null">
+  <button type="button" class="start-plus" :aria-expanded="menu === '{{ zone }}'" @click="menu = menu === '{{ zone }}' ? null : '{{ zone }}'">+ Feld</button>
+  <ul class="start-menu" x-show="menu === '{{ zone }}'" x-cloak>
+    <template x-for="key in free('{{ zone }}')" :key="key">
+      <li><button type="button" class="tree-link w-full text-left" @click="add('{{ zone }}', key)" x-text="widgets[key].label"></button></li>
+    </template>
+  </ul>
+</div>
+{% endif %}
+{% endmacro %}
 {% block content %}
+{# Ein Raster für die ganze Seite (Stil: .start in input.css): die Seitenspalte ist so breit wie eine Karte der
+   oberen Reihe; wie viele Spalten es gibt, richtet sich nach der Zahl der Karten oben (data-top). #}
+<div class="start {{ 'start-editing' if editing }}" data-top="{{ counts.oben }}" data-main="{{ counts.haupt }}" data-side="{{ counts.seite }}"
+     {% if can_edit %}x-data='kcStart({{ stored_layout | tojson }}, {{ widgets | tojson }}, {{ editing | tojson }})'
+     @dragstart="dragStart($event)" @dragover="dragOver($event)" @drop.prevent @dragend="dragEnd()"{% endif %}>
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
     <h1 class="page-title">{{ greeting }}</h1>
     <p class="mt-2 text-[1.05rem] text-muted">{{ today }}{% if profile.department %} · {{ profile.department }}{% endif %}{% if profile.location %} · {{ profile.location }}{% endif %}</p>
   </div>
-{% if can_search %}
-  <form method="get" action="/suchen" class="flex w-full max-w-xl gap-2" role="search">
-    <label class="sr-only" for="start-frage">Fragen und suchen</label>
-    <input class="input" id="start-frage" name="frage" type="search" placeholder="Fragen oder suchen" maxlength="1000" autocomplete="off">
-    <button type="submit" class="btn btn-primary">Suchen</button>
-  </form>
+  {% if can_search or can_edit %}
+  <div class="flex items-center gap-2 {{ 'w-full max-w-xl' if can_search }}">
+    {% if can_search %}
+    <form method="get" action="/suchen" class="flex min-w-0 flex-1 gap-2" role="search">
+      <label class="sr-only" for="start-frage">Fragen und suchen</label>
+      <input class="input" id="start-frage" name="frage" type="search" placeholder="Fragen oder suchen" maxlength="1000" autocomplete="off">
+      <button type="submit" class="btn btn-primary">Suchen</button>
+    </form>
+    {% endif %}
+    {% if can_edit %}
+    <button type="button" class="btn btn-quiet px-3" aria-label="Startseite bearbeiten" title="Startseite bearbeiten" :hidden="edit" @click="edit = true">
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
+    </button>
+    {% endif %}
+  </div>
   {% endif %}
 </div>
 
-{# Ein Raster für die ganze Seite: die Seitenspalte ist so breit wie eine Karte der oberen Reihe.
-   Drei Spalten bei 3, 5 oder 6 Karten, sonst vier; die letzte Karte füllt eine angebrochene Reihe.
-   Zwei Karten liegen über Haupt- und Seitenspalte, eine einzelne nimmt die ganze Breite. #}
-{% set n = layout.oben | length %}
-{% set cols = 3 if n in (3, 5, 6) else 4 %}
-{% set spans = {1: "", 2: "xl:col-span-2", 3: "xl:col-span-3", 4: "xl:col-span-4"} %}
-{% set grid = "xl:grid-cols-3" if cols == 3 else "xl:grid-cols-4" %}
-{% if layout.oben %}
-<section class="mt-6 grid gap-5 [grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))] {{ grid }}" aria-label="Heute für Sie">
-  {% for key in layout.oben %}
-  {% if n == 1 %}{% set span = 4 %}
-  {% elif n == 2 %}{% set span = (3 if loop.first else 1) if layout.haupt and layout.seite else 2 %}
-  {% else %}{% set span = 1 + (cols - n % cols) % cols if loop.last else 1 %}{% endif %}
-  {{ widget(key, spans[span]) }}
-  {% endfor %}
-</section>
+{% if can_edit %}
+<form method="post" action="/start/anordnung" class="start-tools" {{ "hidden" if not editing }} :hidden="!edit">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="layout" :value="json">
+  <p class="heading mr-auto text-lg">Startseite bearbeiten <span class="text-sm font-normal text-muted">· gilt für alle</span></p>
+  <button type="submit" class="btn btn-quiet" formaction="/start/anordnung/zuruecksetzen" onclick="return confirm('Die Startseite auf die Vorgabe zurücksetzen?')">Vorgabe</button>
+  <a class="btn btn-quiet" href="/">Abbrechen</a>
+  <button type="submit" class="btn btn-primary">Speichern</button>
+</form>
 {% endif %}
 
-{% if layout.haupt or layout.seite %}
-<div class="mt-5 grid gap-5 {{ grid if layout.haupt and layout.seite }}">
-  {% if layout.haupt %}<div class="card-stack {{ spans[cols - 1] if layout.seite }}">{% for key in layout.haupt %}{{ widget(key) }}{% endfor %}</div>{% endif %}
-  {% if layout.seite %}<div class="card-stack">{% for key in layout.seite %}{{ widget(key) }}{% endfor %}</div>{% endif %}
+<section class="start-zone start-top" data-zone="oben" aria-label="Heute für Sie">
+  {% for key in layout.oben %}{{ item(key) }}{% endfor %}
+  {{ adder("oben") }}
+</section>
+<div class="start-cols">
+  <div class="start-zone start-main card-stack" data-zone="haupt">
+    {% for key in layout.haupt %}{{ item(key) }}{% endfor %}
+    {{ adder("haupt") }}
+  </div>
+  <div class="start-zone start-side card-stack" data-zone="seite">
+    {% for key in layout.seite %}{{ item(key) }}{% endfor %}
+    {{ adder("seite") }}
+  </div>
 </div>
-{% endif %}
+{% if can_edit %}<div class="start-pool" hidden>{% for key in spare %}{{ item(key) }}{% endfor %}</div>{% endif %}
+</div>
 {% endblock %}

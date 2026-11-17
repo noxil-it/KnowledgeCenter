@@ -20,7 +20,8 @@ MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August"
           "Dezember")
 TILE_COLORS = ("badge-doc", "badge-sheet", "badge-slide", "badge-pdf", "badge-process")
 
-# Felder der Startseite: Schlüssel -> (Beschriftung, Art). Karten sind klein und passen in jede Zone; Blöcke
+# Felder der Startseite (angeordnet im Bearbeiten-Modus der Startseite): Schlüssel -> (Beschriftung, Art).
+# Karten sind klein und passen in jede Zone; Blöcke
 # brauchen Platz und stehen nur in der Haupt- oder Seitenspalte.
 WIDGETS = {
     "formulare": ("Offene Formulare", "karte"), "ueberpruefungen": ("Überprüfungen", "karte"),

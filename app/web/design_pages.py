@@ -1,12 +1,11 @@
-"""Verwaltung › Design: Farben, Schriften und die Felder der Startseite."""
+"""Verwaltung › Design: Farben und Schriften."""
 
-import json
 import logging
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import text
 
-from app import design, intranet
+from app import design
 from app.admin_settings import DESIGN_AREA, SettingsError, page_state, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -27,8 +26,6 @@ async def design_page(request: Request, user: User = ADMIN, session: Session = D
         "state": state["values"], "fields": {f.key: f for f in DESIGN_AREA.fields},
         "accent": settings.design_accent or design.DEFAULT_ACCENT,
         "sidebar": settings.design_sidebar or design.DEFAULT_SIDEBAR,
-        "layout": intranet.clean_layout(settings.start_layout), "zones": intranet.ZONES,
-        "widgets": {key: {"label": label, "kind": kind} for key, (label, kind) in intranet.WIDGETS.items()},
     }, session=session, active="admin-design")
 
 
@@ -43,8 +40,6 @@ async def save_design(request: Request, user: User = ADMIN):
         problem = design.problem(values["design_accent"], values["design_sidebar"])
         if problem:
             raise SettingsError(problem)
-        layout = intranet.clean_layout(values["start_layout"])
-        values["start_layout"] = "" if layout == intranet.DEFAULT_LAYOUT else json.dumps(layout)
         async with request.app.state.engine.begin() as conn:
             result = await save_area(conn, DESIGN_AREA, values, settings, request.app.state.box, user.id)
     except SettingsError as exc:

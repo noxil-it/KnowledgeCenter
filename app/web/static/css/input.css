@@ -129,8 +129,97 @@
   .card-stack {
     @apply flex min-w-0 flex-col gap-5;
   }
-  .card-stack > :last-child {
+  .card-stack > :nth-last-child(1 of :not([hidden], .start-add)) {
     @apply grow;
+  }
+  /* Startseite: ein Raster für die obere Kartenreihe und die beiden Spalten darunter. Die Seitenspalte ist so
+     breit wie eine Karte oben; data-top/-main/-side an .start nennen die Zahl der Felder je Zone. */
+  .start-top {
+    @apply mt-6 grid gap-5;
+    grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  }
+  .start-cols {
+    @apply mt-5 grid gap-5;
+  }
+  .start-item {
+    @apply relative flex min-w-0 flex-col;
+  }
+  .start-body {
+    @apply flex min-w-0 flex-1 flex-col;
+  }
+  .start-body > * {
+    @apply flex-1;
+  }
+  .start:not(.start-editing)[data-top="0"] .start-top,
+  .start:not(.start-editing)[data-main="0"] .start-main,
+  .start:not(.start-editing)[data-side="0"] .start-side {
+    display: none;
+  }
+  @media (width >= 80rem) {
+    .start-top,
+    .start-cols {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .start-main {
+      grid-column: span 3;
+    }
+    /* 3, 5 oder 6 Karten: drei Spalten; die fünfte Karte füllt ihre Reihe */
+    .start:is([data-top="3"], [data-top="5"], [data-top="6"]) :is(.start-top, .start-cols) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .start:is([data-top="3"], [data-top="5"], [data-top="6"]) .start-main,
+    .start[data-top="5"] .start-top > .start-item:nth-child(5) {
+      grid-column: span 2;
+    }
+    /* eine Karte: ganze Breite; zwei Karten: über Haupt- und Seitenspalte */
+    .start[data-top="1"] .start-top > .start-item {
+      grid-column: span 4;
+    }
+    .start[data-top="2"] .start-top > .start-item:nth-child(1) {
+      grid-column: span 3;
+    }
+    /* nur eine der beiden Spalten belegt: sie nimmt die ganze Breite, zwei Karten oben teilen sie sich */
+    .start:not(.start-editing):is([data-main="0"], [data-side="0"]) :is(.start-main, .start-side) {
+      grid-column: 1 / -1;
+    }
+    .start:not(.start-editing):is([data-main="0"], [data-side="0"])[data-top="2"] .start-top > .start-item {
+      grid-column: span 2;
+    }
+  }
+  /* Bearbeiten-Modus der Startseite */
+  .start-tools {
+    @apply sticky top-2 z-20 mt-6 flex flex-wrap items-center gap-2 rounded-2xl border border-accent bg-surface px-5 py-3 shadow-lg;
+  }
+  .start-editing .start-zone {
+    @apply min-h-24 rounded-2xl outline-2 outline-offset-[6px] outline-line outline-dashed;
+  }
+  .start-editing .start-top,
+  .start-editing .start-cols {
+    @apply mt-9;
+  }
+  .start-editing .start-item {
+    @apply cursor-grab;
+  }
+  .start-dragging {
+    @apply opacity-40;
+  }
+  .start-bar {
+    @apply mb-2 flex items-center gap-1.5 rounded-lg border border-line bg-bg py-1 pr-1 pl-3 text-sm;
+  }
+  .start-btn {
+    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface hover:border-link disabled:opacity-40;
+  }
+  .start-add {
+    @apply relative;
+  }
+  .start-top > .start-add {
+    grid-column: 1 / -1;
+  }
+  .start-plus {
+    @apply inline-flex min-h-11 items-center rounded-xl border-2 border-dashed border-accent px-5 text-sm font-semibold text-link hover:bg-accent-surface;
+  }
+  .start-menu {
+    @apply absolute left-0 z-10 mt-2 w-64 max-w-full rounded-2xl border border-line bg-surface p-2 shadow-lg;
   }
   .chip {
     @apply inline-flex min-h-11 cursor-pointer items-center rounded-full border border-line bg-surface px-[1.1rem] text-[0.95rem] text-fg hover:border-link;

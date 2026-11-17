@@ -37,37 +37,14 @@
     {% endfor %}
   </section>
 
-  <section class="card p-6 xl:col-span-2" aria-labelledby="l-titel" x-data='kcLayout({{ layout | tojson }}, {{ widgets | tojson }})'>
-    <h2 id="l-titel" class="heading text-xl">Felder der Startseite</h2>
-    <input type="hidden" name="start_layout" :value="json">
-    <div class="mt-4 grid gap-4 lg:grid-cols-3">
-      {% for zone, label in zones %}
-      <div class="rounded-xl border border-line p-4">
-        <h3 class="label-caps text-xs">{{ label }}</h3>
-        <ul class="mt-3 space-y-2">
-          <template x-for="(key, index) in layout.{{ zone }}" :key="key">
-            <li class="flex items-center gap-1.5 rounded-lg border border-line bg-bg px-3 py-2 text-sm">
-              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]" x-text="widgets[key].label"></span>
-              <button type="button" class="btn btn-quiet btn-small px-2" :aria-label="widgets[key].label + ' nach oben'" @click="move('{{ zone }}', index, -1)" :disabled="index === 0">↑</button>
-              <button type="button" class="btn btn-quiet btn-small px-2" :aria-label="widgets[key].label + ' nach unten'" @click="move('{{ zone }}', index, 1)" :disabled="index === layout.{{ zone }}.length - 1">↓</button>
-              <button type="button" class="btn btn-quiet btn-small px-2 text-danger" :aria-label="widgets[key].label + ' entfernen'" @click="remove('{{ zone }}', index)">×</button>
-            </li>
-          </template>
-          <li class="text-sm text-muted" x-show="!layout.{{ zone }}.length">leer</li>
-        </ul>
-        <label class="sr-only" for="l-{{ zone }}">Feld hinzufügen: {{ label }}</label>
-        <select class="input mt-3" id="l-{{ zone }}" x-show="free('{{ zone }}').length" @change="add('{{ zone }}', $event.target.value); $event.target.value = ''">
-          <option value="">+ Feld hinzufügen</option>
-          <template x-for="key in free('{{ zone }}')" :key="key"><option :value="key" x-text="widgets[key].label"></option></template>
-        </select>
-      </div>
-      {% endfor %}
-    </div>
-  </section>
-
   <div class="flex flex-wrap gap-2 xl:col-span-2">
     <button type="submit" class="btn btn-primary">Speichern</button>
-    <button type="submit" class="btn btn-quiet" formaction="/verwaltung/design/zuruecksetzen" formnovalidate onclick="return confirm('Farben, Schrift und Startseite auf die Vorgabe zurücksetzen?')">Auf Vorgabe zurücksetzen</button>
+    <button type="submit" class="btn btn-quiet" formaction="/verwaltung/design/zuruecksetzen" formnovalidate onclick="return confirm('Farben und Schrift auf die Vorgabe zurücksetzen?')">Auf Vorgabe zurücksetzen</button>
   </div>
 </form>
+
+<section class="card mt-5 flex flex-wrap items-center gap-3 p-6" aria-labelledby="l-titel">
+  <h2 id="l-titel" class="heading mr-auto text-xl">Felder der Startseite</h2>
+  <a class="btn btn-quiet" href="/?bearbeiten=1">Startseite bearbeiten</a>
+</section>
 {% endblock %}

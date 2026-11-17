@@ -243,32 +243,142 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
-  // Verwaltung › Design: Felder der Startseite zwischen den Zonen anordnen; gespeichert wird JSON
-  Alpine.data("kcLayout", (layout, widgets) => ({
-    layout,
-    widgets,
-    move(zone, index, step) {
-      const target = index + step;
-      if (target < 0 || target >= this.layout[zone].length) return;
-      const [key] = this.layout[zone].splice(index, 1);
-      this.layout[zone].splice(target, 0, key);
-    },
-    remove(zone, index) {
-      this.layout[zone].splice(index, 1);
-    },
-    free(zone) {
-      const placed = Object.values(this.layout).flat();
-      return Object.keys(this.widgets).filter(
-        (key) => !placed.includes(key) && !(zone === "oben" && this.widgets[key].kind === "block"),
-      );
-    },
-    add(zone, key) {
-      if (key && this.free(zone).includes(key)) this.layout[zone].push(key);
-    },
-    get json() {
-      return JSON.stringify(this.layout);
-    },
-  }));
+  // Startseite im Bearbeiten-Modus: Felder ziehen, umsetzen, hinzufügen und entfernen; gespeichert wird JSON.
+  // Die Felder bleiben die vom Server gelieferten Elemente und werden nur zwischen den Zonen umgehängt.
+  Alpine.data("kcStart", (layout, widgets, open) => {
+    const zones = ["oben", "haupt", "seite"];
+    const items = {}; // Schlüssel -> Element; bewusst nicht reaktiv
+    let last = null; // Zeiger beim letzten Umsetzen: erst nach etwas Weg wieder umsetzen (kein Hin-und-her-Springen)
+    return {
+      layout,
+      widgets,
+      edit: open,
+      menu: null,
+      dragging: null,
+      init() {
+        this.$el.querySelectorAll(".start-item").forEach((el) => {
+          items[el.dataset.key] = el;
+        });
+        this.$watch("edit", () => this.place());
+        this.place();
+      },
+      zoneOf(key) {
+        return zones.find((zone) => this.layout[zone].includes(key)) || null;
+      },
+      // Blöcke (Nachrichten, Telefonliste …) passen nicht in die Kartenreihe
+      allowed(key, zone) {
+        return !(zone === "oben" && this.widgets[key].kind === "block");
+      },
+      // Felder einer Zone, die diese Person sieht; die übrigen bleiben unangetastet in der Anordnung
+      shown(zone) {
+        return this.layout[zone].filter((key) => items[key]);
+      },
+      free(zone) {
+        const placed = zones.flatMap((z) => this.layout[z]);
+        return Object.keys(this.widgets).filter((key) => items[key] && !placed.includes(key) && this.allowed(key, zone));
+      },
+      // Elemente nach der Anordnung einhängen; die Zahl je Zone steuert das Raster (Kachelgrößen folgen von selbst)
+      place() {
+        const root = this.$root;
+        const placed = [];
+        for (const [zone, name] of [["oben", "top"], ["haupt", "main"], ["seite", "side"]]) {
+          const box = root.querySelector(`[data-zone="${zone}"]`);
+          const keys = this.shown(zone);
+          for (const key of keys) box.insertBefore(items[key], box.querySelector(".start-add"));
+          placed.push(...keys);
+          root.dataset[name] = keys.filter((key) => this.edit || !items[key].hasAttribute("data-empty")).length;
+        }
+        const pool = root.querySelector(".start-pool");
+        for (const [key, el] of Object.entries(items)) {
+          if (!placed.includes(key)) pool.appendChild(el);
+          el.draggable = this.edit;
+        }
+        root.classList.toggle("start-editing", this.edit);
+      },
+      // index: Platz unter den sichtbaren Feldern der Zone (ohne das Feld selbst)
+      moveTo(key, zone, index) {
+        for (const z of zones) this.layout[z] = this.layout[z].filter((k) => k !== key);
+        const before = this.shown(zone)[index];
+        this.layout[zone].splice(before ? this.layout[zone].indexOf(before) : this.layout[zone].length, 0, key);
+        this.place();
+      },
+      // wohin ein Schritt führt: innerhalb der Zone, sonst an den Rand der nächsten Zone, die das Feld aufnimmt
+      target(key, dir) {
+        const zone = this.zoneOf(key);
+        if (!zone) return null;
+        const at = this.shown(zone).indexOf(key) + dir;
+        if (at >= 0 && at < this.shown(zone).length) return [zone, at];
+        for (let z = zones.indexOf(zone) + dir; z >= 0 && z < zones.length; z += dir) {
+          if (this.allowed(key, zones[z])) return [zones[z], dir > 0 ? 0 : this.shown(zones[z]).length];
+        }
+        return null;
+      },
+      canStep(key, dir) {
+        return this.target(key, dir) !== null;
+      },
+      arrow(key, dir) {
+        return this.zoneOf(key) === "oben" ? (dir < 0 ? "←" : "→") : dir < 0 ? "↑" : "↓";
+      },
+      step(key, dir, event) {
+        const target = this.target(key, dir);
+        if (!target) return;
+        this.moveTo(key, ...target);
+        const button = event.currentTarget;
+        // das Umhängen nimmt den Fokus: zurück auf die Taste (ist sie jetzt gesperrt, auf die nächste des Feldes)
+        requestAnimationFrame(() => (button.disabled ? items[key].querySelector(".start-btn:not(:disabled)") : button)?.focus());
+      },
+      remove(key) {
+        for (const z of zones) this.layout[z] = this.layout[z].filter((k) => k !== key);
+        this.place();
+      },
+      add(zone, key) {
+        if (!this.free(zone).includes(key)) return;
+        this.layout[zone].push(key);
+        this.menu = null;
+        this.place();
+      },
+      dragStart(event) {
+        const el = this.edit && event.target.closest ? event.target.closest(".start-item") : null;
+        if (!el) return;
+        this.dragging = el.dataset.key;
+        this.menu = null;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", this.dragging);
+        requestAnimationFrame(() => el.classList.add("start-dragging")); // erst danach: das Zugbild bleibt deckend
+      },
+      dragOver(event) {
+        const box = this.dragging && event.target.closest ? event.target.closest(".start-zone") : null;
+        if (!box || !this.allowed(this.dragging, box.dataset.zone)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        const { clientX: x, clientY: y } = event;
+        if (last && Math.hypot(x - last.x, y - last.y) < 12) return;
+        const zone = box.dataset.zone;
+        const keys = this.shown(zone).filter((key) => key !== this.dragging);
+        let index = keys.length;
+        for (let i = 0; i < keys.length; i += 1) {
+          const r = items[keys[i]].getBoundingClientRect();
+          // Kartenreihe: zeilenweise von links nach rechts; Spalten: von oben nach unten
+          const before = zone === "oben" ? y < r.top || (y <= r.bottom && x < r.left + r.width / 2) : y < r.top + r.height / 2;
+          if (before) {
+            index = i;
+            break;
+          }
+        }
+        if (this.zoneOf(this.dragging) === zone && this.shown(zone).indexOf(this.dragging) === index) return;
+        this.moveTo(this.dragging, zone, index);
+        last = { x, y };
+      },
+      dragEnd() {
+        if (this.dragging && items[this.dragging]) items[this.dragging].classList.remove("start-dragging");
+        this.dragging = null;
+        last = null;
+      },
+      get json() {
+        return JSON.stringify(this.layout);
+      },
+    };
+  });
 
   Alpine.data("kcTheme", () => ({
     dark: window.nkcTheme.current() === "dark",

@@ -149,15 +149,17 @@ DESIGN_AREA = Area("design", "Design", (
     Field("design_sidebar", "Seitenleiste", placeholder=design.DEFAULT_SIDEBAR),
     Field("design_font", "Schrift", "select", options=design.FONTS),
     Field("design_heading_font", "Schrift der Überschriften", "select", options=design.HEADING_FONTS),
-    Field("start_layout", "Felder der Startseite"),
 ), testable=False)
+# Im Bearbeiten-Modus der Startseite gespeichert
+START_AREA = Area("start", "Startseite", (Field("start_layout", "Felder der Startseite"),), testable=False)
 # Eigene Seite: Verwaltung › Wartung
 MAINTENANCE_AREA = Area("wartung", "Sicherung und Wartung", (
     Field("backup_hours", "Automatische Sicherung alle … Stunden", "int", help="0: aus."),
     Field("backup_keep", "Automatische Sicherungen aufbewahren", "int"),
     Field("maintenance_hours", "Datenbank optimieren alle … Stunden", "int", help="0: aus."),
 ), testable=False)
-FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA, MAINTENANCE_AREA) for f in area.fields}
+FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA, START_AREA, MAINTENANCE_AREA)
+          for f in area.fields}
 EDITABLE_KEYS = set(FIELDS)
 # Von der Einrichtung über Microsoft gespeichert; werden mit geladen, aber nicht im Formular geändert
 M365_STATE_KEYS = ("m365_tenant_id", "m365_app_object_id", "m365_secret_key_id", "m365_secret_expires")

@@ -15,8 +15,8 @@ Treffer sieht die Person alles, was an alle gerichtet ist.
 
 ## Startseite
 
-Welche Felder die Startseite zeigt und wo sie stehen, legt ein Administrator unter Verwaltung › Design fest
-(siehe „Design“). Die Vorgabe:
+Welche Felder die Startseite zeigt und wo sie stehen, legt ein Administrator direkt auf der Startseite fest
+(siehe „Startseite bearbeiten“). Die Vorgabe:
 
 - **Suchfeld**: übergibt die Frage an „Fragen & Suchen“.
 - **Offene Formulare**: laufende Formulare, die die Person noch nicht beantwortet hat.
@@ -242,6 +242,39 @@ Abteilung oder ein Standort benachrichtigen. Sie bekommen eine Mitteilung in der
 E-Mail-Versand eingerichtet und im Konto eine Adresse hinterlegt, geht sie auch per E-Mail. An Adressen mit den
 reservierten Endungen `.invalid`, `.example`, `.test` und `.localhost` verschickt die Anwendung nie etwas.
 
+## Startseite bearbeiten
+
+Administratoren ordnen die Startseite direkt dort an: Der Stift oben rechts schaltet den Bearbeiten-Modus ein
+(auch über Verwaltung › Design › „Startseite bearbeiten“). Die Anordnung gilt für alle; gespeichert wird erst mit
+„Speichern“, „Abbrechen“ verwirft, „Vorgabe“ stellt die Vorgabe wieder her.
+
+Die Seite hat drei Zonen, im Modus gestrichelt umrandet: oben eine Reihe aus Karten, darunter Hauptspalte und
+Seitenspalte.
+
+- **Verschieben**: ein Feld an seiner Leiste greifen und an die neue Stelle ziehen, auch in eine andere Zone. Die
+  übrigen Felder rücken beim Ziehen zur Seite. Ohne Maus (Tastatur, Fingerbedienung) setzen die Pfeile in der
+  Leiste das Feld einen Platz weiter, am Rand einer Zone in die nächste.
+- **Hinzufügen**: „+ Feld“ am Ende einer Zone bietet die Felder an, die noch nirgends stehen.
+- **Entfernen**: das Kreuz in der Leiste; das Feld steht danach wieder unter „+ Feld“.
+
+Die Größe der Kacheln ergibt sich von selbst: Die Seitenspalte ist immer so breit wie eine Karte der oberen
+Reihe, damit die Kanten übereinander liegen. Bei 3, 5 oder 6 Karten oben hat die Seite drei Spalten, sonst vier;
+die letzte Karte füllt eine angebrochene Reihe, zwei Karten liegen über Haupt- und Seitenspalte, eine einzelne
+nimmt die ganze Breite. Bleibt eine der beiden Spalten leer, nimmt die andere die ganze Breite. Auf schmalen
+Bildschirmen stehen alle Felder untereinander.
+
+Karten passen in jede Zone; Blöcke nur in die beiden Spalten:
+
+| Feld | Art | Vorgabe |
+|---|---|---|
+| Offene Formulare, Überprüfungen, Systemstatus, Neu in Ihren Bereichen | Karte | oben |
+| Meine Aufgaben (offene Aufgaben aus den Bereichen), Mitteilungen (ungelesene) | Karte | nicht eingeblendet |
+| Nachrichten | Block | Hauptspalte |
+| Ihre Anwendungen, Telefonliste, Neu im Team | Block | Seitenspalte |
+
+Felder, deren Modul für eine Person geschlossen ist, erscheinen bei ihr nicht; „Überprüfungen“ sieht nur, wer
+damit zu tun hat, „Neu im Team“ nur, wenn es Neuzugänge gibt. Solche Felder behalten ihren Platz in der Anordnung.
+
 ## Design
 
 Unter **Verwaltung › Design** stellen Administratoren das Aussehen für alle ein; es gilt sofort, ohne Neustart.
@@ -256,16 +289,7 @@ weil ihre Schrift hell ist; eine zu helle Farbe lehnt die Seite ab.
 Überschriften JetBrains Mono (Vorgabe), Space Grotesk oder dieselbe Schrift wie der Text. Angeboten werden nur
 mitgelieferte Schriften und die des Geräts; aus dem Netz wird nichts geladen.
 
-**Felder der Startseite**: Die Startseite hat drei Zonen: oben eine Zeile aus Karten, darunter Hauptspalte und
-Seitenspalte. Jedes Feld lässt sich in eine Zone setzen, innerhalb der Zone verschieben und entfernen; entfernte
-Felder stehen unter „Feld hinzufügen“ wieder bereit.
+Die Felder der Startseite werden nicht hier, sondern auf der Startseite selbst angeordnet (siehe „Startseite
+bearbeiten“).
 
-| Feld | Art | Vorgabe |
-|---|---|---|
-| Offene Formulare, Überprüfungen, Systemstatus, Neu in Ihren Bereichen | Karte | oben |
-| Meine Aufgaben (offene Aufgaben aus den Bereichen), Mitteilungen (ungelesene) | Karte | nicht eingeblendet |
-| Nachrichten | Block | Hauptspalte |
-| Ihre Anwendungen, Telefonliste, Neu im Team | Block | Seitenspalte |
-
-Karten passen in jede Zone, Blöcke nur in Haupt- und Seitenspalte. Die Anordnung gilt für alle Benutzer.
-„Auf Vorgabe zurücksetzen“ stellt Farben, Schrift und Startseite wieder her.
+„Auf Vorgabe zurücksetzen“ stellt Farben und Schrift wieder her.

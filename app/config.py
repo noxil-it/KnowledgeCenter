@@ -64,7 +64,8 @@ class Settings(BaseSettings):
     backup_hours: int = 0  # automatische Sicherung alle … Stunden; 0: aus
     backup_keep: int = 7  # so viele automatische Sicherungen bleiben
     maintenance_hours: int = 24  # Datenbank optimieren und verwaiste Einträge entfernen alle … Stunden; 0: aus
-    # Design (Verwaltung › Design): Farben als #rrggbb (leer: Vorgabe), Schriften, Felder der Startseite (JSON)
+    # Design (Verwaltung › Design): Farben als #rrggbb (leer: Vorgabe), Schriften; Felder der Startseite (JSON,
+    # im Bearbeiten-Modus der Startseite gespeichert)
     design_accent: str = ""
     design_sidebar: str = ""
     design_font: str = "inter"

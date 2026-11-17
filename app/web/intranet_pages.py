@@ -1,5 +1,6 @@
 """Startseite des Intranets und Anwendungs-Kacheln."""
 
+import json
 import logging
 from datetime import date, datetime
 
@@ -7,6 +8,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 
 from app import audience, forms, intranet, it, news, notify, phones, reviews, spaces
+from app.admin_settings import START_AREA, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.web.common import redirect, render
@@ -14,11 +16,14 @@ from app.web.common import redirect, render
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.intranet")
 READER = Depends(require("leser"))
+ADMIN = Depends(require("admin"))
 
 
 @router.get("/")
-async def start_page(request: Request, user: User = READER, session: Session = Depends(current_session)):
+async def start_page(request: Request, bearbeiten: str = "", user: User = READER,
+                     session: Session = Depends(current_session)):
     settings = request.app.state.settings
+    can_edit = user.has("admin")  # die Anordnung gilt für alle
     today = date.today()
     async with request.app.state.engine.connect() as conn:
         profile = await intranet.profile_of(conn, user.id)
@@ -33,13 +38,18 @@ async def start_page(request: Request, user: User = READER, session: Session = D
         favorites = [r for r in await phones.list_rows(conn, settings, user.id) if r["fav"]]
         # Felder geschlossener Module entfallen; Überprüfungen sieht nur, wer damit zu tun hat (wie der Reiter)
         reviewing = session.has_reviews or user.can("docs.responsible")
-        layout = {zone: [key for key in keys if user.sees(intranet.WIDGET_MODULES.get(key, ""))
-                         and (key != "ueberpruefungen" or reviewing)]
-                  for zone, keys in intranet.clean_layout(settings.start_layout).items()}
+        visible = [key for key in intranet.WIDGETS if user.sees(intranet.WIDGET_MODULES.get(key, ""))
+                   and (key != "ueberpruefungen" or reviewing)]
+        stored = intranet.clean_layout(settings.start_layout)
+        layout = {zone: [key for key in keys if key in visible] for zone, keys in stored.items()}
+        if not colleagues and not (can_edit and bearbeiten == "1"):
+            # ohne Neuzugänge zeigt das Feld nichts: es zählt nicht für das Raster (bleibt aber in der Anordnung)
+            layout = {zone: [key for key in keys if key != "neu_im_team"] for zone, keys in layout.items()}
         placed = {key for keys in layout.values() for key in keys}
-        tasks = await intranet.my_tasks(conn, user.id) if "aufgaben" in placed else []
+        # wer bearbeiten darf, bekommt auch die nicht platzierten Felder (zum Hinzufügen)
+        tasks = await intranet.my_tasks(conn, user.id) if "aufgaben" in placed or can_edit else []
         notes = [n for n in await notify.list_notifications(conn, user.id, 20) if n["read_at"] is None][:3] \
-            if "mitteilungen" in placed else []
+            if "mitteilungen" in placed or can_edit else []
     # oben, was nicht untergehen darf: Wichtiges, offene Bestätigungen und Neues; dann das Neueste
     urgent = [n for n in items if n["important"] or not n["seen"] or (n["must_confirm"] and not n["confirmed_at"])]
     shown = (urgent + [n for n in items if n not in urgent])[:5]
@@ -51,7 +61,39 @@ async def start_page(request: Request, user: User = READER, session: Session = D
         "favorites": phones.sort_rows(favorites, "durchwahl", False)[:6],
         "can_write": user.can("news.write"), "is_admin": user.has("admin"), "layout": layout, "tasks": tasks,
         "notes": notes, "can_search": user.sees("suche"), "can_it": user.can("it.view"),
+        "can_edit": can_edit, "editing": can_edit and bearbeiten == "1", "stored_layout": stored,
+        "counts": {zone: len(keys) for zone, keys in layout.items()},
+        "spare": [key for key in visible if key not in placed] if can_edit else [],
+        "widgets": {key: {"label": intranet.WIDGETS[key][0], "kind": intranet.WIDGETS[key][1]} for key in visible},
     }, session=session, active="start")
+
+
+async def _save_layout(request: Request, user: User, value: str) -> None:
+    async with request.app.state.engine.begin() as conn:
+        result = await save_area(conn, START_AREA, {"start_layout": value}, request.app.state.settings,
+                                 request.app.state.box, user.id)
+    if result.changed:
+        await reload_settings(request.app)
+        log.info("Startseite angeordnet", extra={"by": user.id})
+
+
+@router.post("/start/anordnung", dependencies=[Depends(csrf_protect)])
+async def save_start(request: Request, layout: str = Form(""), user: User = ADMIN):
+    """Anordnung aus dem Bearbeiten-Modus; gilt für alle."""
+    try:
+        if not isinstance(json.loads(layout), dict):
+            raise ValueError
+    except ValueError:
+        return redirect("/", error="Die Anordnung war nicht lesbar und wurde nicht gespeichert.")
+    cleaned = intranet.clean_layout(layout)
+    await _save_layout(request, user, "" if cleaned == intranet.DEFAULT_LAYOUT else json.dumps(cleaned))
+    return redirect("/", ok="Startseite gespeichert.")
+
+
+@router.post("/start/anordnung/zuruecksetzen", dependencies=[Depends(csrf_protect)])
+async def reset_start(request: Request, user: User = ADMIN):
+    await _save_layout(request, user, "")
+    return redirect("/", ok="Die Startseite entspricht wieder der Vorgabe.")
 
 
 async def _audience_choices(conn) -> dict:
