@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Start{% endblock %}
 {# Ein Feld der Startseite; welche wo stehen, legt Verwaltung › Design fest (intranet.WIDGETS) #}
-{% macro widget(key) %}
+{% macro widget(key, span="") %}
 {% if key == "formulare" %}
-  <div class="card p-5">
+  <div class="card p-5 {{ span }}">
     <p class="label-caps flex items-center justify-between">Offene Formulare <span class="font-mono text-xl text-link">{{ open_forms_count }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for f in open_forms %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/{{ f.id }}">{{ f.title }}</a>{% if f.deadline %} <span class="text-warning">· bis {{ f.deadline.strftime("%d.%m.") }}</span>{% endif %}</li>
@@ -12,7 +12,7 @@
     <a class="mt-3 inline-block text-sm text-link hover:underline" href="/formulare">Zu meinen Formularen →</a>
   </div>
 {% elif key == "ueberpruefungen" %}
-  <div class="card p-5">
+  <div class="card p-5 {{ span }}">
     <p class="label-caps flex items-center justify-between">Überprüfungen <span class="font-mono text-xl text-link">{{ due_count }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for r in due %}<li class="[overflow-wrap:anywhere]">{{ r.filename }} <span class="text-warning">· bis {{ r.next_due.strftime("%d.%m.") }}</span></li>
@@ -21,7 +21,7 @@
     <a class="mt-3 inline-block text-sm text-link hover:underline" href="/ueberpruefungen">Zu meinen Überprüfungen →</a>
   </div>
 {% elif key == "systemstatus" %}
-  <div class="card p-5">
+  <div class="card p-5 {{ span }}">
     <p class="label-caps">Systemstatus</p>
     <p class="mt-2 flex items-center gap-2 text-sm font-medium"><span class="h-2.5 w-2.5 shrink-0 rounded-full {{ 'bg-success' if status.ok else 'bg-danger' }}" aria-hidden="true"></span>{{ "Alle Systeme verfügbar" if status.ok else "Störung" }}</p>
     <ul class="mt-1 space-y-1 text-sm">
@@ -31,7 +31,7 @@
     {% if can_it %}<a class="mt-3 inline-block text-sm text-link hover:underline" href="/it-infrastruktur">IT-Infrastruktur →</a>{% endif %}
   </div>
 {% elif key == "bereiche" %}
-  <div class="card p-5">
+  <div class="card p-5 {{ span }}">
     <p class="label-caps">Neu in Ihren Bereichen</p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for p in recent_pages %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/bereiche/seite/{{ p.id }}">{{ p.title }}</a> <span class="text-muted">· {{ p.space }}</span></li>
@@ -40,7 +40,7 @@
     <a class="mt-3 inline-block text-sm text-link hover:underline" href="/bereiche">Alle Bereiche →</a>
   </div>
 {% elif key == "aufgaben" %}
-  <div class="card p-5">
+  <div class="card p-5 {{ span }}">
     <p class="label-caps flex items-center justify-between">Meine Aufgaben <span class="font-mono text-xl text-link">{{ tasks | length }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for t in tasks %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/bereiche/seite/{{ t.page_id }}#aufgaben">{{ t.text }}</a>{% if t.due %} <span class="text-warning">· bis {{ t.due.strftime("%d.%m.") }}</span>{% endif %}</li>
@@ -49,7 +49,7 @@
     <a class="mt-3 inline-block text-sm text-link hover:underline" href="/bereiche">Zu den Bereichen →</a>
   </div>
 {% elif key == "mitteilungen" %}
-  <div class="card p-5">
+  <div class="card p-5 {{ span }}">
     <p class="label-caps flex items-center justify-between">Mitteilungen <span class="font-mono text-xl text-link">{{ unread }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for n in notes %}<li class="[overflow-wrap:anywhere]">{{ n.title }}</li>
@@ -87,19 +87,19 @@
     <a class="mt-4 inline-block text-sm text-link hover:underline" href="/nachrichten">Alle Nachrichten{% if news_more > 0 %} · {{ news_more }} weitere{% endif %} →</a>
   </section>
 {% elif key == "anwendungen" %}
-    <section class="card p-6" aria-labelledby="apps-titel">
-      <div class="flex items-center justify-between gap-3">
+    <section class="card @container p-6" aria-labelledby="apps-titel">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 id="apps-titel" class="heading text-lg">Ihre Anwendungen</h2>
-        <a class="btn btn-quiet btn-small" href="/anwendungen">Anpassen</a>
+        <a class="text-sm text-link hover:underline" href="/anwendungen">Anpassen</a>
       </div>
-      <ul class="mt-4 grid grid-cols-2 gap-2.5">
+      <ul class="mt-4 grid grid-cols-1 gap-2.5 @[18.5rem]:grid-cols-2 @[44rem]:grid-cols-4">
         {% for t in tiles %}
         <li><a class="flex h-full items-center gap-3 rounded-xl border border-line bg-bg p-3 hover:border-link" href="{{ t.url }}" target="_blank" rel="noopener noreferrer">
           <span class="badge {{ t.color }} flex h-9 w-9 items-center justify-center px-0" aria-hidden="true">{{ t.short }}</span>
           <span class="min-w-0 hyphens-auto break-words"><span class="block text-sm font-semibold">{{ t.name }}</span>{% if t.hint %}<span class="block text-xs text-muted">{{ t.hint }}</span>{% endif %}</span>
         </a></li>
         {% else %}
-        <li class="col-span-2 text-sm text-muted">Noch keine Kacheln.</li>
+        <li class="col-span-full text-sm text-muted">Noch keine Kacheln.</li>
         {% endfor %}
       </ul>
     </section>
@@ -154,15 +154,27 @@
   {% endif %}
 </div>
 
+{# Ein Raster für die ganze Seite: die Seitenspalte ist so breit wie eine Karte der oberen Reihe.
+   Drei Spalten bei 3, 5 oder 6 Karten, sonst vier; die letzte Karte füllt eine angebrochene Reihe.
+   Zwei Karten liegen über Haupt- und Seitenspalte, eine einzelne nimmt die ganze Breite. #}
+{% set n = layout.oben | length %}
+{% set cols = 3 if n in (3, 5, 6) else 4 %}
+{% set spans = {1: "", 2: "xl:col-span-2", 3: "xl:col-span-3", 4: "xl:col-span-4"} %}
+{% set grid = "xl:grid-cols-3" if cols == 3 else "xl:grid-cols-4" %}
 {% if layout.oben %}
-<section class="mt-6 grid gap-5 [grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))]" aria-label="Heute für Sie">
-  {% for key in layout.oben %}{{ widget(key) }}{% endfor %}
+<section class="mt-6 grid gap-5 [grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))] {{ grid }}" aria-label="Heute für Sie">
+  {% for key in layout.oben %}
+  {% if n == 1 %}{% set span = 4 %}
+  {% elif n == 2 %}{% set span = (3 if loop.first else 1) if layout.haupt and layout.seite else 2 %}
+  {% else %}{% set span = 1 + (cols - n % cols) % cols if loop.last else 1 %}{% endif %}
+  {{ widget(key, spans[span]) }}
+  {% endfor %}
 </section>
 {% endif %}
 
 {% if layout.haupt or layout.seite %}
-<div class="mt-5 grid gap-5 {{ 'xl:grid-cols-[minmax(0,1fr)_22rem]' if layout.haupt and layout.seite }}">
-  {% if layout.haupt %}<div class="card-stack">{% for key in layout.haupt %}{{ widget(key) }}{% endfor %}</div>{% endif %}
+<div class="mt-5 grid gap-5 {{ grid if layout.haupt and layout.seite }}">
+  {% if layout.haupt %}<div class="card-stack {{ spans[cols - 1] if layout.seite }}">{% for key in layout.haupt %}{{ widget(key) }}{% endfor %}</div>{% endif %}
   {% if layout.seite %}<div class="card-stack">{% for key in layout.seite %}{{ widget(key) }}{% endfor %}</div>{% endif %}
 </div>
 {% endif %}
