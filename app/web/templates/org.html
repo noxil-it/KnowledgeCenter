@@ -7,7 +7,7 @@
 {# listed: der Knoten steht in einer Liste untereinander; was unter ihm hängt, ist dann eine eingerückte Liste #}
 {% macro node_item(n, listed=false) %}
 {% set below = n.children or n.stack %}
-<li{% if below %} data-key="{{ n.key }}"{% if not n.open %} class="org-closed"{% endif %}{% endif %}>
+<li{% if below %} data-key="{{ n.key }}" data-depth="{{ n.depth }}"{% if not n.open %} class="org-closed"{% endif %}{% endif %}>
   {% if n.share %}<span class="org-share" title="Beteiligungsquote">{{ n.share }} %</span>{% endif %}
   {% if n.kind == "gesellschaft" %}
   <a href="{{ n.url }}" class="org-company {{ 'org-company-on' if n.on }}">
@@ -152,9 +152,14 @@
 </div>
 
 {% if ansicht == "abteilungen" %}
-<div class="mt-5 grid grid-cols-1 items-start gap-5 print:block lg:grid-cols-[16rem_minmax(0,1fr)] {{ '2xl:grid-cols-[16rem_minmax(0,1fr)_22rem]' if detail or company_detail or post }}">
+<div class="org-layout print:block {{ 'org-has-detail' if detail or company_detail or post }}" :class="{ 'org-notree': !tree }">
+  {# eingeklappter Baum: gleich beim Laden, bevor die Seite gezeichnet wird (die Wahl merkt sich der Browser) #}
+  <script>try{if(localStorage.getItem("kc-org-tree")==="0")document.currentScript.parentElement.classList.add("org-notree")}catch(e){}</script>
   <aside class="card min-w-0 p-3 print:hidden" aria-label="Organisation">
-    <p class="label-caps px-2 pb-1">Organisation</p>
+    <div class="flex items-center justify-between gap-2 pb-1 pl-2">
+      <p class="label-caps">Organisation</p>
+      <button type="button" class="org-tool h-8 min-w-8" @click="toggleTree()" title="Organisation einklappen" aria-label="Organisation einklappen" aria-expanded="true">‹</button>
+    </div>
     {% if company_roots or roots or top_posts %}
     <ul class="text-sm">{% for c in company_roots %}{{ tree_company(c) }}{% endfor %}{{ tree_posts(top_posts) }}{% for u in roots %}{{ tree_unit(u) }}{% endfor %}</ul>
     {% else %}<p class="px-2 text-sm text-muted">Noch leer.</p>{% endif %}
@@ -225,6 +230,7 @@
     </section>
     {% endif %}
     <div class="flex flex-wrap items-center gap-2 text-sm print:hidden">
+      <button type="button" class="org-show-tree btn btn-quiet btn-small" @click="toggleTree()" aria-expanded="false" title="Baum der Organisation ausklappen"><span aria-hidden="true">›</span> Organisation</button>
       <nav aria-label="Pfad" class="flex min-w-0 flex-wrap items-center gap-1">
         <a class="chip {{ 'chip-on' if not crumbs }}" href="{{ link() }}">Gesamt</a>
         {% for name, url in crumbs %}<span class="text-muted" aria-hidden="true">›</span><a class="chip {{ 'chip-on' if loop.last }}" href="{{ url }}">{{ name }}</a>{% endfor %}
@@ -266,7 +272,7 @@
     </div>
   </div>
 
-  <div class="min-w-0 space-y-5 lg:col-start-2 2xl:col-start-3">
+  <div class="org-detail min-w-0 space-y-5">
   {% if position %}
   <section class="card p-6" aria-label="Stelle {{ position.title }}">
     <p class="label-caps">Stelle</p>

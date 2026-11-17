@@ -142,7 +142,11 @@ Position oder Gesellschaft mit Treffern zum Anklicken.
   sich der Browser. Der Ausschnitt reicht bis zum unteren Fensterrand.
 - **Auf- und Zuklappen**: Jeder Kasten mit etwas darunter trägt an der Unterkante einen kleinen Knopf. Eingeklappt
   steht dort, was verborgen ist („+ 5 Einheiten · 23 MA“). Was man selbst auf- oder zugeklappt hat, bleibt für
-  die Sitzung so, bis man die Ebenen ändert.
+  die Sitzung so, bis man die Ebenen ändert oder auf „Gesamt“ zurückgeht. „Ebenen“ − / + zeigt danach genau so
+  viele Ebenen, auch wenn ein Knoten gewählt ist: Liegt er tiefer, ist er eingeklappt, sein Steckbrief bleibt
+  stehen; wählt man ihn oder einen anderen Knoten erneut, klappt der Weg dorthin wieder auf.
+- **Baum einklappen**: Der Knopf „‹“ neben „Organisation“ klappt den Baum links ein, das Diagramm nimmt dann
+  seinen Platz; „› Organisation“ über dem Diagramm holt ihn zurück. Der Browser merkt sich die Wahl.
 - **Kompakte Anordnung**: Hat ein Knoten vier oder mehr Kinder ohne eigene Unterknoten (Stellen, Positionen,
   Abteilungen ohne Stellen), stehen diese als Liste untereinander statt nebeneinander (`STACK_FROM` in
   `app/web/org_pages.py`). Wäre ein Baum breiter als 16 Spalten (`MAX_COLUMNS`), hängen seine tieferen Ebenen als

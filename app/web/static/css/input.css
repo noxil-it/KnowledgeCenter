@@ -351,6 +351,46 @@
   .notice-error {
     @apply border-danger text-danger;
   }
+  /* Organigramm: Baum links, Diagramm, Steckbrief (rechts ab 96rem, sonst unter dem Diagramm). Mit .org-notree ist
+     der Baum eingeklappt und das Diagramm nimmt seinen Platz. */
+  .org-layout {
+    @apply mt-5 grid grid-cols-1 items-start gap-5;
+  }
+  .org-notree > aside,
+  .org-show-tree {
+    @apply hidden;
+  }
+  .org-notree .org-show-tree {
+    @apply inline-flex;
+  }
+  @media (width >= 64rem) {
+    .org-layout {
+      grid-template-columns: 16rem minmax(0, 1fr);
+    }
+    .org-layout.org-notree {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .org-detail {
+      grid-column-start: 2;
+    }
+    .org-notree > .org-detail {
+      grid-column-start: 1;
+    }
+  }
+  @media (width >= 96rem) {
+    .org-layout.org-has-detail {
+      grid-template-columns: 16rem minmax(0, 1fr) 22rem;
+    }
+    .org-layout.org-has-detail.org-notree {
+      grid-template-columns: minmax(0, 1fr) 22rem;
+    }
+    .org-has-detail > .org-detail {
+      grid-column-start: 3;
+    }
+    .org-has-detail.org-notree > .org-detail {
+      grid-column-start: 2;
+    }
+  }
   /* Organigramm: Ausschnitt mit Zoom und Verschieben (kcOrgChart in app.js). Das Diagramm liegt in natürlicher
      Größe in .org-sizer und wird über --org-t verschoben und skaliert; --org-w/-h geben dem Rollbereich die Größe. */
   .org-view {

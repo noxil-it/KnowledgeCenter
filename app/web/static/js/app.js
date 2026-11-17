@@ -428,7 +428,7 @@ document.addEventListener("alpine:init", () => {
 
   // Organigramm: das ganze Diagramm in einem Ausschnitt. Zoom (Knöpfe, Strg/Cmd + Mausrad, Zwei-Finger-Geste),
   // Verschieben (ziehen oder rollen), Einpassen, Auf- und Zuklappen der Knoten, Vollbild, Druck auf eine Seite.
-  // options: focus (ein Knoten ist gewählt), mode (Ebenen bzw. "edit": dafür gilt der gemerkte Klappzustand),
+  // options: focus (der gewählte Knoten, leer: keiner), mode (Zahl der Ebenen bzw. "edit": dafür gilt der gemerkte Klappzustand),
   // detail (unter dem Diagramm steht ein Steckbrief).
   Alpine.data("kcOrgChart", (options) => {
     const MIN = 0.25; // kleinste und größte Zoomstufe
@@ -464,25 +464,34 @@ document.addEventListener("alpine:init", () => {
     let dragged = false; // der letzte Mausklick war ein Ziehen
     let touched = false; // der Benutzer hat den Ausschnitt schon selbst verändert
     let chosen = null; // für diesen Druck gewähltes Papier
+    let strictLevels = false; // „Ebenen“ wurde bei dieser Auswahl geändert: der Weg zum Knoten klappt nicht von selbst auf
 
     return {
       zoom: 1,
       full: false,
       fitted: true, // folgt dem Fenster („Einpassen“), sonst gilt die gewählte Stufe
       best: "a4",
+      tree: true, // der Baum „Organisation“ links ist ausgeklappt
 
       init() {
+        this.tree = read("localStorage", "kc-org-tree") !== 0;
         pane = this.$refs.pane;
         chart = this.$refs.chart;
         sizer = this.$refs.sizer;
         if (!chart) return;
         this.restoreOpen();
+        // wer im Baum, in den Treffern oder im Pfad einen Knoten wählt, will ihn sehen: der Weg dorthin klappt wieder auf
+        this.$el.addEventListener("click", (e) => {
+          const link = e.target.closest("a[href]");
+          if (link && !link.closest("[aria-label=Ebenen]")) this.saveOpen(false);
+        });
         this.resize();
         this.measure();
         const saved = read("localStorage", "kc-org-zoom");
         const kept = read("sessionStorage", "kc-org-view"); // Klick im Diagramm: der Kasten bleibt, wo er war
         write("sessionStorage", "kc-org-view", null);
-        const focus = options.focus ? chart.querySelector(FOCUS) : null;
+        let focus = options.focus ? chart.querySelector(FOCUS) : null;
+        if (focus && !focus.offsetParent) focus = null; // liegt in einem eingeklappten Zweig („Ebenen“)
         this.fitted = typeof saved !== "number";
         if (kept && focus) {
           this.zoom = clamp(kept.z);
@@ -611,6 +620,17 @@ document.addEventListener("alpine:init", () => {
         pane.scrollLeft += box.left + box.width / 2 - view.left - pane.clientWidth / 2;
         if (vertical) pane.scrollTop += box.top + box.height / 2 - view.top - pane.clientHeight / 2;
       },
+      // Baum „Organisation“ ein- oder ausklappen; eingeklappt bekommt das Diagramm seinen Platz
+      toggleTree() {
+        this.tree = !this.tree;
+        write("localStorage", "kc-org-tree", this.tree ? 1 : 0);
+        if (!chart) return;
+        this.$nextTick(() => {
+          this.resize();
+          if (this.fitted) this.fit();
+          else this.apply();
+        });
+      },
       toggleFull() {
         this.full = !this.full;
         document.documentElement.style.overflow = this.full ? "hidden" : "";
@@ -627,15 +647,35 @@ document.addEventListener("alpine:init", () => {
         const button = li.querySelector(":scope > .org-toggle");
         if (button) button.setAttribute("aria-expanded", open.toString());
       },
-      // was der Benutzer in dieser Sitzung auf- oder zugeklappt hat, gilt weiter; der Weg zum gewählten Knoten ist offen
+      // Der Klappzustand der Sitzung: was der Benutzer auf- oder zugeklappt hat, gilt weiter, solange die Zahl der
+      // Ebenen gleich bleibt. Wird ein Knoten gewählt, klappt der Weg zu ihm auf. Ändert der Benutzer danach die
+      // Ebenen (gleiche Auswahl), gilt genau diese Zahl, auch auf dem Weg zum gewählten Knoten (strict), bis er
+      // wieder einen Knoten wählt. „Gesamt“ zeigt wieder genau die gewählten Ebenen.
+      saveOpen(strict) {
+        strictLevels = strict;
+        write("sessionStorage", "kc-org-open", { mode: options.mode, map: opened, focus: options.focus, strict });
+      },
       restoreOpen() {
-        const saved = read("sessionStorage", "kc-org-open");
-        opened = saved && saved.mode === options.mode && saved.map ? saved.map : {};
-        for (const li of chart.querySelectorAll("li[data-key]")) {
-          if (li.dataset.key in opened) this.setOpen(li, opened[li.dataset.key]);
+        const saved = read("sessionStorage", "kc-org-open") || {};
+        const levels = Number(options.mode);
+        const sameFocus = saved.focus === options.focus;
+        const sameMode = saved.mode === options.mode;
+        const relevel = sameFocus && !sameMode && !Number.isNaN(levels) && !Number.isNaN(Number(saved.mode));
+        // zurück auf „Gesamt“ (keine Auswahl mehr): wieder genau die gewählten Ebenen
+        const overview = !options.focus && Boolean(saved.focus);
+        opened = sameMode && saved.map && !overview ? saved.map : {};
+        const folds = chart.querySelectorAll("li[data-key]");
+        if (relevel) {
+          for (const li of folds) {
+            if (Number(li.dataset.depth) < levels || li.classList.contains("org-closed")) continue;
+            this.setOpen(li, false);
+            opened[li.dataset.key] = false;
+          }
+          return this.saveOpen(true);
         }
-        // der Weg zum gewählten Knoten ist offen und bleibt es, auch wenn danach ein anderer gewählt wird
-        const focus = options.focus ? chart.querySelector(FOCUS) : null;
+        for (const li of folds) if (li.dataset.key in opened) this.setOpen(li, opened[li.dataset.key]);
+        const strict = Boolean(saved.strict) && sameFocus && sameMode;
+        const focus = options.focus && !strict ? chart.querySelector(FOCUS) : null;
         let li = focus ? focus.closest("li") : null;
         if (li && li.dataset.key && !(li.dataset.key in opened)) opened[li.dataset.key] = !li.classList.contains("org-closed");
         for (li = li ? li.parentElement.closest("li") : null; li; li = li.parentElement.closest("li")) {
@@ -643,7 +683,7 @@ document.addEventListener("alpine:init", () => {
           this.setOpen(li, true);
           opened[li.dataset.key] = true;
         }
-        if (focus) write("sessionStorage", "kc-org-open", { mode: options.mode, map: opened });
+        this.saveOpen(strict);
       },
       toggle(button) {
         const li = button.closest("li");
@@ -651,7 +691,7 @@ document.addEventListener("alpine:init", () => {
         const open = li.classList.contains("org-closed");
         this.setOpen(li, open);
         opened[li.dataset.key] = open;
-        write("sessionStorage", "kc-org-open", { mode: options.mode, map: opened });
+        this.saveOpen(strictLevels);
         touched = true;
         this.measure();
         this.apply();

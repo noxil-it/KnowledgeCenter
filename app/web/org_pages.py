@@ -120,6 +120,7 @@ class Node:
     logo: str = ""
     leaf: bool = False  # hat nie etwas unter sich (Stelle, Position, Abteilung ohne Stellen und Unterabteilungen)
     open: bool = True  # aufgeklappt
+    depth: int = 0  # Ebene im Baum, die Spitze ist 1 (für „Ebenen“ im Browser)
     units: int = 0  # Gesellschaften, Abteilungen und Positionen darunter
     count: str = ""  # was eingeklappt verborgen ist: „5 Einheiten · 23 MA“
     stack: list["Node"] = field(default_factory=list)  # Kinder ohne Unterknoten, als Liste untereinander
@@ -316,6 +317,7 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
             node.stack, children = leaves, [c for c in children if not c.leaf]
         node.children = children
         node.units = sum(1 + c.units for c in (*children, *node.stack) if c.kind != "stelle")
+        node.depth = depth
         node.open = editing or depth < levels or ident in opened
         jobs = sum(1 for c in (*children, *node.stack) if c.kind == "stelle")
         hidden = (f"{node.units} {'Einheit' if node.units == 1 else 'Einheiten'}" if node.units
@@ -499,7 +501,8 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         "company_roots": company_roots, "companies": sorted(companies.values(), key=lambda c: c.name.lower()),
         "chart": chart, "crumbs": crumbs, "hits": hits, "people": people, "ebenen": ebenen, "editing": editing,
         "focus_key": f"{focus[0]}:{focus[1]}" if focus else "", "opened": opened, "stelle": stelle,
-        "chart_options": {"focus": bool(focus), "mode": "edit" if editing else str(ebenen),
+        # focus: welcher Knoten gewählt ist (leer: keiner); mode: Zahl der Ebenen bzw. "edit"
+        "chart_options": {"focus": f"{focus[0]}:{focus[1]}:{stelle}" if focus else "", "mode": "edit" if editing else str(ebenen),
                           "detail": bool(detail or company_detail or post)},
         "position": stelle_chosen, "link": link, "post": post, "top_posts": [o for o in posts.values() if o.above is None],
         "anchor_key": f"{anchor[0]}:{anchor[1]}" if anchor else "", "anchor_name": anchor_name,
