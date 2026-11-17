@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app import syncjobs
 from app.auth.ldap import group_name
 from app.config import Settings
 from app.m365 import GRAPH, M365Error, app_token
@@ -139,11 +140,20 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int) -> 
     return rows
 
 
+async def stamp(conn: AsyncConnection) -> str:
+    """Ändert sich, sobald sich an der Liste etwas getan hat (Abgleich, Versuch, Eintrag von Hand): daran merkt eine
+    offene Seite, dass sie sich neu laden soll."""
+    return (await conn.execute(text(
+        "SELECT concat_ws('|', (SELECT value FROM meta WHERE key = 'phone_synced_at'), "
+        "(SELECT value FROM meta WHERE key = 'phone_sync_tried_at'), count(*), max(updated_at)) FROM phone_entries"
+    ))).scalar_one()
+
+
 async def sync_state(conn: AsyncConnection) -> dict:
-    meta = {r.key: r.value for r in await conn.execute(text(
-        "SELECT key, value FROM meta WHERE key IN ('phone_synced_at', 'phone_sync_counts')"))}
-    return {"at": datetime.fromisoformat(meta["phone_synced_at"]) if meta.get("phone_synced_at") else None,
-            "counts": json.loads(meta.get("phone_sync_counts") or "{}")}
+    """Stand des Abgleichs: letzter Erfolg (at), Einträge je Quelle (counts), letzter Versuch und dessen Fehler."""
+    counts = (await conn.execute(text("SELECT value FROM meta WHERE key = 'phone_sync_counts'"))).scalar_one_or_none()
+    last = await syncjobs.state(conn, JOB)
+    return {"at": last.synced_at, "counts": json.loads(counts or "{}"), "tried_at": last.tried_at, "error": last.error}
 
 
 # --- Aus den Verzeichnissen lesen ---------------------------------------------------------------------
@@ -308,16 +318,12 @@ async def sync(app) -> dict[str, int]:
     return result
 
 
-async def sync_if_due(app) -> None:
-    """Für die Hintergrundschleife: abgleichen, wenn der letzte Abgleich länger als phone_sync_hours her ist."""
-    s: Settings = app.state.settings
-    if not (s.phone_m365 or s.phone_ldap) or s.phone_sync_hours <= 0:
-        return
-    async with app.state.engine.connect() as conn:
-        last = (await sync_state(conn))["at"]
-    if last and last > datetime.now(UTC) - timedelta(hours=s.phone_sync_hours):
-        return
-    try:
-        await sync(app)
-    except Exception as exc:
-        log.warning("Telefonliste nicht abgeglichen", extra={"grund": str(exc)[:200]})
+def next_due(settings: Settings, last: syncjobs.State, now: datetime) -> datetime | None:
+    """Nach Plan alle phone_sync_minutes Minuten, gerechnet ab dem letzten Versuch (auch einem gescheiterten)."""
+    if not (settings.phone_m365 or settings.phone_ldap) or settings.phone_sync_minutes <= 0:
+        return None
+    done = [t for t in (last.synced_at, last.tried_at) if t]
+    return max(done) + timedelta(minutes=settings.phone_sync_minutes) if done else now
+
+
+JOB = syncjobs.Job("phone", "Telefonliste", sync, next_due, known_errors=(PhoneError, M365Error))

@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from sqlalchemy import text
 
-from app import org
+from app import org, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
@@ -33,6 +33,20 @@ class Stelle:
 
 
 @dataclass
+class Post:
+    """Position: eine einzelne Rolle mit höchstens einer Person, unter einer Abteilung, einer Gesellschaft oder ganz oben."""
+    id: int
+    name: str
+    order: int
+    person: dict | None = None  # ohne Person: unbesetzt
+    above: tuple[str, int] | None = None  # ("u", id) oder ("c", id)
+
+    @property
+    def person_name(self) -> str:
+        return self.person["name"] if self.person else ""
+
+
+@dataclass
 class Unit:
     id: int
     name: str
@@ -47,6 +61,7 @@ class Unit:
     lead_id: int | None = None
     children: list["Unit"] = field(default_factory=list)
     positions: list[Stelle] = field(default_factory=list)
+    posts: list[Post] = field(default_factory=list)  # Positionen direkt in der Abteilung
     above: tuple[str, int] | None = None  # worunter die Abteilung im Baum steht: ("u", id) oder ("c", id)
     label: str = ""  # für Auswahllisten: Name, bei Gesellschaften mit deren Namen
     total: int = 0  # Mitarbeitende einschließlich Unterabteilungen
@@ -63,6 +78,7 @@ class Company:
     children: list["Company"] = field(default_factory=list)
     units: list[Unit] = field(default_factory=list)  # Abteilungen der obersten Ebene in dieser Gesellschaft
     positions: list[Stelle] = field(default_factory=list)  # Geschäftsführung
+    posts: list[Post] = field(default_factory=list)  # Positionen direkt in der Gesellschaft
     above: int | None = None
     total: int = 0
     logo: int = 0  # Version des Logos, 0: keins
@@ -91,8 +107,8 @@ def logo_type(data: bytes) -> str | None:
 @dataclass
 class Node:
     """Kasten im Organigramm."""
-    kind: str  # gesellschaft, abteilung, stelle
-    key: str  # c:3, u:12, s:…
+    kind: str  # gesellschaft, abteilung, stelle, position
+    key: str  # c:3, u:12, p:7, s:…
     title: str
     url: str
     lines: list[str] = field(default_factory=list)  # Namen im Kasten (Leitung, Geschäftsführung)
@@ -102,7 +118,12 @@ class Node:
     matrix: int = 0
     lead: bool = False
     logo: str = ""
-    more: bool = False  # hat ausgeblendete Ebenen darunter
+    leaf: bool = False  # hat nie etwas unter sich (Stelle, Position, Abteilung ohne Stellen und Unterabteilungen)
+    open: bool = True  # aufgeklappt
+    units: int = 0  # Gesellschaften, Abteilungen und Positionen darunter
+    count: str = ""  # was eingeklappt verborgen ist: „5 Einheiten · 23 MA“
+    stack: list["Node"] = field(default_factory=list)  # Kinder ohne Unterknoten, als Liste untereinander
+    hang: bool = False  # alles darunter hängt als eingerückte Liste (zu breite Diagramme)
     on: bool = False
     children: list["Node"] = field(default_factory=list)
 
@@ -132,10 +153,11 @@ def _stellen(people: list, lead_id: int | None) -> list[Stelle]:
     return sorted(groups.values(), key=lambda s: (not s.lead, s.title.lower()))
 
 
-async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict[int, Company]]:
+async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict[int, Company], dict[int, Post]]:
     """Baum: Gesellschaften (mit Töchtern und ihren Abteilungen), dazu Abteilungen ohne Gesellschaft. Eine
     Abteilung ohne eigene Gesellschaft gehört zu der ihrer Oberabteilung; wechselt die Gesellschaft, steht die
-    Abteilung unter ihrer Gesellschaft statt unter der Oberabteilung."""
+    Abteilung unter ihrer Gesellschaft statt unter der Oberabteilung. Dazu alle Positionen; die ohne Abteilung und
+    Gesellschaft (above ist leer) stehen ganz oben."""
     rows = await conn.execute(text(
         "SELECT u.id, u.name, u.source, u.parent_id, u.location, u.company_id, u.lead_id, l.name AS lead, "
         "l.title AS lead_title, (SELECT count(*) FROM org_people p WHERE p.unit_id = u.id AND NOT p.vacant) AS staff, "
@@ -163,6 +185,21 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
     for company_id, stellen in leads.items():
         if company_id in companies:
             companies[company_id].positions = list(stellen.values())
+
+    posts = {}
+    for o in (await conn.execute(text(
+            "SELECT o.id, o.name, o.unit_id, o.company_id, o.position, p.id AS person_id, p.name AS person, p.email, "
+            "p.phone, p.location FROM org_positions o LEFT JOIN org_people p ON p.id = o.person_id AND NOT p.vacant "
+            "ORDER BY o.position, lower(o.name), o.id"))).mappings():
+        person = {"id": o["person_id"], "name": o["person"], "email": o["email"], "phone": o["phone"],
+                  "location": o["location"]} if o["person_id"] else None
+        post = posts[o["id"]] = Post(o["id"], o["name"], o["position"], person)
+        if o["unit_id"] in by_id:
+            by_id[o["unit_id"]].posts.append(post)
+            post.above = ("u", o["unit_id"])
+        elif o["company_id"] in companies:
+            companies[o["company_id"]].posts.append(post)
+            post.above = ("c", o["company_id"])
 
     def company_of(unit: Unit) -> int | None:
         seen, current = set(), unit
@@ -197,23 +234,19 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
         else:
             company_roots.append(company)
 
-    def total(unit: Unit, seen: frozenset = frozenset()) -> int:
-        if unit.id in seen:
-            return 0
-        unit.total = unit.staff + sum(total(c, seen | {unit.id}) for c in unit.children)
-        return unit.total
-
     def unit_people(unit: Unit, seen: frozenset = frozenset()) -> set[int]:
+        """Alle Personen der Abteilung mit ihren Positionen und Unterabteilungen; jede einmal."""
         if unit.id in seen:
             return set()
-        own = {p["id"] for p in staff.get(unit.id, []) if not p["vacant"]}
-        return own.union(*(unit_people(c, seen | {unit.id}) for c in unit.children))
+        own = {p["id"] for p in staff.get(unit.id, []) if not p["vacant"]} | {o.person["id"] for o in unit.posts if o.person}
+        people = own.union(*(unit_people(c, seen | {unit.id}) for c in unit.children))
+        unit.total = len(people)
+        return people
 
     def company_people(company: Company) -> set[int]:
-        """Alle Personen der Gesellschaft: ihre Abteilungen, ihre Geschäftsführung und ihre Töchter; jede einmal."""
-        people = {p["id"] for s in company.positions for p in s.people}
+        """Alle Personen der Gesellschaft: ihre Abteilungen, Positionen, ihre Geschäftsführung und ihre Töchter; jede einmal."""
+        people = {p["id"] for s in company.positions for p in s.people} | {o.person["id"] for o in company.posts if o.person}
         for unit in company.units:
-            total(unit)
             people |= unit_people(unit)
         for child in company.children:
             people |= company_people(child)
@@ -221,10 +254,10 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
         return people
 
     for unit in roots:
-        total(unit)
+        unit_people(unit)
     for company in company_roots:
         company_people(company)
-    return roots, by_id, company_roots, companies
+    return roots, by_id, company_roots, companies, posts
 
 
 HINTS = {  # Platzhalter im Feld „Schnell anlegen“
@@ -232,6 +265,7 @@ HINTS = {  # Platzhalter im Feld „Schnell anlegen“
     "gesellschaft": "eine je Zeile, Quote optional:\nBeispiel Service GmbH | 51",
     "stelle": "Bezeichnung: Personen, z. B.\nLeitung IT: A. Muster\nSystemadministration: B. Beispiel, C. Kurz\nAusbildung",
     "leitung": "ein Name je Zeile, oder\nGeschäftsführung: A. Muster, B. Beispiel",
+    "position": "Bezeichnung: Person, z. B.\nDatenschutz: A. Muster\nStabsstelle Recht",
 }
 # Bezeichnungen, die eine Leitung meinen (beim schnellen Anlegen wird die Person Leitung der Abteilung)
 LEAD_TITLE = re.compile(r"\b((abteilungs|bereichs|team|gruppen|werks|betriebs|standort)?leit(er|erin|ung)"
@@ -239,85 +273,120 @@ LEAD_TITLE = re.compile(r"\b((abteilungs|bereichs|team|gruppen|werks|betriebs|st
 MAX_NAMES = 12  # so viele Personen stehen höchstens unter einer Stelle
 
 
-def _chart(roots, by_id, company_roots, companies, focus: tuple[str, int] | None, levels: int, link,
-           stelle: str = "", whole: bool = False) -> tuple[list[Node], list[tuple[str, str]]]:
-    """Kästen für die Anzeige: ab dem gewählten Knoten (sonst ab der Spitze) so viele Ebenen wie gewünscht, darüber
-    der Knoten, unter dem er steht. Dazu der Pfad von der Spitze bis zum gewählten Knoten.
+STACK_FROM = 4  # ab so vielen Kindern ohne eigene Unterknoten stehen diese untereinander statt nebeneinander
+MAX_COLUMNS = 16  # breiter wird ein Baum nicht: tiefere Ebenen hängen dann als eingerückte Liste unter ihrem Knoten
 
-    whole (beim Bearbeiten): der ganze Aufbau bleibt stehen, der gewählte Knoten ist nur markiert; Stellen zeigt
-    dann nur er, damit das Bild bei vielen Personen lesbar bleibt."""
-    if whole:
-        levels = 99
+
+def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int] | None, levels: int, link,
+           stelle: str = "", editing: bool = False) -> tuple[list[Node], list[tuple[str, str]]]:
+    """Kästen für die Anzeige: immer der ganze Aufbau. Aufgeklappt sind so viele Ebenen wie gewünscht, dazu der Weg
+    zum gewählten Knoten und dieser selbst; was darunter liegt, ist eingeklappt und lässt sich im Bild aufklappen.
+    Dazu der Pfad von der Spitze bis zum gewählten Knoten.
+
+    Beim Bearbeiten ist alles aufgeklappt; Stellen zeigt dann nur der gewählte Knoten, damit das Bild bei vielen
+    Personen lesbar bleibt. Hat ein Knoten STACK_FROM oder mehr Kinder ohne eigene Unterknoten, stehen diese als
+    Liste untereinander (Node.stack). Wäre ein Baum breiter als MAX_COLUMNS Spalten, hängen seine tieferen Ebenen
+    als eingerückte Liste (Node.hang); das richtet sich nach dem ganzen Aufbau, nicht nach dem, was aufgeklappt ist."""
+    path, current = [], focus
+    while current is not None and current not in path:
+        path.append(current)
+        current = _above(by_id, companies, posts, *current)
+    opened = set(path)
 
     def stelle_node(s: Stelle, owner: str, **target) -> Node:
         names = [p["name"] for p in s.people]
         shown = names[:MAX_NAMES] + ([f"+ {len(names) - MAX_NAMES} weitere"] if len(names) > MAX_NAMES else [])
         return Node("stelle", f"s:{owner}:{s.title}", s.title, link(stelle=s.title, **target), people=shown or ["unbesetzt"],
-                    lead=s.lead, on=bool(focus) and f"{focus[0]}:{focus[1]}" == owner and stelle.lower() == s.title.lower())
+                    lead=s.lead, leaf=True,
+                    on=bool(focus) and f"{focus[0]}:{focus[1]}" == owner and stelle.lower() == s.title.lower())
 
     def stellen(positions: list[Stelle], kind: str, ident: int, **target) -> list[Node]:
-        if whole and focus != (kind, ident):
+        if editing and focus != (kind, ident):
             return []
         return [stelle_node(s, f"{kind}:{ident}", **target) for s in positions]
 
+    def post_node(o: Post) -> Node:
+        return Node("position", f"p:{o.id}", o.name, link(position=o.id), lines=[o.person_name or "unbesetzt"],
+                    on=focus == ("p", o.id), leaf=True)
+
+    def finish(node: Node, children: list[Node], ident: tuple[str, int], depth: int, total: int) -> Node:
+        """Kinder einhängen, viele Blätter als Liste; ob aufgeklappt und was eingeklappt verborgen ist."""
+        leaves = [c for c in children if c.leaf]
+        if len(leaves) >= STACK_FROM:
+            node.stack, children = leaves, [c for c in children if not c.leaf]
+        node.children = children
+        node.units = sum(1 + c.units for c in (*children, *node.stack) if c.kind != "stelle")
+        node.open = editing or depth < levels or ident in opened
+        jobs = sum(1 for c in (*children, *node.stack) if c.kind == "stelle")
+        hidden = (f"{node.units} {'Einheit' if node.units == 1 else 'Einheiten'}" if node.units
+                  else f"{jobs} {'Stelle' if jobs == 1 else 'Stellen'}")
+        node.count = hidden + (f" · {total} MA" if total else "")
+        return node
+
     def unit_node(u: Unit, depth: int) -> Node:
         node = Node("abteilung", f"u:{u.id}", u.name, link(einheit=u.id), lines=[u.lead] if u.lead else [],
-                    meta=f"{u.total} MA" if u.total else "", matrix=u.matrix, on=focus == ("u", u.id) and not stelle)
-        if depth < levels:
-            node.children = stellen(u.positions, "u", u.id, einheit=u.id) + [unit_node(c, depth + 1) for c in u.children]
-        else:
-            node.more = bool(u.children or u.positions)
-        return node
+                    meta=f"{u.total} MA" if u.total else "", matrix=u.matrix, on=focus == ("u", u.id) and not stelle,
+                    leaf=not (u.children or u.positions or u.posts))
+        children = (stellen(u.positions, "u", u.id, einheit=u.id) + [post_node(o) for o in u.posts]
+                    + [unit_node(c, depth + 1) for c in u.children])
+        return finish(node, children, ("u", u.id), depth, u.total)
 
     def company_node(c: Company, depth: int) -> Node:
         node = Node("gesellschaft", f"c:{c.id}", c.name, link(gesellschaft=c.id),
                     lines=[p["name"] for s in c.positions for p in s.people][:6],
                     meta=" · ".join(x for x in (c.location, f"{c.total} MA" if c.total else "") if x),
                     share=share_text(c.share), on=focus == ("c", c.id) and not stelle, logo=c.logo_url)
-        if depth < levels:
-            node.children = (stellen(c.positions, "c", c.id, gesellschaft=c.id)
-                             + [company_node(k, depth + 1) for k in c.children] + [unit_node(u, depth + 1) for u in c.units])
-        else:
-            node.more = bool(c.children or c.units or c.positions)
-        return node
+        children = (stellen(c.positions, "c", c.id, gesellschaft=c.id) + [post_node(o) for o in c.posts]
+                    + [company_node(k, depth + 1) for k in c.children] + [unit_node(u, depth + 1) for u in c.units])
+        return finish(node, children, ("c", c.id), depth, c.total)
 
-    def bare(kind: str, ident: int) -> Node:  # Knoten darüber, ohne seine übrigen Zweige
+    def name_link(kind: str, ident: int) -> tuple[str, str]:
         if kind == "c":
-            c = companies[ident]
-            return Node("gesellschaft", f"c:{c.id}", c.name, link(gesellschaft=c.id),
-                        lines=[p["name"] for s in c.positions for p in s.people][:6], share=share_text(c.share),
-                        logo=c.logo_url)
-        u = by_id[ident]
-        return Node("abteilung", f"u:{u.id}", u.name, link(einheit=u.id), lines=[u.lead] if u.lead else [])
+            return companies[ident].name, link(gesellschaft=ident)
+        return (by_id[ident].name, link(einheit=ident)) if kind == "u" else (posts[ident].name, link(position=ident))
 
-    def above(kind: str, ident: int) -> tuple[str, int] | None:
-        if kind == "u":
-            return by_id[ident].above
-        return ("c", companies[ident].above) if companies[ident].above else None
+    forest = ([company_node(c, 1) for c in company_roots] + [post_node(o) for o in posts.values() if o.above is None]
+              + [unit_node(u, 1) for u in roots])
+    for root in forest:
+        _hang(root)
+    return forest, [name_link(k, i) for k, i in reversed(path)]
 
-    forest = [company_node(c, 1) for c in company_roots] + [unit_node(u, 1) for u in roots]
-    if focus is None:
-        return forest, []
-    path, current, seen = [], focus, set()
-    while current is not None and current not in seen:
-        seen.add(current)
-        path.append(current)
-        current = above(*current)
-    crumbs = [((companies[i].name, link(gesellschaft=i)) if k == "c" else (by_id[i].name, link(einheit=i)))
-              for k, i in reversed(path)]
-    if whole:
-        return forest, crumbs
-    node = company_node(companies[focus[1]], 1) if focus[0] == "c" else unit_node(by_id[focus[1]], 1)
-    if len(path) > 1:
-        parent = bare(*path[1])
-        parent.children = [node]
-        node = parent
-    return [node], crumbs
+
+def _hang(root: Node) -> None:
+    """Die tiefste Ebene suchen, ab der die Knoten ihre Kinder als Liste tragen müssen, damit der Baum höchstens
+    MAX_COLUMNS Spalten breit ist; die Kinder der Spitze stehen immer nebeneinander."""
+    def columns(node: Node, depth: int, limit: int) -> int:
+        if depth >= limit or not (node.children or node.stack):
+            return 1
+        return bool(node.stack) + sum(columns(c, depth + 1, limit) for c in node.children)
+
+    def deepest(node: Node) -> int:
+        return 1 + max((deepest(c) for c in node.children), default=0)
+
+    limit = next((d for d in range(deepest(root) + 1, 1, -1) if columns(root, 1, d) <= MAX_COLUMNS), 2)
+
+    def mark(node: Node, depth: int) -> None:
+        if depth >= limit and (node.children or node.stack):
+            node.hang, node.children, node.stack = True, node.stack + node.children, []
+        for child in node.children:
+            mark(child, depth + 1)
+
+    mark(root, 1)
+
+
+def _above(by_id, companies, posts, kind: str, ident: int) -> tuple[str, int] | None:
+    """Worunter ein Knoten steht: ("u", id), ("c", id) oder nichts (ganz oben)."""
+    if kind == "u":
+        return by_id[ident].above
+    if kind == "p":
+        return posts[ident].above
+    return ("c", companies[ident].above) if companies[ident].above else None
 
 
 @router.get(PAGE)
 async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", einheit: int | None = None,
-                   gesellschaft: int | None = None, stelle: str = "", ebenen: int = 2, bearbeiten: int = 0,
+                   gesellschaft: int | None = None, position: int | None = None, stelle: str = "", ebenen: int = 2,
+                   bearbeiten: int = 0,
                    art: str = "", user: User = Depends(require("leser")), session: Session = Depends(current_session)):
     ansicht = ansicht if ansicht in ("abteilungen", "personen", "standorte") else "abteilungen"
     q = q.strip()[:100]
@@ -331,8 +400,8 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         return PAGE + ("?" + urlencode(values) if values else "")
 
     async with request.app.state.engine.connect() as conn:
-        roots, by_id, company_roots, companies = await _units(conn)
-        editing = editing or (user.can("org.edit") and not roots and not company_roots)  # leer: gleich anlegen
+        roots, by_id, company_roots, companies, posts = await _units(conn)
+        editing = editing or (user.can("org.edit") and not roots and not company_roots and not posts)  # leer: gleich anlegen
         pattern = f"%{q}%"
         people = (await conn.execute(text(
             "SELECT p.id, p.name, p.title, p.location, p.email, p.phone, p.source, p.vacant, u.id AS unit_id, "
@@ -380,15 +449,20 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
             candidates = (await conn.execute(text(
                 "SELECT d.id, d.filename FROM documents d JOIN sources s ON s.id = d.source_id WHERE s.kind = 'upload' "
                 "ORDER BY lower(d.filename) LIMIT 2000"))).mappings().all()
-    focus = ("u", einheit) if detail else ("c", gesellschaft) if company_detail else None
-    chart, crumbs = _chart(roots, by_id, company_roots, companies, focus, ebenen, link, stelle, whole=editing)
+    post = posts.get(position) if not detail and not company_detail else None
+    focus = ("u", einheit) if detail else ("c", gesellschaft) if company_detail else ("p", post.id) if post else None
+    # woran Neues gehängt wird: am gewählten Knoten; eine Position hat nichts unter sich, dort ist es ihr Platz
+    anchor = post.above if post else focus
+    anchor_name = "" if anchor is None else companies[anchor[1]].name if anchor[0] == "c" else by_id[anchor[1]].name
+    chart, crumbs = _chart(roots, by_id, company_roots, companies, posts, focus, ebenen, link, stelle, editing=editing)
     owner = by_id[einheit] if detail else companies[gesellschaft] if company_detail else None
-    position = next((s for s in owner.positions if s.title.lower() == stelle.lower()), None) if owner and stelle else None
     hits = []
     if q:  # Treffer der Suche zum Anklicken
         hits = [("Gesellschaft", c.name, "", link(gesellschaft=c.id)) for c in companies.values() if q.lower() in c.name.lower()]
         hits += [("Abteilung", u.name, u.lead or "", link(einheit=u.id)) for u in by_id.values()
                  if q.lower() in f"{u.name} {u.lead or ''}".lower()]
+        hits += [("Position", o.name, o.person_name or "unbesetzt", link(position=o.id)) for o in posts.values()
+                 if q.lower() in f"{o.name} {o.person_name}".lower()]
         hits += [("Person", p["name"], " · ".join(x for x in (p["title"], p["unit"]) if x),
                   link(einheit=p["unit_id"], stelle=p["title"]) if p["unit_id"] else f"{PAGE}?ansicht=personen&q={q}")
                  for p in people if not p["vacant"] and q.lower() in f"{p['name']} {p['title']}".lower()][:40]
@@ -400,20 +474,21 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
     opened, current = set(), focus  # Knoten auf dem Weg zum gewählten: im Baum links aufgeklappt
     while current is not None and f"{current[0]}:{current[1]}" not in opened:
         opened.add(f"{current[0]}:{current[1]}")
-        current = by_id[current[1]].above if current[0] == "u" else (
-            ("c", companies[current[1]].above) if companies[current[1]].above else None)
+        current = _above(by_id, companies, posts, *current)
+    stelle_chosen = next((s for s in owner.positions if s.title.lower() == stelle.lower()), None) if owner and stelle else None
     target = {"einheit": einheit if detail else None, "gesellschaft": gesellschaft if company_detail else None,
-              "stelle": stelle if position else ""}
+              "position": post.id if post else None, "stelle": stelle if stelle_chosen else ""}
 
     def url(levels: int, edit: bool) -> str:
         values = {**{k: v for k, v in target.items() if v}, **({"ebenen": levels} if levels != 2 else {}),
                   **({"bearbeiten": 1} if edit else {})}
         return PAGE + ("?" + urlencode(values) if values else "")
 
-    kinds = {"u": (("abteilung", "Abteilung"), ("stelle", "Stelle / Person")),
-             "c": (("abteilung", "Abteilung"), ("gesellschaft", "Tochtergesellschaft"), ("leitung", "Geschäftsführung")),
-             "": (("gesellschaft", "Gesellschaft"), ("abteilung", "Abteilung"))}[focus[0] if focus else ""]
-    if position and detail:
+    kinds = {"u": (("abteilung", "Abteilung"), ("stelle", "Stelle / Person"), ("position", "Position")),
+             "c": (("abteilung", "Abteilung"), ("gesellschaft", "Tochtergesellschaft"), ("leitung", "Geschäftsführung"),
+                   ("position", "Position")),
+             "": (("gesellschaft", "Gesellschaft"), ("abteilung", "Abteilung"), ("position", "Position"))}[anchor[0] if anchor else ""]
+    if stelle_chosen and detail:
         kinds = (("stelle", "Person"),)  # eine Stelle ist gewählt: weitere Person für sie
     art = art if art in dict(kinds) else kinds[0][0]
     return render(request, "org.html", {
@@ -424,13 +499,19 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         "company_roots": company_roots, "companies": sorted(companies.values(), key=lambda c: c.name.lower()),
         "chart": chart, "crumbs": crumbs, "hits": hits, "people": people, "ebenen": ebenen, "editing": editing,
         "focus_key": f"{focus[0]}:{focus[1]}" if focus else "", "opened": opened, "stelle": stelle,
-        "position": position, "link": link,
+        "chart_options": {"focus": bool(focus), "mode": "edit" if editing else str(ebenen),
+                          "detail": bool(detail or company_detail or post)},
+        "position": stelle_chosen, "link": link, "post": post, "top_posts": [o for o in posts.values() if o.above is None],
+        "anchor_key": f"{anchor[0]}:{anchor[1]}" if anchor else "", "anchor_name": anchor_name,
+        "post_parent": (anchor_name, link(**{"gesellschaft" if anchor[0] == "c" else "einheit": anchor[1]})) if post and anchor else None,
+        "post_order": post.order if post else 0,
         "locations": sorted(locations.items(), key=lambda i: i[0].lower()), "share_text": share_text,
         "detail": detail, "company_detail": company_detail, "synced": synced,
         "synced_from": dict(org.SOURCES).get(meta.get("org_synced_from", ""), ""),
         "source": request.app.state.settings.org_source, "can_edit": user.can("org.edit"),
-        "can_sync": user.has("admin"), "candidates": candidates, "initials": initials,
-        "all_people": (await _all_people(request)) if user.can("org.edit") and (detail or company_detail) else [],
+        "can_sync": user.has("admin"), "candidates": candidates, "initials": initials, "connection": CONNECTION,
+        "sync_error": meta.get("org_sync_error", "") if user.has("admin") else "",
+        "all_people": (await _all_people(request)) if user.can("org.edit") and (focus or editing) else [],
     }, session=session, active="org")
 
 
@@ -469,13 +550,17 @@ def _redirect(request: Request, url: str, **message):
 
 # --- Abgleich -----------------------------------------------------------------------------------------
 
+CONNECTION = "/verwaltung/anbindungen#organigramm"  # dort stehen Quelle, Uhrzeit, Stand und „Jetzt abgleichen“
+
+
 @router.post(PAGE + "/abgleich", dependencies=[Depends(csrf_protect)])
 async def sync_now(request: Request, user: User = Depends(require("admin"))):
-    try:
-        counts = await org.sync(request.app)
-    except Exception as exc:
-        return _redirect(request, PAGE, error=f"Abgleich fehlgeschlagen: {str(exc)[:240]}")
-    return _redirect(request, PAGE, ok=f"Abgeglichen: {counts['personen']} Personen in {counts['abteilungen']} Abteilungen.")
+    """Sofort abgleichen (Knopf unter Verwaltung › Anbindungen); läuft gerade ein Abgleich, dessen Ende abwarten."""
+    done = await syncjobs.run(request.app, org.JOB)
+    if done.status != "ok":
+        return redirect(CONNECTION, error=f"Abgleich fehlgeschlagen: {done.error}")
+    counts = done.counts
+    return redirect(CONNECTION, ok=f"Abgeglichen: {counts['personen']} Personen in {counts['abteilungen']} Abteilungen.")
 
 
 # --- Von Hand pflegen ---------------------------------------------------------------------------------
@@ -732,7 +817,8 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
     person, share) oder mehrere auf einmal über lines, einer je Zeile:
     abteilung – Abteilungen (unter einer Gesellschaft, einer Abteilung oder ganz oben);
     gesellschaft – Gesellschaften, optional „Name | Quote“; stelle – „Bezeichnung: Name, Name“ in einer Abteilung
-    (ohne Namen: unbesetzt); leitung – Geschäftsführung einer Gesellschaft, „Name“ oder „Bezeichnung: Name, Name“."""
+    (ohne Namen: unbesetzt); leitung – Geschäftsführung einer Gesellschaft, „Name“ oder „Bezeichnung: Name, Name“;
+    position – „Bezeichnung: Name“ (ohne Namen: unbesetzt), unter einer Gesellschaft, einer Abteilung oder ganz oben."""
     scope, _, number = parent.partition(":")
     parent_id = int(number) if number.isdigit() else None
     target = (f"{PAGE}?einheit={parent_id}" if scope == "u" else f"{PAGE}?gesellschaft={parent_id}") if parent_id else PAGE
@@ -742,10 +828,12 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
         lines = {"abteilung": plain["name"], "gesellschaft": f"{plain['name']} | {share}" if plain["name"].strip() else "",
                  "stelle": f"{plain['title']}: {plain['person']}" if plain["title"].strip() else "",
                  "leitung": f"{plain['title'].strip() or 'Geschäftsführung'}: {plain['leader']}" if name.strip() else "",
+                 "position": f"{plain['name']}: {plain['person']}" if plain["name"].strip() else "",
                  }.get(kind, "")
         target += ("&" if "?" in target else "?") + urlencode(
             {"bearbeiten": 1, "art": kind, **({"stelle": " ".join(stelle.split())} if stelle.strip() else {})})
-    valid = {"abteilung": ("", "c", "u"), "gesellschaft": ("", "c"), "stelle": ("u",), "leitung": ("c",)}
+    valid = {"abteilung": ("", "c", "u"), "gesellschaft": ("", "c"), "stelle": ("u",), "leitung": ("c",),
+             "position": ("", "c", "u")}
     if kind not in valid or (scope if parent_id else "") not in valid[kind]:
         return _redirect(request, target, error="Das lässt sich hier nicht anlegen.")
     created = skipped = 0
@@ -804,6 +892,20 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
                     if name and LEAD_TITLE.search(title):  # hat die Abteilung noch keine Leitung: diese
                         await conn.execute(text("UPDATE org_units SET lead_id = :p, lead_fixed = true WHERE id = :u "
                                                 "AND lead_id IS NULL"), {"p": person, "u": parent_id})
+        elif kind == "position":
+            unit, company = (parent_id, None) if scope == "u" else (None, parent_id)
+            for title, names in _entries(lines):
+                if (await conn.execute(text(
+                        "SELECT 1 FROM org_positions WHERE lower(name) = lower(:n) AND unit_id IS NOT DISTINCT FROM :u "
+                        "AND company_id IS NOT DISTINCT FROM :c"), {"n": title, "u": unit, "c": company})).first():
+                    skipped += 1
+                    continue
+                await conn.execute(text(
+                    "INSERT INTO org_positions (name, unit_id, company_id, person_id, position) "
+                    "SELECT :n, :u, :c, :p, COALESCE(max(position), 0) + 1 FROM org_positions "
+                    "WHERE unit_id IS NOT DISTINCT FROM :u AND company_id IS NOT DISTINCT FROM :c"),
+                    {"n": title, "u": unit, "c": company, "p": await _person(conn, names[0], title) if names else None})
+                created += 1
         else:  # Geschäftsführung: vorhandene Person gleichen Namens nehmen, sonst von Hand anlegen
             for head, names in _entries(lines):
                 title, names = (head, names) if names else ("Geschäftsführung", [head])
@@ -824,6 +926,102 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
         return _redirect(request, target, error="Bitte mindestens eine Zeile eintragen.")
     log.info("Organigramm ergänzt", extra={"by": user.id, "art": kind, "anzahl": created})
     return _redirect(request, target, ok=f"{created} angelegt." + (f" {skipped} gab es dort schon." if skipped else ""))
+
+
+# --- Positionen -------------------------------------------------------------------------------------------
+
+def _post_url(post_id: int) -> str:
+    return f"{PAGE}?position={post_id}#position"
+
+
+async def _person(conn, name: str, title: str) -> int:
+    """Person dieses Namens: die vorhandene (zuerst die aus dem Verzeichnis), sonst eine von Hand angelegte."""
+    person = (await conn.execute(text(
+        "SELECT id FROM org_people WHERE lower(name) = lower(:n) AND NOT vacant ORDER BY (source = 'hand'), id LIMIT 1"),
+        {"n": name})).scalar_one_or_none()
+    if person is None:
+        person = (await conn.execute(text(
+            "INSERT INTO org_people (source, name, title) VALUES ('hand', :n, :t) RETURNING id"),
+            {"n": name, "t": title})).scalar_one()
+    return person
+
+
+async def _drop_loose_person(conn, person_id: int | None) -> None:
+    """Eine nur für eine Position oder Geschäftsführung von Hand angelegte Person geht mit, wenn nichts mehr an ihr hängt."""
+    if person_id is not None:
+        await conn.execute(text(
+            "DELETE FROM org_people p WHERE p.id = :p AND p.source = 'hand' AND p.unit_id IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM org_company_leads l WHERE l.person_id = p.id) "
+            "AND NOT EXISTS (SELECT 1 FROM org_positions o WHERE o.person_id = p.id)"), {"p": person_id})
+
+
+@router.post(PAGE + "/positionen/{post_id}", dependencies=[Depends(csrf_protect)])
+async def update_post(request: Request, post_id: int, name: str = Form(""), person: str = Form(""),
+                      parent: str = Form(""), position: str = Form("0"), user: User = EDITOR):
+    """Bezeichnung, Person (leer: unbesetzt), Platz (parent: 'u:12', 'c:3' oder leer für ganz oben) und Reihenfolge."""
+    name = _name(name, "Bezeichnung der Position")
+    person = " ".join(person.replace(",", " ").split())[:120]
+    scope, _, number = parent.partition(":")
+    parent_id = int(number) if scope in ("u", "c") and number.isdigit() else None
+    async with request.app.state.engine.begin() as conn:
+        old = (await conn.execute(text("SELECT person_id FROM org_positions WHERE id = :id"), {"id": post_id})).one_or_none()
+        if old is None:
+            raise HTTPException(404, "Position nicht gefunden")
+        table = {"u": "org_units", "c": "org_companies"}.get(scope)
+        if parent_id and (await conn.execute(text(f"SELECT 1 FROM {table} WHERE id = :id"), {"id": parent_id})).first() is None:
+            return _redirect(request, _post_url(post_id), error="Diesen Platz gibt es nicht mehr.")
+        person_id = await _person(conn, person, name) if person else None
+        await conn.execute(text(
+            "UPDATE org_positions SET name = :n, person_id = :p, unit_id = :u, company_id = :c, position = :pos WHERE id = :id"),
+            {"n": name, "p": person_id, "u": parent_id if scope == "u" else None, "c": parent_id if scope == "c" else None,
+             "pos": max(0, min(999, int(position))) if position.isdigit() else 0, "id": post_id})
+        if old.person_id != person_id:
+            await _drop_loose_person(conn, old.person_id)
+    return _redirect(request, _post_url(post_id), ok="Position gespeichert.")
+
+
+@router.post(PAGE + "/positionen/{post_id}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_post(request: Request, post_id: int, user: User = EDITOR):
+    async with request.app.state.engine.begin() as conn:
+        row = (await conn.execute(text("DELETE FROM org_positions WHERE id = :id RETURNING unit_id, company_id, person_id"),
+                                  {"id": post_id})).one_or_none()
+        if row is None:
+            raise HTTPException(404, "Position nicht gefunden")
+        await _drop_loose_person(conn, row.person_id)
+    log.info("Position gelöscht", extra={"by": user.id, "post_id": post_id})
+    target = (f"{PAGE}?einheit={row.unit_id}" if row.unit_id else f"{PAGE}?gesellschaft={row.company_id}" if row.company_id
+              else PAGE)
+    return _redirect(request, target, ok="Position gelöscht.")
+
+
+@router.post(PAGE + "/einheiten/{unit_id}/position", dependencies=[Depends(csrf_protect)])
+async def unit_to_post(request: Request, unit_id: int, user: User = EDITOR):
+    """Eine von Hand angelegte Abteilung, die nur für eine einzelne Rolle steht, in eine Position umwandeln: gleicher
+    Name, gleicher Platz, die Person ist ihre Leitung bzw. ihre einzige Person."""
+    async with request.app.state.engine.begin() as conn:
+        unit = (await conn.execute(text(
+            "SELECT id, name, source, parent_id, company_id, lead_id, position FROM org_units WHERE id = :id"),
+            {"id": unit_id})).one_or_none()
+        if unit is None:
+            raise HTTPException(404, "Abteilung nicht gefunden")
+        people = (await conn.execute(text("SELECT id FROM org_people WHERE unit_id = :u AND NOT vacant"),
+                                     {"u": unit_id})).scalars().all()
+        below = (await conn.execute(text(
+            "SELECT (SELECT count(*) FROM org_units WHERE parent_id = :u) + (SELECT count(*) FROM org_positions WHERE unit_id = :u)"),
+            {"u": unit_id})).scalar_one()
+        if unit.source != "hand" or below or len(set(people) | ({unit.lead_id} if unit.lead_id else set())) > 1:
+            return _redirect(request, _unit_url(unit_id), error="Umwandeln geht nur bei einer von Hand angelegten Abteilung "
+                             "ohne Unterabteilungen und mit höchstens einer Person.")
+        post_id = (await conn.execute(text(
+            "INSERT INTO org_positions (name, unit_id, company_id, person_id, position) VALUES (:n, :u, :c, :p, :pos) "
+            "RETURNING id"), {"n": unit.name, "u": unit.parent_id, "c": None if unit.parent_id else unit.company_id,
+                              "p": unit.lead_id or (people[0] if people else None), "pos": unit.position})).scalar_one()
+        await conn.execute(text("DELETE FROM org_units WHERE id = :id"), {"id": unit_id})
+        # wer aus dem Verzeichnis in die Abteilung eingeordnet war, folgt wieder dem Verzeichnis; Platzhalter gehen
+        await conn.execute(text("UPDATE org_people SET placed = false, title = '' WHERE placed AND unit_id IS NULL"))
+        await conn.execute(text("DELETE FROM org_people WHERE source = 'hand' AND vacant AND unit_id IS NULL"))
+    log.info("Abteilung in Position umgewandelt", extra={"by": user.id, "unit_id": unit_id, "post_id": post_id})
+    return _redirect(request, _post_url(post_id), ok="In eine Position umgewandelt.")
 
 
 @router.post(PAGE + "/leitung/{lead_id}/loeschen", dependencies=[Depends(csrf_protect)])

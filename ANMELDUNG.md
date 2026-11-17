@@ -11,8 +11,20 @@ ohne Oberfläche. Was in der Verwaltung gespeichert ist, gilt statt `.env`. Nur 
 
 | Weg | Anmeldung | Einsatz |
 |---|---|---|
-| OpenID Connect | Schaltfläche auf der Anmeldeseite, Anmeldung beim Anbieter | Microsoft 365 (Entra ID) und andere OpenID-Anbieter |
+| OpenID Connect | Die Anmeldeseite leitet von selbst zum Anbieter weiter (Schaltfläche als Rückfall) | Microsoft 365 (Entra ID) und andere OpenID-Anbieter |
 | LDAP | Benutzername und Kennwort im Formular der Anwendung | Active Directory im eigenen Netz |
+
+**Automatische Anmeldung:** Ist OpenID Connect eingerichtet, leitet die Anmeldeseite beim Aufruf sofort zum
+Anbieter weiter. Wer dort schon angemeldet ist, landet ohne Klick in der Anwendung. Die Seite mit Schaltfläche und
+Formular bleibt stehen
+
+- mit `/anmelden?lokal=1` (Anmeldung mit Benutzername und Kennwort, etwa für den lokalen Administrator, wenn der
+  Anbieter ausfällt),
+- nach dem Abmelden, damit man nicht sofort wieder angemeldet ist,
+- nach einer abgebrochenen oder fehlgeschlagenen Anmeldung beim Anbieter, mit der Fehlermeldung.
+
+In den letzten beiden Fällen gilt das acht Stunden lang oder bis zur nächsten erfolgreichen Anmeldung. Ohne
+OpenID Connect verhält sich die Anmeldeseite wie bisher.
 
 Benutzer aus dem Verzeichnis entstehen bei der ersten Anmeldung; aus Microsoft 365 lassen sie sich auch vorab
 übernehmen (siehe unten). Name, E-Mail und Gruppen folgen dem Verzeichnis bei jeder Anmeldung, die Rolle
@@ -131,7 +143,8 @@ Geht etwas schief, steht der Grund in der Karte, bei Fehlern von Microsoft mit d
    ```
 
 5. Beim Speichern in der Verwaltung gilt es sofort; nach Änderungen in `.env` die Anwendung neu starten
-   (`docker compose up -d`). Auf der Anmeldeseite erscheint „Mit Microsoft anmelden“.
+   (`docker compose up -d`). Die Anmeldeseite leitet dann von selbst zu Microsoft weiter; unter `/anmelden?lokal=1`
+   steht sie mit „Mit Microsoft anmelden“ und dem Formular.
 
 Für die Gruppen zum Ankreuzen, das Übernehmen von Benutzern und die Dateien aus Microsoft 365 braucht die
 Registrierung zusätzlich die Anwendungsberechtigungen (Microsoft Graph) `Group.Read.All`, `User.Read.All`,

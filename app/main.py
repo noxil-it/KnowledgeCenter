@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app import forms, maintenance, org, phones
+from app import forms, maintenance, org, phones, syncjobs
 from app.admin_settings import rebuild_services, reload_settings
 from app.api.health import router as health_router
 from app.auth.deps import Forbidden, NotAuthenticated, PasswordChangeRequired
@@ -53,6 +53,9 @@ log = logging.getLogger("kc.app")
 ENGINE_ARGS = {"options": "-c jit=off"}
 
 
+SYNC_JOBS = (phones.JOB, org.JOB)  # Abgleiche mit den Verzeichnissen, im Hintergrund nach Plan (app/syncjobs.py)
+
+
 async def notifier_loop(app: FastAPI) -> None:
     """Im Hintergrund: fällige Überprüfungen melden und wartende E-Mails verschicken."""
     await asyncio.sleep(20)
@@ -66,8 +69,6 @@ async def notifier_loop(app: FastAPI) -> None:
                 created += await remind_secret_expiry(conn, settings, date.today())
                 created += await forms.send_due_reminders(conn, date.today())
             mails = await deliver_pending_mails(app.state.engine, app.state.mailer, settings)
-            await org.sync_if_due(app)
-            await phones.sync_if_due(app)
             await maintenance.run_if_due(app)
             if created or mails["sent"] or mails["failed"]:
                 log.info("Mitteilungen", extra={"neu": created, **mails})
@@ -90,13 +91,15 @@ async def lifespan(app: FastAPI):
     await reload_settings(app)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
     async with app.state.engine.begin() as conn:  # vor 0.15.0 freigegebene Prozesse in die Suche
         await index_missing(conn)
-    notifier = asyncio.create_task(notifier_loop(app))
+    tasks = [asyncio.create_task(notifier_loop(app)), asyncio.create_task(syncjobs.loop(app, SYNC_JOBS))]
     try:
         yield
     finally:
-        notifier.cancel()
-        with suppress(asyncio.CancelledError):
-            await notifier
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
         await app.state.http.aclose()
         await app.state.engine.dispose()
 

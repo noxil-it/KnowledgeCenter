@@ -91,7 +91,7 @@ def css(accent: str, sidebar: str, font: str, heading_font: str) -> str:
         light.append(f"--nkc-font-heading:{stack}")
     out = ":root{" + ";".join(light) + "}" if light else ""
     if dark:
-        out += ':root[data-theme="dark"]{' + ";".join(dark) + "}"
+        out += '@media screen{:root[data-theme="dark"]{' + ";".join(dark) + "}}"  # Druck und PDF bleiben hell
     return out
 
 

@@ -3,10 +3,12 @@
 {% macro avatar(kind, ini) %}<span class="avatar {{ 'avatar-thing' if kind != 'person' }}" aria-hidden="true">{{ ini }}</span>{% endmacro %}
 {% set badges = {"m365": "badge-doc", "ldap": "badge-sheet", "hand": "badge-slide"} %}
 {% block content %}
-<div x-data='kcPhones({{ selected.id if selected else "null" }}, {{ q | tojson }})'>
+<div x-data='kcPhones({{ selected.id if selected else "null" }}, {{ q | tojson }}, {{ live | tojson }})'>
 <script type="application/json" id="phone-data">{{ rows | tojson }}</script>
 <h1 class="page-title">Telefonliste</h1>
-<p class="mt-3 text-[1.05rem] text-muted">{{ total }} {{ "Eintrag" if total == 1 else "Einträge" }}{% if synced_at %} · abgeglichen {{ synced_at | dt }}{% endif %}</p>
+<p id="phone-status" class="mt-3 text-[1.05rem] text-muted">{{ total }} {{ "Eintrag" if total == 1 else "Einträge" }}{% if synced_at %} · abgeglichen {{ synced_at | dt }}{% endif %}
+  {%- if sync_error and (can_edit or is_admin) %} · <span class="text-sm text-warning" {% if is_admin %}title="{{ sync_error }}"{% endif %}>letzter Versuch {{ sync_tried_at | dt }} fehlgeschlagen</span>{% endif %}
+  <span class="text-sm" x-show="running" x-cloak role="status"> · Abgleich läuft …</span></p>
 
 <div class="mt-5 flex flex-wrap gap-2.5 print:hidden">
   {% if can_sync %}
@@ -39,7 +41,7 @@
 </form>
 
 <div class="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
-  <section class="card relative overflow-x-auto" aria-label="Einträge">
+  <section id="phone-list" class="card relative overflow-x-auto" aria-label="Einträge">
     {% if rows %}
     {% if sort_hint %}<p class="border-b border-line px-4 py-2.5 text-xs text-muted print:hidden">{{ sort_hint }}</p>{% endif %}
     <table class="data-table">

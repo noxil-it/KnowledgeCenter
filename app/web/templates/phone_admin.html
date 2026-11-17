@@ -33,9 +33,9 @@
     <div class="grid gap-4 sm:grid-cols-2">
       {{ select("phone_prefer") }}
       <div>
-        <label class="field-label" for="e-phone_sync_hours">{{ fields.phone_sync_hours.label }}</label>
-        <input class="input" id="e-phone_sync_hours" name="phone_sync_hours" type="number" min="0" max="720" value="{{ state.phone_sync_hours.value }}">
-        <p class="mt-1 text-xs text-muted">{{ fields.phone_sync_hours.help }}</p>
+        <label class="field-label" for="e-phone_sync_minutes">{{ fields.phone_sync_minutes.label }}</label>
+        <input class="input" id="e-phone_sync_minutes" name="phone_sync_minutes" type="number" min="0" max="1440" value="{{ state.phone_sync_minutes.value }}">
+        <p class="mt-1 text-xs text-muted">{{ fields.phone_sync_minutes.help }}</p>
       </div>
     </div>
   </section>

@@ -2,10 +2,12 @@
 
 import logging
 from dataclasses import asdict
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
+from app import org, syncjobs
 from app.admin_settings import (
     AREAS,
     AREAS_BY_KEY,
@@ -50,6 +52,11 @@ async def settings_page(request: Request, user: User = ADMIN, session: Session =
     async with request.app.state.engine.connect() as conn:
         state = await page_state(conn, settings)
         sources = await load_sources(conn)
+        org_state = await syncjobs.state(conn, org.JOB)
+    counts = org_state.counts
+    org_sync = {"state": org_state, "source": bool(settings.org_source),
+                "next": org.next_due(settings, org_state, datetime.now(UTC)), "now": datetime.now(UTC),
+                "changes": sum(counts.get(k, 0) for k in ("neu", "geaendert", "entfernt", "abteilungen_entfernt"))}
     box = request.app.state.box
     flow = getattr(request.app.state, "m365_flow", None)
     m365 = {"problem": setup_problem(settings, box), "configured": bool(settings.m365_app_object_id),
@@ -60,7 +67,7 @@ async def settings_page(request: Request, user: User = ADMIN, session: Session =
     return render(
         request, "connections.html",
         {"areas": AREAS, "state": state["values"], "log": state["log"], "box_enabled": box.enabled,
-         "sources": sources, "new_shares": new_share_dirs(settings, sources),
+         "sources": sources, "org_sync": org_sync, "new_shares": new_share_dirs(settings, sources),
          "box_problem": box.problem, "m365": m365,
          "redirect_uri": settings.app_base_url.rstrip("/") + CALLBACK_PATH if settings.app_base_url else "",
          "status": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,

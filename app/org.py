@@ -11,19 +11,22 @@ Gesellschaft einer Abteilung ist die, die bei den meisten ihrer Personen im Verz
 companyName, Active Directory: company). Muttergesellschaft und Beteiligungsquote werden von Hand gepflegt.
 
 Was von Hand festgelegt ist (Leitung, Oberabteilung, Gesellschaft) oder nur hier gepflegt wird (Stellvertretung, Standort,
-Beschreibung, Zuständigkeiten, von Hand angelegte Abteilungen und Positionen), lässt der Abgleich stehen. Personen,
-die im Verzeichnis fehlen oder deaktiviert sind, entfernt er.
+Beschreibung, Zuständigkeiten, von Hand angelegte Abteilungen, Stellen und Positionen), lässt der Abgleich stehen.
+Personen, die im Verzeichnis fehlen oder deaktiviert sind, entfernt er; eine Position, die so eine Person hatte, ist
+danach unbesetzt.
 """
 
 import asyncio
 import logging
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app import syncjobs
+from app.config import Settings
 from app.m365 import GRAPH, M365Error, app_token
 
 log = logging.getLogger("kc.org")
@@ -154,7 +157,17 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
     now = datetime.now(UTC)
     # von Hand eingeordnet, aber die Abteilung gibt es nicht mehr: wieder dem Verzeichnis folgen
     await conn.execute(text("UPDATE org_people SET placed = false WHERE placed AND unit_id IS NULL"))
+    known = {r.external_key: tuple(r)[1:] for r in await conn.execute(text(
+        "SELECT external_key, name, CASE WHEN placed THEN NULL ELSE title END, department, location, email, phone, "
+        "manager_key, company FROM org_people WHERE source = :s"), {"s": source})}
+    new = changed = 0
     for p in people:
+        if p.key not in known:
+            new += 1
+        else:
+            old = known[p.key]
+            changed += (p.name, p.title if old[1] is not None else None, p.department, p.location, p.email, p.phone,
+                        p.manager_key, p.company) != old
         await conn.execute(text(
             "INSERT INTO org_people (source, external_key, name, title, department, location, email, phone, "
             "manager_key, company, synced_at) VALUES (:s, :k, :n, :t, :d, :l, :e, :ph, :m, :co, :now) "
@@ -222,7 +235,8 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
         "AND NOT EXISTS (SELECT 1 FROM org_units u WHERE u.company_id = c.id) "
         "AND NOT EXISTS (SELECT 1 FROM org_companies k WHERE k.parent_id = c.id) "
         "AND NOT EXISTS (SELECT 1 FROM process_companies pc WHERE pc.company_id = c.id) "
-        "AND NOT EXISTS (SELECT 1 FROM org_matrix m WHERE m.target_company_id = c.id)"),
+        "AND NOT EXISTS (SELECT 1 FROM org_matrix m WHERE m.target_company_id = c.id) "
+        "AND NOT EXISTS (SELECT 1 FROM org_positions o WHERE o.company_id = c.id)"),
         {"names": sorted(set(company_plan.values()))})
     # Abteilungen aus dem Verzeichnis, die es dort nicht mehr gibt und an denen nichts von Hand hängt
     gone = (await conn.execute(text(
@@ -231,12 +245,14 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
         "AND NOT EXISTS (SELECT 1 FROM org_people p WHERE p.unit_id = u.id) "
         "AND NOT EXISTS (SELECT 1 FROM org_units c WHERE c.parent_id = u.id) "
         "AND NOT EXISTS (SELECT 1 FROM org_links l WHERE l.unit_id = u.id) "
-        "AND NOT EXISTS (SELECT 1 FROM org_matrix m WHERE m.unit_id = u.id OR m.target_unit_id = u.id)"),
+        "AND NOT EXISTS (SELECT 1 FROM org_matrix m WHERE m.unit_id = u.id OR m.target_unit_id = u.id) "
+        "AND NOT EXISTS (SELECT 1 FROM org_positions o WHERE o.unit_id = u.id)"),
         {"names": list(plan)})).rowcount
     for key, value in (("org_synced_at", now.isoformat()), ("org_synced_from", source)):
         await conn.execute(text("INSERT INTO meta (key, value) VALUES (:k, :v) "
                                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"k": key, "v": value})
-    return {"personen": len(people), "abteilungen": len(plan), "entfernt": removed, "abteilungen_entfernt": gone}
+    return {"personen": len(people), "abteilungen": len(plan), "neu": new, "geaendert": changed, "entfernt": removed,
+            "abteilungen_entfernt": gone}
 
 
 def _cycle(parents: dict[int, int | None], unit_id: int, parent_id: int) -> bool:
@@ -260,16 +276,24 @@ async def sync(app) -> dict[str, int]:
     return counts
 
 
-async def sync_if_due(app) -> None:
-    """Für die Hintergrundschleife: abgleichen, wenn der letzte Abgleich länger als org_sync_hours her ist."""
-    s = app.state.settings
-    if not s.org_source or s.org_sync_hours <= 0:
-        return
-    async with app.state.engine.connect() as conn:
-        last = (await conn.execute(text("SELECT value FROM meta WHERE key = 'org_synced_at'"))).scalar_one_or_none()
-    if last and datetime.fromisoformat(last) > datetime.now(UTC) - timedelta(hours=s.org_sync_hours):
-        return
-    try:
-        await sync(app)
-    except Exception as exc:
-        log.warning("Organigramm nicht abgeglichen", extra={"grund": str(exc)[:200]})
+RETRY_MINUTES = 60  # nach einem gescheiterten Abgleich: so lange bis zum nächsten Versuch
+
+
+def next_due(settings: Settings, last: syncjobs.State, now: datetime) -> datetime | None:
+    """Nach Plan einmal täglich zur eingestellten Uhrzeit (Ortszeit des Servers). Fällig ist der Abgleich, wenn seit
+    dem letzten Termin keiner gelungen ist; nach einem Fehlschlag kommt der nächste Versuch nach RETRY_MINUTES."""
+    if not settings.org_source or not settings.org_sync_time:
+        return None
+    hour, minute = (int(x) for x in settings.org_sync_time.split(":"))
+    local = now.astimezone()
+    slot = datetime.combine(local.date(), time(hour, minute)).astimezone()
+    if slot > local:
+        slot -= timedelta(days=1)
+    if last.synced_at and last.synced_at >= slot:
+        return slot + timedelta(days=1)
+    if last.tried_at and last.tried_at >= slot:
+        return last.tried_at + timedelta(minutes=RETRY_MINUTES)
+    return slot
+
+
+JOB = syncjobs.Job("org", "Organigramm", sync, next_due, known_errors=(RuntimeError, M365Error))

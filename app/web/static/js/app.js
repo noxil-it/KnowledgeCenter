@@ -118,12 +118,58 @@ document.addEventListener("alpine:init", () => {
   }));
 
   // Telefonliste: Suche über die geladenen Zeilen, Details zum gewählten Eintrag
-  Alpine.data("kcPhones", (selected, q) => ({
+  // live: Stand der Liste (stamp) und ob ein Abgleich läuft. Die Seite fragt nach und lädt Kopfzeile und Liste neu,
+  // sobald sich der Stand ändert: nach einem Abgleich oder wenn jemand einen Eintrag von Hand ändert.
+  Alpine.data("kcPhones", (selected, q, live = {}) => ({
     sel: selected,
     q,
     byId: {},
+    running: Boolean(live.running),
+    stamp: live.stamp,
     init() {
-      for (const row of JSON.parse(document.getElementById("phone-data").textContent)) this.byId[row.id] = row;
+      this.load();
+      if (this.stamp !== undefined) this.watch();
+    },
+    load() {
+      const rows = {};
+      for (const row of JSON.parse(document.getElementById("phone-data").textContent)) rows[row.id] = row;
+      this.byId = rows;
+      if (!(this.sel in rows)) this.sel = Number(Object.keys(rows)[0]) || null;
+    },
+    watch() {
+      setTimeout(
+        async () => {
+          if (!document.hidden) await this.check();
+          this.watch();
+        },
+        this.running ? 3000 : 30000,
+      );
+    },
+    async check() {
+      try {
+        const answer = await fetch("/telefonliste/stand", { headers: { Accept: "application/json" } });
+        if (!answer.ok) return;
+        const state = await answer.json();
+        if (state.stamp !== this.stamp) await this.refresh();
+        this.stamp = state.stamp;
+        this.running = state.running;
+      } catch (e) {
+        /* keine Verbindung: beim nächsten Mal wieder */
+      }
+    },
+    // Kopfzeile, Liste und Daten aus der neu geladenen Seite übernehmen; Suche und Auswahl bleiben
+    async refresh() {
+      const url = new URL(window.location.href);
+      if (this.sel) url.searchParams.set("eintrag", this.sel);
+      const answer = await fetch(url, { headers: { Accept: "text/html" } });
+      if (!answer.ok) return;
+      const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+      for (const id of ["phone-status", "phone-data", "phone-list"]) {
+        const fresh = page.getElementById(id);
+        const old = document.getElementById(id);
+        if (fresh && old) old.replaceWith(fresh);
+      }
+      this.load();
     },
     get cur() {
       return this.byId[this.sel] || {};
@@ -380,10 +426,381 @@ document.addEventListener("alpine:init", () => {
     };
   });
 
+  // Organigramm: das ganze Diagramm in einem Ausschnitt. Zoom (Knöpfe, Strg/Cmd + Mausrad, Zwei-Finger-Geste),
+  // Verschieben (ziehen oder rollen), Einpassen, Auf- und Zuklappen der Knoten, Vollbild, Druck auf eine Seite.
+  // options: focus (ein Knoten ist gewählt), mode (Ebenen bzw. "edit": dafür gilt der gemerkte Klappzustand),
+  // detail (unter dem Diagramm steht ein Steckbrief).
+  Alpine.data("kcOrgChart", (options) => {
+    const MIN = 0.25; // kleinste und größte Zoomstufe
+    const MAX = 2;
+    const READABLE = 0.7; // kleiner wird nicht eingepasst
+    const PRINT_READABLE = 0.6; // kleiner wird A4 nicht empfohlen
+    const PAD = 24; // Rand um das Diagramm im Ausschnitt
+    const PAPER = { a4: [277, 190], a3: [400, 277] }; // bedruckbare Fläche quer in mm (Rand 10 mm)
+    const PRINT_HEAD = 120; // Platz für die Überschrift auf der Druckseite in px
+    const FOCUS = ".org-box-on, .org-company-on, .org-stelle-on, .org-position-on";
+    const clamp = (z) => Math.min(MAX, Math.max(MIN, z));
+    const read = (area, key) => {
+      try {
+        return JSON.parse(window[area].getItem(key));
+      } catch (e) {
+        return null; // gesperrter Speicher oder unlesbarer Wert
+      }
+    };
+    const write = (area, key, value) => {
+      try {
+        if (value === null) window[area].removeItem(key);
+        else window[area].setItem(key, JSON.stringify(value));
+      } catch (e) {
+        /* privater Modus: gilt nur für diese Seite */
+      }
+    };
+    let pane, chart, sizer;
+    const size = { w: 0, h: 0 }; // natürliche Größe des Diagramms
+    const offset = { x: PAD, y: PAD }; // wo es im Rollbereich liegt
+    let opened = {}; // vom Benutzer auf- oder zugeklappt: Schlüssel -> offen
+    let drag = null;
+    let pinch = null;
+    let dragged = false; // der letzte Mausklick war ein Ziehen
+    let touched = false; // der Benutzer hat den Ausschnitt schon selbst verändert
+    let chosen = null; // für diesen Druck gewähltes Papier
+
+    return {
+      zoom: 1,
+      full: false,
+      fitted: true, // folgt dem Fenster („Einpassen“), sonst gilt die gewählte Stufe
+      best: "a4",
+
+      init() {
+        pane = this.$refs.pane;
+        chart = this.$refs.chart;
+        sizer = this.$refs.sizer;
+        if (!chart) return;
+        this.restoreOpen();
+        this.resize();
+        this.measure();
+        const saved = read("localStorage", "kc-org-zoom");
+        const kept = read("sessionStorage", "kc-org-view"); // Klick im Diagramm: der Kasten bleibt, wo er war
+        write("sessionStorage", "kc-org-view", null);
+        const focus = options.focus ? chart.querySelector(FOCUS) : null;
+        this.fitted = typeof saved !== "number";
+        if (kept && focus) {
+          this.zoom = clamp(kept.z);
+          this.apply();
+          const box = focus.getBoundingClientRect();
+          const view = pane.getBoundingClientRect();
+          pane.scrollLeft += box.left - view.left - kept.x;
+          pane.scrollTop += box.top - view.top - kept.y;
+          touched = true;
+        } else {
+          if (this.fitted) this.fit();
+          else {
+            this.zoom = clamp(saved);
+            this.apply();
+            this.showRoot();
+          }
+          if (focus) {
+            this.center(focus);
+            focus.classList.add("org-flash");
+          }
+        }
+        pane.classList.add("org-ready");
+
+        new ResizeObserver(() => {
+          this.measure();
+          if (this.fitted && !touched) {
+            this.fit();
+            if (focus) this.center(focus);
+          } else this.apply();
+        }).observe(chart);
+        window.addEventListener("resize", () => {
+          this.resize();
+          if (this.fitted) this.fit();
+          else this.apply();
+        });
+        pane.addEventListener("wheel", (e) => this.onWheel(e), { passive: false });
+        pane.addEventListener("pointerdown", (e) => this.onPointerDown(e));
+        pane.addEventListener("pointermove", (e) => this.onPointerMove(e));
+        pane.addEventListener("pointerup", () => this.onPointerUp());
+        pane.addEventListener("pointercancel", () => this.onPointerUp());
+        pane.addEventListener("click", (e) => this.onClick(e), true);
+        pane.addEventListener("dragstart", (e) => e.preventDefault()); // Verweise nicht als Symbol wegziehen
+        pane.addEventListener("touchstart", (e) => this.onTouch(e), { passive: false });
+        pane.addEventListener("touchmove", (e) => this.onTouch(e), { passive: false });
+        pane.addEventListener("touchend", (e) => this.onTouch(e));
+        pane.addEventListener("touchcancel", (e) => this.onTouch(e));
+        // Safari auf dem Mac meldet die Zwei-Finger-Geste des Touchpads so
+        pane.addEventListener("gesturestart", (e) => {
+          e.preventDefault();
+          pinch = { z: this.zoom };
+        });
+        pane.addEventListener("gesturechange", (e) => {
+          e.preventDefault();
+          if (pinch) this.zoomAt(pinch.z * e.scale, e.clientX, e.clientY);
+        });
+        pane.addEventListener("gestureend", () => {
+          pinch = null;
+        });
+        window.addEventListener("beforeprint", () => this.preparePrint(chosen || this.bestPaper()));
+        window.addEventListener("afterprint", () => {
+          chosen = null;
+        });
+      },
+
+      // --- Größe und Lage ---------------------------------------------------------------------------------
+      measure() {
+        size.w = chart.offsetWidth;
+        size.h = chart.offsetHeight;
+      },
+      // Höhe des Ausschnitts: bis zum unteren Fensterrand; steht der Steckbrief darunter, bleibt er in Sicht
+      resize() {
+        if (this.full) return;
+        const top = pane.getBoundingClientRect().top + window.scrollY;
+        let height = window.innerHeight - top - 24;
+        if (options.detail && window.innerWidth < 1536) height = Math.min(height, window.innerHeight * 0.6);
+        pane.style.setProperty("--org-pane-h", Math.max(height, Math.min(360, window.innerHeight * 0.7)) + "px");
+      },
+      apply() {
+        const z = this.zoom;
+        offset.x = Math.max(PAD, (pane.clientWidth - size.w * z) / 2); // passt es hinein, steht es mittig
+        sizer.style.setProperty("--org-w", size.w * z + 2 * PAD + "px");
+        sizer.style.setProperty("--org-h", size.h * z + 2 * PAD + "px");
+        chart.style.setProperty("--org-t", `translate(${offset.x}px, ${offset.y}px) scale(${z})`);
+        chart.style.setProperty("--org-lw", Math.min(3, Math.max(1, 1 / z)) + "px"); // Linien bleiben sichtbar
+      },
+      // Zoomstufe setzen; der Punkt unter (clientX, clientY) bleibt, wo er ist (sonst die Mitte des Ausschnitts)
+      zoomAt(z, clientX, clientY) {
+        const view = pane.getBoundingClientRect();
+        const px = clientX === undefined ? pane.clientWidth / 2 : clientX - view.left;
+        const py = clientY === undefined ? pane.clientHeight / 2 : clientY - view.top;
+        const x = (pane.scrollLeft + px - offset.x) / this.zoom;
+        const y = (pane.scrollTop + py - offset.y) / this.zoom;
+        this.zoom = clamp(z);
+        this.fitted = false;
+        touched = true;
+        this.apply();
+        pane.scrollLeft = x * this.zoom + offset.x - px;
+        pane.scrollTop = y * this.zoom + offset.y - py;
+        write("localStorage", "kc-org-zoom", Math.round(this.zoom * 100) / 100);
+      },
+      zoomBy(factor) {
+        this.zoomAt(this.zoom * factor);
+      },
+      actual() {
+        this.zoomAt(1);
+      },
+      // so groß, dass alles hineinpasst; wäre das zu klein zum Lesen, steht die Spitze oben in der Mitte
+      fit() {
+        this.measure();
+        const z = Math.min((pane.clientWidth - 2 * PAD) / size.w, (pane.clientHeight - 2 * PAD) / size.h, 1);
+        this.zoom = clamp(Math.max(z, READABLE));
+        this.fitted = true;
+        touched = false;
+        this.apply();
+        this.showRoot();
+        write("localStorage", "kc-org-zoom", "fit");
+      },
+      showRoot() {
+        const root = chart.querySelector("a");
+        pane.scrollTop = 0;
+        if (root) this.center(root, false);
+      },
+      center(el, vertical = true) {
+        const box = el.getBoundingClientRect();
+        const view = pane.getBoundingClientRect();
+        pane.scrollLeft += box.left + box.width / 2 - view.left - pane.clientWidth / 2;
+        if (vertical) pane.scrollTop += box.top + box.height / 2 - view.top - pane.clientHeight / 2;
+      },
+      toggleFull() {
+        this.full = !this.full;
+        document.documentElement.style.overflow = this.full ? "hidden" : "";
+        this.$nextTick(() => {
+          this.resize();
+          if (this.fitted) this.fit();
+          else this.apply();
+        });
+      },
+
+      // --- Auf- und Zuklappen -----------------------------------------------------------------------------
+      setOpen(li, open) {
+        li.classList.toggle("org-closed", !open);
+        const button = li.querySelector(":scope > .org-toggle");
+        if (button) button.setAttribute("aria-expanded", open.toString());
+      },
+      // was der Benutzer in dieser Sitzung auf- oder zugeklappt hat, gilt weiter; der Weg zum gewählten Knoten ist offen
+      restoreOpen() {
+        const saved = read("sessionStorage", "kc-org-open");
+        opened = saved && saved.mode === options.mode && saved.map ? saved.map : {};
+        for (const li of chart.querySelectorAll("li[data-key]")) {
+          if (li.dataset.key in opened) this.setOpen(li, opened[li.dataset.key]);
+        }
+        // der Weg zum gewählten Knoten ist offen und bleibt es, auch wenn danach ein anderer gewählt wird
+        const focus = options.focus ? chart.querySelector(FOCUS) : null;
+        let li = focus ? focus.closest("li") : null;
+        if (li && li.dataset.key && !(li.dataset.key in opened)) opened[li.dataset.key] = !li.classList.contains("org-closed");
+        for (li = li ? li.parentElement.closest("li") : null; li; li = li.parentElement.closest("li")) {
+          if (!li.dataset.key) continue;
+          this.setOpen(li, true);
+          opened[li.dataset.key] = true;
+        }
+        if (focus) write("sessionStorage", "kc-org-open", { mode: options.mode, map: opened });
+      },
+      toggle(button) {
+        const li = button.closest("li");
+        const before = button.getBoundingClientRect();
+        const open = li.classList.contains("org-closed");
+        this.setOpen(li, open);
+        opened[li.dataset.key] = open;
+        write("sessionStorage", "kc-org-open", { mode: options.mode, map: opened });
+        touched = true;
+        this.measure();
+        this.apply();
+        const after = button.getBoundingClientRect(); // der Knopf bleibt unter dem Zeiger
+        pane.scrollLeft += after.left - before.left;
+        pane.scrollTop += after.top - before.top;
+      },
+
+      // --- Maus, Rad, Finger ------------------------------------------------------------------------------
+      onWheel(e) {
+        if (!e.ctrlKey && !e.metaKey) return; // ohne Taste rollt der Ausschnitt
+        e.preventDefault();
+        const delta = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
+        this.zoomAt(this.zoom * Math.exp(-delta * 0.002), e.clientX, e.clientY);
+      },
+      onPointerDown(e) {
+        if (e.pointerType !== "mouse" || e.button !== 0 || e.target.closest("button")) return;
+        if (e.target === pane && (e.offsetX > pane.clientWidth || e.offsetY > pane.clientHeight)) return; // Rollbalken
+        drag = { x: e.clientX, y: e.clientY, left: pane.scrollLeft, top: pane.scrollTop, moved: false };
+        dragged = false;
+      },
+      onPointerMove(e) {
+        if (!drag) return;
+        if (!(e.buttons & 1)) return this.onPointerUp();
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        if (!drag.moved) {
+          if (Math.hypot(dx, dy) < 5) return; // noch ein Klick
+          drag.moved = true;
+          touched = true;
+          pane.setPointerCapture(e.pointerId);
+          pane.classList.add("org-grabbing");
+        }
+        pane.scrollLeft = drag.left - dx;
+        pane.scrollTop = drag.top - dy;
+      },
+      onPointerUp() {
+        if (drag && drag.moved) {
+          dragged = true;
+          pane.classList.remove("org-grabbing");
+          setTimeout(() => {
+            dragged = false;
+          }, 50);
+        }
+        drag = null;
+      },
+      onClick(e) {
+        if (dragged) {
+          e.preventDefault(); // das Loslassen nach dem Ziehen ist kein Klick auf den Kasten
+          e.stopPropagation();
+          return;
+        }
+        const button = e.target.closest("[data-toggle]");
+        if (button) return this.toggle(button);
+        const link = e.target.closest("a[href]");
+        if (link) {
+          const box = link.getBoundingClientRect();
+          const view = pane.getBoundingClientRect();
+          write("sessionStorage", "kc-org-view", { z: this.zoom, x: box.left - view.left, y: box.top - view.top });
+        }
+      },
+      // zwei Finger: Abstand ändert die Zoomstufe um die Mitte zwischen den Fingern; ein Finger rollt wie gewohnt
+      onTouch(e) {
+        if (e.touches.length !== 2) {
+          pinch = null;
+          return;
+        }
+        const [a, b] = e.touches;
+        const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        if (e.cancelable) e.preventDefault();
+        if (!pinch || e.type === "touchstart") pinch = { z: this.zoom, distance };
+        else this.zoomAt((pinch.z * distance) / pinch.distance, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+      },
+
+      // --- Druck: immer das ganze Diagramm, auf eine Seite verkleinert ----------------------------------------
+      // Maßstab, mit dem das ganze Diagramm auf eine Seite passt
+      printScale(paper) {
+        const [width, height] = PAPER[paper].map((mm) => (mm * 96) / 25.4);
+        return Math.min(width / size.w, (height - PRINT_HEAD) / size.h, 1);
+      },
+      bestPaper() {
+        this.measure();
+        return this.printScale("a4") >= PRINT_READABLE ? "a4" : "a3";
+      },
+      preparePrint(paper) {
+        this.measure();
+        const scale = this.printScale(paper);
+        sizer.style.setProperty("--org-pw", size.w * scale + "px");
+        sizer.style.setProperty("--org-ph", size.h * scale + "px");
+        chart.style.setProperty("--org-ps", scale);
+        let page = document.getElementById("org-page");
+        if (!page) {
+          page = document.createElement("style");
+          page.id = "org-page";
+          document.head.appendChild(page);
+        }
+        page.textContent = `@page { size: ${paper.toUpperCase()} landscape; margin: 10mm; }`;
+      },
+      exportPdf(paper) {
+        if (!chart) return window.print();
+        chosen = paper;
+        this.preparePrint(paper);
+        window.print();
+      },
+    };
+  });
+
+  // Baum zum Auf- und Zuklappen (<details data-tree-key>): was man öffnet oder schließt, merkt sich der Browser
+  // unter name. Einträge mit data-tree-fixed hat der Server geöffnet (Weg zum gewählten Eintrag, Treffer einer
+  // Suche); sie sind beim Laden immer offen und zählen nicht als eigene Wahl.
+  Alpine.data("kcTree", (name) => ({
+    init() {
+      let saved = {};
+      try {
+        saved = JSON.parse(localStorage.getItem(name)) || {};
+      } catch (e) {
+        /* gesperrter Speicher oder unlesbarer Wert: alles bleibt, wie der Server es zeigt */
+      }
+      for (const fold of this.$el.querySelectorAll("details[data-tree-key]")) {
+        const key = fold.dataset.treeKey;
+        if (!fold.hasAttribute("data-tree-fixed") && key in saved) fold.open = Boolean(saved[key]);
+        fold.querySelector("summary").setAttribute("aria-expanded", fold.open.toString());
+      }
+      // „toggle“ steigt nicht auf, deshalb in der Fangphase
+      this.$el.addEventListener(
+        "toggle",
+        (event) => {
+          const fold = event.target;
+          if (!fold.dataset || !fold.dataset.treeKey) return;
+          fold.querySelector("summary").setAttribute("aria-expanded", fold.open.toString());
+          if (fold.hasAttribute("data-tree-fixed")) return;
+          saved[fold.dataset.treeKey] = fold.open;
+          try {
+            localStorage.setItem(name, JSON.stringify(saved));
+          } catch (e) {
+            /* privater Modus: gilt nur für diese Seite */
+          }
+        },
+        true,
+      );
+    },
+  }));
+
+  // Farbmodus: System, Hell oder Dunkel (theme.js)
   Alpine.data("kcTheme", () => ({
-    dark: window.nkcTheme.current() === "dark",
-    toggle() {
-      this.dark = window.nkcTheme.toggle() === "dark";
+    pref: window.nkcTheme.pref(),
+    choose(pref) {
+      window.nkcTheme.set(pref);
+      this.pref = pref;
     },
   }));
 

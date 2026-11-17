@@ -86,7 +86,7 @@ AREAS: tuple[Area, ...] = (
     Area("organigramm", "Organigramm",
          (Field("org_source", "Personen und Abteilungen aus", "select",
                 options=(("", "nur von Hand"), ("m365", "Microsoft 365"), ("ldap", "Active Directory"))),
-          Field("org_sync_hours", "Abgleich alle … Stunden", "int", help="0: nur auf Knopfdruck."))),
+          Field("org_sync_time", "Täglicher Abgleich um", "time", help="Ortszeit des Servers. Leer: nur auf Knopfdruck."))),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",
          (Field("ldap_url", "Adresse des Servers", "url", placeholder="ldaps://dc01.firma.local:636"),
           Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
@@ -131,7 +131,7 @@ PHONE_AREA = Area("telefonliste", "Telefonliste", (
     Field("phone_ldap", "Active Directory", "bool"),
     Field("phone_prefer", "Konto in beiden Quellen: Vorrang hat", "select",
           options=(("m365", "Microsoft 365"), ("ldap", "Active Directory"))),
-    Field("phone_sync_hours", "Abgleich alle … Stunden", "int", help="0: nur auf Knopfdruck."),
+    Field("phone_sync_minutes", "Abgleich alle … Minuten", "int", help="0: nur auf Knopfdruck."),
     Field("phone_ext_digits", "Länge der Durchwahl", "int"),
     Field("phone_ext_source", "Durchwahl ermitteln aus", "select",
           options=(("ziffern", "den letzten Ziffern der Festnetznummer"),
@@ -245,14 +245,14 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         raise SettingsError("Port: Bitte eine Zahl von 1 bis 65535.")
     if f.key == "m365_max_file_mb" and not 1 <= value <= 1024:
         raise SettingsError("Größte Datei: Bitte eine Zahl von 1 bis 1024.")
-    if f.key == "org_sync_hours" and not 0 <= value <= 720:
-        raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 720 Stunden.")
+    if f.kind == "time" and value and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+        raise SettingsError(f"{f.label}: Bitte eine Uhrzeit wie 02:00 angeben.")
     if f.key in ("backup_hours", "maintenance_hours") and not 0 <= value <= 720:
         raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 720.")
     if f.key == "backup_keep" and not 1 <= value <= 365:
         raise SettingsError("Aufbewahren: Bitte eine Zahl von 1 bis 365.")
-    if f.key == "phone_sync_hours" and not 0 <= value <= 720:
-        raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 720 Stunden.")
+    if f.key == "phone_sync_minutes" and not 0 <= value <= 1440:
+        raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 1440 Minuten.")
     if f.key == "phone_ext_digits" and not 1 <= value <= 6:
         raise SettingsError("Länge der Durchwahl: Bitte eine Zahl von 1 bis 6.")
     if f.key == "m365_sync_minutes" and not 0 <= value <= 10080:

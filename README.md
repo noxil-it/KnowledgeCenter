@@ -126,22 +126,50 @@ Dokumenten.
 
 ## Organigramm
 
-Der Reiter **Organigramm** zeigt links die ganze Organisation als Baum (Gesellschaften, Abteilungen, Stellen) und
-rechts das Organigramm ab dem gewählten Knoten: ein Klick auf eine Gesellschaft, eine Abteilung oder einen Kasten
-zeigt, was darunter liegt, darüber steht der Knoten, zu dem er gehört. „Ebenen“ (− / +) legt fest, wie tief das
-Bild reicht; ein kleiner Pfeil im Kasten heißt, dass darunter noch mehr liegt. Der Pfad darüber führt zurück bis
-„Gesamt“. Dazu die Ansichten **Personen** (Position, Abteilung, Standort, Kontakt) und **Standorte**, eine Suche
-nach Person, Abteilung oder Gesellschaft mit Treffern zum Anklicken und „Als PDF exportieren“ (Druckansicht des
-Browsers). Unter dem Bild stehen die Angaben zum gewählten Knoten: Leitung, Stellvertretung, Mitarbeitende,
-Standort, Gesellschaft, Aufgaben, fachliche Zuständigkeiten, Dokumente und Prozesse, dazu „KI fragen“.
+Der Reiter **Organigramm** zeigt links die ganze Organisation als Baum (Gesellschaften, Abteilungen, Stellen,
+Positionen) und rechts das Organigramm, immer den ganzen Aufbau. „Ebenen“ (− / +) legt fest, wie viele Ebenen
+aufgeklappt sind; was darunter liegt, ist eingeklappt. Ein Klick auf einen Eintrag im Baum, auf einen Suchtreffer
+oder auf einen Kasten wählt den Knoten: Er steht dann in der Mitte, ist kurz hervorgehoben, der Weg zu ihm ist
+aufgeklappt, und daneben bzw. darunter stehen seine Angaben (Leitung, Stellvertretung, Mitarbeitende, Standort,
+Gesellschaft, Aufgaben, fachliche Zuständigkeiten, Dokumente und Prozesse, dazu „KI fragen“). Dazu die Ansichten
+**Personen** (Position, Abteilung, Standort, Kontakt) und **Standorte** sowie eine Suche nach Person, Abteilung,
+Position oder Gesellschaft mit Treffern zum Anklicken.
+
+- **Ansicht**: Beim Öffnen ist das Diagramm so verkleinert, dass es in den Ausschnitt passt („Einpassen“). Wäre
+  es dafür kleiner als 70 %, bleibt es bei 70 %, und die Spitze steht oben in der Mitte. Über dem Diagramm
+  stehen −, +, „Einpassen“, „100 %“ und „Vollbild“ (Esc beendet es). Zoomen geht auch mit Strg bzw. Cmd und dem
+  Mausrad oder mit zwei Fingern, verschoben wird durch Ziehen mit der Maus oder durch Rollen. Die Zoomstufe merkt
+  sich der Browser. Der Ausschnitt reicht bis zum unteren Fensterrand.
+- **Auf- und Zuklappen**: Jeder Kasten mit etwas darunter trägt an der Unterkante einen kleinen Knopf. Eingeklappt
+  steht dort, was verborgen ist („+ 5 Einheiten · 23 MA“). Was man selbst auf- oder zugeklappt hat, bleibt für
+  die Sitzung so, bis man die Ebenen ändert.
+- **Kompakte Anordnung**: Hat ein Knoten vier oder mehr Kinder ohne eigene Unterknoten (Stellen, Positionen,
+  Abteilungen ohne Stellen), stehen diese als Liste untereinander statt nebeneinander (`STACK_FROM` in
+  `app/web/org_pages.py`). Wäre ein Baum breiter als 16 Spalten (`MAX_COLUMNS`), hängen seine tieferen Ebenen als
+  eingerückte Liste unter ihrem Knoten; das richtet sich nach dem ganzen Aufbau, nicht danach, was gerade
+  aufgeklappt ist.
+- **Als PDF exportieren** (Druckansicht des Browsers): „A4 quer“ oder „A3 quer“, das passende Format ist als
+  „empfohlen“ markiert. Gedruckt wird immer das ganze Diagramm auf eine Seite, unabhängig von Zoom und Ausschnitt,
+  so wie es gerade auf- und zugeklappt ist. Ein sehr großes, ganz aufgeklapptes Diagramm wird dabei klein; weniger
+  Ebenen oder eingeklappte Zweige machen es lesbar.
 
 - **Stellen**: Alle Personen einer Abteilung mit derselben Bezeichnung bilden eine Stelle (z. B.
   „Systemadministration“ mit fünf Personen); die Stelle der Leitung steht vorn und ist farblich abgesetzt. Ein
   Klick auf eine Stelle zeigt ihre Personen mit Kontakt. Die Geschäftsführung einer Gesellschaft steht im Kasten
   der Gesellschaft und als Stelle darunter.
+- **Positionen**: Eine Position ist eine einzelne Rolle ohne eigene Abteilung (z. B. Inhaber, Datenschutz, eine
+  Stabsstelle) mit höchstens einer Person; ohne Person steht sie als „unbesetzt“ da. Sie hängt unter einer
+  Gesellschaft, unter einer Abteilung oder steht ganz oben, hat nichts unter sich und ist im Baum und im Bild
+  rund und grün mit einem Personen-Zeichen. Angelegt wird sie in der Leiste „Hinzufügen“ (Bezeichnung und
+  Person) oder über „Mehrere auf einmal“ (`Bezeichnung: Person`); ein Klick zeigt die Person mit Kontakt, dort
+  lassen sich Bezeichnung, Person, Platz („Gehört zu“) und Reihenfolge ändern und die Position löschen. Die Suche
+  findet sie über Bezeichnung und Person. Der Abgleich lässt Positionen stehen: Der Name der Person kommt weiter
+  aus dem Verzeichnis; fehlt sie dort oder ist sie deaktiviert, ist die Position unbesetzt. Eine von Hand
+  angelegte Abteilung, die nur für eine Rolle steht (keine Unterabteilung, höchstens eine Person), lässt sich
+  unter „Bearbeiten“ mit **In Position umwandeln** umstellen; von selbst geschieht das nicht.
 - **Bearbeiten** (Redakteure und Administratoren; ein leeres Organigramm öffnet sich gleich so): Der ganze
   Aufbau bleibt stehen, ein Klick auf einen Kasten wählt ihn nur aus. Oben steht die Leiste **Hinzufügen**: Art
-  wählen (Gesellschaft, Abteilung, Stelle / Person, Geschäftsführung), Name eintragen, Eingabetaste – der Eintrag
+  wählen (Gesellschaft, Abteilung, Stelle / Person, Geschäftsführung, Position), Name eintragen, Eingabetaste – der Eintrag
   entsteht unter dem gewählten Kasten, und der Cursor steht wieder im Feld für den nächsten. Bei einer Stelle
   gibt es zwei Felder (Stelle und Person; ohne Person ist sie unbesetzt), vorhandene Stellen werden
   vorgeschlagen; ist eine Stelle gewählt, kommt die nächste Person direkt dazu. Das Feld Person schlägt alle
@@ -157,7 +185,8 @@ Standort, Gesellschaft, Aufgaben, fachliche Zuständigkeiten, Dokumente und Proz
   Person. Von Hand angelegte Abteilungen dürfen in verschiedenen Gesellschaften gleich heißen (in Auswahllisten
   steht die Gesellschaft dabei).
 - **Mitarbeitende**: Eine Abteilung zählt ihre Personen und die ihrer Unterabteilungen, eine Gesellschaft die
-  ihrer Abteilungen, ihrer Geschäftsführung und ihrer Töchter – jede Person einmal, unbesetzte Stellen nicht.
+  ihrer Abteilungen, ihrer Geschäftsführung, ihrer Positionen und ihrer Töchter – jede Person einmal, unbesetzte
+  Stellen und Positionen nicht.
 - **Unternehmensgruppe**: Gesellschaften stehen als eigene Kästen über ihren Abteilungen, Tochtergesellschaften
   unter der Muttergesellschaft; die Beteiligungsquote (optional) steht an der Verbindung. Eine Abteilung gehört
   zur Gesellschaft, die bei ihr eingetragen ist, sonst zu der ihrer Oberabteilung. Ein Klick auf eine
@@ -173,8 +202,14 @@ Standort, Gesellschaft, Aufgaben, fachliche Zuständigkeiten, Dokumente und Proz
 
 - **Abgleich** (Verwaltung › Anbindungen › Organigramm): aus Microsoft 365 (Abteilung, Position, Standort,
   Vorgesetzter aus Entra ID; braucht „Mit Microsoft einrichten“) oder aus Active Directory (über das
-  LDAP-Dienstkonto: `department`, `title`, `physicalDeliveryOfficeName`, `manager`, `company`), Vorgabe alle 24 Stunden,
-  dazu „Jetzt abgleichen“ für Administratoren. Gäste und deaktivierte Konten kommen nicht hinein.
+  LDAP-Dienstkonto: `department`, `title`, `physicalDeliveryOfficeName`, `manager`, `company`). Ist eine Quelle
+  gewählt, gleicht die Anwendung einmal täglich im Hintergrund ab, zur eingestellten Uhrzeit (Vorgabe 02:00,
+  Ortszeit des Servers; leer heißt nur auf Knopfdruck). Dort stehen auch **Jetzt abgleichen**, der letzte Abgleich
+  mit Ergebnis und Zahl der Änderungen, der nächste geplante Abgleich und nach einem Fehlschlag der Grund. Schlägt
+  ein Abgleich fehl, bleibt das Organigramm, wie es war, und der nächste Versuch folgt nach einer Stunde. Auf der
+  Organigramm-Seite steht „Abgeglichen aus … · Zeit“ (für Administratoren ein Verweis zur Anbindung, nach einem
+  Fehlschlag mit Hinweis). Es läuft nie mehr als ein Abgleich zugleich (`app/syncjobs.py`, wie bei der
+  Telefonliste). Gäste und deaktivierte Konten kommen nicht hinein.
 - **Wie die Abteilungen entstehen**: je Wert im Feld „Abteilung“ eine Abteilung. Leitung ist, wer darin arbeitet
   und dessen Vorgesetzter nicht darin arbeitet; die Abteilung dieses Vorgesetzten ist die Oberabteilung. Die
   Gesellschaft einer Abteilung ist die häufigste Angabe im Feld „Firma“ (`companyName` bzw. `company`) ihrer
@@ -193,7 +228,10 @@ mit Logo und Zahl der Prozesse, dazu „Ganze Gruppe“; ein Klick öffnet die j
 zurück. Ohne Gesellschaften öffnet sich gleich die Landkarte.
 
 Die **Prozesslandkarte** zeigt je Prozesskategorie einen Abschnitt mit farbigem Rand, darin die Prozesse als
-Karten und Prozessgruppen als Zwischenüberschrift; links derselbe Inhalt als Baum. Die Kategorien sind frei:
+Karten und Prozessgruppen als Zwischenüberschrift; links derselbe Inhalt als Baum. Im Baum sind
+Kategorien und Gruppen eingeklappt und zeigen ihre Zahl der Prozesse; ein Klick (oder Eingabe- bzw. Leertaste)
+klappt sie auf, und der Browser merkt sich, was offen war. Immer offen ist der Weg zum gerade geöffneten Prozess;
+bei einer Suche oder einem Filter nach Managementsystem klappt alles mit Treffern auf. Die Kategorien sind frei:
 Vorgabe sind Führungs-, Kern- und Unterstützungsprozesse, der Administrator benennt sie um, färbt und sortiert sie
 und legt weitere an („+ Kategorie“ unter der Landkarte oder „anpassen“ an der Kategorie). Auf der Karte stehen
 Stand (freigegeben mit Version, Überprüfung fällig, Entwurf), Prozesseigner, Geltungsbereich und als farbige

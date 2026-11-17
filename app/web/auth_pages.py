@@ -7,8 +7,8 @@ import logging
 import secrets
 from urllib.parse import quote, unquote
 
-from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import text
 
 from app.auth.deps import SESSION_COOKIE, csrf_protect, current_session
@@ -32,6 +32,10 @@ router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.auth")
 LOGIN_CSRF_COOKIE = "kc_login"
 OIDC_COOKIE = "kc_oidc"
+# Nach dem Abmelden und nach einer gescheiterten Anmeldung über den Anmeldedienst: die Anmeldeseite leitet nicht
+# von selbst dorthin weiter, bis sich der Benutzer wieder angemeldet hat.
+NO_SSO_COOKIE = "kc_no_sso"
+NO_SSO_HOURS = 8
 
 
 def _safe_target(target: str | None) -> str:
@@ -56,14 +60,27 @@ def _login_page(request: Request, *, target: str, error: str | None = None, user
     return response
 
 
+def _no_sso(request: Request, response):
+    """Merken, dass die Anmeldeseite stehen bleiben soll (kein automatischer Weg zum Anmeldedienst)."""
+    response.set_cookie(NO_SSO_COOKIE, "1", max_age=NO_SSO_HOURS * 3600, httponly=True, samesite="lax",
+                        secure=request.app.state.settings.cookie_secure)
+    return response
+
+
 @router.get("/anmelden")
-async def login_page(request: Request, weiter: str = "/"):
+async def login_page(request: Request, weiter: str = "/", lokal: str = "", local: str = ""):
+    """Ist der Anmeldedienst (OpenID Connect) eingerichtet, geht es von hier gleich dorthin: wer dort schon
+    angemeldet ist, landet ohne Klick in der Anwendung. Die Seite selbst zeigt sich mit ?lokal=1 (Anmeldung mit
+    Benutzername und Kennwort, falls der Anmeldedienst ausfällt), nach dem Abmelden und nach einem Fehlschlag."""
     token = request.cookies.get(SESSION_COOKIE)
+    target = _safe_target(weiter)
     if token:
         async with request.app.state.engine.begin() as conn:
             if await load_session(conn, token, request.app.state.settings.session_hours):
-                return RedirectResponse(_safe_target(weiter), status_code=303)
-    return _login_page(request, target=_safe_target(weiter))
+                return RedirectResponse(target, status_code=303)
+    if request.app.state.oidc.enabled and not (lokal or local) and not request.cookies.get(NO_SSO_COOKIE):
+        return RedirectResponse(f"/anmelden/oidc?weiter={quote(target, safe='')}", status_code=303)
+    return _login_page(request, target=target)
 
 
 @router.post("/anmelden")
@@ -121,6 +138,7 @@ async def _signed_in(request: Request, user, target: str) -> RedirectResponse:
     response = RedirectResponse(target, status_code=303)
     response.set_cookie(SESSION_COOKIE, token, max_age=settings.session_hours * 3600, httponly=True,
                         samesite="lax", secure=settings.cookie_secure)
+    response.delete_cookie(NO_SSO_COOKIE)
     return response
 
 
@@ -135,8 +153,9 @@ async def oidc_start(request: Request, weiter: str = "/"):
         url = await oidc.authorization_url(attempt)
     except Exception as exc:
         log.error("Anmeldedienst nicht erreichbar", extra={"error_type": type(exc).__name__})
-        return _login_page(request, target=attempt.target, status_code=503,
-                           error="Der Anmeldedienst ist gerade nicht erreichbar. Bitte versuchen Sie es später noch einmal.")
+        return _no_sso(request, _login_page(
+            request, target=attempt.target, status_code=503,
+            error="Der Anmeldedienst ist gerade nicht erreichbar. Bitte versuchen Sie es später noch einmal."))
     response = RedirectResponse(url, status_code=303)
     response.set_cookie(OIDC_COOKIE, quote(json.dumps(attempt.__dict__)), max_age=600, httponly=True, samesite="lax",
                         secure=request.app.state.settings.cookie_secure)
@@ -169,8 +188,9 @@ async def oidc_callback(request: Request, code: str = "", state: str = "", error
             log.warning("Anmeldung über den Anmeldedienst fehlgeschlagen",
                         extra={"error_type": type(exc).__name__, "grund": str(exc)[:200] if isinstance(exc, OidcError) else None})
             failure = "Die Anmeldung über den Anmeldedienst ist fehlgeschlagen. Bitte versuchen Sie es noch einmal."
-    if failure is not None:
-        response = _login_page(request, target=attempt.target if attempt else "/", error=failure, status_code=400)
+    if failure is not None:  # die Seite bleibt stehen, kein neuer Versuch von selbst
+        response = _no_sso(request, _login_page(request, target=attempt.target if attempt else "/", error=failure,
+                                                status_code=400))
     else:
         response = await _signed_in(request, user, attempt.target)
     response.delete_cookie(OIDC_COOKIE)
@@ -183,7 +203,7 @@ async def logout(request: Request, session: Session = Depends(current_session)):
         await delete_session(conn, session.token_hash)
     response = RedirectResponse("/anmelden", status_code=303)
     response.delete_cookie(SESSION_COOKIE)
-    return response
+    return _no_sso(request, response)  # sonst wäre man über den Anmeldedienst sofort wieder angemeldet
 
 
 @router.get("/konto")
@@ -208,6 +228,16 @@ async def change_email(request: Request, session: Session = Depends(current_sess
         await conn.execute(text("UPDATE users SET email = NULLIF(:e, '') WHERE id = :id"),
                            {"e": email, "id": session.user.id})
     return redirect("/konto", ok="E-Mail-Adresse gespeichert." if email else "E-Mail-Adresse entfernt.")
+
+
+@router.post("/konto/farbmodus", dependencies=[Depends(csrf_protect)])
+async def change_theme(request: Request, session: Session = Depends(current_session), theme: str = Form("")):
+    """Farbmodus im Benutzerprofil merken (Schalter in der Seitenleiste), damit er auf jedem Gerät gilt."""
+    if theme not in ("system", "light", "dark"):
+        raise HTTPException(400, "Unbekannter Farbmodus.")
+    async with request.app.state.engine.begin() as conn:
+        await conn.execute(text("UPDATE users SET theme = :t WHERE id = :id"), {"t": theme, "id": session.user.id})
+    return Response(status_code=204)
 
 
 @router.post("/konto/kennwort", dependencies=[Depends(csrf_protect)])

@@ -7,6 +7,14 @@ IT-Infrastruktur, Mitteilungen), **Wissen** (Fragen & Suchen, Dokumente, Organig
 Wo dieses Dokument „Redakteure“ nennt, ist die Vorgabe gemeint: Die Rechte dahinter lassen sich einzeln an
 Gruppen und Benutzer vergeben, und jedes Modul lässt sich ausschalten ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)).
 
+## Hell und Dunkel
+
+Unten in der Seitenleiste steht der Schalter für den Farbmodus mit drei Zuständen: **wie das System** (Vorgabe),
+**Hell** und **Dunkel**; der gewählte ist hervorgehoben. „Wie das System“ folgt der Einstellung von
+Betriebssystem bzw. Browser und wechselt sofort mit, wenn sie sich ändert. Die Wahl steht im Benutzerprofil und
+gilt damit auf jedem Gerät; der Browser merkt sie sich zusätzlich, damit die Seite gleich im richtigen Modus
+erscheint (auch die Anmeldeseite). Druck und PDF sind immer hell.
+
 ## Abteilung und Standort einer Person
 
 Was die Startseite zeigt, richtet sich nach Abteilung und Standort der angemeldeten Person. Beides kommt aus dem
@@ -82,7 +90,19 @@ Aus beiden Verzeichnissen kommen außerdem Name, Position, Abteilung, Standort u
 Eingeschaltet werden die Quellen unter **Verwaltung › Telefonliste**; die Verbindungen selbst stehen unter
 Anbindungen (Microsoft 365, Active Directory). Beide Quellen können gleichzeitig laufen. Steht ein Konto in
 beiden (gleiche E-Mail-Adresse), erscheint es einmal: Es gilt der Eintrag der bevorzugten Quelle, leere Felder
-füllt die andere. Abgeglichen wird im eingestellten Abstand (Vorgabe: alle 24 Stunden) und auf Knopfdruck.
+füllt die andere. Abgeglichen wird im Hintergrund im eingestellten Abstand (Verwaltung › Telefonliste, Vorgabe: alle 15 Minuten;
+0 schaltet das ab) und mit „Jetzt abgleichen“ sofort. Es läuft nie mehr als ein Abgleich zugleich: Der Knopf
+wartet auf einen laufenden, der Plan überspringt ihn. Die Zeit unter der Überschrift nennt den letzten
+erfolgreichen Abgleich. Schlägt einer fehl, bleibt die Liste, wie sie war; wer sie pflegen darf, sieht daneben
+„letzter Versuch … fehlgeschlagen“ (Administratoren mit dem Grund, wenn sie mit der Maus darauf zeigen), und der
+nächste Versuch kommt mit dem nächsten Abstand. Nach einem Neustart läuft der Plan von selbst weiter
+(`app/syncjobs.py`).
+
+Ein Eintrag von Hand steht nach dem Speichern sofort in der Liste, an seinem Platz in der Sortierung; ebenso
+wirken Ändern und Löschen sofort. Ist eine Quelle gewählt, stößt jede dieser Änderungen den Abgleich im
+Hintergrund an, ohne dass jemand darauf wartet. Eine offene Liste fragt den Stand nach (alle 30 Sekunden,
+während eines Abgleichs alle 3 Sekunden) und übernimmt Einträge, Anzahl und Zeit von selbst, sobald sich etwas
+geändert hat; Suche und Auswahl bleiben dabei stehen.
 
 Nicht übernommen werden deaktivierte Konten, Gäste, Konten ohne dienstliche Nummer und die Mitglieder der
 Ausschlussgruppe. Private Nummern (`homePhone`) liest der Abgleich nie. Ist eine Ausschlussgruppe eingetragen,

@@ -38,11 +38,19 @@ def format_datetime(value: datetime | None) -> str:
 BADGE_CLASSES = {"pdf": "badge-pdf", "xlsx": "badge-sheet", "docx": "badge-doc", "pptx": "badge-slide"}
 STATUS_LABELS = {"pending": "wird indexiert", "ok": "durchsuchbar", "error": "Fehler", "skipped": "ohne Text"}
 
+
+def _initials(name: str | None) -> str:
+    """Anfangsbuchstaben des ersten und letzten Namensteils (Kreis im Benutzerbereich der Seitenleiste)."""
+    parts = [p for p in (name or "").replace(",", " ").split() if p[:1].isalpha()]
+    return "".join(p[0] for p in (parts[:1] + parts[-1:] if len(parts) > 1 else parts)).upper() or "?"
+
+
 templates.env.filters["dt"] = format_datetime
 templates.env.filters["date"] = lambda value: value.astimezone().strftime("%d.%m.%Y") if value else "–"
 templates.env.filters["filesize"] = format_filesize
 templates.env.filters["isodate"] = lambda value: f"{value[8:10]}.{value[5:7]}.{value[:4]}" if value and len(value) >= 10 else "–"
 templates.env.filters["thousands"] = lambda value: f"{value:,}".replace(",", ".")
+templates.env.filters["initials"] = _initials
 templates.env.globals["badge_class"] = lambda ext: BADGE_CLASSES.get(ext, "")
 templates.env.globals["role_labels"] = ROLE_LABELS
 templates.env.globals["roles"] = ROLES
@@ -96,6 +104,7 @@ def render(request: Request, name: str, context: dict | None = None, *, session:
         "unread": session.unread if session else 0,
         "news_unread": session.news_unread if session else 0,
         "design_css": Markup(design.css_for(request.app.state.settings)),
+        "theme_pref": session.user.theme if session else "",  # leer: der Browser nimmt seine gemerkte Wahl
         "nav_groups": nav_for(session),
         **(context or {}),
     }

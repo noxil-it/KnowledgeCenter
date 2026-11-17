@@ -4,10 +4,10 @@ import logging
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 
-from app import phones
+from app import phones, syncjobs
 from app.admin_settings import PHONE_AREA, SettingsError, page_state, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -33,6 +33,7 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
     async with request.app.state.engine.connect() as conn:
         rows = await phones.list_rows(conn, settings, user.id)
         state = await phones.sync_state(conn)
+        stamp = await phones.stamp(conn)
         own_email = (await conn.execute(text("SELECT lower(email) FROM users WHERE id = :u"),
                                         {"u": user.id})).scalar_one_or_none()
     used = {r["source"] for r in rows}
@@ -49,7 +50,8 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
     return render(request, "phones.html", {
         "rows": rows, "total": total, "selected": selected, "q": q.strip(), "quelle": quelle, "order": order,
         "filters": [f for f in SOURCE_FILTERS if not f[0] or f[0] in used], "sorts": SORT_LABELS,
-        "synced_at": state["at"], "group_sites": settings.phone_group_sites, "may_print": settings.phone_print and user.can("phones.export"),
+        "live": {"stamp": stamp, "running": syncjobs.running(request.app, phones.JOB)},
+        "synced_at": state["at"], "sync_error": state["error"], "sync_tried_at": state["tried_at"], "group_sites": settings.phone_group_sites, "may_print": settings.phone_print and user.can("phones.export"),
         "can_edit": user.can("phones.edit"), "may_export": user.can("phones.export"), "can_sync": user.has("admin") and (settings.phone_m365 or settings.phone_ldap),
         "is_admin": user.has("admin"),
         "sort_hint": {"durchwahl": ("Feld ipPhone, sonst " if settings.phone_ext_source == "ipphone" else "")
@@ -59,13 +61,28 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
 
 @router.post(PAGE + "/abgleich", dependencies=[Depends(csrf_protect)])
 async def sync_now(request: Request, user: User = ADMIN):
-    try:
-        counts = await phones.sync(request.app)
-    except Exception as exc:
-        log.warning("Telefonliste nicht abgeglichen", extra={"grund": str(exc)[:200], "by": user.id})
-        known = isinstance(exc, (phones.PhoneError, phones.M365Error))
-        return redirect(PAGE, error=str(exc) if known else "Der Abgleich ist fehlgeschlagen; es wurde nichts geändert.")
-    return redirect(PAGE, ok=f"Abgeglichen: {counts['eintraege']} Einträge, {counts['entfernt']} entfernt.")
+    """Sofort abgleichen; läuft gerade ein Abgleich, dessen Ende abwarten statt einen zweiten zu starten."""
+    done = await syncjobs.run(request.app, phones.JOB)
+    if done.status != "ok":
+        return redirect(PAGE, error=done.error)
+    return redirect(PAGE, ok=f"Abgeglichen: {done.counts['eintraege']} Einträge, {done.counts['entfernt']} entfernt.")
+
+
+@router.get(PAGE + "/stand")
+async def phone_stamp(request: Request, user: User = READER):
+    """Für die offene Liste: hat sich etwas geändert, läuft gerade ein Abgleich?"""
+    async with request.app.state.engine.connect() as conn:
+        stamp = await phones.stamp(conn)
+    return JSONResponse({"stamp": stamp, "running": syncjobs.running(request.app, phones.JOB)},
+                        headers={"Cache-Control": "no-store"})
+
+
+def _kick_sync(request: Request) -> None:
+    """Nach einer Änderung von Hand den Abgleich im Hintergrund anstoßen (wenn eine Quelle gewählt ist); der
+    Eintrag selbst steht schon in der Liste, auf den Abgleich wartet niemand."""
+    settings = request.app.state.settings
+    if settings.phone_m365 or settings.phone_ldap:
+        syncjobs.kick(request.app, phones.JOB)
 
 
 @router.post(PAGE + "/favorit/{entry_id}", dependencies=[Depends(csrf_protect)])
@@ -160,6 +177,7 @@ async def save_entry(request: Request, entry_id: int | None = None, kind: str = 
                 "WHERE id = :id AND source = 'hand'"), {**values, "u": user.id, "id": entry_id})).rowcount:
             raise HTTPException(404, "Diesen Eintrag gibt es nicht oder er kommt aus dem Verzeichnis.")
     log.info("Telefonliste: Eintrag gespeichert", extra={"by": user.id, "entry_id": entry_id})
+    _kick_sync(request)
     return redirect(f"{PAGE}?eintrag={entry_id}", ok="Eintrag gespeichert.")
 
 
@@ -171,6 +189,7 @@ async def delete_entry(request: Request, entry_id: int, user: User = EDITOR):
     if not gone:
         raise HTTPException(404, "Diesen Eintrag gibt es nicht oder er kommt aus dem Verzeichnis.")
     log.info("Telefonliste: Eintrag gelöscht", extra={"by": user.id, "entry_id": entry_id})
+    _kick_sync(request)
     return redirect(PAGE, ok="Eintrag gelöscht.")
 
 

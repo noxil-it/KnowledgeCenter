@@ -53,26 +53,29 @@
   --nkc-slide-fg: #c2410c;
   color-scheme: light;
 }
-:root[data-theme="dark"] {
-  --nkc-bg: #0f0f0f;
-  --nkc-surface: #16162a;
-  --nkc-line: #2d2d5e;
-  --nkc-fg: #f1f5f9;
-  --nkc-muted: #94a3b8;
-  --nkc-link: #b56efa;
-  --nkc-accent-surface: #2a1f4a;
-  --nkc-success: #7fd6a4;
-  --nkc-danger: #ff9b8f;
-  --nkc-warning: #f5c26b;
-  --nkc-pdf-bg: #4a1d24;
-  --nkc-pdf-fg: #fca5a5;
-  --nkc-sheet-bg: #14432a;
-  --nkc-sheet-fg: #86efac;
-  --nkc-doc-bg: #172e4d;
-  --nkc-doc-fg: #93c5fd;
-  --nkc-slide-bg: #4a2b12;
-  --nkc-slide-fg: #fdba74;
-  color-scheme: dark;
+/* Dunkel gilt nur am Bildschirm: Druck und PDF sind immer hell */
+@media screen {
+  :root[data-theme="dark"] {
+    --nkc-bg: #0f0f0f;
+    --nkc-surface: #16162a;
+    --nkc-line: #2d2d5e;
+    --nkc-fg: #f1f5f9;
+    --nkc-muted: #94a3b8;
+    --nkc-link: #b56efa;
+    --nkc-accent-surface: #2a1f4a;
+    --nkc-success: #7fd6a4;
+    --nkc-danger: #ff9b8f;
+    --nkc-warning: #f5c26b;
+    --nkc-pdf-bg: #4a1d24;
+    --nkc-pdf-fg: #fca5a5;
+    --nkc-sheet-bg: #14432a;
+    --nkc-sheet-fg: #86efac;
+    --nkc-doc-bg: #172e4d;
+    --nkc-doc-fg: #93c5fd;
+    --nkc-slide-bg: #4a2b12;
+    --nkc-slide-fg: #fdba74;
+    color-scheme: dark;
+  }
 }
 
 @theme inline {
@@ -348,16 +351,58 @@
   .notice-error {
     @apply border-danger text-danger;
   }
-  /* Organigramm: Abteilungen als Baum mit Verbindungslinien */
+  /* Organigramm: Ausschnitt mit Zoom und Verschieben (kcOrgChart in app.js). Das Diagramm liegt in natürlicher
+     Größe in .org-sizer und wird über --org-t verschoben und skaliert; --org-w/-h geben dem Rollbereich die Größe. */
+  .org-view {
+    @apply flex min-w-0 flex-col overflow-hidden;
+  }
+  .org-full {
+    @apply fixed inset-0 z-40 mt-0! rounded-none border-0;
+  }
+  .org-tools {
+    @apply flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2;
+  }
+  .org-tool {
+    @apply inline-flex h-9 min-w-9 items-center justify-center rounded-md border border-line bg-surface px-2.5 text-sm font-semibold hover:border-link;
+  }
+  .org-menu {
+    @apply absolute left-0 z-10 mt-2 w-52 rounded-2xl border border-line bg-surface p-2 shadow-lg;
+  }
+  .org-pane {
+    @apply relative cursor-grab overflow-auto select-none;
+    height: var(--org-pane-h, 28rem);
+    touch-action: pan-x pan-y;
+  }
+  .org-full .org-pane {
+    @apply h-auto flex-1;
+  }
+  .org-grabbing {
+    @apply cursor-grabbing;
+  }
+  .org-sizer {
+    @apply relative;
+    width: var(--org-w, 100%);
+    height: var(--org-h, 100%);
+  }
+  .org-sizer > .orgchart {
+    @apply invisible absolute top-0 left-0 origin-top-left;
+    transform: var(--org-t, none);
+  }
+  .org-ready .orgchart {
+    @apply visible;
+  }
+  .org-flash {
+    animation: org-flash 1.6s ease-out 1;
+  }
+  /* Organigramm: Baum mit Verbindungslinien. --org-lw hält die Linien beim Verkleinern sichtbar. */
   .orgchart {
-    /* mindestens so breit wie der Inhalt: sonst schneidet das Zentrieren breite Diagramme links ab */
-    @apply w-max min-w-full;
+    @apply w-max;
   }
   .orgchart ul {
     @apply relative flex justify-center pt-5;
   }
   .orgchart > ul {
-    @apply pt-0;
+    @apply gap-6 pt-0;
   }
   .orgchart li {
     @apply relative flex flex-col items-center px-2 pt-5;
@@ -365,39 +410,145 @@
   .orgchart > ul > li {
     @apply pt-0;
   }
+  .orgchart li.org-closed > ul {
+    @apply hidden;
+  }
+  /* über jedem Kind: waagerechte Linie zu den Geschwistern (::before links, ::after rechts) und der Abgang nach unten */
   .orgchart li::before,
   .orgchart li::after {
     content: "";
-    @apply absolute top-0 right-1/2 h-5 w-1/2 border-t border-line;
+    @apply absolute top-0 right-1/2 h-5 w-1/2 border-0 border-solid border-line;
+    border-top-width: var(--org-lw, 1px);
   }
   .orgchart li::after {
-    @apply right-auto left-1/2 border-l;
+    @apply right-auto left-1/2;
+    border-left-width: var(--org-lw, 1px);
   }
-  .orgchart li:only-child::before,
-  .orgchart li:only-child::after,
   .orgchart > ul > li::before,
-  .orgchart > ul > li::after {
+  .orgchart > ul > li::after,
+  .orgchart li:only-child::before {
     @apply hidden;
-  }
-  .orgchart li:only-child {
-    @apply pt-5;
   }
   .orgchart li:first-child::before,
   .orgchart li:last-child::after {
     @apply border-0;
   }
   .orgchart li:last-child::before {
-    @apply rounded-tr-md border-r;
+    @apply rounded-tr-md;
+    border-right-width: var(--org-lw, 1px);
   }
   .orgchart li:first-child::after {
     @apply rounded-tl-md;
   }
+  .orgchart li:only-child::after {
+    @apply rounded-none border-t-0;
+    border-left-width: var(--org-lw, 1px);
+  }
+  /* vom Kasten nach unten bis zur waagerechten Linie */
   .orgchart ul ul::before {
     content: "";
-    @apply absolute top-0 left-1/2 h-5 border-l border-line;
+    @apply absolute top-0 left-1/2 h-5 border-0 border-solid border-line;
+    border-left-width: var(--org-lw, 1px);
   }
-  .orgchart li:only-child > ul::before {
+  /* Auf- und Zuklappen: sitzt auf der Unterkante des Kastens; eingeklappt steht dort, was verborgen ist */
+  .org-toggle {
+    @apply relative z-[1] -mt-1.5 inline-flex h-5 min-w-5 cursor-pointer items-center justify-center rounded-full border border-line bg-surface px-1.5 text-[0.7rem] leading-none font-semibold whitespace-nowrap text-muted hover:border-link hover:text-link;
+  }
+  .org-toggle-closed,
+  .org-closed > .org-toggle > .org-toggle-open {
+    @apply hidden;
+  }
+  .org-closed > .org-toggle > .org-toggle-closed {
+    @apply inline;
+  }
+  /* viele Kinder ohne Unterknoten: untereinander an einer Linie links (.org-stackcol ist ihre Spalte) */
+  .orgchart li.org-stackcol {
+    @apply items-start;
+  }
+  .orgchart li.org-stackcol::before {
+    @apply right-auto left-0 w-2;
+  }
+  .orgchart li.org-stackcol::after {
+    @apply left-2 w-[calc(100%-0.5rem)];
+  }
+  .orgchart li.org-stackcol:only-child::before {
+    /* einzige Spalte: vom Kasten in der Mitte nach links zur Linie */
+    @apply right-1/2 left-2 block w-auto rounded-tl-md rounded-tr-none;
+    border-top-width: var(--org-lw, 1px);
+    border-left-width: var(--org-lw, 1px);
+    border-right-width: 0;
+  }
+  .orgchart li.org-stackcol:only-child::after {
+    @apply hidden;
+  }
+  .orgchart ul.org-stack {
+    @apply flex-col justify-start pt-0;
+  }
+  .orgchart ul.org-stack::before {
+    @apply hidden;
+  }
+  .orgchart ul.org-stack > li {
+    @apply items-start pt-2 pr-0 pl-4;
+  }
+  .orgchart ul.org-stack > li:first-child {
+    @apply pt-0;
+  }
+  .orgchart ul.org-stack > li::before {
+    @apply top-0 right-auto left-0 block h-[1.75rem] w-3 rounded-none rounded-bl-md border-0;
+    border-left-width: var(--org-lw, 1px);
+    border-bottom-width: var(--org-lw, 1px);
+  }
+  .orgchart ul.org-stack > li:first-child::before {
     @apply h-5;
+  }
+  .orgchart ul.org-stack > li::after {
+    @apply top-0 bottom-0 left-0 block h-auto w-0 rounded-none border-0;
+    border-left-width: var(--org-lw, 1px);
+  }
+  .orgchart ul.org-stack > li:last-child::after {
+    @apply hidden;
+  }
+  /* Liste in der Liste: eingerückt, ihre Linie beginnt unter dem Kasten; der Klappknopf sitzt auf ihr */
+  .orgchart ul.org-stack ul.org-stack {
+    @apply ml-4 pt-2;
+  }
+  .orgchart ul.org-stack ul.org-stack::before {
+    @apply top-0 left-0 block h-2;
+  }
+  .orgchart ul.org-stack > li > .org-toggle {
+    @apply ml-1.5 self-start;
+  }
+  .orgchart ul.org-stack > li.org-closed {
+    @apply pb-1.5;
+  }
+  /* Druck: das ganze Diagramm auf eine Seite; kcOrgChart setzt Maßstab (--org-ps) und Größe (--org-pw/-ph) */
+  @media print {
+    main:has(.org-view) {
+      @apply p-0!;
+    }
+    main:has(.org-view) > div {
+      @apply max-w-none!;
+    }
+    .org-view,
+    .org-pane {
+      @apply static h-auto overflow-visible border-0;
+    }
+    .org-sizer {
+      /* abschneiden: sonst rechnet der Browser die unverkleinerte Breite mit und verkleinert die ganze Seite */
+      @apply mx-auto overflow-hidden;
+      width: var(--org-pw, auto);
+      height: var(--org-ph, auto);
+    }
+    .org-sizer > .orgchart {
+      @apply visible;
+      transform: scale(var(--org-ps, 1));
+    }
+    .org-toggle {
+      @apply hidden;
+    }
+    .org-closed > .org-toggle {
+      @apply inline-flex;
+    }
   }
   .org-box {
     @apply block min-w-[9rem] max-w-[14rem] rounded-xl border border-line bg-surface px-3 py-2 text-center hover:border-link;
@@ -461,8 +612,12 @@
   .org-stelle-on {
     @apply ring-2 ring-accent;
   }
-  .org-more {
-    @apply mt-0.5 block text-xs leading-3 opacity-70;
+  /* Position: einzelne Rolle mit einer Person; rund und grün, damit sie nicht wie eine Abteilung aussieht */
+  .org-position {
+    @apply block min-w-[9rem] max-w-[14rem] rounded-full border border-[#10b981]/70 bg-[#10b981]/15 px-4 py-1.5 text-center text-sm hover:border-link;
+  }
+  .org-position-on {
+    @apply ring-2 ring-accent;
   }
   .tree-caret {
     @apply inline-block w-3 shrink-0 text-center text-muted transition-transform;
@@ -507,6 +662,18 @@
     content: "▍";
     color: var(--nkc-link);
     animation: nkc-blink 1s steps(2) infinite;
+  }
+}
+
+@keyframes org-flash {
+  0% {
+    box-shadow: 0 0 0 0 var(--nkc-accent);
+  }
+  30% {
+    box-shadow: 0 0 0 6px var(--nkc-accent);
+  }
+  100% {
+    box-shadow: 0 0 0 14px transparent;
   }
 }
 

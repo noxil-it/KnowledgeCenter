@@ -42,6 +42,7 @@ class User:
     m365_principals: tuple[str, ...] = ()  # Kennungen für Dokumente aus Microsoft 365 (u:…, g:…, org)
     rights: frozenset[str] = frozenset()  # einzeln vergebene Rechte (app.access); Administratoren haben alle
     closed: frozenset[str] = frozenset()  # Module, die diese Person nicht sieht (aus oder im Testbetrieb)
+    theme: str = ""  # gewählter Farbmodus: system, light, dark; leer: noch nichts gewählt (gilt wie system)
 
     def has(self, role: str) -> bool:
         return ROLES.index(self.role) >= ROLES.index(role)
@@ -121,13 +122,13 @@ class LoginThrottle:
 
 
 _USER_COLUMNS = ("u.id, u.username, u.display_name, u.role, u.must_change_password, u.auth_provider, u.groups, "
-                 "u.m365_principals")
+                 "u.m365_principals, u.theme")
 
 
 def user_from_row(row) -> User:
     return User(row.id, row.username, row.display_name, row.role, row.must_change_password, row.auth_provider,
                 tuple(row.groups or ()), tuple(getattr(row, "m365_principals", None) or ()),
-                frozenset(getattr(row, "rights", None) or ()))
+                frozenset(getattr(row, "rights", None) or ()), theme=getattr(row, "theme", "") or "")
 
 
 async def authenticate(conn: AsyncConnection, username: str, password: str) -> User | None:

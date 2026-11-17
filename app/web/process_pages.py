@@ -48,6 +48,27 @@ async def _items(conn, *, system: str = "", q: str = "", company: int = 0, units
     return [{**r, "state": proc.state(r["status"], r["next_review"], today)} for r in rows]
 
 
+def _tree_open(areas: list[dict], current: int | None = None, hits: bool = False) -> set[str]:
+    """Was im Baum der Landkarte von selbst aufgeklappt ist (Schlüssel a:<Bereich>, g:<Gruppe>): der Weg zum
+    gewählten Prozess; bei einer Suche oder einem Filter (hits) alles, worin es Treffer gibt. Der Rest ist zu, bis
+    man ihn öffnet."""
+    opened: set[str] = set()
+
+    def walk(groups: list, path: list[str]) -> None:
+        for g in groups:
+            here = [*path, f"g:{g.id}"]
+            if any(item["id"] == current for item in g.items) or (hits and g.count()):
+                opened.update(here)
+            walk(g.children, here)
+
+    for area in areas:
+        key = f"a:{area['key']}"
+        if any(item["id"] == current for item in area["loose"]) or (hits and area["count"]):
+            opened.add(key)
+        walk(area["groups"], [key])
+    return opened
+
+
 def _areas(area_list: list[dict], tree: dict) -> list[dict]:
     """Je Bereich der Landkarte: Stammdaten, Gruppen, Prozesse ohne Gruppe, Zahl aller Prozesse darin."""
     return [{**area, "groups": tree[area["key"]][0], "loose": tree[area["key"]][1],
@@ -93,8 +114,9 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
         values = {k: v for k, v in {**current, **changes}.items() if v}
         return PAGE + ("?" + urlencode(values) if values else "")
 
+    shown_areas = _areas(area_list, tree)
     return render(request, "processes.html", {
-        "areas": _areas(area_list, tree),
+        "areas": shown_areas, "tree_open": _tree_open(shown_areas, hits=bool(q or system)),
         "systems": systems, "system_colors": {s["key"]: s["color"] for s in systems},
         "system_names": {s["key"]: s["name"] for s in systems}, "system": system, "q": q,
         "companies": companies, "company": gesellschaft, "units": units, "unit": abteilung,
@@ -389,8 +411,9 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         "systems": {s["key"]: (s["name"], s["color"]) for s in systems},
         "category_label": shown.get("category_label") or next(
             (a["name"] for a in area_list if a["key"] == shown["category"]), ""),
-        "areas": _areas(area_list, tree),
+        "areas": (shown_areas := _areas(area_list, tree)),
         "tree_current": current["variant_of"] or current["id"],
+        "tree_open": _tree_open(shown_areas, current["variant_of"] or current["id"]),
         "initials": initials, "can_edit": user.can("processes.edit"), "can_release": user.can("processes.release"),
     }, session=session, active="processes")
 

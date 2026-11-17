@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     m365_sync_minutes: int = 60
     # Organigramm: woher Personen und Abteilungen kommen (m365, ldap, leer: nur von Hand) und wie oft
     org_source: str = ""
-    org_sync_hours: int = 24
+    org_sync_time: str = "02:00"  # täglicher Abgleich um diese Uhrzeit (Ortszeit des Servers); leer: nur auf Knopfdruck
     # Sicherung und Wartung (Verwaltung › Wartung). BACKUP_DIR leer: Ordner .sicherungen in UPLOAD_DIR
     backup_dir: str = ""
     backup_hours: int = 0  # automatische Sicherung alle … Stunden; 0: aus
@@ -75,7 +75,7 @@ class Settings(BaseSettings):
     phone_m365: bool = False
     phone_ldap: bool = False
     phone_prefer: str = "m365"  # wer gewinnt, wenn ein Konto in beiden Quellen steht (m365, ldap)
-    phone_sync_hours: int = 24
+    phone_sync_minutes: int = 15  # Abgleich im Hintergrund alle … Minuten; 0: nur auf Knopfdruck
     phone_ext_digits: int = 3  # Durchwahl: die letzten … Ziffern der Festnetznummer
     phone_ext_source: str = "ziffern"  # ziffern | ipphone (Feld ipPhone aus dem Active Directory, wenn gepflegt)
     phone_sort: str = "durchwahl"  # durchwahl | name | abteilung
