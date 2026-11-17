@@ -4,7 +4,7 @@
 <h1 class="page-title">Anbindungen</h1>
 
 {% if not box_enabled %}
-<div class="card mt-6 border-danger p-4" role="alert">
+<div class="card mt-6 border-danger p-6" role="alert">
   <p class="font-medium text-danger">Kennwörter und Schlüssel lassen sich noch nicht speichern.</p>
   <p class="mt-1 text-sm">{{ box_problem }} Einen Schlüssel mit <span class="font-mono">openssl rand -hex 32</span> erzeugen, als <span class="font-mono">SETTINGS_KEY</span> in <span class="font-mono">.env</span> eintragen und die Anwendung neu starten (<span class="font-mono">docker compose up -d</span>). Alle übrigen Einstellungen lassen sich schon speichern.</p>
 </div>
@@ -98,7 +98,7 @@
       </tbody>
     </table>
   </div>
-  <form method="post" action="/verwaltung/smb" class="card mt-4 grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3" autocomplete="off" x-data="kcSettingsTest('/verwaltung/smb/test')">
+  <form method="post" action="/verwaltung/smb" class="card mt-4 grid gap-4 p-6 sm:grid-cols-2 xl:grid-cols-3" autocomplete="off" x-data="kcSettingsTest('/verwaltung/smb/test')">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <h3 class="label-caps sm:col-span-2 xl:col-span-3">Freigabe über SMB aufnehmen</h3>
     <div><label class="field-label" for="smb-ort">Pfad</label><input class="input" id="smb-ort" name="location" placeholder="\\server\freigabe\ordner" spellcheck="false" required></div>
@@ -118,7 +118,7 @@
     </ul>
   </form>
   {% if new_shares %}
-  <form method="post" action="/verwaltung/quellen" class="card mt-4 flex flex-wrap items-end gap-3 p-4">
+  <form method="post" action="/verwaltung/quellen" class="card mt-4 flex flex-wrap items-end gap-3 p-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div>
       <label class="field-label" for="neue-freigabe">Eingehängten Ordner aufnehmen</label>
@@ -146,7 +146,7 @@
     {% if redirect_uri %}<span class="font-mono [overflow-wrap:anywhere]">{{ redirect_uri }}</span>{% else %}<span class="text-muted">entsteht, sobald oben die Adresse der Anwendung steht.</span>{% endif %}</p>
   {% include "m365_setup.html" %}
   {% endif %}
-  <form method="post" action="/verwaltung/anbindungen/{{ area.key }}" class="card mt-4 grid gap-4 p-4 sm:grid-cols-2" autocomplete="off">
+  <form method="post" action="/verwaltung/anbindungen/{{ area.key }}" class="card mt-4 grid gap-4 p-6 sm:grid-cols-2" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% for f in area.fields %}
     {% set st = state[f.key] %}

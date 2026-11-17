@@ -155,15 +155,15 @@
 </div>
 
 {% if layout.oben %}
-<section class="mt-6 grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))]" aria-label="Heute für Sie">
+<section class="mt-6 grid gap-5 [grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))]" aria-label="Heute für Sie">
   {% for key in layout.oben %}{{ widget(key) }}{% endfor %}
 </section>
 {% endif %}
 
 {% if layout.haupt or layout.seite %}
-<div class="mt-6 grid items-start gap-5 {{ 'xl:grid-cols-[minmax(0,1fr)_22rem]' if layout.haupt and layout.seite }}">
-  {% if layout.haupt %}<div class="min-w-0 space-y-5">{% for key in layout.haupt %}{{ widget(key) }}{% endfor %}</div>{% endif %}
-  {% if layout.seite %}<div class="min-w-0 space-y-5">{% for key in layout.seite %}{{ widget(key) }}{% endfor %}</div>{% endif %}
+<div class="mt-5 grid gap-5 {{ 'xl:grid-cols-[minmax(0,1fr)_22rem]' if layout.haupt and layout.seite }}">
+  {% if layout.haupt %}<div class="card-stack">{% for key in layout.haupt %}{{ widget(key) }}{% endfor %}</div>{% endif %}
+  {% if layout.seite %}<div class="card-stack">{% for key in layout.seite %}{{ widget(key) }}{% endfor %}</div>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

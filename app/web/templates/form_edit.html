@@ -15,7 +15,7 @@
   <input type="hidden" name="questions" :value="questionsJson">
   <input type="hidden" name="recipients" :value="recipientsJson">
 
-  <div class="space-y-4">
+  <div class="space-y-5">
     <section class="card space-y-4 p-6">
       <div>
         <label class="field-label" for="f-titel">Titel</label>
@@ -29,7 +29,7 @@
 
     {% if draft %}
     <template x-for="(q, index) in questions" :key="q.key">
-      <section class="card p-5" :aria-label="'Frage ' + (index + 1)">
+      <section class="card p-6" :aria-label="'Frage ' + (index + 1)">
         <div class="flex flex-wrap items-start gap-3">
           <span class="step-no static mt-1.5 shrink-0" aria-hidden="true" x-text="q.kind === 'abschnitt' ? '§' : String(number(index)).padStart(2, '0')"></span>
           <div class="min-w-0 flex-1 basis-64">
@@ -64,7 +64,7 @@
         </div>
       </section>
     </template>
-    <section class="card flex flex-wrap items-center gap-2 border-dashed p-4" aria-label="Frage hinzufügen">
+    <section class="card flex flex-wrap items-center gap-2 border-dashed p-6" aria-label="Frage hinzufügen">
       <span class="label-caps mr-1 text-xs">+ Frage</span>
       {% for key, label in kinds %}<button type="button" class="btn btn-quiet btn-small" @click="add('{{ key }}')">{{ label }}</button>{% endfor %}
     </section>
@@ -79,7 +79,7 @@
     {% endif %}
   </div>
 
-  <aside class="space-y-4" aria-label="Senden">
+  <aside class="space-y-5" aria-label="Senden">
     {% if not form.is_template %}
     <section class="card space-y-4 p-6">
       <h2 class="heading text-lg">Senden an</h2>

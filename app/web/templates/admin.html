@@ -3,7 +3,7 @@
 {% block content %}
 <h1 class="page-title">Übersicht</h1>
 
-<dl class="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+<dl class="mt-7 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
   <div class="card p-5"><dt class="label-caps">Dokumente</dt><dd class="heading mt-2 text-3xl">{{ totals.documents | thousands }}</dd></div>
   <div class="card p-5"><dt class="label-caps">Abschnitte im Index</dt><dd class="heading mt-2 text-3xl">{{ totals.chunks | thousands }}</dd></div>
   <div class="card p-5"><dt class="label-caps">Aufträge in der Warteschlange</dt><dd class="heading mt-2 text-3xl">{{ totals.queued | thousands }}</dd></div>
@@ -42,7 +42,7 @@
 {# --- Indexierung ------------------------------------------------------------------------------- #}
 <section id="index" aria-labelledby="index-titel" class="mt-10 scroll-mt-6">
   <h2 id="index-titel" class="heading text-2xl">Indexierung</h2>
-  <div class="mt-4 grid items-start gap-6 xl:grid-cols-2">
+  <div class="mt-4 grid gap-5 xl:grid-cols-2">
     <div class="card relative overflow-x-auto">
       <h3 class="label-caps px-4 pt-4">Letzte Abgleiche der Freigaben</h3>
       {% if runs %}

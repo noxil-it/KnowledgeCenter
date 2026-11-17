@@ -120,8 +120,17 @@
   .btn-quiet {
     @apply border border-line bg-surface text-fg hover:border-link;
   }
+  /* Kachel. Innenabstand: Blöcke p-6, kleine Kacheln in Rastern p-5, Tabellen ohne. Zwischen Kacheln gap-5;
+     Kacheln in einer Reihe sind gleich hoch (Raster ohne items-start). */
   .card {
     @apply rounded-2xl border border-line bg-surface;
+  }
+  /* Spalte aus Kacheln neben einer anderen Spalte: die letzte Kachel füllt die Höhe der Reihe */
+  .card-stack {
+    @apply flex min-w-0 flex-col gap-5;
+  }
+  .card-stack > :last-child {
+    @apply grow;
   }
   .chip {
     @apply inline-flex min-h-11 cursor-pointer items-center rounded-full border border-line bg-surface px-[1.1rem] text-[0.95rem] text-fg hover:border-link;
@@ -376,7 +385,7 @@
     display: none;
   }
   .overview-card {
-    @apply flex h-full items-center gap-4 p-4 hover:border-link;
+    @apply flex h-full items-center gap-4 p-5 hover:border-link;
   }
   .overview-logo {
     @apply flex h-14 w-32 shrink-0 items-center justify-center overflow-hidden rounded-lg p-1.5;

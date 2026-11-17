@@ -3,7 +3,7 @@
 {% block content %}
 <h1 class="page-title">Design</h1>
 
-<form method="post" action="/verwaltung/design" class="mt-6 grid items-start gap-5 xl:grid-cols-2" autocomplete="off">
+<form method="post" action="/verwaltung/design" class="mt-6 grid gap-5 xl:grid-cols-2" autocomplete="off">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
   <section class="card space-y-4 p-6" aria-labelledby="f-titel" x-data='{ accent: {{ accent | tojson }}, sidebar: {{ sidebar | tojson }} }'>
@@ -40,7 +40,7 @@
   <section class="card p-6 xl:col-span-2" aria-labelledby="l-titel" x-data='kcLayout({{ layout | tojson }}, {{ widgets | tojson }})'>
     <h2 id="l-titel" class="heading text-xl">Felder der Startseite</h2>
     <input type="hidden" name="start_layout" :value="json">
-    <div class="mt-4 grid items-start gap-4 lg:grid-cols-3">
+    <div class="mt-4 grid gap-4 lg:grid-cols-3">
       {% for zone, label in zones %}
       <div class="rounded-xl border border-line p-4">
         <h3 class="label-caps text-xs">{{ label }}</h3>

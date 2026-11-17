@@ -1,7 +1,7 @@
 {# Bearbeiten eines Ablage-Ordners (Redakteure): hochladen, Unterordner, umbenennen, löschen, Dokumente ändern #}
     {% if can_edit %}
-    <div class="grid gap-4 xl:grid-cols-2">
-      <form method="post" action="/ablage/hochladen" enctype="multipart/form-data" class="card space-y-3 p-4">
+    <div class="grid gap-5 xl:grid-cols-2">
+      <form method="post" action="/ablage/hochladen" enctype="multipart/form-data" class="card space-y-3 p-6">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="folder_id" value="{{ current.id }}">
         <label class="field-label" for="dateien">Dokumente in diesen Ordner laden</label>
@@ -11,7 +11,7 @@
         <button type="submit" class="btn btn-primary">Hochladen</button>
       </form>
 
-      <div class="card space-y-3 p-4">
+      <div class="card space-y-3 p-6">
         <form method="post" action="/ablage/ordner" class="flex flex-wrap items-end gap-3">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="parent_id" value="{{ current.id }}">

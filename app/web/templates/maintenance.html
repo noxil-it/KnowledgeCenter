@@ -22,7 +22,7 @@
     {{ post("/verwaltung/wartung/sicherung", "Jetzt sichern", "btn btn-primary") }}
   </div>
   <p class="mt-2 text-sm text-muted">Datenbank und Dateien der Ablage · Ordner <span class="font-mono text-xs [overflow-wrap:anywhere]">{{ folder }}</span>{% if state.backup_at %} · zuletzt {{ state.backup_at | dt }}{% endif %}</p>
-  <div class="card relative mt-3 overflow-x-auto">
+  <div class="card relative mt-4 overflow-x-auto">
     {% if backups %}
     <table class="data-table">
       <thead><tr><th>Sicherung</th><th>Art</th><th>Version</th><th class="text-right">Zeilen</th><th class="text-right">Dateien</th><th class="text-right">Größe</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
@@ -48,14 +48,14 @@
     <p class="p-6 text-muted">Noch keine Sicherung.</p>
     {% endif %}
   </div>
-  <div class="mt-4 grid items-start gap-5 xl:grid-cols-2">
-    <form method="post" action="/verwaltung/wartung/hochladen" enctype="multipart/form-data" class="card space-y-3 p-5">
+  <div class="mt-5 grid gap-5 xl:grid-cols-2">
+    <form method="post" action="/verwaltung/wartung/hochladen" enctype="multipart/form-data" class="card flex flex-col items-start gap-3 p-6">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label class="field-label" for="b-datei">Sicherung von einem anderen Server hochladen</label>
       <input class="block w-full text-sm" id="b-datei" name="datei" type="file" accept=".zip,application/zip" required>
-      <button type="submit" class="btn btn-quiet" {{ "disabled" if busy }}>Hochladen</button>
+      <button type="submit" class="btn btn-quiet mt-auto" {{ "disabled" if busy }}>Hochladen</button>
     </form>
-    <form method="post" action="/verwaltung/wartung" class="card grid gap-4 p-5 sm:grid-cols-3" autocomplete="off">
+    <form method="post" action="/verwaltung/wartung" class="card grid content-start gap-4 p-6 sm:grid-cols-3" autocomplete="off">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       {% for key in ("backup_hours", "backup_keep", "maintenance_hours") %}
       <div>
@@ -71,11 +71,12 @@
 
 <section class="mt-10" aria-labelledby="d-titel">
   <h2 id="d-titel" class="heading text-2xl">Datenbank</h2>
-  <div class="mt-3 grid items-start gap-5 xl:grid-cols-2">
-    <div class="card p-5">
+  <div class="mt-4 grid gap-5 xl:grid-cols-2">
+    <div class="card min-w-0 p-6">
       <p class="label-caps text-xs">Größe</p>
       <p class="mt-1 font-mono text-3xl font-bold text-link">{{ state.size | filesize }}</p>
-      <table class="data-table mt-3">
+      <div class="relative mt-3 overflow-x-auto">
+      <table class="data-table">
         <thead><tr><th>Tabelle</th><th class="text-right">Zeilen</th><th class="text-right">davon gelöscht</th><th class="text-right">Größe</th></tr></thead>
         <tbody>
           {% for t in state.tables %}
@@ -83,14 +84,15 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </div>
-    <div class="space-y-5">
-      <div class="card space-y-3 p-5">
+    <div class="grid auto-rows-fr gap-5">
+      <div class="card space-y-3 p-6">
         <h3 class="heading text-lg">Optimieren</h3>
         <p class="text-sm text-muted">{% if state.optimize_at %}Zuletzt {{ state.optimize_at | dt }}: {{ state.optimize.vorher | filesize }} → {{ state.optimize.nachher | filesize }}, {{ state.optimize.sitzungen }} Sitzungen, {{ state.optimize.auftraege }} Aufträge und {{ state.optimize.abgleiche }} Abgleiche entfernt.{% else %}Noch nie gelaufen.{% endif %}</p>
         {{ post("/verwaltung/wartung/optimieren", "Jetzt optimieren") }}
       </div>
-      <div class="card space-y-3 p-5">
+      <div class="card space-y-3 p-6">
         <h3 class="heading text-lg">Verwaiste Einträge</h3>
         <p class="text-sm text-muted">{% if state.orphans_at %}Zuletzt {{ state.orphans_at | dt }}: {{ state.orphans.dokumente }} Dokumente ohne Datei, {{ state.orphans.dateien }} Dateien ohne Dokument, {{ state.orphans.treffer }} Suchtreffer, {{ state.orphans.verknuepfungen }} Verknüpfungen und {{ state.orphans.rechte }} Rechte entfernt.{% if state.orphans.uebersprungen %} <span class="text-warning">{{ state.orphans.uebersprungen }}</span>{% endif %}{% else %}Noch nie gelaufen.{% endif %}</p>
         {{ post("/verwaltung/wartung/verwaist", "Jetzt bereinigen") }}

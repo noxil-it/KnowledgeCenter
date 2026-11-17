@@ -4,9 +4,9 @@
 <h1 class="page-title">Bereiche</h1>
 <p class="mt-2 text-muted">Seiten je Abteilung oder Thema · Dateien liegen unter <a class="text-link hover:underline" href="/dokumente">Dokumente</a> und werden an Seiten verknüpft.</p>
 
-<div class="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+<div class="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
   <section aria-label="Bereiche">
-    <ul class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(17rem,100%),1fr))]">
+    <ul class="grid gap-5 [grid-template-columns:repeat(auto-fill,minmax(min(17rem,100%),1fr))]">
       {% for s in spaces %}
       <li><a class="card block h-full p-5 hover:border-link" href="/bereiche/{{ s.id }}">
         <span class="flex items-center gap-3">
@@ -17,11 +17,11 @@
         <span class="mt-3 block text-xs text-muted">{{ s.pages }} {{ "Seite" if s.pages == 1 else "Seiten" }}{% if s.changed %} · geändert {{ s.changed | date }}{% endif %}</span>
       </a></li>
       {% else %}
-      <li class="card p-5 text-muted">Für Sie ist noch kein Bereich freigegeben.</li>
+      <li class="card p-6 text-muted">Für Sie ist noch kein Bereich freigegeben.</li>
       {% endfor %}
     </ul>
     {% if is_admin %}
-    <form method="post" action="/bereiche" class="card mt-5 flex flex-wrap items-end gap-3 p-5" autocomplete="off">
+    <form method="post" action="/bereiche" class="card mt-5 flex flex-wrap items-end gap-3 p-6" autocomplete="off">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div class="min-w-0 flex-1 basis-64">
         <label class="field-label" for="b-name">Neuer Bereich</label>

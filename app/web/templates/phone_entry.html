@@ -4,8 +4,8 @@
 <p class="text-sm"><a class="text-link hover:underline" href="/telefonliste">← Telefonliste</a></p>
 <h1 class="page-title mt-2">{{ "Eintrag bearbeiten" if entry else "Neuer manueller Eintrag" }}</h1>
 
-<div class="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
-  <form method="post" action="/telefonliste/eintrag{{ '/' ~ entry.id if entry }}" class="card grid gap-4 p-6 sm:grid-cols-2" autocomplete="off"
+<div class="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
+  <form method="post" action="/telefonliste/eintrag{{ '/' ~ entry.id if entry }}" class="card grid content-start gap-4 p-6 sm:grid-cols-2" autocomplete="off"
         x-data='kcExtension({{ digits }}, { kind: {{ (entry.kind if entry else "person") | tojson }}, fest: {{ (entry.landline if entry else "") | tojson }} })'>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <fieldset class="sm:col-span-2">

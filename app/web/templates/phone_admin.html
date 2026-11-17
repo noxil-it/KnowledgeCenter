@@ -15,7 +15,7 @@
 <h1 class="page-title">Telefonliste</h1>
 <p class="mt-3 text-[1.05rem] text-muted">Quellen, Durchwahl und Sichtbarkeit. <a class="text-link hover:underline" href="/telefonliste">Zur Telefonliste</a></p>
 
-<form method="post" action="/verwaltung/telefonliste" class="mt-6 grid items-start gap-5 xl:grid-cols-2" autocomplete="off" x-data='kcExtension({{ state.phone_ext_digits.value | int }})'>
+<form method="post" action="/verwaltung/telefonliste" class="mt-6 grid gap-5 xl:grid-cols-2" autocomplete="off" x-data='kcExtension({{ state.phone_ext_digits.value | int }})'>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
   <section class="card space-y-4 p-6" aria-labelledby="q-titel">

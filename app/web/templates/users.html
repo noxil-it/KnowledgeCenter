@@ -51,7 +51,7 @@
       </tbody>
     </table>
   </div>
-  <form method="post" action="/verwaltung/benutzer" class="card mt-4 grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto] xl:items-end">
+  <form method="post" action="/verwaltung/benutzer" class="card mt-4 grid gap-4 p-6 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto] xl:items-end">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div><label class="field-label" for="neu-username">Benutzername</label><input class="input" id="neu-username" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
     <div><label class="field-label" for="neu-name">Anzeigename</label><input class="input" id="neu-name" name="display_name" autocomplete="off"></div>
@@ -61,7 +61,7 @@
     <div><label class="field-label" for="neu-kennwort">Startkennwort</label><input class="input" id="neu-kennwort" name="password" type="password" autocomplete="new-password" minlength="{{ min_length }}" required></div>
     <button type="submit" class="btn btn-primary">Benutzer anlegen</button>
   </form>
-  <div class="card mt-4 p-4 text-sm">
+  <div class="card mt-4 p-6 text-sm">
     <h3 class="label-caps">Anmeldung über das Unternehmensverzeichnis</h3>
     <ul class="mt-2 space-y-1">
       <li>{{ signin.oidc_label }} (OpenID Connect): <span class="{{ 'text-success' if signin.oidc else 'text-muted' }}">{{ "eingerichtet" if signin.oidc else "nicht eingerichtet" }}</span>{% if signin.redirect_uri %} · Rückkehradresse für die App-Registrierung: <span class="font-mono">{{ signin.redirect_uri }}</span>{% endif %}</li>

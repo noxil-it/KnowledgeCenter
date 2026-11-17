@@ -169,12 +169,12 @@
   {% if not shown %}
   <aside class="space-y-5 print:hidden lg:col-start-2 2xl:col-start-3" aria-label="Zur Seite">
     {% if toc %}
-    <section class="card p-5">
+    <section class="card p-6">
       <h2 class="label-caps text-xs">Auf dieser Seite</h2>
       <ul class="mt-2 space-y-1 text-sm">{% for anchor, title in toc %}<li><a class="hover:text-link" href="#{{ anchor }}">{{ title }}</a></li>{% endfor %}</ul>
     </section>
     {% endif %}
-    <section class="card p-5">
+    <section class="card p-6">
       <h2 class="label-caps text-xs">Berechtigungen</h2>
       <dl class="mt-2 space-y-2 text-sm">
         <div><dt class="text-muted">Lesen</dt><dd class="[overflow-wrap:anywhere]">{{ (access.lesen + access.bearbeiten) | join(", ") or "nur Administratoren" }}</dd></div>
@@ -182,7 +182,7 @@
       </dl>
       <p class="mt-2 text-xs text-muted">vom Bereich {{ space.name }} übernommen</p>
     </section>
-    <section id="kommentare" class="card scroll-mt-6 p-5">
+    <section id="kommentare" class="card scroll-mt-6 p-6">
       <h2 class="label-caps text-xs">Kommentare · {{ comments | length }}</h2>
       <ul class="mt-2 space-y-3">
         {% for c in comments %}

@@ -54,7 +54,7 @@
 </div>
 
 {% elif view == "gruppen" %}
-<div class="mt-4 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+<div class="mt-4 grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
   <section class="card relative overflow-x-auto" aria-label="Gruppen">
     {% if groups %}
     <table class="data-table">
@@ -74,14 +74,14 @@
     <p class="p-6 text-muted">Noch keine Gruppen.</p>
     {% endif %}
   </section>
-  <div class="space-y-4">
-    <form method="post" action="/verwaltung/gruppen" class="card space-y-3 p-5" autocomplete="off">
+  <div class="card-stack">
+    <form method="post" action="/verwaltung/gruppen" class="card space-y-3 p-6" autocomplete="off">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label class="field-label" for="g-name">Neue Gruppe</label>
       <input class="input" id="g-name" name="name" type="text" maxlength="80" required placeholder="z. B. IT">
       <button type="submit" class="btn btn-primary">Anlegen</button>
     </form>
-    <form method="post" action="/verwaltung/gruppen" class="card space-y-3 p-5">
+    <form method="post" action="/verwaltung/gruppen" class="card space-y-3 p-6">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label class="field-label" for="g-verz">Gruppe aus Microsoft 365 oder Active Directory</label>
       {% if directory %}

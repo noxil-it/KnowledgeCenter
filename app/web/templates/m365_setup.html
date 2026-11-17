@@ -1,6 +1,6 @@
 {# Microsoft 365 per Anmeldung einrichten; eingebunden im Bereich oidc von connections.html.
    x-data in einfachen Anführungszeichen: tojson maskiert ' , aber nicht " (sonst bricht das Attribut ab). #}
-<div id="m365einrichten" class="card mt-4 scroll-mt-6 p-4" x-data='kcM365Setup({{ "/verwaltung/anbindungen/m365/stand" | tojson }}, {{ m365.flow | tojson }})'>
+<div id="m365einrichten" class="card mt-4 scroll-mt-6 p-6" x-data='kcM365Setup({{ "/verwaltung/anbindungen/m365/stand" | tojson }}, {{ m365.flow | tojson }})'>
   <h3 class="label-caps">Mit Microsoft einrichten</h3>
 
   {% if m365.configured %}

@@ -4,7 +4,7 @@
 <p class="text-sm"><a class="text-link hover:underline" href="/verwaltung/berechtigungen?ansicht=gruppen">← Gruppen</a></p>
 <h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ group.name }}</h1>
 
-<form method="post" action="/verwaltung/gruppen/{{ group.id }}" class="mt-6 grid items-start gap-5 xl:grid-cols-2" autocomplete="off">
+<form method="post" action="/verwaltung/gruppen/{{ group.id }}" class="mt-6 grid gap-5 xl:grid-cols-2" autocomplete="off">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <section class="card space-y-4 p-6">
     <div>

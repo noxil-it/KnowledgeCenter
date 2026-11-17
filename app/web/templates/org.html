@@ -126,7 +126,7 @@
   <div class="min-w-0">
     {% if editing %}
     {% set target_name = position.title if position else (detail.unit.name if detail else (company_detail.company.name if company_detail else "")) %}
-    <section id="neu" class="card mb-3 border-accent/50 p-4 print:hidden" aria-label="Hinzufügen" x-data='{ art: "{{ art }}" }'
+    <section id="neu" class="card mb-3 border-accent/50 p-6 print:hidden" aria-label="Hinzufügen" x-data='{ art: "{{ art }}" }'
              x-init="$nextTick(() => { const feld = $el.querySelector(`[data-art~=${art}] input`); if (feld) feld.focus({ preventScroll: true }) })">
       <div class="flex flex-wrap items-center gap-2">
         <p class="text-sm">{% if target_name %}<span class="text-muted">Hinzufügen {{ "zur Stelle" if position else "unter" }}</span> <strong class="[overflow-wrap:anywhere]">{{ target_name }}</strong>{% else %}<strong>Hinzufügen auf oberster Ebene</strong>{% endif %}</p>
@@ -203,7 +203,7 @@
     </div>
 
     {% if q %}
-    <section class="card mt-3 p-4" aria-label="Treffer">
+    <section class="card mt-3 p-6" aria-label="Treffer">
       <p class="label-caps">Treffer zu „{{ q }}“</p>
       <ul class="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
         {% for kind, name, extra, url in hits %}<li class="flex min-w-0 items-baseline gap-2"><span class="shrink-0 text-xs text-muted">{{ kind }}</span><a class="min-w-0 truncate text-link" href="{{ url }}">{{ name }}</a>{% if extra %}<span class="min-w-0 truncate text-muted">{{ extra }}</span>{% endif %}</li>
@@ -213,7 +213,7 @@
     {% endif %}
 
     {# breites Organigramm: waagerecht zum gewählten Kasten rollen #}
-    <div class="card relative mt-3 overflow-x-auto p-5" x-data x-init="$nextTick(() => { const k = $el.querySelector('.org-box-on, .org-company-on, .org-stelle-on'); if (k) { const r = k.getBoundingClientRect(), c = $el.getBoundingClientRect(); $el.scrollLeft += r.left - c.left - (c.width - r.width) / 2 } })">
+    <div class="card relative mt-3 overflow-x-auto p-6" x-data x-init="$nextTick(() => { const k = $el.querySelector('.org-box-on, .org-company-on, .org-stelle-on'); if (k) { const r = k.getBoundingClientRect(), c = $el.getBoundingClientRect(); $el.scrollLeft += r.left - c.left - (c.width - r.width) / 2 } })">
       {% if chart %}<div class="orgchart"><ul>{% for n in chart %}{{ node_item(n) }}{% endfor %}</ul></div>
       {% else %}<p class="text-muted">Noch kein Organigramm.{% if source and can_sync %} „Jetzt abgleichen“ holt es aus dem Verzeichnis.{% endif %}{% if editing %} Oben die erste Gesellschaft oder Abteilung eintragen.{% endif %}</p>{% endif %}
     </div>
@@ -221,7 +221,7 @@
 
   <div class="min-w-0 space-y-5 lg:col-start-2 2xl:col-start-3">
   {% if position %}
-  <section class="card p-5" aria-label="Stelle {{ position.title }}">
+  <section class="card p-6" aria-label="Stelle {{ position.title }}">
     <p class="label-caps">Stelle</p>
     <h2 class="heading mt-1 text-xl [overflow-wrap:anywhere]">{{ position.title }}</h2>
     <ul class="mt-3 space-y-2 text-sm">
@@ -251,7 +251,7 @@
 
   {% if detail %}
   {% set u = detail.unit %}
-  <aside id="einheit" class="card scroll-mt-6 p-5" aria-label="Abteilung {{ u.name }}">
+  <aside id="einheit" class="card scroll-mt-6 p-6" aria-label="Abteilung {{ u.name }}">
     <p class="label-caps">Abteilung</p>
     <h2 class="heading mt-1 text-2xl [overflow-wrap:anywhere]">{{ u.name }}</h2>
     {% if u.lead_name %}
@@ -386,7 +386,7 @@
   {% elif company_detail %}
   {% set c = company_detail.company %}
   {% set node = company_detail.node %}
-  <aside id="gesellschaft" class="card scroll-mt-6 p-5" aria-label="Gesellschaft {{ c.name }}">
+  <aside id="gesellschaft" class="card scroll-mt-6 p-6" aria-label="Gesellschaft {{ c.name }}">
     <p class="label-caps">Gesellschaft</p>
     {% if node.logo_url %}<img src="{{ node.logo_url }}" alt="Logo {{ c.name }}" class="org-logo mt-2 h-12">{% endif %}
     <h2 class="heading mt-1 text-2xl [overflow-wrap:anywhere]">{{ c.name }}</h2>
@@ -473,9 +473,9 @@
   </table>
 </div>
 {% else %}
-<div class="mt-5 grid gap-4 md:grid-cols-2">
+<div class="mt-5 grid gap-5 md:grid-cols-2">
   {% for location, members in locations %}
-  <section class="card p-4">
+  <section class="card p-6">
     <h2 class="font-semibold">{{ location }} <span class="text-sm font-normal text-muted">· {{ members | length }} {{ "Person" if members | length == 1 else "Personen" }}</span></h2>
     <ul class="mt-2 space-y-1 text-sm">
       {% for p in members %}<li>{{ p.name }}{% if p.unit %} <span class="text-muted">· {{ p.unit }}</span>{% endif %}</li>{% endfor %}

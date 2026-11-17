@@ -24,7 +24,7 @@
   {% else %}
   {% set ns.n = ns.n + 1 %}
   {% set name = "q" ~ q.id %}
-  <section class="card p-5">
+  <section class="card p-6">
     {% set label_text %}<span class="mr-2 font-mono text-sm text-link" aria-hidden="true">{{ "%02d" | format(ns.n) }}</span>{{ q.label }}{% if q.required %} <span class="text-danger" title="Pflichtfrage">*</span>{% endif %}{% endset %}
     {% if q.kind in ("text", "datum") %}
     <label class="block font-semibold" for="{{ name }}">{{ label_text }}</label>
