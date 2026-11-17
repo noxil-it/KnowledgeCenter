@@ -471,18 +471,16 @@ document.addEventListener("alpine:init", () => {
       full: false,
       fitted: true, // folgt dem Fenster („Einpassen“), sonst gilt die gewählte Stufe
       best: "a4",
-      tree: true, // der Baum „Organisation“ links ist ausgeklappt
 
       init() {
-        this.tree = read("localStorage", "kc-org-tree") !== 0;
         pane = this.$refs.pane;
         chart = this.$refs.chart;
         sizer = this.$refs.sizer;
         if (!chart) return;
         this.restoreOpen();
-        // wer im Baum, in den Treffern oder im Pfad einen Knoten wählt, will ihn sehen: der Weg dorthin klappt wieder auf
-        this.$el.addEventListener("click", (e) => {
-          const link = e.target.closest("a[href]");
+        // wer im Baum (Seitenleiste), in den Treffern oder im Pfad einen Knoten wählt, will ihn sehen: der Weg dorthin klappt wieder auf
+        document.addEventListener("click", (e) => {
+          const link = e.target.closest('a[href^="/organigramm"]');
           if (link && !link.closest("[aria-label=Ebenen]")) this.saveOpen(false);
         });
         this.resize();
@@ -619,17 +617,6 @@ document.addEventListener("alpine:init", () => {
         const view = pane.getBoundingClientRect();
         pane.scrollLeft += box.left + box.width / 2 - view.left - pane.clientWidth / 2;
         if (vertical) pane.scrollTop += box.top + box.height / 2 - view.top - pane.clientHeight / 2;
-      },
-      // Baum „Organisation“ ein- oder ausklappen; eingeklappt bekommt das Diagramm seinen Platz
-      toggleTree() {
-        this.tree = !this.tree;
-        write("localStorage", "kc-org-tree", this.tree ? 1 : 0);
-        if (!chart) return;
-        this.$nextTick(() => {
-          this.resize();
-          if (this.fitted) this.fit();
-          else this.apply();
-        });
       },
       toggleFull() {
         this.full = !this.full;

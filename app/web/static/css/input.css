@@ -351,44 +351,14 @@
   .notice-error {
     @apply border-danger text-danger;
   }
-  /* Organigramm: Baum links, Diagramm, Steckbrief (rechts ab 96rem, sonst unter dem Diagramm). Mit .org-notree ist
-     der Baum eingeklappt und das Diagramm nimmt seinen Platz. */
+  /* Organigramm: Diagramm und Steckbrief (rechts ab 96rem, sonst unter dem Diagramm). Der Baum der Organisation
+     steht in der Seitenleiste (.nav-tree, am Ende dieser Datei). */
   .org-layout {
     @apply mt-5 grid grid-cols-1 items-start gap-5;
   }
-  .org-notree > aside,
-  .org-show-tree {
-    @apply hidden;
-  }
-  .org-notree .org-show-tree {
-    @apply inline-flex;
-  }
-  @media (width >= 64rem) {
-    .org-layout {
-      grid-template-columns: 16rem minmax(0, 1fr);
-    }
-    .org-layout.org-notree {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .org-detail {
-      grid-column-start: 2;
-    }
-    .org-notree > .org-detail {
-      grid-column-start: 1;
-    }
-  }
   @media (width >= 96rem) {
     .org-layout.org-has-detail {
-      grid-template-columns: 16rem minmax(0, 1fr) 22rem;
-    }
-    .org-layout.org-has-detail.org-notree {
       grid-template-columns: minmax(0, 1fr) 22rem;
-    }
-    .org-has-detail > .org-detail {
-      grid-column-start: 3;
-    }
-    .org-has-detail.org-notree > .org-detail {
-      grid-column-start: 2;
     }
   }
   /* Organigramm: Ausschnitt mit Zoom und Verschieben (kcOrgChart in app.js). Das Diagramm liegt in natürlicher
@@ -721,4 +691,38 @@
   50% {
     opacity: 0;
   }
+}
+
+/* Baum der Organisation in der Seitenleiste, unter dem Reiter „Organigramm“. Die Seitenleiste ist in beiden
+   Farbmodi dunkel: Farben wie ihre übrigen Einträge. Bewusst ohne @layer, damit die Regeln vor den Hilfsklassen
+   gelten, die der Baum auf der Seite trägt. */
+.nav-tree {
+  padding-left: 0.375rem;
+}
+.nav-tree .tree-link {
+  min-height: 2rem;
+  padding-inline: 0.375rem;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+  color: #cbd5e1;
+}
+.nav-tree .tree-link:hover {
+  background: rgb(255 255 255 / 0.05);
+  color: #ffffff;
+}
+.nav-tree .tree-link-on {
+  background: rgb(255 255 255 / 0.1);
+  color: #ffffff;
+}
+.nav-tree .text-muted,
+.nav-tree .tree-caret {
+  color: #94a3b8;
+}
+.nav-tree svg {
+  color: #34d399;
+}
+.nav-tree ul ul {
+  margin-left: 0.75rem;
+  padding-left: 0.25rem;
+  border-color: rgb(255 255 255 / 0.1);
 }

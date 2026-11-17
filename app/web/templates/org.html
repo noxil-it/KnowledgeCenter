@@ -111,6 +111,15 @@
 {% endif %}
 {% endmacro %}
 
+{# Baum der Organisation: in der Seitenleiste unter „Organigramm“ (base.html), auf dem Handy auf der Seite #}
+{% macro org_tree() %}
+{% if company_roots or roots or top_posts %}
+<ul class="text-sm">{% for c in company_roots %}{{ tree_company(c) }}{% endfor %}{{ tree_posts(top_posts) }}{% for u in roots %}{{ tree_unit(u) }}{% endfor %}</ul>
+{% else %}<p class="px-2 text-sm text-muted">Noch leer.</p>{% endif %}
+{% endmacro %}
+
+{% block nav_org %}<div x-data x-init="$nextTick(() => { const on = $el.querySelector('.tree-link-on'); if (on) on.scrollIntoView({ block: 'nearest' }) })">{{ org_tree() }}</div>{% endblock %}
+
 {% block content %}
 <h1 class="page-title">Organigramm</h1>
 <p class="mt-2 text-sm {{ 'text-success' if synced else 'text-muted' }}">
@@ -152,18 +161,12 @@
 </div>
 
 {% if ansicht == "abteilungen" %}
-<div class="org-layout print:block {{ 'org-has-detail' if detail or company_detail or post }}" :class="{ 'org-notree': !tree }">
-  {# eingeklappter Baum: gleich beim Laden, bevor die Seite gezeichnet wird (die Wahl merkt sich der Browser) #}
-  <script>try{if(localStorage.getItem("kc-org-tree")==="0")document.currentScript.parentElement.classList.add("org-notree")}catch(e){}</script>
-  <aside class="card min-w-0 p-3 print:hidden" aria-label="Organisation">
-    <div class="flex items-center justify-between gap-2 pb-1 pl-2">
-      <p class="label-caps">Organisation</p>
-      <button type="button" class="org-tool h-8 min-w-8" @click="toggleTree()" title="Organisation einklappen" aria-label="Organisation einklappen" aria-expanded="true">‹</button>
-    </div>
-    {% if company_roots or roots or top_posts %}
-    <ul class="text-sm">{% for c in company_roots %}{{ tree_company(c) }}{% endfor %}{{ tree_posts(top_posts) }}{% for u in roots %}{{ tree_unit(u) }}{% endfor %}</ul>
-    {% else %}<p class="px-2 text-sm text-muted">Noch leer.</p>{% endif %}
-  </aside>
+<div class="org-layout print:block {{ 'org-has-detail' if detail or company_detail or post }}">
+  {# der Baum steht in der Seitenleiste unter „Organigramm“; auf dem Handy, wo sie eine Zeile ist, hier zum Aufklappen #}
+  <details class="card p-3 print:hidden md:hidden">
+    <summary class="label-caps cursor-pointer px-2">Organisation</summary>
+    <div class="mt-2" role="group" aria-label="Organisation">{{ org_tree() }}</div>
+  </details>
 
   <div class="min-w-0">
     {% if editing %}
@@ -230,7 +233,6 @@
     </section>
     {% endif %}
     <div class="flex flex-wrap items-center gap-2 text-sm print:hidden">
-      <button type="button" class="org-show-tree btn btn-quiet btn-small" @click="toggleTree()" aria-expanded="false" title="Baum der Organisation ausklappen"><span aria-hidden="true">›</span> Organisation</button>
       <nav aria-label="Pfad" class="flex min-w-0 flex-wrap items-center gap-1">
         <a class="chip {{ 'chip-on' if not crumbs }}" href="{{ link() }}">Gesamt</a>
         {% for name, url in crumbs %}<span class="text-muted" aria-hidden="true">›</span><a class="chip {{ 'chip-on' if loop.last }}" href="{{ url }}">{{ name }}</a>{% endfor %}

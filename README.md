@@ -126,8 +126,8 @@ Dokumenten.
 
 ## Organigramm
 
-Der Reiter **Organigramm** zeigt links die ganze Organisation als Baum (Gesellschaften, Abteilungen, Stellen,
-Positionen) und rechts das Organigramm, immer den ganzen Aufbau. „Ebenen“ (− / +) legt fest, wie viele Ebenen
+Der Reiter **Organigramm** zeigt das Organigramm, immer den ganzen Aufbau; die ganze Organisation als Baum
+(Gesellschaften, Abteilungen, Stellen, Positionen) klappt in der Seitenleiste unter dem Reiter auf. „Ebenen“ (− / +) legt fest, wie viele Ebenen
 aufgeklappt sind; was darunter liegt, ist eingeklappt. Ein Klick auf einen Eintrag im Baum, auf einen Suchtreffer
 oder auf einen Kasten wählt den Knoten: Er steht dann in der Mitte, ist kurz hervorgehoben, der Weg zu ihm ist
 aufgeklappt, und daneben bzw. darunter stehen seine Angaben (Leitung, Stellvertretung, Mitarbeitende, Standort,
@@ -145,8 +145,10 @@ Position oder Gesellschaft mit Treffern zum Anklicken.
   die Sitzung so, bis man die Ebenen ändert oder auf „Gesamt“ zurückgeht. „Ebenen“ − / + zeigt danach genau so
   viele Ebenen, auch wenn ein Knoten gewählt ist: Liegt er tiefer, ist er eingeklappt, sein Steckbrief bleibt
   stehen; wählt man ihn oder einen anderen Knoten erneut, klappt der Weg dorthin wieder auf.
-- **Baum einklappen**: Der Knopf „‹“ neben „Organisation“ klappt den Baum links ein, das Diagramm nimmt dann
-  seinen Platz; „› Organisation“ über dem Diagramm holt ihn zurück. Der Browser merkt sich die Wahl.
+- **Baum der Organisation**: Er steht nicht auf der Seite, sondern in der Seitenleiste: Auf der Organigramm-Seite
+  klappt er unter dem Reiter „Organigramm“ auf, ein Klick auf den Reiter klappt ihn zu und wieder auf (der Browser
+  merkt sich das). So hat das Diagramm die ganze Breite. Auf dem Handy, wo die Seitenleiste eine Zeile ist, liegt
+  der Baum zum Aufklappen über dem Diagramm.
 - **Kompakte Anordnung**: Hat ein Knoten vier oder mehr Kinder ohne eigene Unterknoten (Stellen, Positionen,
   Abteilungen ohne Stellen), stehen diese als Liste untereinander statt nebeneinander (`STACK_FROM` in
   `app/web/org_pages.py`). Wäre ein Baum breiter als 16 Spalten (`MAX_COLUMNS`), hängen seine tieferen Ebenen als
