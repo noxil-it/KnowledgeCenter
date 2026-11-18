@@ -120,6 +120,68 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Bereiche: Dokument zum Verknüpfen suchen und wählen. Beim Tippen holt das Feld Vorschläge (nur was man selbst
+  // finden darf); gewählt wird mit der Maus oder mit Pfeiltasten und Enter. Die Nummer des gewählten Dokuments geht
+  // als document_id mit; wer danach weitertippt, wählt neu.
+  Alpine.data("kcDocPick", (url) => ({
+    q: "",
+    items: [],
+    more: false,
+    empty: false,
+    open: false,
+    active: -1,
+    chosen: null,
+    timer: null,
+    seq: 0,
+    typed() {
+      this.chosen = null;
+      clearTimeout(this.timer);
+      const q = this.q.trim();
+      if (q.length < 2) {
+        this.items = [];
+        this.more = this.empty = this.open = false;
+        return;
+      }
+      this.timer = setTimeout(() => this.load(q), 180);
+    },
+    async load(q) {
+      const mine = ++this.seq;
+      try {
+        const response = await fetch(url + (url.includes("?") ? "&" : "?") + "q=" + encodeURIComponent(q), { headers: { Accept: "application/json" } });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (mine !== this.seq) return; // eine neuere Eingabe ist schon unterwegs
+        this.items = data.items || [];
+        this.more = Boolean(data.more);
+        this.empty = this.items.length === 0;
+        this.active = this.items.length ? 0 : -1;
+        this.open = true;
+      } catch (error) {
+        // ohne Vorschläge gilt der eingegebene Name
+      }
+    },
+    move(step) {
+      if (!this.items.length) return;
+      this.open = true;
+      this.active = (this.active + step + this.items.length) % this.items.length;
+      this.$nextTick(() => {
+        const row = this.$root.querySelector('[role="option"][aria-selected="true"]');
+        if (row) row.scrollIntoView({ block: "nearest" });
+      });
+    },
+    enter(event) {
+      if (this.open && this.active >= 0 && !this.chosen) {
+        event.preventDefault(); // Enter wählt den markierten Vorschlag; ein zweites Enter verknüpft
+        this.choose(this.items[this.active]);
+      }
+    },
+    choose(item) {
+      this.chosen = item;
+      this.q = item.filename;
+      this.open = false;
+    },
+  }));
+
   // Text in die Zwischenablage, z. B. den Pfad einer Datei auf dem Dateiserver
   Alpine.data("kcCopy", () => ({
     done: false,

@@ -13,7 +13,7 @@ from app import audit, browse, files, reviews, storage, virus
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.search.fulltext import AccessScope
-from app.web.common import redirect, render
+from app.web.common import IntOrZero, OptInt, redirect, render
 from shared.smb import unc_of_stored
 
 router = APIRouter(include_in_schema=False)
@@ -39,14 +39,14 @@ def _folder_url(folder_id: int) -> str:
 
 
 @router.get("/ablage")
-async def old_files_page(ordner: int | None = None):
+async def old_files_page(ordner: OptInt = None):
     """Früher „Ablage“; die Ablage steht jetzt oben im Reiter Dokumente."""
     return RedirectResponse(f"/dokumente?ordner={ordner}" if ordner else "/dokumente", status_code=301)
 
 
 @router.get("/dokumente")
-async def documents_page(request: Request, ordner: int | None = None, quelle: int | None = None, pfad: str = "",
-                         zu: int = 0, user: User = Depends(require("leser")), session: Session = Depends(current_session)):
+async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt = None, pfad: str = "",
+                         zu: IntOrZero = 0, user: User = Depends(require("leser")), session: Session = Depends(current_session)):
     """Alle Quellen zum Durchblättern: oben die Ablage (Ordner der Anwendung, für alle sichtbar), darunter Freigaben
     und Microsoft 365 mit dem Rechtefilter der Suche. zu=1: der gewählte Ordner ist gewählt, aber zugeklappt."""
     scope = AccessScope.of(user)

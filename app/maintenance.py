@@ -113,6 +113,8 @@ async def remove_orphans(engine: AsyncEngine, settings: Settings) -> dict:
             result["dokumente"] = len(missing)
             gone = set(missing)  # ihre älteren Fassungen liegen noch auf der Platte und gehen gleich mit
             known = {d.path for d in uploads if d.id not in gone} | {v.path for v in versions if v.document_id not in gone}
+            # Dateien, aus denen Seiten der Bereiche bestehen, liegen im selben Ordner (C-45)
+            known |= set((await conn.execute(text("SELECT storage_key FROM page_files"))).scalars())
             stray = await asyncio.to_thread(_orphan_files, settings, known)
             for path in stray:
                 await asyncio.to_thread(path.unlink, True)

@@ -4,17 +4,30 @@
 <p class="text-sm"><a class="text-link hover:underline" href="{{ '/bereiche/seite/' ~ page.id if page else '/bereiche/' ~ space.id }}">← {{ page.title if page else space.name }}</a></p>
 <h1 class="page-title mt-2">{{ "Seite bearbeiten" if page else "Neue Seite" }}</h1>
 
-<form method="post" action="{{ '/bereiche/seite/' ~ page.id ~ '/bearbeiten' if page else '/bereiche/' ~ space.id ~ '/neu' }}" class="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]" autocomplete="off">
+<form method="post" action="{{ '/bereiche/seite/' ~ page.id ~ '/bearbeiten' if page else '/bereiche/' ~ space.id ~ '/neu' }}" class="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]" autocomplete="off" enctype="multipart/form-data" x-data='{ mode: "{{ "datei" if file else "text" }}" }'>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <section class="card space-y-4 p-6">
     <div>
       <label class="field-label" for="s-titel">Titel</label>
       <input class="input" id="s-titel" name="title" type="text" value="{{ page.title if page }}" maxlength="200" required>
     </div>
-    <div>
+    {# Inhalt der Seite: Text oder eine Datei, die dann angezeigt wird (C-45) #}
+    <fieldset class="flex flex-wrap gap-x-6 gap-y-2">
+      <legend class="field-label">Inhalt</legend>
+      <label class="flex items-center gap-2"><input type="radio" name="inhalt" value="text" x-model="mode" {{ "checked" if not file }}> Text</label>
+      <label class="flex items-center gap-2"><input type="radio" name="inhalt" value="datei" x-model="mode" {{ "checked" if file }}> Datei (PDF, Word, Excel)</label>
+    </fieldset>
+    <div x-show="mode === 'text'">
       <label class="field-label" for="s-text">Text</label>
       <textarea class="input min-h-[26rem] py-2 font-mono text-sm" id="s-text" name="body" maxlength="100000" aria-describedby="s-hilfe">{{ page.body if page }}</textarea>
       <p id="s-hilfe" class="mt-1 text-xs text-muted"><code># Überschrift</code> · <code>- Liste</code> · <code>**fett**</code> · <code>*kursiv*</code> · <code>[Text](https://…)</code></p>
+      {% if file %}<p class="mt-2 text-sm text-warning">Beim Speichern als Text wird die Datei „{{ file.filename }}“ entfernt.</p>{% endif %}
+    </div>
+    <div x-show="mode === 'datei'" {{ "x-cloak" if not file }}>
+      {% if file %}<p class="mb-3 flex flex-wrap items-center gap-2 text-sm"><span class="badge {{ badge_class(file.ext) }}">{{ file.ext }}</span><span class="[overflow-wrap:anywhere]">{{ file.filename }}</span><span class="text-muted">{{ file.size_bytes | filesize }}</span></p>{% endif %}
+      <label class="field-label" for="s-datei">{{ "Durch eine andere Datei ersetzen (optional)" if file else "Datei" }}</label>
+      <input class="file-input" id="s-datei" name="datei" type="file" accept=".pdf,.docx,.xlsx" aria-describedby="s-datei-hilfe">
+      <p id="s-datei-hilfe" class="mt-1 text-xs text-muted">PDF, Word (.docx) oder Excel (.xlsx), bis {{ max_mb }} MB.</p>
     </div>
   </section>
 

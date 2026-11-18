@@ -52,6 +52,8 @@ Stand 0.10:
 - **Sicherung und Wartung** in der Oberfläche: sichern, herunterladen, wiederherstellen (auch aus älteren
   Versionen), automatische Sicherungen, regelmäßige Optimierung der Datenbank, verwaiste Einträge entfernen
   ([PRODUKTION.md](PRODUKTION.md))
+- **Bereiche** mit Seiten als Text oder als Datei (PDF, Word, Excel), deren Inhalt die Seite anzeigt
+  ([INTRANET.md](INTRANET.md))
 - **Verwaltung** in der Oberfläche: Übersicht über alle verbundenen Dienste, Benutzer und Rechte (Benutzer,
   Gruppen, Rechte, Module), Anbindungen in Reitern (Quellen, Anmeldung, Organigramm, Telefonliste, Mitteilungen,
   KI, Sicherheit mit der Virenprüfung) mit Verbindungstest, Design, Wartung und Protokoll; nichts davon braucht einen Neustart

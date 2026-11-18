@@ -11,7 +11,7 @@ from app import audit
 from app.admin_settings import AUDIT_AREA, SettingsError, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
-from app.web.common import redirect, render
+from app.web.common import OptInt, redirect, render
 
 router = APIRouter(include_in_schema=False)
 ADMIN = Depends(require("admin"))
@@ -24,7 +24,7 @@ def _filter(von: str, bis: str, person: str, ereignis: str) -> audit.Filter:
 
 @router.get(PAGE)
 async def audit_page(request: Request, von: str = "", bis: str = "", person: str = "", ereignis: str = "",
-                     vor: int | None = None, user: User = ADMIN, session: Session = Depends(current_session)):
+                     vor: OptInt = None, user: User = ADMIN, session: Session = Depends(current_session)):
     f = _filter(von, bis, person, ereignis)
     async with request.app.state.engine.connect() as conn:
         rows = await audit.entries(conn, f, before=vor, limit=audit.PAGE_SIZE + 1)

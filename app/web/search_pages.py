@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from starlette.concurrency import iterate_in_threadpool
@@ -25,7 +25,7 @@ from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
 from app.search.hybrid import ChunkRow, load_chunks
 from app.search.service import run_search
 from app.storage import UploadError, resolve
-from app.web.common import render
+from app.web.common import OptInt, render
 from shared import smb
 
 router = APIRouter(include_in_schema=False)
@@ -227,6 +227,50 @@ async def api_feedback(request: Request, body: FeedbackRequest, user: User = Dep
         )
     if done.rowcount == 0:
         raise HTTPException(404, "Anfrage nicht gefunden.")
+
+
+SUGGESTIONS = 12
+
+
+@router.get("/dokumente/vorschlaege")
+async def document_suggestions(request: Request, q: str = "", quelle: str = "", seite: OptInt = None,
+                               prozess: OptInt = None, schritt: OptInt = None, einheit: OptInt = None,
+                               user: User = Depends(require("leser"))):
+    """Vorschläge für das Feld „Dokument suchen“ (C-46, C-48): Dokumente, deren Name alle eingegebenen Wörter enthält,
+    die Namen, die so beginnen, zuerst. Nur was diese Person auch finden darf. quelle=ablage: nur die Ablage
+    (Prozesse, Organigramm). Was an der Seite, am Prozess (oder seinem Schritt) oder an der Abteilung schon hängt,
+    fehlt."""
+    words = [w for w in q.lower().split() if w][:6]
+    if sum(len(w) for w in words) < 2:
+        return JSONResponse({"items": []}, headers={"Cache-Control": "no-store"})
+    where, params = scope_sql(AccessScope.of(user))
+    names = " AND ".join(f"lower(d.filename) LIKE :w{i} ESCAPE '!'" for i in range(len(words)))
+    for i, word in enumerate(words):
+        params[f"w{i}"] = "%" + word.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+    kinds = "s.kind = 'upload'" if quelle == "ablage" else "s.kind IN ('upload', 'share', 'm365')"
+    linked = []
+    if seite:
+        linked.append("EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = :seite AND l.kind = 'dokument' AND l.target_id = d.id)")
+    if prozess:
+        linked.append("EXISTS (SELECT 1 FROM process_documents pd WHERE pd.process_id = :prozess AND pd.document_id = d.id "
+                      "AND COALESCE(pd.step_id, 0) = :schritt)")
+    if einheit:
+        linked.append("EXISTS (SELECT 1 FROM org_links ol WHERE ol.unit_id = :einheit AND ol.document_id = d.id)")
+    skip = "".join(f" AND NOT {condition}" for condition in linked)
+    async with request.app.state.engine.connect() as conn:
+        rows = (await conn.execute(text(
+            "SELECT d.id, d.filename, d.ext, s.name AS source, s.kind, d.path, d.location, f.name AS folder "
+            f"FROM {FROM_DOCUMENTS} LEFT JOIN folders f ON f.id = d.folder_id WHERE {kinds} AND {where} AND {names}{skip} "
+            "ORDER BY lower(d.filename) NOT LIKE :first ESCAPE '!', lower(d.filename), d.id LIMIT :n"),
+            {**params, "seite": seite or 0, "prozess": prozess or 0, "schritt": schritt or 0, "einheit": einheit or 0,
+             "first": params["w0"][1:], "n": SUGGESTIONS + 1})).mappings().all()
+    items = []
+    for r in rows[:SUGGESTIONS]:
+        # wo es liegt: Ordner der Ablage, Ordner in der Freigabe oder der Ort aus Microsoft 365
+        folder = r["folder"] if r["kind"] == "upload" else r["path"].rpartition("/")[0] if r["kind"] == "share" else r["location"]
+        items.append({"id": r["id"], "filename": r["filename"], "ext": r["ext"],
+                      "where": " › ".join(part for part in (r["source"], folder) if part)})
+    return JSONResponse({"items": items, "more": len(rows) > SUGGESTIONS}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/dokumente/{document_id}/oeffnen")

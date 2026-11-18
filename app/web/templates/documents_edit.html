@@ -5,7 +5,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="folder_id" value="{{ current.id }}">
         <label class="field-label" for="dateien">Dokumente in diesen Ordner laden</label>
-        <input class="block w-full text-sm" id="dateien" name="dateien" type="file" multiple required
+        <input class="file-input" id="dateien" name="dateien" type="file" multiple required
                accept="{% for ext in allowed_exts %}.{{ ext }}{{ ',' if not loop.last }}{% endfor %}" aria-describedby="upload-hint">
         <p id="upload-hint" class="text-sm text-muted">Erlaubt: {{ allowed_exts | join(", ") }} · höchstens {{ max_mb }} MB je Datei</p>
         <button type="submit" class="btn btn-primary">Hochladen</button>
@@ -74,7 +74,7 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="folder_id" value="{{ current.id }}">
                     <label class="field-label" for="ersetzen-{{ doc.id }}">Durch neue Fassung ersetzen</label>
-                    <input class="block w-full text-sm" id="ersetzen-{{ doc.id }}" name="datei" type="file" required>
+                    <input class="file-input" id="ersetzen-{{ doc.id }}" name="datei" type="file" required>
                     <button type="submit" class="btn btn-quiet btn-small">Ersetzen</button>
                   </form>
                   <form method="post" action="/ablage/dokument/{{ doc.id }}/verschieben" class="space-y-2">

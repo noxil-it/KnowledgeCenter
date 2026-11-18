@@ -10,7 +10,7 @@
       {% for v in versions %}
       <tr>
         <td class="font-mono font-semibold text-link">{{ v.version }}</td>
-        <td class="[overflow-wrap:anywhere]">{{ v.title }}</td>
+        <td class="[overflow-wrap:anywhere]">{{ v.title }}{% if v.file_name %}<span class="block text-xs text-muted">Datei: {{ v.file_name }}</span>{% endif %}</td>
         <td>{{ v.author or "–" }}</td>
         <td class="whitespace-nowrap">{{ v.created_at | dt }}</td>
         <td class="text-right">{% if v.version == page.version %}<span class="text-muted">aktuell</span>{% else %}<a class="btn btn-quiet btn-small" href="/bereiche/seite/{{ page.id }}?version={{ v.version }}">Ansehen</a>{% endif %}</td>

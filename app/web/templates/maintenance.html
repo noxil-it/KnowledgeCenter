@@ -52,7 +52,7 @@
     <form method="post" action="/verwaltung/wartung/hochladen" enctype="multipart/form-data" class="card flex flex-col items-start gap-3 p-6">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label class="field-label" for="b-datei">Sicherung von einem anderen Server hochladen</label>
-      <input class="block w-full text-sm" id="b-datei" name="datei" type="file" accept=".zip,application/zip" required>
+      <input class="file-input" id="b-datei" name="datei" type="file" accept=".zip,application/zip" required>
       <button type="submit" class="btn btn-quiet mt-auto" {{ "disabled" if busy }}>Hochladen</button>
     </form>
     <form method="post" action="/verwaltung/wartung" class="card grid content-start gap-x-4 gap-y-1 p-6 sm:grid-cols-3" autocomplete="off">

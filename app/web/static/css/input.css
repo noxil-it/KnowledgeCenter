@@ -284,6 +284,18 @@
   .input {
     @apply min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-fg placeholder:text-muted;
   }
+  /* Dateifeld (überall gleich): Der Knopf des Browsers sieht aus wie ein ruhiger Knopf der Anwendung, daneben steht
+     der Name der gewählten Datei; der gestrichelte Rahmen zeigt, wohin sich eine Datei auch ziehen lässt */
+  .file-input {
+    @apply block w-full cursor-pointer rounded-xl border border-dashed border-line bg-bg p-2 text-sm text-muted hover:border-link;
+  }
+  .file-input::file-selector-button {
+    @apply mr-3 min-h-9 cursor-pointer rounded-lg border border-line bg-surface px-3.5 text-sm font-semibold text-fg;
+    font-family: inherit;
+  }
+  .file-input:hover::file-selector-button {
+    @apply border-link text-link;
+  }
   .field-label {
     @apply mb-1 block text-sm font-medium;
   }
@@ -332,6 +344,33 @@
   }
   .page-text code {
     @apply rounded bg-bg px-1.5 py-0.5 font-mono text-[0.9em];
+  }
+  /* Seiten aus einer Word- oder Excel-Datei (app/pagefiles.py): Tabellen und Bilder, volle Breite */
+  .page-text-wide {
+    @apply max-w-none;
+  }
+  .page-text table {
+    @apply mt-3 border-collapse text-sm;
+  }
+  .page-text th,
+  .page-text td {
+    @apply border border-line px-2.5 py-1.5 text-left align-top;
+  }
+  .page-text th {
+    @apply bg-bg font-semibold;
+  }
+  .page-text td p:first-child,
+  .page-text th p:first-child {
+    @apply mt-0;
+  }
+  .page-text img {
+    @apply mt-3 h-auto max-w-full rounded-lg;
+  }
+  .page-text .sheet {
+    @apply overflow-x-auto;
+  }
+  .page-text blockquote {
+    @apply mt-3 border-l-4 border-line pl-4 text-muted;
   }
   .data-table .row-on td {
     @apply bg-accent-surface;

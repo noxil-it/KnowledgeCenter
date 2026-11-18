@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from app import audience, it, teams
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
-from app.web.common import redirect, render
+from app.web.common import OptInt, redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.it")
@@ -41,7 +41,7 @@ def _local(value: datetime | None) -> str:
 
 
 @router.get(PAGE)
-async def it_page(request: Request, von: str = "", bis: str = "", system: int | None = None, user: User = READER,
+async def it_page(request: Request, von: str = "", bis: str = "", system: OptInt = None, user: User = READER,
                   session: Session = Depends(current_session)):
     today = date.today()
     first, last = _day(von), _day(bis)
@@ -147,7 +147,7 @@ async def _to_teams(conn, incident_id: int, resolved: bool = False) -> int:
 
 @router.get(PAGE + "/stoerung")
 @router.get(PAGE + "/stoerung/{incident_id:int}")
-async def incident_form(request: Request, incident_id: int | None = None, system: int | None = None,
+async def incident_form(request: Request, incident_id: int | None = None, system: OptInt = None,
                         user: User = ADMIN, session: Session = Depends(current_session)):
     async with request.app.state.engine.connect() as conn:
         incident = None

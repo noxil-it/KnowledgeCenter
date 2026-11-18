@@ -8,7 +8,7 @@ Dokumente der Quelle „Bereiche“ in der Suche; dort gilt dasselbe Leserecht (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import audience, richtext
+from app import audience, pagefiles, richtext
 from app.auth.service import User
 from app.notify import add_notification
 
@@ -105,7 +105,13 @@ async def index_page(conn: AsyncConnection, page_id: int) -> None:
         {"s": await _source(conn), "p": str(page_id), "n": page["title"], "v": f"seite-v{page['version']}",
          "loc": f"Bereiche › {page['space']}"})).scalar_one()
     await conn.execute(text("DELETE FROM chunks WHERE document_id = :d"), {"d": document_id})
-    for order, (heading, body) in enumerate(richtext.sections(page["title"], page["body"])):
+    content = (await conn.execute(text("SELECT content FROM page_files WHERE page_id = :p"),
+                                  {"p": page_id})).scalar_one_or_none()
+    if content is not None:  # die Seite besteht aus einer Datei: gesucht wird in deren Text
+        parts = [(page["title"], part) for part in pagefiles.chunks(content)] or [(page["title"], page["title"])]
+    else:
+        parts = richtext.sections(page["title"], page["body"])
+    for order, (heading, body) in enumerate(parts):
         await conn.execute(text(
             "INSERT INTO chunks (document_id, ord, heading_path, page, text, token_count) VALUES (:d, :o, :h, NULL, :t, :n)"),
             {"d": document_id, "o": order, "h": page["title"] if heading == page["title"] else f"{page['title']} > {heading}",
@@ -119,9 +125,28 @@ async def unindex_pages(conn: AsyncConnection, page_ids: set[int] | list[int]) -
 
 # --- Seiten -------------------------------------------------------------------------------------------
 
+async def file_of(conn: AsyncConnection, page_id: int) -> dict | None:
+    """Die Datei, aus der die Seite besteht (ohne HTML und Suchtext), oder None."""
+    row = (await conn.execute(text(
+        "SELECT filename, ext, size_bytes, storage_key, uploaded_at FROM page_files WHERE page_id = :p"),
+        {"p": page_id})).mappings().one_or_none()
+    return dict(row) if row else None
+
+
+async def file_keys(conn: AsyncConnection, page_ids: set[int] | list[int]) -> list[str]:
+    """Speicherorte der Dateien dieser Seiten: vor dem Löschen der Seiten holen, danach von der Platte nehmen."""
+    return list((await conn.execute(text("SELECT storage_key FROM page_files WHERE page_id = ANY(:p)"),
+                                    {"p": list(page_ids)})).scalars())
+
+
 async def save_page(conn: AsyncConnection, *, space_id: int, page_id: int | None, parent_id: int | None, title: str,
-                    body: str, must_confirm: bool, read_by, user: User) -> int:
-    """Seite anlegen oder ändern. Ändert sich Titel oder Text, entsteht eine neue Version; Beobachter erfahren es."""
+                    body: str, must_confirm: bool, read_by, user: User, file: dict | None = None,
+                    drop_file: bool = False, obsolete: list[str] | None = None) -> int:
+    """Seite anlegen oder ändern. Ändert sich Titel, Text oder Datei, entsteht eine neue Version; Beobachter erfahren es.
+
+    file: eine neu hochgeladene Datei als Inhalt (filename, ext, size_bytes, sha256, storage_key, html, content);
+    sie ersetzt die bisherige. drop_file: Die Seite besteht wieder aus Text. In obsolete stehen danach die
+    Speicherorte, die nicht mehr gebraucht werden; der Aufrufer löscht sie nach dem Abschluss von der Platte."""
     if page_id is None:
         page_id = (await conn.execute(text(
             "INSERT INTO pages (space_id, parent_id, title, body, must_confirm, read_by, updated_by) "
@@ -131,7 +156,13 @@ async def save_page(conn: AsyncConnection, *, space_id: int, page_id: int | None
         changed = True
     else:
         old = (await conn.execute(text("SELECT title, body FROM pages WHERE id = :p"), {"p": page_id})).one()
-        changed = (old.title, old.body) != (title, body)
+        had_file = (await conn.execute(text("SELECT storage_key FROM page_files WHERE page_id = :p"),
+                                       {"p": page_id})).scalar_one_or_none()
+        changed = (old.title, old.body) != (title, body) or file is not None or bool(drop_file and had_file)
+        if had_file and (file is not None or drop_file):
+            await conn.execute(text("DELETE FROM page_files WHERE page_id = :p"), {"p": page_id})
+            if obsolete is not None:
+                obsolete.append(had_file)
         await conn.execute(text(
             "UPDATE pages SET parent_id = :pa, title = :t, body = :b, must_confirm = :c, read_by = :r, "
             "version = version + CASE WHEN :ch THEN 1 ELSE 0 END, "
@@ -139,10 +170,16 @@ async def save_page(conn: AsyncConnection, *, space_id: int, page_id: int | None
             "updated_by = CASE WHEN :ch THEN :u ELSE updated_by END WHERE id = :p"),
             {"pa": parent_id, "t": title, "b": body, "c": must_confirm, "r": read_by, "ch": changed, "u": user.id,
              "p": page_id})
+    if file is not None:
+        await conn.execute(text(
+            "INSERT INTO page_files (page_id, filename, ext, size_bytes, sha256, storage_key, html, content, uploaded_by) "
+            "VALUES (:p, :filename, :ext, :size_bytes, :sha256, :storage_key, :html, :content, :u)"),
+            {**file, "p": page_id, "u": user.id})
     if changed:
         await conn.execute(text(
-            "INSERT INTO page_versions (page_id, version, title, body, author_id) "
-            "SELECT id, version, title, body, :u FROM pages WHERE id = :p"), {"u": user.id, "p": page_id})
+            "INSERT INTO page_versions (page_id, version, title, body, author_id, file_name) "
+            "SELECT p.id, p.version, p.title, p.body, :u, coalesce((SELECT f.filename FROM page_files f "
+            "WHERE f.page_id = p.id), '') FROM pages p WHERE p.id = :p"), {"u": user.id, "p": page_id})
         await index_page(conn, page_id)
         watchers = (await conn.execute(text("SELECT user_id FROM page_watchers WHERE page_id = :p AND user_id <> :u"),
                                        {"p": page_id, "u": user.id})).scalars().all()

@@ -18,7 +18,7 @@ from app.auth.service import Session, User
 from app.connections import connection_url
 from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
 from app.storage import UploadError
-from app.web.common import redirect, render
+from app.web.common import IntOrZero, OptInt, redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.org")
@@ -426,10 +426,10 @@ def _above(by_id, companies, posts, kind: str, ident: int) -> tuple[str, int] | 
 
 
 @router.get(PAGE)
-async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", einheit: int | None = None,
-                   gesellschaft: int | None = None, position: int | None = None, stelle: str = "",
-                   ebenen: int | None = None,
-                   bearbeiten: int = 0,
+async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", einheit: OptInt = None,
+                   gesellschaft: OptInt = None, position: OptInt = None, stelle: str = "",
+                   ebenen: OptInt = None,
+                   bearbeiten: IntOrZero = 0,
                    art: str = "", user: User = Depends(require("leser")), session: Session = Depends(current_session)):
     ansicht = ansicht if ansicht in ("abteilungen", "personen", "standorte") else "abteilungen"
     q = q.strip()[:100]
@@ -496,11 +496,6 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 "SELECT 'person' AS kind, id, name, department AS extra FROM org_people WHERE hidden "
                 "UNION ALL SELECT 'abteilung', id, name, '' FROM org_units WHERE hidden "
                 "UNION ALL SELECT 'gesellschaft', id, name, '' FROM org_companies WHERE hidden ORDER BY 1, 3"))).mappings().all()
-        candidates = []
-        if user.can("org.edit"):
-            candidates = (await conn.execute(text(
-                "SELECT d.id, d.filename FROM documents d JOIN sources s ON s.id = d.source_id WHERE s.kind = 'upload' "
-                "ORDER BY lower(d.filename) LIMIT 2000"))).mappings().all()
     post = posts.get(position) if not detail and not company_detail else None
     focus = ("u", einheit) if detail else ("c", gesellschaft) if company_detail else ("p", post.id) if post else None
     # woran Neues gehängt wird: am gewählten Knoten; eine Position hat nichts unter sich, dort ist es ihr Platz
@@ -571,7 +566,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         "detail": detail, "company_detail": company_detail, "synced": synced,
         "synced_from": dict(org.SOURCES).get(meta.get("org_synced_from", ""), ""),
         "source": request.app.state.settings.org_source, "can_edit": user.can("org.edit"),
-        "can_sync": user.has("admin"), "candidates": candidates, "hidden": hidden, "role_processes": role_processes, "initials": initials, "connection": CONNECTION,
+        "can_sync": user.has("admin"), "hidden": hidden, "role_processes": role_processes, "initials": initials, "connection": CONNECTION,
         "sync_error": meta.get("org_sync_error", "") if user.has("admin") else "",
         "all_people": (await _all_people(request)) if user.can("org.edit") and (focus or editing) else [],
     }, session=session, active="org")
@@ -1216,12 +1211,11 @@ async def show_again(request: Request, kind: str, ident: int, user: User = EDITO
 
 
 @router.post(PAGE + "/einheiten/{unit_id}/dokumente", dependencies=[Depends(csrf_protect)])
-async def link_document(request: Request, unit_id: int, document: str = Form(""), user: User = EDITOR):
+async def link_document(request: Request, unit_id: int, document: str = Form(""), document_id: str = Form(""),
+                        user: User = EDITOR):
+    """document_id: das in der Vorschlagsliste gewählte Dokument; sonst gilt der eingegebene Name (oder die Nummer)."""
     async with request.app.state.engine.begin() as conn:
-        doc_id = (await conn.execute(text(
-            "SELECT d.id FROM documents d JOIN sources s ON s.id = d.source_id WHERE s.kind = 'upload' "
-            "AND (CAST(d.id AS text) = :v OR lower(d.filename) = lower(:v)) ORDER BY d.id LIMIT 1"),
-            {"v": document.strip()})).scalar_one_or_none()
+        doc_id = await proc.find_ablage_document(conn, document_id if document_id.strip().isdigit() else document)
         if doc_id is None:
             return _redirect(request, _unit_url(unit_id), error="Dieses Dokument gibt es in der Ablage nicht.")
         await conn.execute(text("INSERT INTO org_links (unit_id, document_id) VALUES (:u, :d) ON CONFLICT DO NOTHING"),

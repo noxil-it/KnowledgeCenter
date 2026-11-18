@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_docpick.html" import doc_picker %}
 {% block title %}Organigramm{% endblock %}
 
 {# Zeichen der Position: eine einzelne Person #}
@@ -512,9 +513,7 @@
       </form>
       <form method="post" action="/organigramm/einheiten/{{ u.id }}/dokumente" class="mt-4 space-y-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <label class="field-label" for="e-dokument">Dokument der Ablage verknüpfen</label>
-        <input class="input" id="e-dokument" name="document" list="ablage-dokumente" required placeholder="Dateiname">
-        <datalist id="ablage-dokumente">{% for d in candidates %}<option value="{{ d.filename }}"></option>{% endfor %}</datalist>
+        {{ doc_picker("e-dokument", "quelle=ablage&einheit=" ~ u.id, label="Dokument der Ablage verknüpfen", show_label=true) }}
         <button type="submit" class="btn btn-quiet btn-small">Verknüpfen</button>
       </form>
       {% if u.source == "hand" and not detail.children %}
@@ -582,7 +581,7 @@
       <form method="post" action="/organigramm/gesellschaften/{{ c.id }}/logo" enctype="multipart/form-data" class="mt-4 space-y-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label class="field-label" for="g-logo">Logo (PNG, JPEG, GIF oder WebP, höchstens 1 MB)</label>
-        <input class="input" id="g-logo" name="logo" type="file" accept="image/png,image/jpeg,image/gif,image/webp" required>
+        <input class="file-input" id="g-logo" name="logo" type="file" accept="image/png,image/jpeg,image/gif,image/webp" required>
         <button type="submit" class="btn btn-quiet btn-small">Logo speichern</button>
       </form>
       {% if node.logo_url %}

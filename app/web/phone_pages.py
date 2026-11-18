@@ -11,7 +11,7 @@ from app import phones, syncjobs
 from app.admin_settings import PHONE_AREA, SettingsError, page_state, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
-from app.web.common import redirect, render
+from app.web.common import OptInt, redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.phones")
@@ -26,7 +26,7 @@ SORT_LABELS = (("durchwahl", "Durchwahl"), ("name", "Name"), ("abteilung", "Abte
 
 
 @router.get(PAGE)
-async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung: str = "", eintrag: int | None = None,
+async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung: str = "", eintrag: OptInt = None,
                      user: User = READER, session: Session = Depends(current_session)):
     settings = request.app.state.settings
     order = sortierung if sortierung in phones.SORTS else settings.phone_sort

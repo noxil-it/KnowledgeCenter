@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_docpick.html" import doc_picker %}
 {% block title %}{{ page.title if page else space.name }}{% endblock %}
 {% macro post(action, label, cls="btn btn-quiet btn-small") %}
 <form method="post" action="{{ action }}" class="inline">
@@ -61,16 +62,34 @@
     <div class="mt-4 flex flex-wrap gap-2 print:hidden">
       {% if shown %}
       <a class="btn btn-quiet btn-small" href="/bereiche/seite/{{ page.id }}">Zur aktuellen Version</a>
-      {% if can_edit %}{{ post("/bereiche/seite/" ~ page.id ~ "/versionen/" ~ shown.version ~ "/wiederherstellen", "Diese Version wiederherstellen") }}{% endif %}
+      {% if can_edit and not shown.file_name %}{{ post("/bereiche/seite/" ~ page.id ~ "/versionen/" ~ shown.version ~ "/wiederherstellen", "Diese Version wiederherstellen") }}{% endif %}
       {% else %}
       {% if can_edit %}<a class="btn btn-primary btn-small" href="/bereiche/seite/{{ page.id }}/bearbeiten">Bearbeiten</a>{% endif %}
       {{ post("/bereiche/seite/" ~ page.id ~ "/beobachten", "✓ Beobachtet" if watching else "Beobachten") }}
       <a class="btn btn-quiet btn-small" href="/bereiche/seite/{{ page.id }}/versionen">Versionen</a>
-      <button type="button" class="btn btn-quiet btn-small" onclick="window.print()">Drucken / PDF</button>
+      {# ein PDF druckt man aus seiner eigenen Ansicht #}
+      {% if not (file and file.ext == "pdf") %}<button type="button" class="btn btn-quiet btn-small" onclick="window.print()">Drucken / PDF</button>{% endif %}
       {% endif %}
     </div>
 
+    {% if file %}
+    {# die Seite besteht aus einer Datei (C-45): PDF eingebettet, Word und Excel als Inhalt #}
+    <p class="mt-6 flex flex-wrap items-center gap-2 text-sm print:hidden" aria-label="Datei der Seite">
+      <span class="badge {{ badge_class(file.ext) }}">{{ file.ext }}</span>
+      <span class="[overflow-wrap:anywhere]">{{ file.filename }}</span><span class="text-muted">{{ file.size_bytes | filesize }}</span>
+      {% if file.ext == "pdf" %}<a class="btn btn-quiet btn-small" href="/bereiche/seite/{{ page.id }}/datei" target="_blank" rel="noopener">In neuem Tab öffnen</a>{% endif %}
+      <a class="btn btn-quiet btn-small" href="/bereiche/seite/{{ page.id }}/datei?laden=1">Herunterladen</a>
+    </p>
+    {% if file.ext == "pdf" %}
+    <iframe class="mt-4 h-[80vh] min-h-[28rem] w-full rounded-xl border border-line print:hidden" src="/bereiche/seite/{{ page.id }}/datei" title="{{ file.filename }}"></iframe>
+    {% else %}
+    <div class="page-text page-text-wide mt-4">{{ html }}</div>
+    {% endif %}
+    {% elif shown and shown.file_name %}
+    <p class="notice mt-6">Diese Version bestand aus der Datei „{{ shown.file_name }}“. Aufbewahrt wird nur die jeweils aktuelle Datei.</p>
+    {% else %}
     <div class="page-text mt-6">{{ html }}</div>
+    {% endif %}
 
     {% if not shown %}
     {% if documents or can_edit %}
@@ -88,8 +107,7 @@
       {% if can_edit %}
       <form method="post" action="/bereiche/seite/{{ page.id }}/verknuepfungen" class="mt-3 flex flex-wrap gap-2 print:hidden" autocomplete="off">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="dokument">
-        <label class="sr-only" for="v-dokument">Dateiname</label>
-        <input class="input max-w-md flex-1 basis-56" id="v-dokument" name="target" type="text" required placeholder="Dateiname aus Dokumente">
+        {{ doc_picker("v-dokument", "seite=" ~ page.id, name="target", wrap="max-w-md flex-1 basis-56") }}
         <button type="submit" class="btn btn-quiet">Verknüpfen</button>
       </form>
       {% endif %}

@@ -11,7 +11,7 @@ from app import audience, news, richtext, teams, virus
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.storage import UploadError
-from app.web.common import redirect, render
+from app.web.common import OptInt, redirect, render
 from app.web.org_pages import logo_type as image_type
 
 router = APIRouter(include_in_schema=False)
@@ -107,7 +107,7 @@ async def _editable(conn, news_id: int, user: User) -> dict:
 
 @router.get(PAGE + "/{news_id:int}/bearbeiten")
 @router.get(PAGE + "/neu")
-async def news_form(request: Request, news_id: int | None = None, vorlage: int | None = None, user: User = EDITOR,
+async def news_form(request: Request, news_id: int | None = None, vorlage: OptInt = None, user: User = EDITOR,
                     session: Session = Depends(current_session)):
     async with request.app.state.engine.connect() as conn:
         item = await _editable(conn, news_id, user) if news_id is not None else None

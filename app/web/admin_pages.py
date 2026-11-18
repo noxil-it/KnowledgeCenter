@@ -30,7 +30,7 @@ from app.files import enqueue_index
 from app.m365 import M365Error, import_users, tenant_of
 from app.notify import add_notification, mail_text, smtp_reason
 from app.status import cached_status, current_status, forget_status
-from app.web.common import redirect, render, templates
+from app.web.common import IntOrZero, redirect, render, templates
 from shared import smb
 
 router = APIRouter(include_in_schema=False)
@@ -129,7 +129,7 @@ def _services(found) -> dict:
 
 
 @router.get("/verwaltung/dienste")
-async def services_fragment(request: Request, neu: int = 0, user: User = ADMIN):
+async def services_fragment(request: Request, neu: IntOrZero = 0, user: User = ADMIN):
     """Die Kacheln „Verbundene Dienste“ als HTML-Stück für die Übersicht. neu=1 prüft auch dann, wenn der letzte
     Stand noch gilt („Neu prüfen“)."""
     found = await current_status(request.app, fresh=bool(neu))

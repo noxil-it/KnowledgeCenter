@@ -229,6 +229,30 @@ Person sieht nur die Dateien, die sie auch unter Dokumente findet.
 **Kommentare** schreibt jeder Leseberechtigte; löschen kann, wer den Kommentar geschrieben hat oder die Seite
 bearbeiten darf.
 
+**Datei statt Text**: Der Inhalt einer Seite ist entweder Text oder eine Datei: PDF, Word (.docx) oder Excel
+(.xlsx), bis `UPLOAD_MAX_MB`. Der Titel ist in beiden Fällen Pflicht. Die Seite zeigt den Inhalt der Datei:
+
+- **PDF** eingebettet in die Seite (Anzeige des Browsers), dazu „In neuem Tab öffnen“ und „Herunterladen“. Auf
+  Handys zeigen manche Browser eingebettete PDF nicht; dort führt „In neuem Tab öffnen“ weiter.
+- **Word** als Text mit Überschriften, Listen, Tabellen und Bildern. Kopf- und Fußzeilen, Spalten und das genaue
+  Seitenbild gehen dabei verloren; wer es so braucht, lädt die Datei herunter oder nimmt ein PDF.
+- **Excel** je sichtbarem Blatt als Tabelle mit den Werten, wie Excel sie zuletzt berechnet hat (höchstens 1.000
+  Zeilen und 60 Spalten je Blatt; ausgeblendete Blätter fehlen).
+
+Umgesetzt wird einmal beim Hochladen; Word-Inhalte gehen durch einen Filter, der nur harmlose Elemente durchlässt
+(keine Skripte, Verweise nur auf http, https und mailto). Jede Datei wird wie in der Ablage auf Schadsoftware geprüft.
+Die Suche findet den Text der Datei unter dem Titel der Seite, für alle, die den Bereich lesen dürfen; bei PDF den
+enthaltenen Text der ersten 400 Seiten, ohne Texterkennung für gescannte Seiten. Eine neue Datei ergibt eine neue
+Version; aufbewahrt wird nur die jeweils aktuelle Datei, die Versionsliste nennt die früheren beim Namen. Ältere
+Formate (.doc, .xls) werden nicht angenommen. Die Dateien liegen im Ordner der Ablage und sind Teil der Sicherung.
+
+**Dateien verknüpfen**: Unter „Dateien“ hängt man Dokumente aus der Ablage, den Freigaben und Microsoft 365 an eine
+Seite. Das Feld sucht beim Tippen (alle eingegebenen Wörter müssen im Dateinamen stehen) und schlägt bis zu zwölf
+Dokumente mit Quelle und Ordner vor; gewählt wird mit der Maus oder mit Pfeiltasten und Enter. Vorgeschlagen wird
+nur, was die Person selbst finden darf, und nichts, was schon an der Seite hängt. Dasselbe Feld steht bei
+Prozessen (am Prozess und an jedem Schritt) und im Organigramm (an der Abteilung); dort schlägt es nur Dokumente
+der Ablage vor.
+
 **Als Nachricht auf der Startseite**: legt beim Speichern eine Nachricht mit Verweis auf die Seite an, für die
 Abteilungen und Standorte, die den Bereich lesen dürfen (oder für alle). Den Haken sieht nur, wer das Recht
 „Nachrichten erstellen“ hat; das Bearbeiten im Bereich allein genügt dafür nicht.

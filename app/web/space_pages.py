@@ -1,19 +1,24 @@
 """Bereiche: Übersicht, Seiten lesen und bearbeiten, Versionen, Aufgaben, Kommentare, Verknüpfungen, Rechte."""
 
+import asyncio
 import logging
 from datetime import date
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
+from markupsafe import Markup
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import audience, richtext, spaces
+from app import audience, pagefiles, richtext, spaces, storage, virus
 from app import processes as proc
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.notify import add_notification
 from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
-from app.web.common import redirect, render
+from app.web.common import IntOrZero, OptInt, redirect, render
+from app.web.files_pages import UPLOAD_GUARDS
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.spaces")
@@ -56,6 +61,34 @@ async def _keep_manager(conn, space_id: int, user: User) -> None:
     if not user.has("admin") and await spaces.access_of(conn, user, space_id) != "bearbeiten":
         await conn.execute(text("INSERT INTO space_access (space_id, level, kind, value) VALUES (:s, 'bearbeiten', "
                                 "'benutzer', :u) ON CONFLICT DO NOTHING"), {"s": space_id, "u": str(user.id)})
+
+
+def _remove_files(request: Request, keys: list[str]) -> None:
+    """Dateien von Seiten von der Platte nehmen, nachdem die Datenbank sie nicht mehr kennt."""
+    base = Path(request.app.state.settings.upload_dir)
+    for key in keys:
+        storage.remove(base, key)
+
+
+async def _take_file(request: Request, upload: UploadFile, user: User) -> dict:
+    """Hochgeladene Datei einer Seite ablegen, auf Schadsoftware prüfen und in Anzeige und Suchtext umsetzen.
+    Wirft UploadError mit einer Meldung für die Seite; dann liegt nichts mehr auf der Platte."""
+    settings = request.app.state.settings
+    base = Path(settings.upload_dir)
+    key, filename, size, sha256 = await storage.save_upload(upload, base, settings.upload_max_mb << 20, pagefiles.EXTS)
+    ext = storage.extension(filename)
+    try:
+        path = storage.resolve(base, key)
+        await virus.guard(request.app, filename=filename, user_id=user.id, path=path)
+        shown, content = await asyncio.to_thread(pagefiles.convert, path, ext)
+    except pagefiles.Unreadable as exc:
+        storage.remove(base, key)
+        raise storage.UploadError(f"„{filename}“: {exc}") from None
+    except BaseException:
+        storage.remove(base, key)
+        raise
+    return {"filename": filename, "ext": ext, "size_bytes": size, "sha256": sha256, "storage_key": key,
+            "html": shown, "content": content}
 
 
 def _date(value: str, what: str) -> date | None:
@@ -154,8 +187,11 @@ async def save_space(request: Request, space_id: int, name: str = Form(""), desc
 async def delete_space(request: Request, space_id: int, user: User = MANAGER):
     async with request.app.state.engine.begin() as conn:
         await _space(conn, space_id, user, edit=True)
-        await spaces.unindex_pages(conn, [p["id"] for p in await spaces.tree(conn, space_id)])
+        page_ids = [p["id"] for p in await spaces.tree(conn, space_id)]
+        files = await spaces.file_keys(conn, page_ids)
+        await spaces.unindex_pages(conn, page_ids)
         await conn.execute(text("DELETE FROM spaces WHERE id = :s"), {"s": space_id})
+    _remove_files(request, files)
     log.info("Bereich gelöscht", extra={"by": user.id, "space_id": space_id})
     return redirect(PAGE, ok="Bereich gelöscht.")
 
@@ -163,7 +199,7 @@ async def delete_space(request: Request, space_id: int, user: User = MANAGER):
 # --- Seite lesen --------------------------------------------------------------------------------------
 
 @router.get(PAGE + "/seite/{page_id:int}")
-async def page_view(request: Request, page_id: int, version: int | None = None, user: User = READER,
+async def page_view(request: Request, page_id: int, version: OptInt = None, user: User = READER,
                     session: Session = Depends(current_session)):
     drafts = proc.sees_drafts(user)  # Prozess-Entwürfe nennen wir nur denen, die sie sehen dürfen
     async with request.app.state.engine.connect() as conn:
@@ -171,13 +207,16 @@ async def page_view(request: Request, page_id: int, version: int | None = None, 
         shown = None
         if version is not None and version != page["version"]:
             shown = (await conn.execute(text(
-                "SELECT v.version, v.title, v.body, v.created_at, u.display_name AS author FROM page_versions v "
+                "SELECT v.version, v.title, v.body, v.file_name, v.created_at, u.display_name AS author FROM page_versions v "
                 "LEFT JOIN users u ON u.id = v.author_id WHERE v.page_id = :p AND v.version = :v"),
                 {"p": page_id, "v": version})).mappings().one_or_none()
             if shown is None:
                 raise HTTPException(404, "Diese Version gibt es nicht.")
         pages = await spaces.tree(conn, space["id"])
         all_spaces = await spaces.readable_spaces(conn, user)
+        file = None if shown else await spaces.file_of(conn, page_id)
+        file_html = (await conn.execute(text("SELECT html FROM page_files WHERE page_id = :p"),
+                                        {"p": page_id})).scalar_one() if file and file["ext"] != "pdf" else ""
         where, params = scope_sql(AccessScope.of(user))  # nur Dokumente, die diese Person auch finden darf
         documents = (await conn.execute(text(
             f"SELECT l.id, d.id AS document_id, d.filename, d.ext, s.name AS source FROM page_links l "
@@ -216,9 +255,13 @@ async def page_view(request: Request, page_id: int, version: int | None = None, 
             access[lvl] = [e["label"] for e in await audience.describe(conn, (await conn.execute(text(
                 "SELECT kind, value FROM space_access WHERE space_id = :s AND level = :l ORDER BY kind, value"),
                 {"s": space["id"], "l": lvl})).all())]
-    html, toc = richtext.render(shown["body"] if shown else page["body"])
+    if file:  # die Seite besteht aus einer Datei: Word und Excel als beim Hochladen erzeugtes, gefiltertes HTML
+        html, toc = Markup(file_html), []
+    else:
+        html, toc = richtext.render(shown["body"] if shown else page["body"])
     return render(request, "space_page.html", {
         "space": space, "page": page, "shown": shown, "html": html, "toc": toc, "pages": pages, "spaces": all_spaces,
+        "file": file, "file_kind": pagefiles.KIND_LABELS.get(file["ext"]) if file else "",
         "trail": spaces.trail(pages, page_id), "can_edit": can_edit, "can_manage": user.can("spaces.manage") and can_edit,
         "documents": documents, "related": related, "tasks": tasks, "comments": comments, "watching": mine.watching,
         "confirmed": mine.confirmed, "confirmations": mine.confirmations, "access": access,
@@ -232,7 +275,7 @@ async def versions_page(request: Request, page_id: int, user: User = READER,
     async with request.app.state.engine.connect() as conn:
         page, space, level = await _page(conn, page_id, user)
         versions = (await conn.execute(text(
-            "SELECT v.version, v.title, v.created_at, u.display_name AS author FROM page_versions v "
+            "SELECT v.version, v.title, v.file_name, v.created_at, u.display_name AS author FROM page_versions v "
             "LEFT JOIN users u ON u.id = v.author_id WHERE v.page_id = :p ORDER BY v.version DESC"),
             {"p": page_id})).mappings().all()
     return render(request, "space_versions.html", {"space": space, "page": page, "versions": versions,
@@ -242,13 +285,14 @@ async def versions_page(request: Request, page_id: int, user: User = READER,
 # --- Seite bearbeiten ---------------------------------------------------------------------------------
 
 @router.get(PAGE + "/{space_id:int}/neu")
-async def new_page(request: Request, space_id: int, unter: int | None = None, user: User = READER,
+async def new_page(request: Request, space_id: int, unter: OptInt = None, user: User = READER,
                    session: Session = Depends(current_session)):
     async with request.app.state.engine.connect() as conn:
         space, _ = await _space(conn, space_id, user, edit=True)
         pages = await spaces.tree(conn, space_id)
     return render(request, "space_page_edit.html", {"space": space, "page": None, "pages": pages, "parent_id": unter,
-                                                    "blocked": set(), "can_news": user.can("news.write")},
+                                                    "blocked": set(), "can_news": user.can("news.write"), "file": None,
+                                                    "max_mb": request.app.state.settings.upload_max_mb},
                   session=session, active="spaces")
 
 
@@ -257,18 +301,62 @@ async def edit_page(request: Request, page_id: int, user: User = READER, session
     async with request.app.state.engine.connect() as conn:
         page, space, _ = await _page(conn, page_id, user, edit=True)
         pages = await spaces.tree(conn, space["id"])
+        file = await spaces.file_of(conn, page_id)
     return render(request, "space_page_edit.html", {
         "space": space, "page": page, "pages": pages, "parent_id": page["parent_id"],
-        "blocked": spaces.descendants(pages, page_id), "can_news": user.can("news.write")}, session=session, active="spaces")
+        "blocked": spaces.descendants(pages, page_id), "can_news": user.can("news.write"), "file": file,
+        "max_mb": request.app.state.settings.upload_max_mb}, session=session, active="spaces")
 
 
-@router.post(PAGE + "/{space_id:int}/neu", dependencies=[Depends(csrf_protect)])
-@router.post(PAGE + "/seite/{page_id:int}/bearbeiten", dependencies=[Depends(csrf_protect)])
+@router.post(PAGE + "/{space_id:int}/neu", dependencies=UPLOAD_GUARDS)
+@router.post(PAGE + "/seite/{page_id:int}/bearbeiten", dependencies=UPLOAD_GUARDS)
 async def save_page(request: Request, space_id: int | None = None, page_id: int | None = None, title: str = Form(""),
                     body: str = Form(""), parent_id: str = Form(""), must_confirm: str = Form(""),
-                    read_by: str = Form(""), reset_reads: str = Form(""), as_news: str = Form(""), user: User = READER):
+                    read_by: str = Form(""), reset_reads: str = Form(""), as_news: str = Form(""),
+                    inhalt: str = Form("text"), datei: UploadFile | None = File(None), user: User = READER):
+    """Seite speichern. Der Inhalt ist Text oder (inhalt=datei) eine Datei: PDF, Word oder Excel (C-45). Ohne neue
+    Datei bleibt die bisherige; mit inhalt=text wird aus einer Datei-Seite wieder eine Text-Seite."""
     back = f"{_page_url(page_id)}/bearbeiten" if page_id is not None else f"{PAGE}/{space_id}/neu"
     title = " ".join(title.split())[:200]
+    as_file = inhalt == "datei"
+    upload = datei if as_file and datei is not None and datei.filename else None
+    async with request.app.state.engine.connect() as conn:  # Rechte prüfen, bevor die Datei angenommen wird
+        if page_id is not None:
+            await _page(conn, page_id, user, edit=True)
+            has_file = await spaces.file_of(conn, page_id) is not None
+        else:
+            await _space(conn, space_id, user, edit=True)
+            has_file = False
+    if not title:
+        return redirect(back, error="Bitte einen Titel angeben.")
+    if as_file and upload is None and not has_file:
+        return redirect(back, error="Bitte eine Datei wählen (PDF, Word oder Excel).")
+    new_file = None
+    if upload is not None:
+        try:
+            new_file = await _take_file(request, upload, user)
+        except storage.UploadError as exc:
+            return redirect(back, error=str(exc))
+    obsolete: list[str] = []
+    try:
+        saved = await _store_page(request, user, space_id, page_id, title, "" if as_file else body, parent_id, must_confirm,
+                                  read_by, reset_reads, as_news, new_file, not as_file, obsolete, back)
+    except BaseException:
+        if new_file:  # nichts gespeichert: Die eben abgelegte Datei bleibt nicht liegen
+            _remove_files(request, [new_file["storage_key"]])
+        raise
+    if isinstance(saved, int):
+        _remove_files(request, obsolete)
+        log.info("Seite gespeichert", extra={"by": user.id, "page_id": saved, "datei": bool(new_file)})
+        return redirect(_page_url(saved), ok="Seite gespeichert.")
+    if new_file:
+        _remove_files(request, [new_file["storage_key"]])
+    return saved
+
+
+async def _store_page(request: Request, user: User, space_id, page_id, title, body, parent_id, must_confirm, read_by,
+                      reset_reads, as_news, new_file, drop_file, obsolete, back):
+    """Der Datenbankteil des Speicherns: liefert die Nummer der Seite oder eine Weiterleitung mit Fehlermeldung."""
     async with request.app.state.engine.begin() as conn:
         if page_id is not None:
             _, space, _ = await _page(conn, page_id, user, edit=True)
@@ -288,7 +376,8 @@ async def save_page(request: Request, space_id: int | None = None, page_id: int 
             return redirect(back, error=str(exc))
         page_id = await spaces.save_page(conn, space_id=space["id"], page_id=page_id, parent_id=parent, title=title,
                                          body=body.replace("\r\n", "\n").strip()[:100_000],
-                                         must_confirm=must_confirm == "on", read_by=due, user=user)
+                                         must_confirm=must_confirm == "on", read_by=due, user=user, file=new_file,
+                                         drop_file=drop_file, obsolete=obsolete)
         if reset_reads == "on":
             await conn.execute(text("DELETE FROM page_reads WHERE page_id = :p"), {"p": page_id})
         if as_news == "on" and user.can("news.write"):  # eine Nachricht legt nur an, wer Nachrichten erstellen darf
@@ -301,21 +390,26 @@ async def save_page(request: Request, space_id: int | None = None, page_id: int 
                     "VALUES (:t, :b, :a, :v, false, :l, 'Seite öffnen', :u)"),
                     {"t": title, "b": f"Bereich {space['name']}", "a": target.kind, "v": target.value,
                      "l": _page_url(page_id), "u": user.id})
-    log.info("Seite gespeichert", extra={"by": user.id, "page_id": page_id})
-    return redirect(_page_url(page_id), ok="Seite gespeichert.")
+    return page_id
 
 
 @router.post(PAGE + "/seite/{page_id:int}/versionen/{version:int}/wiederherstellen", dependencies=[Depends(csrf_protect)])
 async def restore_version(request: Request, page_id: int, version: int, user: User = READER):
     async with request.app.state.engine.begin() as conn:
         page, space, _ = await _page(conn, page_id, user, edit=True)
-        old = (await conn.execute(text("SELECT title, body FROM page_versions WHERE page_id = :p AND version = :v"),
-                                  {"p": page_id, "v": version})).one_or_none()
+        old = (await conn.execute(text(
+            "SELECT title, body, file_name FROM page_versions WHERE page_id = :p AND version = :v"),
+            {"p": page_id, "v": version})).one_or_none()
         if old is None:
             raise HTTPException(404, "Diese Version gibt es nicht.")
+        if old.file_name:  # aufbewahrt wird nur die jeweils aktuelle Datei
+            return redirect(_page_url(page_id), error=f"Version {version} bestand aus der Datei „{old.file_name}“; "
+                                                      "frühere Dateien werden nicht aufbewahrt.")
+        obsolete: list[str] = []
         await spaces.save_page(conn, space_id=space["id"], page_id=page_id, parent_id=page["parent_id"],
                                title=old.title, body=old.body, must_confirm=page["must_confirm"],
-                               read_by=page["read_by"], user=user)
+                               read_by=page["read_by"], user=user, drop_file=True, obsolete=obsolete)
+    _remove_files(request, obsolete)
     return redirect(_page_url(page_id), ok=f"Version {version} wiederhergestellt.")
 
 
@@ -324,11 +418,36 @@ async def delete_page(request: Request, page_id: int, user: User = READER):
     async with request.app.state.engine.begin() as conn:
         page, space, _ = await _page(conn, page_id, user, edit=True)
         gone = spaces.descendants(await spaces.tree(conn, space["id"]), page_id)
+        files = await spaces.file_keys(conn, gone)
         await spaces.unindex_pages(conn, gone)
         await conn.execute(text("DELETE FROM pages WHERE id = :p"), {"p": page_id})
+    _remove_files(request, files)
     log.info("Seite gelöscht", extra={"by": user.id, "page_id": page_id, "seiten": len(gone)})
     target = _page_url(page["parent_id"]) if page["parent_id"] else f"{PAGE}/{space['id']}"
     return redirect(target, ok="Seite gelöscht." if len(gone) == 1 else f"{len(gone)} Seiten gelöscht.")
+
+
+@router.get(PAGE + "/seite/{page_id:int}/datei")
+async def page_file(request: Request, page_id: int, laden: IntOrZero = 0, user: User = READER):
+    """Die Datei, aus der die Seite besteht. PDF zeigt der Browser, eingebettet in die Seite oder im eigenen Tab;
+    Word und Excel (und alles mit laden=1) kommen als Download."""
+    async with request.app.state.engine.connect() as conn:
+        await _page(conn, page_id, user)
+        file = await spaces.file_of(conn, page_id)
+    if file is None:
+        raise HTTPException(404, "Diese Seite hat keine Datei.")
+    try:
+        path = storage.resolve(Path(request.app.state.settings.upload_dir), file["storage_key"])
+    except storage.UploadError:
+        raise HTTPException(404, "Die Datei gibt es nicht mehr.") from None
+    if not path.is_file():
+        raise HTTPException(404, "Die Datei gibt es nicht mehr.")
+    inline = file["ext"] == "pdf" and not laden
+    # eingebettet nur in Seiten dieser Anwendung (sonst gilt überall DENY)
+    return FileResponse(path, media_type=pagefiles.MEDIA[file["ext"]], filename=file["filename"],
+                        content_disposition_type="inline" if inline else "attachment",
+                        headers={"X-Frame-Options": "SAMEORIGIN", "X-Content-Type-Options": "nosniff",
+                                 "Cache-Control": "private, no-cache"})
 
 
 # --- Beobachten, Lesebestätigung, Kommentare ----------------------------------------------------------
@@ -442,8 +561,13 @@ async def delete_task(request: Request, task_id: int, user: User = READER):
 
 # --- Verknüpfungen: Dokumente, Prozesse, Formulare ----------------------------------------------------
 
+LINKABLE = "s.kind IN ('upload', 'share', 'm365')"  # Dokumente, die sich mit einer Seite verknüpfen lassen
+
+
 @router.post(PAGE + "/seite/{page_id:int}/verknuepfungen", dependencies=[Depends(csrf_protect)])
-async def add_link(request: Request, page_id: int, kind: str = Form(""), target: str = Form(""), user: User = READER):
+async def add_link(request: Request, page_id: int, kind: str = Form(""), target: str = Form(""),
+                   document_id: str = Form(""), user: User = READER):
+    """document_id: das in der Vorschlagsliste gewählte Dokument; sonst gilt der eingegebene Name (oder die Nummer)."""
     back = _page_url(page_id) + ("#dateien" if kind == "dokument" else "#verknuepft")
     async with request.app.state.engine.begin() as conn:
         await _page(conn, page_id, user, edit=True)
@@ -451,9 +575,9 @@ async def add_link(request: Request, page_id: int, kind: str = Form(""), target:
         if kind == "dokument":
             where, params = scope_sql(AccessScope.of(user))
             target_id = (await conn.execute(text(
-                f"SELECT d.id FROM {FROM_DOCUMENTS} WHERE s.kind IN ('upload', 'share', 'm365') AND {where} "
+                f"SELECT d.id FROM {FROM_DOCUMENTS} WHERE {LINKABLE} AND {where} "
                 "AND (CAST(d.id AS text) = :v OR lower(d.filename) = lower(:v)) ORDER BY d.id LIMIT 1"),
-                {**params, "v": target.strip()})).scalar_one_or_none()
+                {**params, "v": document_id.strip() if document_id.strip().isdigit() else target.strip()})).scalar_one_or_none()
         elif kind in ("prozess", "formular") and target.isdigit():
             # Prozesse nur, wenn man sie auch sieht (Entwürfe: wer bearbeiten oder freigeben darf)
             found = "processes WHERE (:drafts OR version > 0) AND" if kind == "prozess" else "forms WHERE :drafts IS NOT NULL AND"

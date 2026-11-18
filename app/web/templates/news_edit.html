@@ -34,7 +34,7 @@
     {% if not is_template %}
     <div>
       <label class="field-label" for="n-bilder">Bilder (höchstens {{ max_images }}, je {{ max_mb }} MB)</label>
-      <input class="input py-2" id="n-bilder" name="images" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple>
+      <input class="file-input" id="n-bilder" name="images" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple>
       {% if images %}
       <ul class="mt-3 flex flex-wrap gap-3">
         {% for image in images %}

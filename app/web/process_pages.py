@@ -12,7 +12,7 @@ from sqlalchemy import text
 from app import processes as proc
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
-from app.web.common import redirect, render
+from app.web.common import IntOrZero, OptInt, redirect, render
 from app.web.org_pages import initials, logo_url
 
 router = APIRouter(include_in_schema=False)
@@ -113,8 +113,8 @@ async def _nav_tree(conn, current: int | None = None, *, drafts: bool) -> dict:
 
 
 @router.get(PAGE)
-async def landscape(request: Request, system: str = "", q: str = "", gesellschaft: int = 0, abteilung: int = 0,
-                    karte: str = "", kategorie: str = "", gruppe: int = 0, user: User = Depends(require("leser")),
+async def landscape(request: Request, system: str = "", q: str = "", gesellschaft: IntOrZero = 0, abteilung: IntOrZero = 0,
+                    karte: str = "", kategorie: str = "", gruppe: IntOrZero = 0, user: User = Depends(require("leser")),
                     session: Session = Depends(current_session)):
     """Ohne Auswahl und mit Gesellschaften: die Prozessübersicht (je Gesellschaft eine Landkarte); sonst die
     Landkarte der ganzen Gruppe (karte=gruppe), einer Gesellschaft oder einer Abteilung. Eine im Baum gewählte
@@ -431,7 +431,7 @@ async def delete_group(request: Request, group_id: int, user: User = ADMIN):
 # --- Steckbrief ------------------------------------------------------------------------------------------
 
 @router.get(PAGE + "/risiken")
-async def risk_page(request: Request, stufe: str = "", offen: int = 0, user: User = Depends(require("leser")),
+async def risk_page(request: Request, stufe: str = "", offen: IntOrZero = 0, user: User = Depends(require("leser")),
                     session: Session = Depends(current_session)):
     """Risikoregister: die Risiken aller Prozesse an einer Stelle, wahlweise nur eine Stufe oder nur die ohne Maßnahme."""
     stufe = stufe if stufe in proc.RISK_LEVELS else ""
@@ -447,8 +447,8 @@ async def risk_page(request: Request, stufe: str = "", offen: int = 0, user: Use
 
 
 @router.get(PAGE + "/{process_id}")
-async def profile(request: Request, process_id: int, tab: str = "sicht", version: int | None = None,
-                  knoten: int | None = None, user: User = Depends(require("leser")),
+async def profile(request: Request, process_id: int, tab: str = "sicht", version: OptInt = None,
+                  knoten: OptInt = None, user: User = Depends(require("leser")),
                   session: Session = Depends(current_session)):
     tab = tab if tab in dict(TABS) else "sicht"
     drafts = proc.sees_drafts(user)
@@ -547,9 +547,6 @@ async def edit_page(request: Request, process_id: int, user: User = ADMIN, sessi
         if current is None:
             raise HTTPException(404, "Prozess nicht gefunden")
         units = await proc.unit_options(conn)
-        candidates = (await conn.execute(text(
-            "SELECT d.filename FROM documents d JOIN sources s ON s.id = d.source_id WHERE s.kind = 'upload' "
-            "ORDER BY lower(d.filename) LIMIT 2000"))).scalars().all()
         systems = await proc.systems(conn)
         companies = await proc.companies(conn)
         placements = proc.placements(await proc.areas(conn), await proc.groups(conn))
@@ -566,7 +563,7 @@ async def edit_page(request: Request, process_id: int, user: User = ADMIN, sessi
     return render(request, "process_edit.html", {
         "flow_kinds": proc.FLOW_KINDS, "lanes": lanes, "placements": placements,
         "placement": f"g:{current['group_id']}" if current["group_id"] else current["category"],
-        "p": current, "units": units, "candidates": candidates, "systems": systems, "companies": companies,
+        "p": current, "units": units, "systems": systems, "companies": companies,
         "scope": {c["id"] for c in current["companies"]}, "scope_units": {u["id"] for u in current["units"]},
         "kpis_text": proc.kpis_text(current["kpis"]), "risks_text": proc.risks_text, "org_roles": org_roles,
         "can_release": user.can("processes.release"), "detail_options": detail_options, **nav,
@@ -701,12 +698,13 @@ async def delete_step(request: Request, process_id: int, step_id: int, user: Use
 
 
 @router.post(PAGE + "/{process_id}/dokumente", dependencies=[Depends(csrf_protect)])
-async def link_document(request: Request, process_id: int, document: str = Form(""), step_id: str = Form(""),
-                        user: User = ADMIN):
+async def link_document(request: Request, process_id: int, document: str = Form(""), document_id: str = Form(""),
+                        step_id: str = Form(""), user: User = ADMIN):
+    """document_id: das in der Vorschlagsliste gewählte Dokument; sonst gilt der eingegebene Name (oder die Nummer)."""
     anchor = f"#schritt-{step_id}" if step_id.isdigit() else "#dokumente"
     async with request.app.state.engine.begin() as conn:
         await _exists(conn, process_id)
-        doc_id = await proc.find_ablage_document(conn, document)
+        doc_id = await proc.find_ablage_document(conn, document_id if document_id.strip().isdigit() else document)
         if doc_id is None:
             return redirect(_url(process_id, "/bearbeiten" + anchor), error="Dieses Dokument gibt es in der Ablage nicht.")
         step = int(step_id) if step_id.isdigit() else None

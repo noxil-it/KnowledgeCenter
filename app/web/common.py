@@ -4,16 +4,28 @@ import json
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import quote, unquote
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
+from pydantic import BeforeValidator
 
 from app import design
 from app.auth.service import ROLE_LABELS, ROLES, Session
 from app.connections import TABS
+
+
+def _blank_as(default):
+    return BeforeValidator(lambda value: default if isinstance(value, str) and not value.strip() else value)
+
+
+# Zahlen aus der Adresse (?abteilung=7). Ein leerer Wert (?abteilung=), wie ihn eine Auswahl mit „Abteilung …“ oder
+# „ohne Vorlage“ beim Absenden schickt, zählt wie nicht angegeben statt als Fehler.
+OptInt = Annotated[int | None, _blank_as(None)]
+IntOrZero = Annotated[int, _blank_as(0)]
 
 WEB_DIR = Path(__file__).parent
 STATIC_DIR = WEB_DIR / "static"
