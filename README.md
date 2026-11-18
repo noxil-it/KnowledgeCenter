@@ -240,6 +240,12 @@ Gesellschaft mit Treffern zum Anklicken.
   Aufgaben, fachliche Zuständigkeiten und verknüpfte Dokumente der Ablage pflegen. Das alles lässt der Abgleich
   stehen; Gesellschaften aus dem Verzeichnis behalten ihren Namen von dort. Wer im Verzeichnis fehlt, verschwindet beim
   nächsten Abgleich; eine Abteilung aus dem Verzeichnis nur, wenn sie leer ist und nichts von Hand daran hängt.
+- **Benutzer vom Abgleich ausnehmen** (Verwaltung › Anbindungen › Organigramm): Unter „Nicht aufnehmen: Benutzer“
+  stehen Teile von Anmeldename, E-Mail-Adresse oder Name, mit Komma getrennt (z. B. `admin, m365.`); wer dazu passt,
+  kommt nicht ins Organigramm. „Konten ohne Lizenz nicht aufnehmen“ nimmt bei Microsoft 365 alle Konten ohne Lizenz
+  aus, etwa solche, die nur der Administration dienen. Nach dem Speichern läuft der Abgleich gleich an; die Anbindung
+  zeigt, wie viele ausgenommen sind, „Verbindung testen“ zeigt es schon vor dem Speichern. Wären alle ausgenommen,
+  ändert der Abgleich nichts.
 - **Einträge aus dem Verzeichnis entfernen**: Was aus Microsoft 365 oder Active Directory kommt, käme nach dem
   Löschen mit dem nächsten Abgleich zurück. „ausblenden“ (an der Person, in der Leiste „Hinzufügen“ und unter
   „Bearbeiten“ an Abteilung und Gesellschaft) nimmt den Eintrag deshalb dauerhaft aus dem Organigramm: Eine

@@ -86,7 +86,10 @@ AREAS: tuple[Area, ...] = (
     Area("organigramm", "Organigramm",
          (Field("org_source", "Personen und Abteilungen aus", "select",
                 options=(("", "nur von Hand"), ("m365", "Microsoft 365"), ("ldap", "Active Directory"))),
-          Field("org_sync_time", "Täglicher Abgleich um", "time", help="Ortszeit des Servers. Leer: nur auf Knopfdruck."))),
+          Field("org_sync_time", "Täglicher Abgleich um", "time", help="Ortszeit des Servers. Leer: nur auf Knopfdruck."),
+          Field("org_exclude_users", "Nicht aufnehmen: Benutzer", placeholder="admin, m365.",
+                help="Teile von Anmeldename, E-Mail oder Name, kommagetrennt."),
+          Field("org_exclude_unlicensed", "Konten ohne Lizenz nicht aufnehmen (Microsoft 365)", "bool"))),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",
          (Field("ldap_url", "Adresse des Servers", "url", placeholder="ldaps://dc01.firma.local:636"),
           Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
@@ -431,12 +434,14 @@ async def _test_org(s: Settings, http) -> Check:
         return Check(label, True, "Keine Quelle gewählt; Abteilungen und Positionen werden von Hand gepflegt.")
     app = SimpleNamespace(state=SimpleNamespace(settings=s, http=http, ldap=LdapAuthenticator(s)))
     try:
-        _, people = await org.fetch(app)
+        _, found = await org.fetch(app)
     except Exception as exc:
         return Check(label, False, str(exc)[:240] or type(exc).__name__)
+    people, excluded = org.exclusions(s, found)
     departments = {p.department for p in people if p.department}
     note = "" if departments else " Keine Person hat eine Abteilung eingetragen; das Organigramm bliebe leer."
-    return Check(label, bool(departments), f"{len(people)} Personen in {len(departments)} Abteilungen gefunden.{note}")
+    skipped = f", {excluded} ausgenommen" if excluded else ""
+    return Check(label, bool(departments), f"{len(people)} Personen in {len(departments)} Abteilungen gefunden{skipped}.{note}")
 
 
 async def sync_m365_sources(conn: AsyncConnection, settings: Settings) -> bool:

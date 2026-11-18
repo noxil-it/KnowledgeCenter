@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     # Organigramm: woher Personen und Abteilungen kommen (m365, ldap, leer: nur von Hand) und wie oft
     org_source: str = ""
     org_sync_time: str = "02:00"  # täglicher Abgleich um diese Uhrzeit (Ortszeit des Servers); leer: nur auf Knopfdruck
+    org_exclude_users: str = ""  # nicht ins Organigramm: Teile von Anmeldename, E-Mail oder Name, kommagetrennt
+    org_exclude_unlicensed: bool = False  # Microsoft 365: Konten ohne Lizenz nicht ins Organigramm
     # Sicherung und Wartung (Verwaltung › Wartung). BACKUP_DIR leer: Ordner .sicherungen in UPLOAD_DIR
     backup_dir: str = ""
     backup_hours: int = 0  # automatische Sicherung alle … Stunden; 0: aus

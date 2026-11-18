@@ -125,6 +125,8 @@ async def save_settings(request: Request, area_key: str, user: User = ADMIN):
     if area.key == "m365dateien":
         async with request.app.state.engine.begin() as conn:
             await sync_m365_sources(conn, settings)
+    if area.key == "organigramm" and settings.org_source:
+        syncjobs.kick(request.app, org.JOB)  # Quelle und Ausnahmen wirken gleich, nicht erst mit dem nächsten Termin
     log.info("Einstellungen geändert", extra={"by": user.id, "bereich": area.key, "keys": result.changed})
     return redirect(f"{PAGE}#{area.key}", ok=f"{area.title}: gespeichert. Die Änderung gilt ab sofort.")
 

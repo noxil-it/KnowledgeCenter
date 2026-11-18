@@ -17,8 +17,11 @@ Beschreibung, Zuständigkeiten, von Hand angelegte Abteilungen, Stellen und Posi
 Personen, die im Verzeichnis fehlen oder deaktiviert sind, entfernt er; eine Position, die so eine Person hatte, ist
 danach unbesetzt.
 
-Was aus dem Verzeichnis kommt und im Organigramm nicht erscheinen soll (Dienstkonten, Sammelpostfächer, einzelne
-Abteilungen), wird ausgeblendet (hidden): Der Abgleich pflegt den Eintrag weiter, damit er nicht neu entsteht, aber
+Wer gar nicht ins Organigramm soll, lässt sich vom Abgleich ausnehmen (exclusions: nach Teilen von Anmeldename,
+E-Mail-Adresse oder Name, oder alle Konten ohne Lizenz); so jemand wird behandelt, als fehlte er im Verzeichnis.
+
+Einzelne Einträge aus dem Verzeichnis, die im Organigramm nicht erscheinen sollen (Sammelpostfächer, einzelne
+Abteilungen), werden ausgeblendet (hidden): Der Abgleich pflegt den Eintrag weiter, damit er nicht neu entsteht, aber
 eine ausgeblendete Person zählt nicht für Abteilungen und Leitungen, und ausgeblendete Abteilungen und Gesellschaften
 zeigt das Organigramm nicht.
 """
@@ -56,6 +59,7 @@ class DirectoryPerson:
     manager_key: str | None = None
     company: str = ""
     login: str = ""  # Anmeldename (userPrincipalName); seine Domain zählt, wenn es keine E-Mail-Adresse gibt
+    licensed: bool = True  # Microsoft 365: hat eine Lizenz (Konten nur für die Administration haben meist keine)
 
 
 # --- Aus dem Verzeichnis lesen ------------------------------------------------------------------------
@@ -64,7 +68,8 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
     """Alle aktiven Mitglieder des Mandanten mit Vorgesetztem (Gäste nicht)."""
     headers = {"Authorization": f"Bearer {await app_token(app)}"}
     url = (f"{GRAPH}/users?$select=id,displayName,jobTitle,department,officeLocation,mail,businessPhones,"
-           "mobilePhone,accountEnabled,userType,companyName,userPrincipalName&$expand=manager($select=id)&$top=999")
+           "mobilePhone,accountEnabled,userType,companyName,userPrincipalName,assignedLicenses"
+           "&$expand=manager($select=id)&$top=999")
     people = []
     for _ in range(100):
         response = await app.state.http.get(url, headers=headers, timeout=20)
@@ -81,7 +86,8 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
                 u["id"].lower(), u.get("displayName") or u.get("mail") or u["id"], (u.get("jobTitle") or "").strip(),
                 (u.get("department") or "").strip(), (u.get("officeLocation") or "").strip(), u.get("mail") or "",
                 next((p for p in phones if p), ""), ((u.get("manager") or {}).get("id") or "").lower() or None,
-                (u.get("companyName") or "").strip(), u.get("userPrincipalName") or ""))
+                (u.get("companyName") or "").strip(), u.get("userPrincipalName") or "",
+                licensed=u.get("assignedLicenses") != []))  # fehlt die Angabe, gilt das Konto als lizenziert
         url = data.get("@odata.nextLink")
         if not url:
             break
@@ -119,7 +125,19 @@ def fetch_ldap(authenticator) -> list[DirectoryPerson]:
     return people
 
 
+def exclusions(settings, people: list[DirectoryPerson]) -> tuple[list[DirectoryPerson], int]:
+    """Wer nicht ins Organigramm soll (Einstellungen unter Anbindungen › Organigramm): Benutzer, deren Anmeldename,
+    E-Mail-Adresse oder Name einen der eingetragenen Teile enthält, und auf Wunsch alle Konten ohne Lizenz. Liefert die
+    übrigen Personen und die Zahl der Ausgenommenen."""
+    parts = [part for part in (x.strip().lower() for x in settings.org_exclude_users.split(",")) if part]
+    kept = [p for p in people
+            if not (settings.org_exclude_unlicensed and not p.licensed)
+            and not any(part in f"{p.login} {p.email} {p.name}".lower() for part in parts)]
+    return kept, len(people) - len(kept)
+
+
 async def fetch(app) -> tuple[str, list[DirectoryPerson]]:
+    """Alle Personen der gewählten Quelle, noch ohne die Ausnahmen (siehe exclusions)."""
     s = app.state.settings
     if s.org_source == "m365":
         return "m365", await fetch_m365(app)
@@ -284,11 +302,14 @@ def _cycle(parents: dict[int, int | None], unit_id: int, parent_id: int) -> bool
 
 
 async def sync(app) -> dict[str, int]:
-    source, people = await fetch(app)
+    source, found = await fetch(app)
+    people, excluded = exclusions(app.state.settings, found)
     if not people:
-        raise RuntimeError("Das Verzeichnis lieferte keine Personen; es wurde nichts geändert.")
+        raise RuntimeError("Das Verzeichnis lieferte keine Personen; es wurde nichts geändert." if not found else
+                           f"Alle {len(found)} Personen des Verzeichnisses sind ausgenommen; es wurde nichts geändert.")
     async with app.state.engine.begin() as conn:
         counts = await store(conn, source, people)
+    counts["ausgenommen"] = excluded
     log.info("Organigramm abgeglichen", extra={"quelle": source, **counts})
     return counts
 
