@@ -1,8 +1,8 @@
 """Abgleiche mit den Verzeichnissen (Telefonliste, Organigramm): im Hintergrund nach Plan, auf Knopfdruck sofort.
 
 Jeder Abgleich ist ein Job mit einer Sperre: Es läuft nie mehr als einer zugleich. Wer einen Abgleich anstößt,
-während schon einer läuft, wartet auf dessen Ende (Knopf „Jetzt abgleichen“) oder lässt es bleiben (Plan, Anstoß nach
-dem Speichern eines Eintrags). Die Anwendung läuft in einem Prozess; dort genügt eine Sperre im Speicher.
+während schon einer läuft, wartet auf dessen Ende (Knopf „Jetzt abgleichen“), lässt es bleiben (Plan) oder merkt
+einen weiteren Lauf für danach vor (Anstoß nach einer Änderung von Hand). Die Anwendung läuft in einem Prozess; dort genügt eine Sperre im Speicher.
 
 Der Stand liegt in der Tabelle meta, mit dem Schlüssel des Jobs als Präfix:
 <key>_synced_at      letzter erfolgreicher Abgleich (schreibt der Abgleich selbst, in seiner Transaktion)
@@ -115,14 +115,21 @@ async def run(app, job: Job, *, wait: bool = True) -> Outcome:
                 f"Der Abgleich ist fehlgeschlagen ({type(exc).__name__}); es wurde nichts geändert."
             log.warning(f"{job.label} nicht abgeglichen", extra={"grund": str(exc)[:200]})
             await _note(app, job, error, None)
-            return Outcome("failed", error=error)
-        await _note(app, job, "", counts)
-        return Outcome("ok", counts)
+            outcome = Outcome("failed", error=error)
+        else:
+            await _note(app, job, "", counts)
+            outcome = Outcome("ok", counts)
+    if job.key in _kept(app, "sync_again", set):  # währenddessen angestoßen: noch einmal, mit dem neuen Stand
+        app.state.sync_again.discard(job.key)
+        kick(app, job)
+    return outcome
 
 
 def kick(app, job: Job) -> None:
-    """Abgleich im Hintergrund anstoßen, ohne darauf zu warten; läuft schon einer, bleibt es bei dem."""
+    """Abgleich im Hintergrund anstoßen, ohne darauf zu warten. Läuft schon einer, folgt nach dessen Ende genau ein
+    weiterer: Der laufende hat den Stand vor dem Anstoß gelesen."""
     if running(app, job):
+        _kept(app, "sync_again", set).add(job.key)
         return
     tasks = _kept(app, "sync_tasks", set)
     task = asyncio.create_task(run(app, job, wait=False))

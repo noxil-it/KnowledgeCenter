@@ -76,7 +76,7 @@ async def describe(conn: AsyncConnection, entries: list) -> list[dict]:
 async def choices(conn: AsyncConnection) -> dict:
     """Was zur Auswahl steht: Abteilungen, Standorte, Gruppen und Benutzer."""
     departments = (await conn.execute(text(
-        "SELECT name FROM org_units UNION SELECT department FROM phone_entries WHERE department <> '' "
+        "SELECT name FROM org_units WHERE NOT hidden UNION SELECT department FROM phone_entries WHERE department <> '' "
         "ORDER BY 1"))).scalars().all()
     locations = (await conn.execute(text(
         "SELECT location FROM org_people WHERE location <> '' UNION SELECT location FROM phone_entries "

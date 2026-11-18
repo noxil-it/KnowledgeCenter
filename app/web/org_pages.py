@@ -163,17 +163,17 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
         "SELECT u.id, u.name, u.source, u.parent_id, u.location, u.company_id, u.lead_id, l.name AS lead, "
         "l.title AS lead_title, (SELECT count(*) FROM org_people p WHERE p.unit_id = u.id AND NOT p.vacant) AS staff, "
         "(SELECT count(*) FROM org_matrix m WHERE m.unit_id = u.id) AS matrix "
-        "FROM org_units u LEFT JOIN org_people l ON l.id = u.lead_id ORDER BY u.position, lower(u.name)"))
+        "FROM org_units u LEFT JOIN org_people l ON l.id = u.lead_id WHERE NOT u.hidden ORDER BY u.position, lower(u.name)"))
     by_id = {r.id: Unit(r.id, r.name, r.source, r.parent_id, r.lead, r.lead_title, r.staff, r.location, r.company_id,
                         r.matrix, r.lead_id) for r in rows}
     companies = {r.id: Company(r.id, r.name, r.source, r.parent_id, r.share, r.location, logo=r.logo)
                  for r in await conn.execute(text(
                      "SELECT id, name, source, parent_id, share, location, CASE WHEN logo IS NULL THEN 0 ELSE logo_version "
-                     "END AS logo FROM org_companies ORDER BY position, lower(name)"))}
+                     "END AS logo FROM org_companies WHERE NOT hidden ORDER BY position, lower(name)"))}
     staff: dict[int, list] = defaultdict(list)
     for p in (await conn.execute(text(
             "SELECT id, name, title, unit_id, source, vacant, placed, email, phone, location FROM org_people "
-            "WHERE unit_id IS NOT NULL ORDER BY lower(name)"))).mappings():
+            "WHERE unit_id IS NOT NULL AND NOT hidden ORDER BY lower(name)"))).mappings():
         staff[p["unit_id"]].append(p)
     for unit in by_id.values():
         unit.positions = _stellen(staff.get(unit.id, []), unit.lead_id)
@@ -445,8 +445,8 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         pattern = f"%{q}%"
         people = (await conn.execute(text(
             "SELECT p.id, p.name, p.title, p.location, p.email, p.phone, p.source, p.vacant, u.id AS unit_id, "
-            "u.name AS unit FROM org_people p LEFT JOIN org_units u ON u.id = p.unit_id "
-            "WHERE :q = '' OR p.name ILIKE :p OR p.title ILIKE :p OR u.name ILIKE :p OR p.location ILIKE :p "
+            "u.name AS unit FROM org_people p LEFT JOIN org_units u ON u.id = p.unit_id AND NOT u.hidden "
+            "WHERE NOT p.hidden AND (:q = '' OR p.name ILIKE :p OR p.title ILIKE :p OR u.name ILIKE :p OR p.location ILIKE :p) "
             "ORDER BY lower(p.name) LIMIT 2000"), {"q": q, "p": pattern})).mappings().all()
         meta = dict((await conn.execute(text("SELECT key, value FROM meta WHERE key LIKE 'org_%'"))).all())
         detail = company_detail = None
@@ -476,7 +476,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                       **await _matrix(conn, unit_id=einheit)}
         elif gesellschaft in companies:
             row = (await conn.execute(text(
-                "SELECT c.id, c.name, c.source, c.parent_id, c.share, c.location, c.description, c.position, "
+                "SELECT c.id, c.name, c.source, c.parent_id, c.share, c.location, c.description, c.position, c.domains, "
                 "m.name AS parent_name FROM org_companies c LEFT JOIN org_companies m ON m.id = c.parent_id "
                 "WHERE c.id = :id"), {"id": gesellschaft})).mappings().one()
             scoped = (await conn.execute(text(
@@ -484,6 +484,12 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 "WHERE pc.company_id = :c ORDER BY lower(p.title)"), {"c": gesellschaft})).mappings().all()
             company_detail = {"company": row, "node": companies[gesellschaft], "processes": scoped,
                               **await _matrix(conn, company_id=gesellschaft)}
+        hidden = []
+        if editing:  # was aus dem Verzeichnis kommt und ausgeblendet ist, zum Wiederanzeigen
+            hidden = (await conn.execute(text(
+                "SELECT 'person' AS kind, id, name, department AS extra FROM org_people WHERE hidden "
+                "UNION ALL SELECT 'abteilung', id, name, '' FROM org_units WHERE hidden "
+                "UNION ALL SELECT 'gesellschaft', id, name, '' FROM org_companies WHERE hidden ORDER BY 1, 3"))).mappings().all()
         candidates = []
         if user.can("org.edit"):
             candidates = (await conn.execute(text(
@@ -554,7 +560,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         "detail": detail, "company_detail": company_detail, "synced": synced,
         "synced_from": dict(org.SOURCES).get(meta.get("org_synced_from", ""), ""),
         "source": request.app.state.settings.org_source, "can_edit": user.can("org.edit"),
-        "can_sync": user.has("admin"), "candidates": candidates, "initials": initials, "connection": CONNECTION,
+        "can_sync": user.has("admin"), "candidates": candidates, "hidden": hidden, "initials": initials, "connection": CONNECTION,
         "sync_error": meta.get("org_sync_error", "") if user.has("admin") else "",
         "all_people": (await _all_people(request)) if user.can("org.edit") and (focus or editing) else [],
     }, session=session, active="org")
@@ -582,7 +588,7 @@ async def _all_people(request: Request):
     async with request.app.state.engine.connect() as conn:
         return (await conn.execute(text(
             "SELECT p.id, p.name, p.title, p.email, u.name AS unit FROM org_people p LEFT JOIN org_units u ON u.id = p.unit_id "
-            "WHERE NOT p.vacant ORDER BY lower(p.name)"))).mappings().all()
+            "WHERE NOT p.vacant AND NOT p.hidden ORDER BY lower(p.name)"))).mappings().all()
 
 
 def _redirect(request: Request, url: str, **message):
@@ -682,12 +688,19 @@ async def update_unit(request: Request, unit_id: int, parent_id: str = Form(""),
 
 @router.post(PAGE + "/einheiten/{unit_id}/loeschen", dependencies=[Depends(csrf_protect)])
 async def delete_unit(request: Request, unit_id: int, user: User = EDITOR):
+    """Von Hand angelegte Abteilungen werden gelöscht. Eine aus dem Verzeichnis käme mit dem nächsten Abgleich zurück:
+    sie wird ausgeblendet, mit ihren Personen, und lässt sich beim Bearbeiten wieder anzeigen."""
     async with request.app.state.engine.begin() as conn:
         done = await conn.execute(text("DELETE FROM org_units WHERE id = :id AND source = 'hand'"), {"id": unit_id})
         # wer aus dem Verzeichnis hierher eingeordnet war, folgt wieder dem Verzeichnis
         await conn.execute(text("UPDATE org_people SET placed = false, title = '' WHERE placed AND unit_id IS NULL"))
+        hidden = 0 if done.rowcount else (await conn.execute(text(
+            "UPDATE org_units SET hidden = true WHERE id = :id AND source = 'verzeichnis'"), {"id": unit_id})).rowcount
+    if hidden:
+        log.info("Abteilung ausgeblendet", extra={"by": user.id, "unit_id": unit_id})
+        return _redirect(request, PAGE, ok="Abteilung ausgeblendet. Beim Bearbeiten steht sie unter „Ausgeblendet“.")
     if not done.rowcount:
-        return _redirect(request, _unit_url(unit_id), error="Nur von Hand angelegte Abteilungen lassen sich löschen.")
+        raise HTTPException(404, "Abteilung nicht gefunden")
     return _redirect(request, PAGE, ok="Abteilung gelöscht.")
 
 
@@ -706,6 +719,18 @@ def _share(value: str) -> float | None:
     if not 0 < number <= 100:
         raise ValueError
     return round(number, 2)
+
+
+DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
+
+
+def _domains(value: str) -> list[str]:
+    """E-Mail-Domains aus dem Formular: getrennt durch Komma, Semikolon oder Leerraum, mit oder ohne @."""
+    found = list(dict.fromkeys(part.lstrip("@") for part in re.split(r"[\s,;]+", value.strip().lower()) if part.strip("@")))
+    for domain in found:
+        if not DOMAIN.fullmatch(domain) or len(domain) > 120:
+            raise ValueError(f"„{domain}“ ist keine Domain. Erwartet wird etwas wie firma.de.")
+    return found[:20]
 
 
 async def _company_parent(conn, company_id: int | None, parent_id: str) -> int | None:
@@ -742,14 +767,20 @@ async def add_company(request: Request, name: str = Form(""), parent_id: str = F
 @router.post(PAGE + "/gesellschaften/{company_id}", dependencies=[Depends(csrf_protect)])
 async def update_company(request: Request, company_id: int, name: str = Form(""), parent_id: str = Form(""),
                          share: str = Form(""), location: str = Form(""), description: str = Form(""),
-                         position: str = Form("0"), user: User = EDITOR):
+                         position: str = Form("0"), domains: str = Form(""), user: User = EDITOR):
+    """domains: E-Mail-Domains der Gesellschaft. Der Abgleich ordnet Personen mit so einer Adresse (und damit ihre
+    Abteilungen) dieser Gesellschaft zu; eine Domain gehört zu höchstens einer Gesellschaft."""
     try:
         quota = _share(share)
         number = max(0, min(999, int(position or 0)))
     except ValueError:
         return _redirect(request, _company_url(company_id), error="Quote (über 0 bis 100) und Position sind Zahlen.")
+    try:
+        own = _domains(domains)
+    except ValueError as exc:
+        return _redirect(request, _company_url(company_id), error=str(exc))
     async with request.app.state.engine.begin() as conn:
-        company = (await conn.execute(text("SELECT id, name, source FROM org_companies WHERE id = :id"),
+        company = (await conn.execute(text("SELECT id, name, source, domains FROM org_companies WHERE id = :id"),
                                       {"id": company_id})).one_or_none()
         if company is None:
             raise HTTPException(404, "Gesellschaft nicht gefunden")
@@ -762,12 +793,22 @@ async def update_company(request: Request, company_id: int, name: str = Form("")
             parent = await _company_parent(conn, company_id, parent_id)
         except ValueError as exc:
             return _redirect(request, _company_url(company_id), error=str(exc))
+        for other in await conn.execute(text("SELECT name, domains FROM org_companies WHERE id <> :id AND domains <> ''"),
+                                        {"id": company_id}):
+            taken = sorted(set(own) & set(other.domains.split(",")))
+            if taken:
+                return _redirect(request, _company_url(company_id),
+                                 error=f"Die Domain {taken[0]} ist schon der Gesellschaft „{other.name}“ zugeordnet.")
         await conn.execute(text(
             "UPDATE org_companies SET name = :n, parent_id = :p, share = :s, location = :l, description = :d, "
-            "position = :pos WHERE id = :id"),
+            "position = :pos, domains = :dom WHERE id = :id"),
             {"n": new_name, "p": parent, "s": quota, "l": " ".join(location.split())[:120],
-             "d": description.strip()[:2000], "pos": number, "id": company_id})
-    return _redirect(request, _company_url(company_id), ok="Gesellschaft gespeichert.")
+             "d": description.strip()[:2000], "pos": number, "dom": ",".join(own), "id": company_id})
+    note = ""
+    if ",".join(own) != company.domains and request.app.state.settings.org_source:
+        _resync(request)  # die Zuordnung gilt mit dem nächsten Abgleich; er läuft gleich an
+        note = " Der Abgleich ordnet die Abteilungen gleich neu zu."
+    return _redirect(request, _company_url(company_id), ok="Gesellschaft gespeichert." + note)
 
 
 @router.get(PAGE + "/gesellschaften/{company_id}/logo")
@@ -807,10 +848,16 @@ async def delete_logo(request: Request, company_id: int, user: User = EDITOR):
 
 @router.post(PAGE + "/gesellschaften/{company_id}/loeschen", dependencies=[Depends(csrf_protect)])
 async def delete_company(request: Request, company_id: int, user: User = EDITOR):
+    """Von Hand angelegte Gesellschaften werden gelöscht, solche aus dem Verzeichnis ausgeblendet (siehe delete_unit)."""
     async with request.app.state.engine.begin() as conn:
         done = await conn.execute(text("DELETE FROM org_companies WHERE id = :id AND source = 'hand'"), {"id": company_id})
+        hidden = 0 if done.rowcount else (await conn.execute(text(
+            "UPDATE org_companies SET hidden = true WHERE id = :id AND source = 'verzeichnis'"), {"id": company_id})).rowcount
+    if hidden:
+        log.info("Gesellschaft ausgeblendet", extra={"by": user.id, "company_id": company_id})
+        return _redirect(request, PAGE, ok="Gesellschaft ausgeblendet. Beim Bearbeiten steht sie unter „Ausgeblendet“.")
     if not done.rowcount:
-        return _redirect(request, _company_url(company_id), error="Nur von Hand angelegte Gesellschaften lassen sich löschen.")
+        raise HTTPException(404, "Gesellschaft nicht gefunden")
     return _redirect(request, PAGE, ok="Gesellschaft gelöscht.")
 
 
@@ -926,7 +973,7 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
                         if name and person is None:
                             person = (await conn.execute(text(
                                 f"UPDATE org_people SET title = :t, unit_id = :u, placed = {fixed} WHERE id = ("
-                                f"SELECT id FROM org_people WHERE {pick} AND NOT vacant AND lower(name) = lower(:n) "
+                                f"SELECT id FROM org_people WHERE {pick} AND NOT vacant AND NOT hidden AND lower(name) = lower(:n) "
                                 "ORDER BY placed, id LIMIT 1) RETURNING id"),
                                 {"n": name, "t": title, "u": parent_id})).scalar_one_or_none()
                     if person is None:
@@ -956,7 +1003,7 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
                 title, names = (head, names) if names else ("Geschäftsführung", [head])
                 for name in names:
                     person = (await conn.execute(text(
-                        "SELECT id FROM org_people WHERE lower(name) = lower(:n) AND NOT vacant "
+                        "SELECT id FROM org_people WHERE lower(name) = lower(:n) AND NOT vacant AND NOT hidden "
                         "ORDER BY (source = 'hand'), id LIMIT 1"), {"n": name})).scalar_one_or_none()
                     if person is None:
                         person = (await conn.execute(text(
@@ -982,7 +1029,8 @@ def _post_url(post_id: int) -> str:
 async def _person(conn, name: str, title: str) -> int:
     """Person dieses Namens: die vorhandene (zuerst die aus dem Verzeichnis), sonst eine von Hand angelegte."""
     person = (await conn.execute(text(
-        "SELECT id FROM org_people WHERE lower(name) = lower(:n) AND NOT vacant ORDER BY (source = 'hand'), id LIMIT 1"),
+        "SELECT id FROM org_people WHERE lower(name) = lower(:n) AND NOT vacant AND NOT hidden "
+        "ORDER BY (source = 'hand'), id LIMIT 1"),
         {"n": name})).scalar_one_or_none()
     if person is None:
         person = (await conn.execute(text(
@@ -1094,19 +1142,62 @@ async def add_person(request: Request, name: str = Form(""), title: str = Form("
 
 @router.post(PAGE + "/personen/{person_id}/loeschen", dependencies=[Depends(csrf_protect)])
 async def delete_person(request: Request, person_id: int, unit_id: str = Form(""), user: User = EDITOR):
+    """Von Hand angelegt: löschen. Aus dem Verzeichnis und von Hand eingeordnet: wieder dem Verzeichnis überlassen.
+    Sonst aus dem Verzeichnis: ausblenden (löschen ginge nicht, der nächste Abgleich brächte die Person zurück)."""
+    hidden = False
     async with request.app.state.engine.begin() as conn:
         done = await conn.execute(text("DELETE FROM org_people WHERE id = :id AND source = 'hand'"), {"id": person_id})
-        if not done.rowcount:  # aus dem Verzeichnis und von Hand eingeordnet: wieder dem Verzeichnis überlassen
+        if not done.rowcount:
             done = await conn.execute(text(
                 "WITH old AS (SELECT id, unit_id FROM org_people WHERE id = :id AND placed), "
                 "lead AS (UPDATE org_units u SET lead_id = NULL, lead_fixed = false FROM old "
                 "WHERE u.id = old.unit_id AND u.lead_id = old.id) "
                 "UPDATE org_people p SET placed = false, unit_id = NULL, title = '' FROM old WHERE p.id = old.id"),
                 {"id": person_id})
+        if not done.rowcount:
+            done = await conn.execute(text(
+                "UPDATE org_people SET hidden = true, unit_id = NULL WHERE id = :id AND source <> 'hand' AND NOT hidden"),
+                {"id": person_id})
+            hidden = bool(done.rowcount)
+            if hidden:  # nirgends mehr als Leitung, Stellvertretung, Geschäftsführung oder Besetzung einer Position
+                for statement in ("UPDATE org_units SET lead_id = NULL, lead_fixed = false WHERE lead_id = :id",
+                                  "UPDATE org_units SET deputy_id = NULL WHERE deputy_id = :id",
+                                  "DELETE FROM org_company_leads WHERE person_id = :id",
+                                  "UPDATE org_positions SET person_id = NULL WHERE person_id = :id"):
+                    await conn.execute(text(statement), {"id": person_id})
     target = _unit_url(int(unit_id)) if unit_id.isdigit() else f"{PAGE}?ansicht=personen"
     if not done.rowcount:
-        return _redirect(request, target, error="Personen aus dem Verzeichnis lassen sich nur dort entfernen.")
+        raise HTTPException(404, "Person nicht gefunden")
+    if hidden:
+        log.info("Person ausgeblendet", extra={"by": user.id, "person_id": person_id})
+        _resync(request)  # die Abteilung bekommt gleich eine andere Leitung aus dem Verzeichnis
+        return _redirect(request, target, ok="Person ausgeblendet. Beim Bearbeiten steht sie unter „Ausgeblendet“.")
     return _redirect(request, target, ok="Position entfernt.")
+
+
+def _resync(request: Request) -> None:
+    """Nach dem Aus- oder Einblenden den Abgleich im Hintergrund anstoßen, damit Abteilungen und Leitungen stimmen."""
+    if request.app.state.settings.org_source:
+        syncjobs.kick(request.app, org.JOB)
+
+
+HIDDEN_TABLES = {"person": "org_people", "abteilung": "org_units", "gesellschaft": "org_companies"}
+
+
+@router.post(PAGE + "/ausgeblendet/{kind}/{ident}/anzeigen", dependencies=[Depends(csrf_protect)])
+async def show_again(request: Request, kind: str, ident: int, user: User = EDITOR):
+    """Einen ausgeblendeten Eintrag aus dem Verzeichnis wieder zeigen."""
+    if kind not in HIDDEN_TABLES:
+        raise HTTPException(404, "Nicht gefunden")
+    async with request.app.state.engine.begin() as conn:
+        done = await conn.execute(text(f"UPDATE {HIDDEN_TABLES[kind]} SET hidden = false WHERE id = :id AND hidden"),
+                                  {"id": ident})
+    if not done.rowcount:
+        raise HTTPException(404, "Nicht gefunden")
+    log.info("Wieder eingeblendet", extra={"by": user.id, "art": kind, "id": ident})
+    _resync(request)
+    note = " Sie steht nach dem nächsten Abgleich wieder in ihrer Abteilung." if kind == "person" else ""
+    return redirect(f"{PAGE}?bearbeiten=1", ok="Wird wieder angezeigt." + note)
 
 
 @router.post(PAGE + "/einheiten/{unit_id}/dokumente", dependencies=[Depends(csrf_protect)])

@@ -115,7 +115,7 @@ async def _choices(conn) -> dict:
     """Vorschläge für Abteilung und Standort: was in der Liste und im Organigramm schon vorkommt."""
     departments = (await conn.execute(text(
         "SELECT DISTINCT department FROM phone_entries WHERE department <> '' "
-        "UNION SELECT name FROM org_units ORDER BY 1"))).scalars().all()
+        "UNION SELECT name FROM org_units WHERE NOT hidden ORDER BY 1"))).scalars().all()
     locations = (await conn.execute(text(
         "SELECT DISTINCT location FROM phone_entries WHERE location <> '' ORDER BY 1"))).scalars().all()
     return {"departments": departments, "locations": locations}

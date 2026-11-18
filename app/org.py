@@ -7,19 +7,26 @@ Daraus entstehen die Abteilungen:
   wer die meisten direkt unterstellten Personen hat).
 - Oberabteilung ist die Abteilung des Vorgesetzten dieser Leitung.
 
-Gesellschaft einer Abteilung ist die, die bei den meisten ihrer Personen im Verzeichnis steht (Microsoft 365:
-companyName, Active Directory: company). Muttergesellschaft und Beteiligungsquote werden von Hand gepflegt.
+Gesellschaft einer Abteilung ist die der meisten ihrer Personen. Die Gesellschaft einer Person ergibt sich aus der
+Domain ihrer E-Mail-Adresse, wenn diese Domain bei einer Gesellschaft eingetragen ist (org_companies.domains, von
+Hand gepflegt), sonst aus dem Verzeichnis (Microsoft 365: companyName, Active Directory: company).
+Muttergesellschaft und Beteiligungsquote werden von Hand gepflegt.
 
 Was von Hand festgelegt ist (Leitung, Oberabteilung, Gesellschaft) oder nur hier gepflegt wird (Stellvertretung, Standort,
 Beschreibung, Zuständigkeiten, von Hand angelegte Abteilungen, Stellen und Positionen), lässt der Abgleich stehen.
 Personen, die im Verzeichnis fehlen oder deaktiviert sind, entfernt er; eine Position, die so eine Person hatte, ist
 danach unbesetzt.
+
+Was aus dem Verzeichnis kommt und im Organigramm nicht erscheinen soll (Dienstkonten, Sammelpostfächer, einzelne
+Abteilungen), wird ausgeblendet (hidden): Der Abgleich pflegt den Eintrag weiter, damit er nicht neu entsteht, aber
+eine ausgeblendete Person zählt nicht für Abteilungen und Leitungen, und ausgeblendete Abteilungen und Gesellschaften
+zeigt das Organigramm nicht.
 """
 
 import asyncio
 import logging
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import text
@@ -143,6 +150,10 @@ def plan_units(people: list[DirectoryPerson]) -> dict[str, tuple[str | None, str
     return plan
 
 
+def email_domain(email: str) -> str:
+    return email.rpartition("@")[2].strip().lower() if "@" in email else ""
+
+
 def plan_companies(people: list[DirectoryPerson]) -> dict[str, str]:
     """Abteilung -> Gesellschaft (die häufigste Angabe ihrer Personen; Abteilungen ohne Angabe fehlen)."""
     names: dict[str, Counter] = defaultdict(Counter)
@@ -184,8 +195,8 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
         {"s": source, "now": now})).rowcount
     # wer von Hand in eine Abteilung und Stelle eingeordnet ist, bleibt dort und zählt nicht für die Ableitung
     placed = set((await conn.execute(text(
-        "SELECT external_key FROM org_people WHERE source = :s AND placed"), {"s": source})).scalars().all())
-    derived = [p for p in people if p.key not in placed]
+        "SELECT external_key FROM org_people WHERE source = :s AND (placed OR hidden)"), {"s": source})).scalars().all())
+    derived = [p for p in people if p.key not in placed]  # auch Ausgeblendete zählen nicht
     plan = plan_units(derived)
     # Abteilung des Verzeichnisses -> Abteilung hier: die aus dem Verzeichnis, sonst die eine von Hand angelegte
     # gleichen Namens, sonst eine neue (von Hand angelegte dürfen mehrfach gleich heißen)
@@ -206,8 +217,8 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
                 {"n": department})).scalar_one()
     await conn.execute(text("UPDATE org_people SET unit_id = NULL WHERE source = :s AND NOT placed"), {"s": source})
     for department, unit_id in units.items():
-        await conn.execute(text("UPDATE org_people SET unit_id = :u WHERE source = :s AND department = :d AND NOT placed"),
-                           {"u": unit_id, "s": source, "d": department})
+        await conn.execute(text("UPDATE org_people SET unit_id = :u WHERE source = :s AND department = :d AND NOT placed "
+                                "AND NOT hidden"), {"u": unit_id, "s": source, "d": department})
     people_ids = {r.external_key: r.id for r in await conn.execute(
         text("SELECT id, external_key FROM org_people WHERE source = :s"), {"s": source})}
     parents = {}
@@ -220,11 +231,14 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
             parent_id = None
         await conn.execute(text("UPDATE org_units SET parent_id = :p WHERE id = :u AND NOT parent_fixed"),
                            {"p": parent_id, "u": unit_id})
-    company_plan = plan_companies(derived)
+    # Gesellschaft über die E-Mail-Domain: was dort von Hand eingetragen ist, gilt vor der Angabe im Verzeichnis
+    domains = {domain: r.name for r in await conn.execute(text(
+        "SELECT name, domains FROM org_companies WHERE domains <> '' AND NOT hidden")) for domain in r.domains.split(",")}
+    company_plan = plan_companies([replace(p, company=domains.get(email_domain(p.email), p.company)) for p in derived])
     for name in sorted(set(company_plan.values())):
         await conn.execute(text("INSERT INTO org_companies (name, source) VALUES (:n, 'verzeichnis') "
                                 "ON CONFLICT (name) DO NOTHING"), {"n": name})
-    companies = {r.name: r.id for r in await conn.execute(text("SELECT id, name FROM org_companies"))}
+    companies = {r.name: r.id for r in await conn.execute(text("SELECT id, name FROM org_companies WHERE NOT hidden"))}
     for department in plan:
         await conn.execute(text("UPDATE org_units SET company_id = :c WHERE id = :u AND NOT company_fixed"),
                            {"c": companies.get(company_plan.get(department, "")), "u": units[department]})

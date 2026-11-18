@@ -227,13 +227,26 @@ Gesellschaft mit Treffern zum Anklicken.
   Telefonliste). Gäste und deaktivierte Konten kommen nicht hinein.
 - **Wie die Abteilungen entstehen**: je Wert im Feld „Abteilung“ eine Abteilung. Leitung ist, wer darin arbeitet
   und dessen Vorgesetzter nicht darin arbeitet; die Abteilung dieses Vorgesetzten ist die Oberabteilung. Die
-  Gesellschaft einer Abteilung ist die häufigste Angabe im Feld „Firma“ (`companyName` bzw. `company`) ihrer
-  Personen; Muttergesellschaft und Quote werden von Hand gepflegt.
+  Gesellschaft einer Abteilung ist die der meisten ihrer Personen; Muttergesellschaft und Quote werden von Hand
+  gepflegt.
+- **Gesellschaft über die E-Mail-Domain**: Unter „Bearbeiten“ an einer Gesellschaft stehen ihre **E-Mail-Domains**
+  (z. B. `firma.de`, mehrere mit Komma). Wer im Verzeichnis eine Adresse mit dieser Domain hat, gehört beim Abgleich
+  zu dieser Gesellschaft, und damit auch seine Abteilung. Das gilt vor der Angabe „Firma“ im Verzeichnis
+  (`companyName` bzw. `company`), die sonst zählt; eine Domain gehört zu höchstens einer Gesellschaft. Nach dem
+  Speichern läuft der Abgleich gleich an. Eine Gesellschaft, die an einer Abteilung von Hand festgelegt ist, bleibt.
 - **Von Hand** (Redakteure und Administratoren): Gesellschaften, Abteilungen und Positionen anlegen (auch offene),
   Leitung, Oberabteilung und Gesellschaft fest vorgeben statt „aus dem Verzeichnis“, Stellvertretung, Standort,
   Aufgaben, fachliche Zuständigkeiten und verknüpfte Dokumente der Ablage pflegen. Das alles lässt der Abgleich
   stehen; Gesellschaften aus dem Verzeichnis behalten ihren Namen von dort. Wer im Verzeichnis fehlt, verschwindet beim
   nächsten Abgleich; eine Abteilung aus dem Verzeichnis nur, wenn sie leer ist und nichts von Hand daran hängt.
+- **Einträge aus dem Verzeichnis entfernen**: Was aus Microsoft 365 oder Active Directory kommt, käme nach dem
+  Löschen mit dem nächsten Abgleich zurück. „ausblenden“ (an der Person, in der Leiste „Hinzufügen“ und unter
+  „Bearbeiten“ an Abteilung und Gesellschaft) nimmt den Eintrag deshalb dauerhaft aus dem Organigramm: Eine
+  ausgeblendete Person fehlt in Diagramm, Listen und Auswahlfeldern und zählt nicht mehr als Leitung (die Abteilung
+  bekommt die nächste aus dem Verzeichnis); eine ausgeblendete Abteilung verschwindet mit ihren Personen, ihre
+  Unterabteilungen rücken nach oben. Beim Bearbeiten steht unter dem Diagramm „Ausgeblendet (n)“ mit „wieder
+  anzeigen“. So lassen sich Dienstkonten, Sammelpostfächer oder Abteilungen fernhalten, die nicht ins Organigramm
+  gehören. Von Hand Angelegtes wird wie bisher gelöscht.
 - Ohne Quelle („nur von Hand“) wird das Organigramm ganz in der Anwendung gepflegt.
 
 ## Prozesse

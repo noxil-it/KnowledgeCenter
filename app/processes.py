@@ -497,7 +497,7 @@ async def unit_options(conn: AsyncConnection) -> list[dict]:
     """Abteilungen für Auswahllisten; gleiche Namen sind über die Gesellschaft unterscheidbar."""
     _, company = await unit_scope(conn)
     names = dict((await conn.execute(text("SELECT id, name FROM org_companies"))).all())
-    rows = (await conn.execute(text("SELECT id, name FROM org_units ORDER BY lower(name), id"))).all()
+    rows = (await conn.execute(text("SELECT id, name FROM org_units WHERE NOT hidden ORDER BY lower(name), id"))).all()
     return [{"id": r.id, "name": f"{r.name} · {names[company[r.id]]}" if company.get(r.id) in names else r.name}
             for r in rows]
 
