@@ -313,7 +313,9 @@ Prozessen.
   Beschreibung sein Ziel und Zweck. Es gilt die zuletzt freigegebene Fassung des Einzelprozesses (am Namen steht
   „v2“); ist noch nichts freigegeben, sein Entwurf („Entwurf“). Eine freigegebene Fassung des Hauptprozesses hält
   fest, was bei ihrer Freigabe galt. Die eigenen Angaben des Schritts bleiben gespeichert und gelten wieder, wenn die
-  Auswahl entfernt wird; im Risikoregister und im Organigramm zählen sie so lange nicht.
+  Auswahl entfernt wird; im Risikoregister und im Organigramm zählen sie so lange nicht. Hat der Einzelprozess einen
+  Ablauf, steht am Schritt der Knopf **Ablauf**: Er zeigt das Diagramm in einem Fenster über dem Steckbrief, ohne die
+  Seite zu verlassen („Zum Prozess“ führt hinein, Esc oder ein Klick daneben schließt).
 - **Stellen und Organigramm**: Gibt es im Organigramm eine Position, eine Stelle einer Abteilung oder eine
   Geschäftsführung mit dem Namen einer Stelle eines Schritts, führt die Stelle im Steckbrief dorthin. Beim Bearbeiten
   eines Schritts lassen sich Stellen aus dem Organigramm hinzufügen (Feld unter „Stellen“). Umgekehrt steht im
@@ -351,8 +353,10 @@ Prozessen.
 - **Ablauf**: Elemente (Start, Schritt, Entscheidung, Ende) mit Bahn (Rolle), Text, Zusatz und Beschreibung in
   ihrer Reihenfolge pflegen; ohne Angabe geht es zum nächsten Element, eine Entscheidung hat „ja“ und „nein“. Ein
   Element lässt sich einem Schritt der Prozesskette zuordnen; dann zeigt das Diagramm dessen Eingang, Ausgang und
-  Dokumente. Das Bahnendiagramm zeichnet die Anwendung daraus (Bahnen untereinander, Elemente von links nach
-  rechts, Rücksprünge unten entlang).
+  Dokumente. Hat dieser Schritt einen eigenen Prozess, führt der Kasten im Diagramm dorthin (Pfeil in der Ecke); so
+  geht es Ebene für Ebene tiefer. Das Bahnendiagramm zeichnet die Anwendung daraus (Bahnen untereinander, Elemente
+  von links nach rechts, Rücksprünge unten entlang; überspringt eine Verbindung ein Element derselben Bahn, läuft
+  sie außen herum, „nein“ unten, sonst oben).
 - **Suche und KI**: Jeder freigegebene Prozess steht als Dokument der Quelle „Prozesse“ in der Suche (Steckbrief,
   Schritte und Ablauf in Abschnitten); Entwürfe nicht. Eine Variante trägt ihre Gesellschaft im Namen, etwa
   „IT (Service GmbH)“. Ein Treffer öffnet den Steckbrief. Die Quelle ist für alle

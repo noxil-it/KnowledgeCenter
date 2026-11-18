@@ -605,6 +605,16 @@
     grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
     @apply mt-3 grid gap-x-6 gap-y-3;
   }
+  /* Ablauf des eigenen Prozesses eines Schritts als Fenster über dem Steckbrief (<dialog>, process.html) */
+  .flow-dialog {
+    @apply m-auto max-h-[90vh] max-w-[min(72rem,94vw)] flex-col overflow-hidden rounded-xl border border-line bg-surface p-0 text-fg shadow-xl;
+  }
+  .flow-dialog[open] {
+    @apply flex;
+  }
+  .flow-dialog::backdrop {
+    background: rgb(0 0 0 / 0.45);
+  }
   /* Dieselben Angaben nebeneinander (Teilprozesse): je Schritt eine Spalte, je Angabe eine Zeile. Zu sehen nur am
      Bildschirm ab 64rem, wenn der Abschnitt .step-view-cols trägt; sonst gilt die Liste. */
   .step-matrix {

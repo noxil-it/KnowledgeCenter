@@ -461,8 +461,7 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         nav = await _nav_tree(conn, current["variant_of"] or current["id"])
         org_roles = await proc.org_roles(conn)
         interfaces = await proc.interfaces(conn, shown)
-    flow = shown.get("flow") or []
-    layout = proc.flow_layout(flow)
+    layout = proc.flow_layout(proc.linked_flow(shown))
     node = None
     if layout:
         node = next((n for n in layout["nodes"] if n["id"] == knoten), None) or next(
@@ -473,7 +472,7 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
     return render(request, "process.html", {
         "p": shown, "current": current, "old_version": version, "tab": tab, "tabs": TABS,
         "versions": versions, "reviews": reviews, "next_review": next_review, "layout": layout, "node": node,
-        "kind_labels": proc.FLOW_KIND_LABELS, "variants": variants,
+        "kind_labels": proc.FLOW_KIND_LABELS, "variants": variants, "flow_layout": proc.flow_layout,
         "free_companies": [c for c in companies if c["id"] not in taken] if current["variant_of"] is None else [],
         "state": proc.state(current["status"], next_review, date.today()),
         "systems": {s["key"]: (s["name"], s["color"]) for s in systems},

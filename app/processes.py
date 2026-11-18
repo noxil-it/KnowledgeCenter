@@ -222,8 +222,17 @@ async def with_details(conn: AsyncConnection, c: dict, seen: frozenset[int] = fr
             steps.append(step)
         else:
             steps.append({**step, **summarize(source),
-                          "detail": {"id": detail_id, "title": step.get("detail_title") or "", "version": version}})
+                          "detail": {"id": detail_id, "title": step.get("detail_title") or "", "version": version,
+                                     "flow": linked_flow(source)}})
     return {**c, "steps": steps}
+
+
+def linked_flow(c: dict) -> list[dict]:
+    """Der Ablauf, jedes Element mit dem eigenen Prozess seines Schritts (detail_id, detail_title): Dorthin führt der
+    Kasten im Diagramm."""
+    steps = {s["id"]: s for s in c.get("steps") or []}
+    return [{**f, "detail_id": steps.get(f.get("step_id"), {}).get("detail_id"),
+             "detail_title": steps.get(f.get("step_id"), {}).get("detail_title") or ""} for f in c.get("flow") or []]
 
 
 async def touch(conn: AsyncConnection, process_id: int, user_id: int) -> None:
@@ -305,7 +314,13 @@ def flow_layout(flow: list[dict]) -> dict | None:
         a, b = by_id[source], by_id[target]
         if b["cx"] > a["cx"]:
             x1, x2 = a["cx"] + a["w"] / 2, b["cx"] - b["w"] / 2
-            if label == "ja" and a["cy"] != b["cy"]:  # „ja“ geht aus der Raute nach unten bzw. oben
+            if a["cy"] == b["cy"] and any(a["cx"] < n["cx"] < b["cx"] and n["cy"] == a["cy"] for n in nodes):
+                # in derselben Bahn liegt etwas dazwischen: außen herum statt hindurch, „nein“ unten, sonst oben
+                side = 1 if label == "nein" else -1
+                y = a["cy"] + side * (LANE_H / 2 - 13)
+                path = f"M{a['cx']},{a['cy'] + side * a['h'] / 2} V{y} H{b['cx']} V{b['cy'] + side * b['h'] / 2}"
+                lx, ly = a["cx"] + 10, y + (-6 if side > 0 else 14)
+            elif label == "ja" and a["cy"] != b["cy"]:  # „ja“ geht aus der Raute nach unten bzw. oben
                 y1 = a["cy"] + (a["h"] / 2 if b["cy"] > a["cy"] else -a["h"] / 2)
                 path = f"M{a['cx']},{y1} V{b['cy']} H{x2}"
                 lx, ly = a["cx"] + 12, (y1 + b["cy"]) / 2
