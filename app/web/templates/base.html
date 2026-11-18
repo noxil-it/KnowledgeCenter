@@ -23,6 +23,7 @@
   {%- endif %}
 </svg>
 {%- endmacro %}
+{% from "process_tree.html" import process_tree with context %}
 <!doctype html>
 <html lang="de">
 <head>
@@ -65,15 +66,29 @@
           <p class="hidden px-3.5 pt-2.5 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-[#94A3B8] md:block">{{ group }}</p>
           {% for key, href, label in items %}
           {% if key == "org" and active == "org" %}
-          {# Organigramm: unter dem Reiter klappt der Baum der Organisation auf (Inhalt aus org.html); der Browser merkt sich, ob er zu ist #}
-          <details class="group shrink-0" open ontoggle="try{localStorage.setItem('kc-nav-org',this.open?'1':'0')}catch(e){}">
+          {# Organigramm: unter dem Reiter klappt der Baum der Organisation auf (Inhalt aus org.html); der Browser merkt
+             sich, ob er zu ist. Das Skript steht gleich nach der Überschrift, damit der Baum nicht erst offen
+             aufblitzt; gemerkt wird erst danach (data-ready): Beim Laden meldet der Browser das Attribut open als
+             Aufklappen, und käme das vor dem Skript an, überschriebe es die Wahl. #}
+          <details class="group shrink-0" open ontoggle="if(this.dataset.ready)try{localStorage.setItem('kc-nav-org',this.open?'1':'0')}catch(e){}">
             <summary aria-current="page" title="Organisation ein- oder ausklappen" class="nav-on flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl border px-3.5 text-[0.95rem] font-semibold text-white [&::-webkit-details-marker]:hidden md:min-h-10">
               {{ icon(key) }}<span>{{ label }}</span>
               <svg class="ml-auto hidden h-4 w-4 shrink-0 transition-transform group-open:rotate-180 md:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </summary>
+            <script>(function(d){try{if(localStorage.getItem("kc-nav-org")==="0")d.open=false}catch(e){}d.dataset.ready="1"})(document.currentScript.parentElement)</script>
             <div class="nav-tree mt-1 hidden md:block" role="group" aria-label="Organisation">{% block nav_org %}{% endblock %}</div>
           </details>
-          <script>try{if(localStorage.getItem("kc-nav-org")==="0")document.currentScript.previousElementSibling.open=false}catch(e){}</script>
+          {% elif key == "processes" and active == "processes" and nav_tree %}
+          {# Prozesse: unter dem Reiter klappt der Prozessbaum auf (nav_tree aus process_pages.py). Der Name führt
+             weiter zur Landkarte, der Pfeil klappt den Baum ein und aus; der Browser merkt sich, ob er zu ist #}
+          <details class="group shrink-0" open ontoggle="if(this.dataset.ready)try{localStorage.setItem('kc-nav-processes',this.open?'1':'0')}catch(e){}">
+            <summary title="Prozessbaum ein- oder ausklappen" class="nav-on flex min-h-11 cursor-pointer list-none items-stretch rounded-xl border text-[0.95rem] font-semibold text-white [&::-webkit-details-marker]:hidden md:min-h-10">
+              <a href="{{ href }}" aria-current="page" title="Prozesslandkarte" class="flex min-w-0 flex-1 items-center gap-3 px-3.5 md:pr-1">{{ icon(key) }}<span>{{ label }}</span></a>
+              <span class="hidden items-center pl-2 pr-3.5 md:flex"><svg class="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+            </summary>
+            <script>(function(d){try{if(localStorage.getItem("kc-nav-processes")==="0")d.open=false}catch(e){}d.dataset.ready="1"})(document.currentScript.parentElement)</script>
+            <div class="nav-tree mt-1 hidden md:block" role="group" aria-label="Prozessbaum" x-data x-init="$nextTick(() => { const on = $el.querySelector('.tree-link-on'); if (on) on.scrollIntoView({ block: 'nearest' }) })">{{ process_tree(nav_tree) }}</div>
+          </details>
           {% else %}
           <a href="{{ href }}" {% if active == key %}aria-current="page"{% endif %}
              class="flex min-h-11 shrink-0 items-center gap-3 rounded-xl border px-3.5 text-[0.95rem] md:min-h-10 {{ 'nav-on font-semibold text-white' if active == key else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">

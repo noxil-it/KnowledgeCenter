@@ -1,6 +1,7 @@
-{# Baum der Prozesslandkarte: Bereiche › Gruppen › Prozesse. Bereiche und Gruppen sind zu, bis man sie öffnet
-   (kcTree merkt sich das im Browser); offen sind immer der Weg zum gewählten Prozess und, bei einer Suche oder
-   einem Filter nach Managementsystem, alles mit Treffern (tree_open, data-tree-fixed). #}
+{# Baum der Prozesslandkarte: Bereiche › Gruppen › Prozesse; steht in der Seitenleiste unter dem Reiter „Prozesse“
+   (base.html). Bereiche und Gruppen sind zu, bis man sie öffnet (kcTree merkt sich das im Browser); offen sind
+   immer der Weg zum gewählten Prozess und, bei einer Suche oder einem Filter nach Managementsystem, alles mit
+   Treffern (tree_open, data-tree-fixed). #}
 {% macro tree_items(items) %}
 {% for item in items %}
 <li><a href="/prozesse/{{ item.id }}" class="tree-link {{ 'tree-link-on' if item.id == tree_current }}" title="{{ item.title }}" {% if item.id == tree_current %}aria-current="page"{% endif %}>

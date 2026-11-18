@@ -75,6 +75,14 @@ def _areas(area_list: list[dict], tree: dict) -> list[dict]:
              "count": len(tree[area["key"]][1]) + sum(g.count() for g in tree[area["key"]][0])} for area in area_list]
 
 
+async def _nav_tree(conn, current: int | None = None) -> dict:
+    """Baum der Landkarte für die Seitenleiste (base.html zeigt ihn unter dem Reiter „Prozesse“), ungefiltert;
+    current: der gewählte Prozess, der Weg dorthin ist offen."""
+    area_list = await proc.areas(conn)
+    shown = _areas(area_list, proc.group_tree(area_list, await proc.groups(conn), await _items(conn)))
+    return {"nav_tree": shown, "tree_current": current, "tree_open": _tree_open(shown, current)}
+
+
 @router.get(PAGE)
 async def landscape(request: Request, system: str = "", q: str = "", gesellschaft: int = 0, abteilung: int = 0,
                     karte: str = "", user: User = Depends(require("leser")), session: Session = Depends(current_session)):
@@ -98,6 +106,7 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
             return render(request, "process_overview.html", {
                 "companies": [{**c, "logo_url": logo_url(c["id"], c["logo"]), "count": counts[c["id"]]} for c in companies],
                 "total": counts[0], "initials": initials, "can_edit": user.can("processes.edit"),
+                **await _nav_tree(conn),
             }, session=session, active="processes")
         company, scope_units = proc.scope_for(parents, unit_company, company_id=gesellschaft, unit_id=abteilung)
         items = await _items(conn, system=system, q=q, company=company, units=scope_units)
@@ -116,7 +125,7 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
 
     shown_areas = _areas(area_list, tree)
     return render(request, "processes.html", {
-        "areas": shown_areas, "tree_open": _tree_open(shown_areas, hits=bool(q or system)),
+        "areas": shown_areas, "nav_tree": shown_areas, "tree_open": _tree_open(shown_areas, hits=bool(q or system)),
         "systems": systems, "system_colors": {s["key"]: s["color"] for s in systems},
         "system_names": {s["key"]: s["name"] for s in systems}, "system": system, "q": q,
         "companies": companies, "company": gesellschaft, "units": units, "unit": abteilung,
@@ -158,6 +167,7 @@ async def setup_page(request: Request, user: User = ADMIN, session: Session = De
             "SELECT group_id, count(*) FROM processes WHERE group_id IS NOT NULL GROUP BY group_id"))).all())
         area_list = await proc.areas(conn)
         area_usage = dict((await conn.execute(text("SELECT category, count(*) FROM processes GROUP BY category"))).all())
+        nav = await _nav_tree(conn)
     tree = proc.group_tree(area_list, by_id)
     flat = []
 
@@ -170,7 +180,7 @@ async def setup_page(request: Request, user: User = ADMIN, session: Session = De
         walk(tree[area["key"]][0])
     return render(request, "process_setup.html", {
         "systems": systems, "usage": usage, "groups": flat, "counts": counts, "by_id": by_id,
-        "areas": area_list, "area_usage": area_usage, "placements": proc.placements(area_list, by_id),
+        "areas": area_list, "area_usage": area_usage, "placements": proc.placements(area_list, by_id), **nav,
     }, session=session, active="processes")
 
 
@@ -366,11 +376,12 @@ async def risk_page(request: Request, stufe: str = "", offen: int = 0, user: Use
     stufe = stufe if stufe in proc.RISK_LEVELS else ""
     async with request.app.state.engine.connect() as conn:
         register = await proc.risk_register(conn)
+        nav = await _nav_tree(conn)
     counts = {level: sum(r["level"] == level for r in register) for level in proc.RISK_LEVELS}
     return render(request, "process_risks.html", {
         "risks": [r for r in register if (not stufe or r["level"] == stufe) and (not offen or not r["measure"])],
         "total": len(register), "counts": counts, "open": sum(not r["measure"] for r in register),
-        "stufe": stufe, "offen": bool(offen), "levels": proc.RISK_LEVELS,
+        "stufe": stufe, "offen": bool(offen), "levels": proc.RISK_LEVELS, **nav,
     }, session=session, active="processes")
 
 
@@ -405,9 +416,8 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
             "WHERE v.variant_of = :p ORDER BY lower(c.name)"), {"p": process_id})).mappings().all()
         companies = await proc.companies(conn)
         systems = await proc.systems(conn)
-        by_id = await proc.groups(conn)
         area_list = await proc.areas(conn)
-        tree = proc.group_tree(area_list, by_id, await _items(conn))
+        nav = await _nav_tree(conn, current["variant_of"] or current["id"])
         org_roles = await proc.org_roles(conn)
         interfaces = await proc.interfaces(conn, shown)
     flow = shown.get("flow") or []
@@ -428,9 +438,7 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         "systems": {s["key"]: (s["name"], s["color"]) for s in systems},
         "category_label": shown.get("category_label") or next(
             (a["name"] for a in area_list if a["key"] == shown["category"]), ""),
-        "areas": (shown_areas := _areas(area_list, tree)),
-        "tree_current": current["variant_of"] or current["id"],
-        "tree_open": _tree_open(shown_areas, current["variant_of"] or current["id"]),
+        **nav,
         "initials": initials, "can_edit": user.can("processes.edit"), "can_release": user.can("processes.release"),
         # Stelle eines Schritts -> Adresse im Organigramm, wenn es dort eine gleichen Namens gibt
         "role_url": lambda name: org_roles.get(" ".join(name.split()).lower(), ("", ""))[1],
@@ -466,6 +474,7 @@ async def edit_page(request: Request, process_id: int, user: User = ADMIN, sessi
         companies = await proc.companies(conn)
         placements = proc.placements(await proc.areas(conn), await proc.groups(conn))
         org_roles = sorted({name for name, _ in (await proc.org_roles(conn)).values()}, key=str.lower)
+        nav = await _nav_tree(conn, current["variant_of"] or current["id"])
     lanes = sorted({f["lane"] for f in current["flow"] if f["lane"]} | {r for s in current["steps"] for r in s["roles"]})
     return render(request, "process_edit.html", {
         "flow_kinds": proc.FLOW_KINDS, "lanes": lanes, "placements": placements,
@@ -473,7 +482,7 @@ async def edit_page(request: Request, process_id: int, user: User = ADMIN, sessi
         "p": current, "units": units, "candidates": candidates, "systems": systems, "companies": companies,
         "scope": {c["id"] for c in current["companies"]}, "scope_units": {u["id"] for u in current["units"]},
         "kpis_text": proc.kpis_text(current["kpis"]), "risks_text": proc.risks_text, "org_roles": org_roles,
-        "can_release": user.can("processes.release"),
+        "can_release": user.can("processes.release"), **nav,
     }, session=session, active="processes")
 
 

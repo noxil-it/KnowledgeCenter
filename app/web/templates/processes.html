@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% block title %}Prozesse{% endblock %}
-{% from "process_tree.html" import process_tree with context %}
 
 {% macro dot(state) -%}
 <span class="h-2.5 w-2.5 shrink-0 rounded-full {{ {'freigegeben': 'bg-[#22c55e]', 'faellig': 'bg-[#eab308]', 'entwurf': 'bg-[#94a3b8]'}[state] }}"
@@ -102,9 +101,7 @@
   {% for item in due %}<a class="underline-offset-2 hover:underline" href="/prozesse/{{ item.id }}?tab=ueberpruefung">{{ item.title }}</a> ({% if item.next_review < today %}seit {{ (today - item.next_review).days }} Tagen{% else %}in {{ (item.next_review - today).days }} Tagen{% endif %}){{ " · " if not loop.last }}{% endfor %}</p>
 {% endif %}
 
-<div class="mt-5 grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
-  <aside class="card hidden p-3 lg:sticky lg:top-4 lg:block" aria-label="Prozessbaum">{{ process_tree(areas) }}</aside>
-  <div class="min-w-0 space-y-5" id="landkarte">
+<div class="mt-5 space-y-5" id="landkarte">
     {% for a in areas %}
     <section aria-labelledby="kategorie-{{ a.key }}" class="card map-area p-6" style="--band: {{ a.color }}">
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -131,7 +128,6 @@
       </form>
     </details>
     {% endif %}
-  </div>
 </div>
 
 <p class="mt-4 flex flex-wrap items-center gap-4 text-xs text-muted">
