@@ -30,7 +30,8 @@
   <label class="field-label" for="{{ fid }}">{{ f.short if in_group else f.label }}</label>
   {% if f.kind == "select" %}
   <select class="input" id="{{ fid }}" name="{{ f.key }}">
-    {% for value, label in f.options %}<option value="{{ value }}" {{ "selected" if value == st.value }}>{{ label }}</option>{% endfor %}
+    {# Auswahl einer Standardgruppe (…_default_role): mit dem Namen, den die Gruppe heute trägt #}
+    {% for value, label in f.options %}<option value="{{ value }}" {{ "selected" if value == st.value }}>{{ role_labels.get(value, label) if f.key.endswith("_default_role") else label }}</option>{% endfor %}
   </select>
   {% elif f.kind == "password" %}
   <input class="input" id="{{ fid }}" name="{{ f.key }}" type="password" autocomplete="new-password" spellcheck="false"
@@ -219,7 +220,7 @@
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <label class="sr-only" for="rolle-{{ source.id }}">Sichtbar für</label>
               <select class="input w-auto" id="rolle-{{ source.id }}" name="min_role">
-                {% for role in roles %}<option value="{{ role }}" {{ "selected" if role == source.min_role }}>{{ "alle Angemeldeten" if role == "leser" else ("Redakteure und Administratoren" if role == "redakteur" else "nur Administratoren") }}</option>{% endfor %}
+                {% for role in roles %}<option value="{{ role }}" {{ "selected" if role == source.min_role }}>{{ "alle Angemeldeten" if role == "leser" else ((role_labels.redakteur ~ " und " ~ role_labels.admin) if role == "redakteur" else ("nur " ~ role_labels.admin)) }}</option>{% endfor %}
               </select>
               {% if status.oidc or status.ldap or source.allowed_groups %}
               <label class="sr-only" for="gruppen-{{ source.id }}">Zusätzlich für Gruppen</label>
@@ -266,7 +267,7 @@
       <div><label class="field-label" for="smb-ort">Pfad</label><input class="input" id="smb-ort" name="location" placeholder="\\server\freigabe\ordner" spellcheck="false" required></div>
       <div><label class="field-label" for="smb-name">Name in der Anwendung (optional)</label><input class="input" id="smb-name" name="name" placeholder="wie die Freigabe"></div>
       <div><label class="field-label" for="smb-rolle">Sichtbar für</label>
-        <select class="input" id="smb-rolle" name="min_role"><option value="admin" selected>nur Administratoren</option><option value="redakteur">Redakteure und Administratoren</option><option value="leser">alle Angemeldeten</option></select></div>
+        <select class="input" id="smb-rolle" name="min_role"><option value="admin" selected>nur {{ role_labels.admin }}</option><option value="redakteur">{{ role_labels.redakteur }} und {{ role_labels.admin }}</option><option value="leser">alle Angemeldeten</option></select></div>
       <div><label class="field-label" for="smb-user">Benutzer</label><input class="input" id="smb-user" name="smb_user" spellcheck="false" autocapitalize="none" required></div>
       <div><label class="field-label" for="smb-domain">Domäne (optional)</label><input class="input" id="smb-domain" name="smb_domain" spellcheck="false" autocapitalize="none"></div>
       <div><label class="field-label" for="smb-pw">Kennwort</label><input class="input" id="smb-pw" name="smb_password" type="password" autocomplete="new-password" required></div>
@@ -289,7 +290,7 @@
       <div>
         <label class="field-label" for="neue-freigabe-rolle">Sichtbar für</label>
         <select class="input" id="neue-freigabe-rolle" name="min_role">
-          <option value="admin" selected>nur Administratoren</option><option value="redakteur">Redakteure und Administratoren</option><option value="leser">alle Angemeldeten</option>
+          <option value="admin" selected>nur {{ role_labels.admin }}</option><option value="redakteur">{{ role_labels.redakteur }} und {{ role_labels.admin }}</option><option value="leser">alle Angemeldeten</option>
         </select>
       </div>
       <button type="submit" class="btn btn-primary">Aufnehmen und abgleichen</button>

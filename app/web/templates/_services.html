@@ -1,0 +1,25 @@
+{# Stand der verbundenen Dienste: in admin.html eingebunden und von /verwaltung/dienste einzeln geliefert #}
+<p class="text-sm {{ 'text-danger' if problems else 'text-success' }}" id="dienste-stand">{{ "Alles erreichbar" if not problems else (problems ~ (" Dienst" if problems == 1 else " Dienste") ~ " mit Fehler") }} <span class="text-muted">· geprüft {{ checked_at | dt }}</span></p>
+{# je Bereich eine Kachel; in einer Reihe gleich hoch #}
+{% set labels = {"ok": "in Ordnung", "fehler": "Fehler", "aus": "aus", "hinweis": "Hinweis"} %}
+{% set colors = {"ok": "text-success", "fehler": "text-danger", "aus": "text-muted", "hinweis": "text-warning"} %}
+{% set dots = {"ok": "bg-success", "fehler": "bg-danger", "aus": "bg-muted/30", "hinweis": "bg-warning"} %}
+<div class="mt-4 grid gap-5 md:grid-cols-2 2xl:grid-cols-3">
+  {% for group, entries in service_groups %}
+  <section class="card p-5" aria-labelledby="dienste-{{ loop.index }}">
+    <h3 id="dienste-{{ loop.index }}" class="label-caps">{{ group }}</h3>
+    <ul class="mt-3 divide-y divide-line">
+      {% for service in entries %}
+      <li class="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+        <span class="mt-[0.45rem] h-2.5 w-2.5 shrink-0 rounded-full {{ dots[service.state] }}" aria-hidden="true"></span>
+        <div class="min-w-0 flex-1">
+          <p class="flex flex-wrap items-baseline gap-x-2"><span class="font-medium">{{ service.label }}</span> <span class="text-sm font-semibold {{ colors[service.state] }}">{{ labels[service.state] }}</span></p>
+          <p class="text-sm text-muted [overflow-wrap:anywhere]">{{ service.message }}</p>
+        </div>
+        {% if service.link %}<a class="shrink-0 text-sm text-link hover:underline" href="{{ service.link }}" aria-label="{{ service.label }} {{ 'einrichten' if service.state == 'aus' else 'ändern' }}">{{ "einrichten" if service.state == "aus" else "ändern" }}</a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>

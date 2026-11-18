@@ -7,7 +7,7 @@
   <p class="notice notice-error mt-6">Bitte vergeben Sie zuerst ein eigenes Kennwort. Bis dahin sind die anderen Seiten gesperrt.</p>
   {% endif %}
   {% if not is_local %}
-  <p class="notice mt-6 border-line text-muted">Sie sind über den Anmeldedienst Ihres Unternehmens angemeldet. Name, Rolle und Kennwort werden dort verwaltet.</p>
+  <p class="notice mt-6 border-line text-muted">Sie sind über den Anmeldedienst Ihres Unternehmens angemeldet. Name, Gruppe und Kennwort werden dort verwaltet.</p>
   {% else %}
   <form method="post" action="/konto/kennwort" class="card mt-6 space-y-5 p-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

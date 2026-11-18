@@ -9,7 +9,7 @@
 <section id="benutzer" aria-label="Benutzer" class="mt-6">
   <div class="card relative overflow-x-auto">
     <table class="data-table">
-      <thead><tr><th>Benutzer</th><th>Rolle und Stand</th><th>Letzte Anmeldung</th><th>Kennwort</th></tr></thead>
+      <thead><tr><th>Benutzer</th><th>Gruppe und Stand</th><th>Letzte Anmeldung</th><th>Kennwort</th></tr></thead>
       <tbody>
         {% for row in users %}
         <tr>
@@ -22,9 +22,9 @@
           <td>
             <form method="post" action="/verwaltung/benutzer/{{ row.id }}" class="flex flex-wrap items-center gap-2">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <label class="sr-only" for="benutzer-rolle-{{ row.id }}">Rolle</label>
+              <label class="sr-only" for="benutzer-rolle-{{ row.id }}">Gruppe</label>
               <select class="input w-auto" id="benutzer-rolle-{{ row.id }}" name="role">
-                {% if row.auth_provider != "local" %}<option value="" {{ "selected" if not row.role_fixed }}>nach Gruppen{% if not row.waiting %} (zurzeit {{ role_labels[row.role] }}){% endif %}</option>{% endif %}
+                {% if row.auth_provider != "local" %}<option value="" {{ "selected" if not row.role_fixed }}>nach Verzeichnis{% if not row.waiting %} (zurzeit {{ role_labels[row.role] }}){% endif %}</option>{% endif %}
                 {% for role in roles %}<option value="{{ role }}" {{ "selected" if role == row.role and (row.role_fixed or row.auth_provider == "local") }}>{{ role_labels[role] }}{% if row.auth_provider != "local" %} (fest){% endif %}</option>{% endfor %}
               </select>
               <label class="sr-only" for="benutzer-email-{{ row.id }}">E-Mail</label>
@@ -59,7 +59,7 @@
     <div><label class="field-label" for="neu-username">Benutzername</label><input class="input" id="neu-username" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
     <div><label class="field-label" for="neu-name">Anzeigename</label><input class="input" id="neu-name" name="display_name" autocomplete="off"></div>
     <div><label class="field-label" for="neu-email">E-Mail (optional)</label><input class="input" id="neu-email" name="email" type="email" autocomplete="off"></div>
-    <div><label class="field-label" for="neu-rolle">Rolle</label>
+    <div><label class="field-label" for="neu-rolle">Gruppe</label>
       <select class="input" id="neu-rolle" name="role">{% for role in roles %}<option value="{{ role }}">{{ role_labels[role] }}</option>{% endfor %}</select></div>
     <div><label class="field-label" for="neu-kennwort">Startkennwort</label><input class="input" id="neu-kennwort" name="password" type="password" autocomplete="new-password" minlength="{{ min_length }}" required></div>
     <button type="submit" class="btn btn-primary">Benutzer anlegen</button>

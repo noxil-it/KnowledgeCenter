@@ -14,16 +14,15 @@
     </form>
   </li>
   {% else %}
-  <li class="text-sm text-muted">nur Administratoren</li>
+  <li class="text-sm text-muted">nur {{ role_labels.admin }}</li>
   {% endfor %}
 </ul>
 <form method="post" action="/verwaltung/berechtigungen/recht" class="mt-2 flex flex-wrap gap-2">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="right_key" value="{{ key }}">
-  <label class="sr-only" for="ziel-{{ key }}">Rolle, Gruppe oder Person</label>
+  <label class="sr-only" for="ziel-{{ key }}">Gruppe oder Person</label>
   <select class="input w-auto max-w-64 min-h-9" id="ziel-{{ key }}" name="target" required>
     <option value="">+ hinzufügen</option>
-    <optgroup label="Rollen">{% for value, label in roles %}<option value="rolle:{{ value }}">{{ label }}</option>{% endfor %}</optgroup>
-    {% if groups %}<optgroup label="Gruppen">{% for g in groups %}<option value="gruppe:{{ g.id }}">{{ g.name }}</option>{% endfor %}</optgroup>{% endif %}
+    <optgroup label="Gruppen">{% for g in grant_groups %}<option value="gruppe:{{ g.id }}">{{ g.name }}{% if g.system_key == "leser" %} (alle Angemeldeten){% endif %}</option>{% endfor %}</optgroup>
     <optgroup label="Benutzer">{% for p in people %}<option value="benutzer:{{ p.id }}">{{ p.display_name }}</option>{% endfor %}</optgroup>
   </select>
   <button type="submit" class="btn btn-quiet btn-small">Hinzufügen</button>
@@ -34,7 +33,7 @@
 {{ tab_bar(account_tabs, view, "Benutzer und Rechte") }}
 
 {% if view == "rechte" %}
-<p class="mt-4 text-sm text-muted">Administratoren haben immer alle Rechte.</p>
+<p class="mt-4 text-sm text-muted">Die Gruppe {{ role_labels.admin }} hat immer alle Rechte.</p>
 <div class="card relative mt-3 overflow-x-auto">
   <table class="data-table">
     <thead><tr><th>Modul</th><th>Recht</th><th>Wer</th></tr></thead>
@@ -60,7 +59,7 @@
         {% for g in groups %}
         <tr>
           <td class="font-semibold [overflow-wrap:anywhere]">{{ g.name }}{% if g.description %}<span class="block text-xs font-normal text-muted">{{ g.description }}</span>{% endif %}</td>
-          <td>{% if g.directory_key %}<span class="badge badge-doc">Verzeichnis</span>{% else %}<span class="badge badge-slide">von Hand</span>{% endif %}</td>
+          <td>{% if g.system_key %}<span class="badge">Standard</span>{% elif g.directory_key %}<span class="badge badge-doc">Verzeichnis</span>{% else %}<span class="badge badge-slide">von Hand</span>{% endif %}</td>
           <td class="text-right font-mono">{{ g.members }}</td>
           <td class="text-right"><a class="text-link hover:underline" href="/verwaltung/gruppen/{{ g.id }}">Bearbeiten</a></td>
         </tr>
@@ -95,7 +94,7 @@
 </div>
 
 {% else %}
-<p class="mt-4 text-sm text-muted">Im Testbetrieb sehen ein Modul nur die eingetragenen Tester und Administratoren.</p>
+<p class="mt-4 text-sm text-muted">Im Testbetrieb sehen ein Modul nur die eingetragenen Tester und die Gruppe {{ role_labels.admin }}.</p>
 <div class="card relative mt-3 overflow-x-auto">
   <table class="data-table">
     <thead><tr><th>Modul</th><th>Stand</th><th>Tester im Testbetrieb</th></tr></thead>

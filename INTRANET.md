@@ -183,14 +183,16 @@ Beispiel: Die Reisekostenrichtlinie liegt als Datei in der Ablage und wird dort 
 
 ## Bereiche
 
-Ein Bereich sammelt Seiten zu einer Abteilung oder einem Thema. Administratoren legen Bereiche an und stellen
-unter „Einstellungen“ Name, Beschreibung und die beiden Rechte ein:
+Ein Bereich sammelt Seiten zu einer Abteilung oder einem Thema. Bereiche legt an, wer das Recht „Bereiche anlegen
+und verwalten“ hat (Vorgabe: nur Administratoren; vergeben unter Verwaltung › Benutzer und Rechte › Rechte). Wer
+anlegt, darf seinen Bereich bearbeiten und stellt unter „Einstellungen“ Name, Beschreibung und die beiden Rechte ein;
+mit dem Recht verwaltet man die Bereiche, die man bearbeiten darf, Administratoren alle:
 
 - **Lesen**: wer den Bereich und seine Seiten sieht, kommentiert, beobachtet und bestätigt.
 - **Bearbeiten**: wer zusätzlich Seiten anlegt, ändert, verschiebt und löscht, Aufgaben und Verknüpfungen pflegt.
   Wer bearbeiten darf, darf auch lesen.
 
-Beide Rechte sind Zielgruppen (siehe oben). Die Rolle spielt dabei keine Rolle: Auch ein Leser bearbeitet, wenn
+Beide Rechte sind Zielgruppen (siehe oben). Die Gruppe des Kontos spielt dabei keine Rolle: Auch ein Leser bearbeitet, wenn
 er unter „Bearbeiten“ steht. Administratoren dürfen in jedem Bereich alles. Wer kein Leserecht hat, für den gibt
 es den Bereich nicht, weder in der Liste noch über die Adresse noch in der Suche.
 

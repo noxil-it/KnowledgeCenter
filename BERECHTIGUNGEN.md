@@ -1,17 +1,29 @@
 # Berechtigungen
 
-Wer was darf, ergibt sich aus drei Dingen: der **Rolle** des Kontos, einzeln vergebenen **Rechten** und dem Stand
-der **Module**. Eingestellt wird alles unter **Verwaltung › Benutzer und Rechte** (Reiter Benutzer, Gruppen, Rechte, Module);
-Änderungen gelten sofort.
+Wer was darf, ergibt sich aus drei Dingen: den **Gruppen** des Kontos, den **Rechten** dieser Gruppen (oder der
+Person selbst) und dem Stand der **Module**. Eingestellt wird alles unter **Verwaltung › Benutzer und Rechte** (Reiter
+Benutzer, Gruppen, Rechte, Module); Änderungen gelten sofort. Rollen gibt es in der Oberfläche nicht: Was früher
+Rolle hieß, sind die drei Standardgruppen.
 
-## Rollen
+## Standardgruppen
 
-Jedes Konto hat eine Rolle: Leser, Redakteur oder Administrator. Die Rolle bestimmt die Grundlage:
+Drei Gruppen gibt es immer. Sie stehen unter Gruppen an erster Stelle, lassen sich umbenennen und beschreiben, aber
+nicht löschen:
 
-- **Leser** sehen, was für sie freigegeben ist, und füllen aus, bestätigen, kommentieren.
-- **Redakteur** ist eine Abkürzung: An dieser Rolle hängen in der Vorgabe die meisten Rechte der Tabelle unten.
-- **Administratoren** haben immer alle Rechte, sehen jedes Modul im Testbetrieb und verwalten Benutzer,
-  Anbindungen, Design, Gruppen und Berechtigungen. Das lässt sich nicht einschränken.
+- **Leser**: alle angemeldeten Benutzer. Ein Recht dieser Gruppe gilt für jeden.
+- **Redakteure**: An dieser Gruppe hängen in der Vorgabe die meisten Rechte der Tabelle unten.
+- **Administratoren**: haben immer alle Rechte, sehen jedes Modul im Testbetrieb und verwalten Benutzer,
+  Anbindungen, Design, Gruppen und Rechte. Das lässt sich nicht einschränken.
+
+Jedes Konto gehört zu Leser und höchstens zu einer der beiden anderen. Zugeordnet wird unter **Benutzer** („Gruppe“
+am Konto) oder bei Konten aus dem Verzeichnis über die dort gewählten Verzeichnisgruppen (Anbindungen › Anmeldung);
+die Seite der Gruppe zeigt, wer dazugehört. Als Zielgruppe, als Prüfende und als Tester eines Moduls zählen die
+Standardgruppen wie jede andere Gruppe.
+
+**Mindestens ein Administrator**: Der letzte aktive Administrator lässt sich weder herabstufen noch sperren noch
+löschen, auf keinem Weg. Die Verwaltung lehnt es ab, eine Anmeldung über das Verzeichnis lässt ihm die Gruppe, auch
+wenn seine Verzeichnisgruppen sie nicht mehr hergeben, und der Abgleich gesperrter Konten lässt ihn aktiv (mit
+Warnung im Log). Zusätzlich sichert es die Datenbank selbst ab.
 
 ## Was jeder Angemeldete darf
 
@@ -57,20 +69,21 @@ ihre Rechte entzogen.
 
 ## Rechte
 
-Jedes Recht lässt sich beliebig oft vergeben: an eine Rolle („alle Angemeldeten“ oder „ab Rolle Redakteur“), an
-Gruppen und an einzelne Benutzer. Es genügt ein Treffer.
+Jedes Recht lässt sich beliebig oft vergeben: an Gruppen (auch an die Standardgruppen Leser und Redakteure) und an
+einzelne Benutzer. Es genügt ein Treffer.
 
 | Modul | Recht | Vorgabe |
 |---|---|---|
-| Nachrichten | Nachrichten erstellen, veröffentlichen und bearbeiten (auch die anderer), Vorlagen pflegen | ab Redakteur |
-| Formulare | Formulare erstellen und veröffentlichen; Antworten sieht nur, wem das Formular gehört | ab Redakteur |
-| Telefonliste | Telefonliste bearbeiten (Einträge von Hand) | ab Redakteur |
-| Telefonliste | Telefonliste drucken und exportieren (Drucken / PDF, vCard) | alle Angemeldeten |
+| Nachrichten | Nachrichten erstellen, veröffentlichen und bearbeiten (auch die anderer), Vorlagen pflegen | Redakteure |
+| Bereiche | Bereiche anlegen und verwalten (Name, Lesen/Bearbeiten, Löschen), und zwar die Bereiche, die man bearbeiten darf; wer anlegt, darf seinen Bereich bearbeiten | nur Administratoren |
+| Formulare | Formulare erstellen und veröffentlichen; Antworten sieht nur, wem das Formular gehört | Redakteure |
+| Telefonliste | Telefonliste bearbeiten (Einträge von Hand) | Redakteure |
+| Telefonliste | Telefonliste drucken und exportieren (Drucken / PDF, vCard) | Leser (alle) |
 | IT-Infrastruktur | IT-Infrastruktur ansehen (der Reiter mit Ausfallzeiten und Verlauf) | nur Administratoren |
 | IT-Infrastruktur | Systeme, Störungen und Wartungen pflegen | nur Administratoren |
-| Dokumente | Dokumente hochladen und bearbeiten (Ordner, Ersetzen, Verschieben, Löschen) | ab Redakteur |
-| Dokumente | Überprüfungen einrichten und Verantwortliche ändern; alle Überprüfungen sehen und erledigen | ab Redakteur |
-| Organigramm | Organigramm bearbeiten | ab Redakteur |
+| Dokumente | Dokumente hochladen und bearbeiten (Ordner, Ersetzen, Verschieben, Löschen) | Redakteure |
+| Dokumente | Überprüfungen einrichten und Verantwortliche ändern; alle Überprüfungen sehen und erledigen | Redakteure |
+| Organigramm | Organigramm bearbeiten | Redakteure |
 | Prozesse | Prozesse erstellen und bearbeiten, Kategorien und Managementsysteme pflegen | nur Administratoren |
 | Prozesse | Prozesse freigeben | nur Administratoren |
 

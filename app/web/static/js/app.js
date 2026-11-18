@@ -52,6 +52,29 @@ document.addEventListener("DOMContentLoaded", () => {
 
 document.addEventListener("alpine:init", () => {
   // Verwaltung: Verbindung mit den eingegebenen Werten prüfen, ohne zu speichern
+  // Verwaltung › Übersicht: Stand der verbundenen Dienste nachladen (die Seite wartet nicht auf die Prüfungen);
+  // ready: der Server hatte schon einen frischen Stand eingesetzt
+  Alpine.data("kcServices", (url, ready) => ({
+    busy: !ready,
+    failed: false,
+    init() {
+      if (!ready) this.load(false);
+    },
+    async load(fresh) {
+      this.busy = true;
+      this.failed = false;
+      try {
+        const response = await fetch(url + (fresh ? "?neu=1" : ""), { headers: { Accept: "text/html" } });
+        if (!response.ok) throw new Error(String(response.status));
+        this.$refs.body.innerHTML = await response.text();
+      } catch (error) {
+        this.failed = true;
+      } finally {
+        this.busy = false;
+      }
+    },
+  }));
+
   Alpine.data("kcSettingsTest", (url) => ({
     busy: false,
     checks: [],

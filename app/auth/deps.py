@@ -4,7 +4,7 @@ import hmac
 
 from fastapi import Depends, HTTPException, Request
 
-from app.access import module_of
+from app.access import module_of, standard_labels
 from app.auth.service import Session, User, load_session
 
 SESSION_COOKIE = "kc_session"
@@ -34,6 +34,8 @@ async def current_session(request: Request) -> Session:
         raise NotAuthenticated
     async with request.app.state.engine.begin() as conn:
         session = await load_session(conn, token, request.app.state.settings.session_hours)
+        if getattr(request.app.state, "group_labels", None) is None:  # Namen der Standardgruppen, bis einer sich ändert
+            request.app.state.group_labels = await standard_labels(conn)
     if session is None:
         raise NotAuthenticated
     request.state.session = session

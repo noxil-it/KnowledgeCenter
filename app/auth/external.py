@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.auth.service import ROLES, User, user_from_row
+from app.auth.service import LAST_ADMIN_SQL, ROLES, User, user_from_row
 
 log = logging.getLogger("kc.auth")
 
@@ -74,12 +74,13 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
         raise LoginRefused("Ihr Konto ist für diese Anwendung nicht freigeschaltet. Bitte wenden Sie sich an die Verwaltung.")
     if existing is not None:
         row = (await conn.execute(
-            text("UPDATE users SET external_id = :x, display_name = :n, email = COALESCE(:e, email), "
-                 "role = CASE WHEN role_fixed THEN role ELSE CAST(:r AS text) END, groups = :g, "
+            # die Gruppen des Verzeichnisses nehmen dem letzten aktiven Administrator die Stufe nicht (C-44)
+            text("UPDATE users u SET external_id = :x, display_name = :n, email = COALESCE(:e, email), "
+                 f"role = CASE WHEN role_fixed OR {LAST_ADMIN_SQL} THEN role ELSE CAST(:r AS text) END, groups = :g, "
                  "m365_oid = COALESCE(:oid, m365_oid), m365_principals = COALESCE(CAST(:mp AS text[]), m365_principals), "
                  "m365_principals_at = CASE WHEN CAST(:mp AS text[]) IS NULL THEN m365_principals_at ELSE now() END, "
                  "active = active OR dir_locked_at IS NOT NULL, dir_locked_at = NULL, "
-                 "last_login_at = now() WHERE id = :id " + RETURNING),
+                 "last_login_at = now() WHERE u.id = :id " + RETURNING),
             {**values, "id": existing.id})).one()
     else:
         try:

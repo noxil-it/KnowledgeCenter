@@ -99,8 +99,9 @@ Standard 1000).
 | Redakteur | in der Vorgabe zusätzlich: Dokumente hochladen und bearbeiten, Überprüfungen einrichten, Nachrichten und Formulare schreiben, Telefonliste und Organigramm bearbeiten |
 | Administrator | alles, dazu Benutzer verwalten, Freigaben und Dienste anbinden, Sichtbarkeit festlegen, Gruppen und Berechtigungen pflegen |
 
-Was an der Rolle Redakteur hängt, ist nur die Vorgabe: Unter Verwaltung › Benutzer und Rechte lässt sich jedes Recht
-einzeln an Rollen, Gruppen (von Hand oder aus Microsoft 365 / Active Directory) und Benutzer vergeben, und jedes
+Leser, Redakteure und Administratoren sind Gruppen wie alle anderen (umbenennbar, nicht löschbar); was an den
+Redakteuren hängt, ist nur die Vorgabe: Unter Verwaltung › Benutzer und Rechte lässt sich jedes Recht
+einzeln an Gruppen (Standardgruppen, eigene von Hand oder aus Microsoft 365 / Active Directory) und Benutzer vergeben, und jedes
 Modul lässt sich ausschalten oder im Testbetrieb nur für bestimmte Personen einschalten. Einzelheiten stehen in
 [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md).
 

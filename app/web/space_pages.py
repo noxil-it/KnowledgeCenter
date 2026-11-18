@@ -19,7 +19,8 @@ router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.spaces")
 PAGE = "/bereiche"
 READER = Depends(require("leser"))
-ADMIN = Depends(require("admin"))
+# Bereiche anlegen und verwalten: mit dem Recht dazu, und nur Bereiche, die man bearbeiten darf (Administratoren alle)
+MANAGER = Depends(require("spaces.manage"))
 
 
 def _page_url(page_id: int) -> str:
@@ -50,6 +51,13 @@ async def _page(conn, page_id: int, user: User, *, edit: bool = False) -> tuple[
     return dict(page), space, level
 
 
+async def _keep_manager(conn, space_id: int, user: User) -> None:
+    """Wer einen Bereich anlegt oder einstellt, behält das Bearbeiten darin (Administratoren haben es ohnehin)."""
+    if not user.has("admin") and await spaces.access_of(conn, user, space_id) != "bearbeiten":
+        await conn.execute(text("INSERT INTO space_access (space_id, level, kind, value) VALUES (:s, 'bearbeiten', "
+                                "'benutzer', :u) ON CONFLICT DO NOTHING"), {"s": space_id, "u": str(user.id)})
+
+
 def _date(value: str, what: str) -> date | None:
     try:
         return date.fromisoformat(value) if value else None
@@ -64,12 +72,12 @@ async def spaces_page(request: Request, user: User = READER, session: Session = 
     async with request.app.state.engine.connect() as conn:
         found = await spaces.readable_spaces(conn, user)
         recent = await spaces.recent_for(conn, user, days=30, limit=8)
-    return render(request, "spaces.html", {"spaces": found, "recent": recent, "is_admin": user.has("admin")},
+    return render(request, "spaces.html", {"spaces": found, "recent": recent, "can_manage": user.can("spaces.manage")},
                   session=session, active="spaces")
 
 
 @router.post(PAGE, dependencies=[Depends(csrf_protect)])
-async def add_space(request: Request, name: str = Form(""), user: User = ADMIN):
+async def add_space(request: Request, name: str = Form(""), user: User = MANAGER):
     name = " ".join(name.split())[:80]
     if not name:
         return redirect(PAGE, error="Bitte einen Namen angeben.")
@@ -77,6 +85,7 @@ async def add_space(request: Request, name: str = Form(""), user: User = ADMIN):
         async with request.app.state.engine.begin() as conn:
             space_id = (await conn.execute(text("INSERT INTO spaces (name, created_by) VALUES (:n, :u) RETURNING id"),
                                            {"n": name, "u": user.id})).scalar_one()
+            await _keep_manager(conn, space_id, user)  # wer anlegt, darf seinen Bereich bearbeiten und einstellen
     except IntegrityError:
         return redirect(PAGE, error="Einen Bereich mit diesem Namen gibt es schon.")
     log.info("Bereich angelegt", extra={"by": user.id, "space_id": space_id})
@@ -91,14 +100,14 @@ async def space_page(request: Request, space_id: int, user: User = READER, sessi
         all_spaces = await spaces.readable_spaces(conn, user)
     return render(request, "space_page.html", {
         "space": space, "page": None, "pages": pages, "spaces": all_spaces, "can_edit": level == "bearbeiten",
-        "is_admin": user.has("admin"), "trail": []}, session=session, active="spaces")
+        "can_manage": user.can("spaces.manage") and level == "bearbeiten", "trail": []}, session=session, active="spaces")
 
 
 @router.get(PAGE + "/{space_id:int}/einstellungen")
-async def space_settings(request: Request, space_id: int, user: User = ADMIN,
+async def space_settings(request: Request, space_id: int, user: User = MANAGER,
                          session: Session = Depends(current_session)):
     async with request.app.state.engine.connect() as conn:
-        space, _ = await _space(conn, space_id, user)
+        space, _ = await _space(conn, space_id, user, edit=True)
         access = {}
         for level, _label in spaces.LEVELS:
             access[level] = await audience.describe(conn, (await conn.execute(text(
@@ -112,7 +121,7 @@ async def space_settings(request: Request, space_id: int, user: User = ADMIN,
 
 @router.post(PAGE + "/{space_id:int}/einstellungen", dependencies=[Depends(csrf_protect)])
 async def save_space(request: Request, space_id: int, name: str = Form(""), description: str = Form(""),
-                     lesen: str = Form("[]"), bearbeiten: str = Form("[]"), user: User = ADMIN):
+                     lesen: str = Form("[]"), bearbeiten: str = Form("[]"), user: User = MANAGER):
     back = f"{PAGE}/{space_id}/einstellungen"
     name = " ".join(name.split())[:80]
     try:
@@ -120,7 +129,7 @@ async def save_space(request: Request, space_id: int, name: str = Form(""), desc
             raise ValueError("Bitte einen Namen angeben.")
         access = {"lesen": audience.clean(lesen), "bearbeiten": audience.clean(bearbeiten)}
         async with request.app.state.engine.begin() as conn:
-            await _space(conn, space_id, user)
+            await _space(conn, space_id, user, edit=True)
             await conn.execute(text("UPDATE spaces SET name = :n, description = :d WHERE id = :s"),
                                {"n": name, "d": description.strip()[:500], "s": space_id})
             await conn.execute(text("DELETE FROM space_access WHERE space_id = :s"), {"s": space_id})
@@ -128,6 +137,7 @@ async def save_space(request: Request, space_id: int, name: str = Form(""), desc
                 for kind, value in entries:
                     await conn.execute(text("INSERT INTO space_access (space_id, level, kind, value) "
                                             "VALUES (:s, :l, :k, :v)"), {"s": space_id, "l": level, "k": kind, "v": value})
+            await _keep_manager(conn, space_id, user)  # niemand sperrt sich aus dem Bereich aus, den er verwaltet
             # der Name des Bereichs steht in der Suche am Fundort
             await conn.execute(text(
                 "UPDATE documents d SET location = 'Bereiche › ' || :n FROM sources s, pages p WHERE s.id = d.source_id "
@@ -141,9 +151,9 @@ async def save_space(request: Request, space_id: int, name: str = Form(""), desc
 
 
 @router.post(PAGE + "/{space_id:int}/loeschen", dependencies=[Depends(csrf_protect)])
-async def delete_space(request: Request, space_id: int, user: User = ADMIN):
+async def delete_space(request: Request, space_id: int, user: User = MANAGER):
     async with request.app.state.engine.begin() as conn:
-        await _space(conn, space_id, user)
+        await _space(conn, space_id, user, edit=True)
         await spaces.unindex_pages(conn, [p["id"] for p in await spaces.tree(conn, space_id)])
         await conn.execute(text("DELETE FROM spaces WHERE id = :s"), {"s": space_id})
     log.info("Bereich gelöscht", extra={"by": user.id, "space_id": space_id})
@@ -209,7 +219,7 @@ async def page_view(request: Request, page_id: int, version: int | None = None, 
     html, toc = richtext.render(shown["body"] if shown else page["body"])
     return render(request, "space_page.html", {
         "space": space, "page": page, "shown": shown, "html": html, "toc": toc, "pages": pages, "spaces": all_spaces,
-        "trail": spaces.trail(pages, page_id), "can_edit": can_edit, "is_admin": user.has("admin"),
+        "trail": spaces.trail(pages, page_id), "can_edit": can_edit, "can_manage": user.can("spaces.manage") and can_edit,
         "documents": documents, "related": related, "tasks": tasks, "comments": comments, "watching": mine.watching,
         "confirmed": mine.confirmed, "confirmations": mine.confirmations, "access": access,
         "link_kinds": spaces.LINK_KINDS, "today": date.today(), **extra,

@@ -144,12 +144,22 @@ async def sync(app) -> dict[str, int]:
         lock, unlock = lock + more[0], unlock + more[1]
     async with app.state.engine.begin() as conn:
         if lock:
-            names = (await conn.execute(text("UPDATE users SET active = false, dir_locked_at = now() "
-                                             "WHERE id = ANY(:ids) AND active RETURNING username"),
-                                        {"ids": lock})).scalars().all()
+            # nie den letzten aktiven Administrator: Bliebe sonst keiner, lässt der Abgleich die Administratoren unter
+            # den zu sperrenden Konten aktiv (C-44)
+            locked = (await conn.execute(text(
+                "UPDATE users u SET active = false, dir_locked_at = now() WHERE u.id = ANY(:ids) AND u.active "
+                "AND (u.role <> 'admin' OR EXISTS (SELECT 1 FROM users o WHERE o.role = 'admin' AND o.active "
+                "AND o.id <> ALL(:ids))) RETURNING u.id, u.username"), {"ids": lock})).all()
+            if len(locked) < len(lock):
+                kept = (await conn.execute(text("SELECT username FROM users WHERE id = ANY(:ids) AND active "
+                                                "AND role = 'admin'"), {"ids": lock})).scalars().all()
+                if kept:
+                    log.warning("Letzter Administrator im Verzeichnis gesperrt; hier bleibt das Konto aktiv",
+                                extra={"konten": list(kept)})
+            lock = [r.id for r in locked]
             await conn.execute(text("DELETE FROM sessions WHERE user_id = ANY(:ids)"), {"ids": lock})
-            for name in names:
-                await audit.record(conn, "benutzer.gesperrt", None, name)
+            for r in locked:
+                await audit.record(conn, "benutzer.gesperrt", None, r.username)
         if unlock:
             names = (await conn.execute(text("UPDATE users SET active = true, dir_locked_at = NULL "
                                              "WHERE id = ANY(:ids) AND dir_locked_at IS NOT NULL RETURNING username"),

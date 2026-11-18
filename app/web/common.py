@@ -121,6 +121,8 @@ def render(request: Request, name: str, context: dict | None = None, *, session:
         "design_css": Markup(design.css_for(request.app.state.settings)),
         "theme_pref": session.user.theme if session else "",  # leer: der Browser nimmt seine gemerkte Wahl
         "nav_groups": nav_for(session),
+        # Namen der Standardgruppen (Leser, Redakteure, Administratoren), wie die Verwaltung sie genannt hat
+        "role_labels": getattr(request.app.state, "group_labels", None) or ROLE_LABELS,
         **(context or {}),
     }
     response = templates.TemplateResponse(request, name, values, status_code=status_code)

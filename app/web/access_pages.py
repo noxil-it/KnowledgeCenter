@@ -1,4 +1,4 @@
-"""Verwaltung › Berechtigungen: Gruppen, Rechte und Module."""
+"""Verwaltung › Benutzer und Rechte: Gruppen (auch die Standardgruppen), Rechte und Module."""
 
 import logging
 
@@ -45,7 +45,9 @@ async def access_page(request: Request, ansicht: str = "rechte", user: User = AD
         "view": view, "views": VIEWS, "groups": groups, "grants": grants, "people": people,
         "rights": [{"key": key, "module": access.MODULE_LABELS[module], "label": label} for key, module, label in access.RIGHTS],
         "modules": [{"key": key, "label": label, "state": states.get(key, "an")} for key, label in access.MODULES],
-        "states": access.STATES, "roles": access.ROLE_TARGETS,
+        "states": access.STATES,
+        # Rechte vergibt man an Gruppen und Benutzer; Administratoren haben ohnehin alle
+        "grant_groups": [g for g in groups if g["system_key"] != "admin"],
         "directory": [(key, name) for key, name in directory if key not in linked],
     }, session=session, active="admin-access")
 
@@ -64,8 +66,6 @@ def _right_label(key: str) -> str:
 
 async def _holder(conn, kind: str, value: str) -> str:
     """Wem ein Recht gehört, lesbar fürs Protokoll."""
-    if kind == "rolle":
-        return dict(access.ROLE_TARGETS).get(value, value)
     if kind == "gruppe" and value.isdigit():
         name = (await conn.execute(text("SELECT name FROM user_groups WHERE id = :i"), {"i": int(value)})).scalar()
         return f"Gruppe {name or value}"
@@ -84,11 +84,12 @@ async def add_grant(request: Request, right_key: str = Form(""), target: str = F
     key = _right(right_key)
     kind, _, value = target.partition(":")
     async with request.app.state.engine.begin() as conn:
-        known = (kind == "rolle" and value in dict(access.ROLE_TARGETS)) or (value.isdigit() and (
-            (kind == "gruppe" and (await conn.execute(text("SELECT 1 FROM user_groups WHERE id = :i"), {"i": int(value)})).first())
-            or (kind == "benutzer" and (await conn.execute(text("SELECT 1 FROM users WHERE id = :i"), {"i": int(value)})).first())))
+        known = value.isdigit() and (
+            (kind == "gruppe" and (await conn.execute(text(
+                "SELECT 1 FROM user_groups WHERE id = :i AND system_key <> 'admin'"), {"i": int(value)})).first())
+            or (kind == "benutzer" and (await conn.execute(text("SELECT 1 FROM users WHERE id = :i"), {"i": int(value)})).first()))
         if not known:
-            return redirect(_back(key), error="Bitte eine Rolle, Gruppe oder Person wählen.")
+            return redirect(_back(key), error="Bitte eine Gruppe oder Person wählen.")
         await conn.execute(text("INSERT INTO right_grants (right_key, kind, value) VALUES (:r, :k, :v) "
                                 "ON CONFLICT DO NOTHING"), {"r": key, "k": kind, "v": value})
         await audit.record(conn, "recht.geaendert", user, _right_label(key), vergeben_an=await _holder(conn, kind, value))
@@ -156,9 +157,10 @@ async def group_page(request: Request, group_id: int, user: User = ADMIN, sessio
         group = await _group(conn, group_id)
         people = (await conn.execute(text(
             "SELECT u.id, u.display_name, u.active, EXISTS (SELECT 1 FROM user_group_members m WHERE m.group_id = :g "
-            "AND m.user_id = u.id) AS by_hand, (:k <> '' AND lower(:k) = ANY(u.groups)) AS by_directory "
+            "AND m.user_id = u.id) AS by_hand, (:k <> '' AND lower(:k) = ANY(u.groups)) AS by_directory, "
+            "(:s = 'leser' OR u.role = :s) AS standard "  # Standardgruppe: wer am Konto so eingetragen ist
             "FROM users u WHERE u.active ORDER BY lower(u.display_name)"),
-            {"g": group_id, "k": group["directory_key"]})).mappings().all()
+            {"g": group_id, "k": group["directory_key"], "s": group["system_key"]})).mappings().all()
         directory = await _directory_groups(request, conn)
         used = (await conn.execute(text(
             "SELECT right_key FROM right_grants WHERE kind = 'gruppe' AND value = :v ORDER BY 1"),
@@ -180,7 +182,16 @@ async def save_group(request: Request, group_id: int, name: str = Form(""), desc
         return redirect(f"{GROUPS}/{group_id}", error="Bitte einen Namen angeben.")
     try:
         async with request.app.state.engine.begin() as conn:
-            await _group(conn, group_id)
+            group = await _group(conn, group_id)
+            if group["system_key"]:
+                # Standardgruppe: Name und Beschreibung. Wer dazugehört, steht am Konto (Benutzer) oder kommt aus dem
+                # Verzeichnis (Anbindungen › Anmeldung)
+                await conn.execute(text("UPDATE user_groups SET name = :n, description = :d WHERE id = :g"),
+                                   {"n": name, "d": description.strip()[:300], "g": group_id})
+                await audit.record(conn, "gruppe.geaendert", user, name, vorher=group["name"])
+                request.app.state.group_labels = None  # der neue Name gilt ab der nächsten Seite überall
+                log.info("Standardgruppe geändert", extra={"by": user.id, "group_id": group_id})
+                return redirect(f"{PAGE}?ansicht=gruppen", ok="Gruppe gespeichert.")
             await conn.execute(text("UPDATE user_groups SET name = :n, description = :d, directory_key = :k WHERE id = :g"),
                                {"n": name, "d": description.strip()[:300], "k": directory_key.strip()[:200], "g": group_id})
             await conn.execute(text("DELETE FROM user_group_members WHERE group_id = :g"), {"g": group_id})
@@ -200,6 +211,8 @@ async def save_group(request: Request, group_id: int, name: str = Form(""), desc
 async def delete_group(request: Request, group_id: int, user: User = ADMIN):
     async with request.app.state.engine.begin() as conn:
         group = await _group(conn, group_id)
+        if group["system_key"]:
+            return redirect(f"{GROUPS}/{group_id}", error="Die Standardgruppen lassen sich umbenennen, aber nicht löschen.")
         await conn.execute(text("DELETE FROM right_grants WHERE kind = 'gruppe' AND value = :v"), {"v": str(group_id)})
         await audit.record(conn, "gruppe.geloescht", user, group["name"])
         await conn.execute(text("DELETE FROM user_groups WHERE id = :g"), {"g": group_id})

@@ -3,8 +3,11 @@
 - **Gruppen** legt ein Administrator an. Mitglieder sind von Hand eingetragene Benutzer und, wenn die Gruppe mit
   einer Gruppe aus dem Verzeichnis verknüpft ist (Microsoft 365: Objekt-ID, Active Directory: Name), alle, die
   diese Gruppe bei der Anmeldung mitbringen.
-- **Rechte** werden an Rollen („ab Redakteur“), Gruppen oder einzelne Benutzer vergeben. Administratoren haben
-  immer alle Rechte.
+- **Standardgruppen** gibt es immer: Leser (alle Angemeldeten), Redakteure und Administratoren (STANDARD_GROUPS,
+  Kennzeichen `system_key`). Sie lassen sich umbenennen, aber nicht löschen. Wer zu Redakteuren oder
+  Administratoren gehört, steht am Konto (`users.role`, gesetzt unter Benutzer oder aus dem Verzeichnis); in der
+  Oberfläche gibt es dafür nur Gruppen, keine Rollen.
+- **Rechte** werden an Gruppen oder einzelne Benutzer vergeben. Administratoren haben immer alle Rechte.
 - **Module** sind an, aus oder im Testbetrieb. Im Testbetrieb sieht ein Modul nur, wer dafür eingetragen ist
   (Recht `modul.<Schlüssel>`), und jeder Administrator. Ein ausgeschaltetes Modul sieht niemand.
 """
@@ -15,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 # Schlüssel, Modul, Beschriftung
 RIGHTS = (
     ("news.write", "nachrichten", "Nachrichten erstellen, veröffentlichen und bearbeiten"),
+    ("spaces.manage", "bereiche", "Bereiche anlegen und verwalten (Name, Rechte, Löschen)"),
     ("forms.create", "formulare", "Formulare erstellen und veröffentlichen"),
     ("phones.edit", "telefonliste", "Telefonliste bearbeiten"),
     ("phones.export", "telefonliste", "Telefonliste drucken und exportieren"),
@@ -33,7 +37,10 @@ MODULES = (("nachrichten", "Nachrichten"), ("bereiche", "Bereiche"), ("formulare
            ("ueberpruefungen", "Überprüfungen"))
 MODULE_LABELS = dict(MODULES)
 STATES = (("an", "an"), ("test", "Testbetrieb"), ("aus", "aus"))
-ROLE_TARGETS = (("leser", "alle Angemeldeten"), ("redakteur", "ab Rolle Redakteur"))
+# Standardgruppen: Kennzeichen (zugleich der Wert von users.role), Name und Beschreibung bei der Anlage
+STANDARD_GROUPS = (("leser", "Leser", "Alle angemeldeten Benutzer"), ("redakteur", "Redakteure", "Pflegen Inhalte"),
+                   ("admin", "Administratoren", "Haben immer alle Rechte und verwalten die Anwendung"))
+STANDARD_LABELS = {key: name for key, name, _description in STANDARD_GROUPS}
 # Welcher Pfad zu welchem Modul gehört. Einzelne Dokumente (/dokumente/<Nummer>/…) bleiben erreichbar, auch wenn
 # der Reiter Dokumente aus ist: Suche, Bereiche und Prozesse verweisen darauf.
 MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), ("/formulare", "formulare"),
@@ -46,12 +53,13 @@ SOURCE_MODULES = {"seite": "bereiche", "prozess": "prozesse"}
 
 # `u` ist die Zeile aus users, `g` die aus user_groups
 MEMBER = ("(EXISTS (SELECT 1 FROM user_group_members m WHERE m.group_id = g.id AND m.user_id = u.id) "
-          "OR (g.directory_key <> '' AND lower(g.directory_key) = ANY(u.groups)))")
+          "OR (g.directory_key <> '' AND lower(g.directory_key) = ANY(u.groups)) "
+          # Standardgruppen: zu „Leser“ gehören alle, zu den anderen, wer am Konto so eingetragen ist
+          "OR g.system_key = 'leser' OR (g.system_key <> '' AND g.system_key = u.role))")
 # Rechte eines Benutzers als text[] (ohne die, die Administratoren ohnehin haben)
 RIGHTS_SQL = (
     "(SELECT coalesce(array_agg(DISTINCT r.right_key), '{}') FROM right_grants r WHERE "
-    "(r.kind = 'rolle' AND (r.value = 'leser' OR (r.value = 'redakteur' AND u.role IN ('redakteur', 'admin')))) "
-    "OR (r.kind = 'benutzer' AND r.value = CAST(u.id AS text)) "
+    "(r.kind = 'benutzer' AND r.value = CAST(u.id AS text)) "
     f"OR (r.kind = 'gruppe' AND EXISTS (SELECT 1 FROM user_groups g WHERE CAST(g.id AS text) = r.value AND {MEMBER})))")
 # Hat der Benutzer mit Überprüfungen zu tun: verantwortlich, als Prüfer eingetragen oder in einer prüfenden Gruppe
 HAS_REVIEWS_SQL = (
@@ -81,10 +89,25 @@ def closed_modules(states: dict[str, str], is_admin: bool, rights: frozenset[str
 
 async def groups(conn: AsyncConnection) -> list[dict]:
     rows = (await conn.execute(text(
-        "SELECT g.id, g.name, g.description, g.directory_key, "
+        "SELECT g.id, g.name, g.description, g.directory_key, g.system_key, "
         f"(SELECT count(*) FROM users u WHERE u.active AND {MEMBER}) AS members FROM user_groups g "
-        "ORDER BY lower(g.name)"))).mappings().all()
+        # zuerst die Standardgruppen (Leser, Redakteure, Administratoren), dann die eigenen nach Namen
+        "ORDER BY array_position(ARRAY['leser', 'redakteur', 'admin'], g.system_key), lower(g.name)"))).mappings().all()
     return [dict(r) for r in rows]
+
+
+async def standard_labels(conn: AsyncConnection) -> dict[str, str]:
+    """Namen der Standardgruppen je Kennzeichen (leser, redakteur, admin). Fehlt eine, etwa in einem Bestand, der an
+    der Migration vorbei entstanden ist, wird sie angelegt."""
+    found = {r.system_key: r.name for r in await conn.execute(text(
+        "SELECT system_key, name FROM user_groups WHERE system_key <> ''"))}
+    for key, name, description in STANDARD_GROUPS:
+        if key not in found:
+            found[key] = (await conn.execute(text(
+                "INSERT INTO user_groups (name, description, system_key) SELECT CASE WHEN EXISTS (SELECT 1 FROM user_groups "
+                "WHERE name = :n) THEN :n || ' (Standard)' ELSE :n END, :d, :k RETURNING name"),
+                {"n": name, "d": description, "k": key})).scalar_one()
+    return found
 
 
 async def member_ids(conn: AsyncConnection, group_id: int) -> list[int]:
@@ -103,7 +126,6 @@ async def grants(conn: AsyncConnection) -> dict[str, list[dict]]:
         "ORDER BY r.kind DESC, lower(coalesce(g.name, u.display_name, r.value))"))).mappings().all()
     found: dict[str, list[dict]] = {}
     for r in rows:
-        label = dict(ROLE_TARGETS).get(r["value"], r["value"]) if r["kind"] == "rolle" else \
-            f"{'Gruppe' if r['kind'] == 'gruppe' else 'Benutzer'}: {r['name'] or 'gelöscht'}"
+        label = f"{'Gruppe' if r['kind'] == 'gruppe' else 'Benutzer'}: {r['name'] or 'gelöscht'}"
         found.setdefault(r["right_key"], []).append({"kind": r["kind"], "value": r["value"], "label": label})
     return found

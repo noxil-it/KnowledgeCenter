@@ -22,8 +22,15 @@ from app.news import UNREAD_SQL
 
 log = logging.getLogger("kc.auth")
 
-ROLES = ("leser", "redakteur", "admin")  # aufsteigend: jede Rolle darf, was die vorherige darf
-ROLE_LABELS = {"leser": "Leser", "redakteur": "Redakteur", "admin": "Administrator"}
+# Stufe am Konto (users.role), aufsteigend: jede darf, was die vorherige darf. In der Oberfläche sind das die
+# Standardgruppen (app.access.STANDARD_GROUPS); ROLE_LABELS sind deren Namen, solange niemand sie umbenannt hat.
+ROLES = ("leser", "redakteur", "admin")
+ROLE_LABELS = {"leser": "Leser", "redakteur": "Redakteure", "admin": "Administratoren"}
+# Es bleibt immer mindestens ein aktiver Administrator (C-44). SQL-Bedingung für eine Zeile `u` aus users: Sie ist der
+# letzte, es gibt also keinen anderen aktiven. Zusätzlich sichert ein Auslöser in der Datenbank (Migration 0037).
+LAST_ADMIN_SQL = ("(u.role = 'admin' AND u.active AND NOT EXISTS (SELECT 1 FROM users o WHERE o.role = 'admin' "
+                  "AND o.active AND o.id <> u.id))")
+LAST_ADMIN_MESSAGE = "Es muss immer mindestens einen aktiven Administrator geben."
 
 _hasher = PasswordHasher()
 # Gleicher Aufwand, wenn es den Benutzer nicht gibt: sonst verrät die Antwortzeit gültige Namen
@@ -208,7 +215,7 @@ async def create_user(conn: AsyncConnection, *, username: str, display_name: str
     username = username.strip().lower()
     problem = username_problem(username) or password_problem(password, settings)
     if role not in ROLES:
-        problem = problem or "Unbekannte Rolle."
+        problem = problem or "Unbekannte Gruppe."
     if problem:
         raise ValueError(problem)
     try:

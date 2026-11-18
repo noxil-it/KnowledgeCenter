@@ -28,7 +28,8 @@ from shared.secretbox import SecretBox
 
 log = logging.getLogger("kc.settings")
 
-ROLE_CHOICES = (("leser", "Leser"), ("redakteur", "Redakteur"), ("admin", "Administrator"),
+# Standardgruppe für Konten aus dem Verzeichnis; die Vorlage zeigt die Namen, wie die Verwaltung sie genannt hat
+ROLE_CHOICES = (("leser", "Leser"), ("redakteur", "Redakteure"), ("admin", "Administratoren"),
                 ("", "keine – Anmeldung ablehnen"))
 
 
@@ -92,9 +93,10 @@ AREAS: tuple[Area, ...] = (
           Field("oidc_scopes", "Bereiche (scopes)", advanced=True),
           Field("oidc_groups_claim", "Feld mit den Gruppen im Token", help="Bei Entra ID „groups“ oder „roles“.",
                 advanced=True),
-          Field("oidc_admin_groups", "Gruppen für Administratoren", help="Kommagetrennt, bei Entra ID die Objekt-IDs."),
-          Field("oidc_editor_groups", "Gruppen für Redakteure", help="Kommagetrennt."),
-          Field("oidc_default_role", "Rolle ohne passende Gruppe", "select", options=ROLE_CHOICES))),
+          Field("oidc_admin_groups", "Verzeichnisgruppen für Administratoren",
+                help="Kommagetrennt, bei Entra ID die Objekt-IDs."),
+          Field("oidc_editor_groups", "Verzeichnisgruppen für Redakteure", help="Kommagetrennt."),
+          Field("oidc_default_role", "Ohne passende Verzeichnisgruppe", "select", options=ROLE_CHOICES))),
     Area("m365dateien", "Dateien aus Microsoft 365",
          (Field("m365_index_sharepoint", "SharePoint und Teams indexieren", "bool"),
           Field("m365_index_onedrive", "OneDrive aller Benutzer indexieren", "bool"),
@@ -118,9 +120,9 @@ AREAS: tuple[Area, ...] = (
           Field("ldap_base_dn", "Suchbasis", placeholder="DC=firma,DC=local"),
           Field("ldap_user_filter", "Filter für Benutzer", help="{username} steht für den eingegebenen Namen.",
                 advanced=True),
-          Field("ldap_admin_groups", "Gruppen für Administratoren", help="Namen (CN), kommagetrennt."),
-          Field("ldap_editor_groups", "Gruppen für Redakteure", help="Namen (CN), kommagetrennt."),
-          Field("ldap_default_role", "Rolle ohne passende Gruppe", "select", options=ROLE_CHOICES),
+          Field("ldap_admin_groups", "Verzeichnisgruppen für Administratoren", help="Namen (CN), kommagetrennt."),
+          Field("ldap_editor_groups", "Verzeichnisgruppen für Redakteure", help="Namen (CN), kommagetrennt."),
+          Field("ldap_default_role", "Ohne passende Verzeichnisgruppe", "select", options=ROLE_CHOICES),
           Field("ldap_tls_verify", "Zertifikat des Servers prüfen", "bool",
                 help="Nur zum Testen ausschalten.", advanced=True))),
     Area("email", "E-Mail-Versand",
@@ -227,6 +229,7 @@ def rebuild_services(app: FastAPI, settings: Settings) -> None:
     state = app.state
     previous = getattr(state, "settings", None)
     state.settings = settings
+    state.status_cache = None  # die Übersicht prüft die Dienste mit den neuen Werten neu (app.status)
     state.mailer = Mailer(settings)
     state.ai = AiClients.from_settings(state.http, settings)
     state.oidc = OidcClient(state.http, settings)

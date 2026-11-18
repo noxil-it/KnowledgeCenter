@@ -136,15 +136,17 @@
           <p class="pr-2 text-[0.7rem] text-[#64748B]" title="Version {{ version }}"><span class="sr-only">Version </span>v{{ version }}</p>
         </div>
         {% if user %}
+        {# Name der Standardgruppe; heißt die Person selbst so (Konto „Administrator“), steht er nicht noch einmal da #}
         {% set role = role_labels[user.role] %}
+        {% set show_role = not (role | lower).startswith(user.display_name | lower) %}
         <div class="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1">
-          <a href="/konto" title="Mein Konto: {{ user.display_name }}{% if role | lower != user.display_name | lower %} · {{ role }}{% endif %}"
+          <a href="/konto" title="Mein Konto: {{ user.display_name }}{% if show_role %} · {{ role }}{% endif %}"
              {% if active == "account" %}aria-current="page"{% endif %}
              class="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 pr-1.5 pl-1.5 hover:bg-white/10 {{ 'bg-white/10' if active == 'account' }}">
             <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold" aria-hidden="true">{{ user.display_name | initials }}</span>
             <span class="min-w-0 flex-1 leading-tight">
               <span class="block truncate text-sm font-medium"><span class="sr-only">Mein Konto, angemeldet als </span>{{ user.display_name }}</span>
-              {% if role | lower != user.display_name | lower %}<span class="block truncate text-xs text-[#94A3B8]">{{ role }}</span>{% endif %}
+              {% if show_role %}<span class="block truncate text-xs text-[#94A3B8]">{{ role }}</span>{% endif %}
             </span>
           </a>
           <form method="post" action="/abmelden" class="shrink-0">

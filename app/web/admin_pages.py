@@ -13,13 +13,24 @@ from sqlalchemy.exc import IntegrityError
 
 from app import accounts, audit, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
-from app.auth.service import ROLES, Session, User, create_user, delete_user_sessions, password_problem, set_password
+from app.auth.service import (
+    LAST_ADMIN_MESSAGE,
+    LAST_ADMIN_SQL,
+    ROLE_LABELS,
+    ROLES,
+    Session,
+    User,
+    create_user,
+    delete_user_sessions,
+    password_problem,
+    set_password,
+)
 from app.connections import connection_url
 from app.files import enqueue_index
 from app.m365 import M365Error, import_users, tenant_of
 from app.notify import add_notification, mail_text, smtp_reason
-from app.status import service_status
-from app.web.common import redirect, render
+from app.status import cached_status, current_status, forget_status
+from app.web.common import redirect, render, templates
 from shared import smb
 
 router = APIRouter(include_in_schema=False)
@@ -27,6 +38,11 @@ log = logging.getLogger("kc.admin")
 ADMIN = Depends(require("admin"))
 JOB_PRIORITY_SCAN = 5
 SOURCES = connection_url("freigaben")
+
+
+def _group_name(request: Request, role: str) -> str:
+    """Name der Standardgruppe zu einer Stufe am Konto (für Protokoll und Meldungen)."""
+    return (getattr(request.app.state, "group_labels", None) or ROLE_LABELS).get(role, role)
 
 
 def _source_view(row) -> dict:
@@ -90,17 +106,36 @@ async def admin_page(request: Request, user: User = ADMIN, session: Session = De
             "ORDER BY r.id DESC LIMIT 10"))).mappings().all()
         vectors = (await conn.execute(text(
             "SELECT count(*) AS chunks, count(embedding) AS embedded FROM chunks"))).mappings().one()
-    services = await service_status(request.app)
-    groups: dict[str, list] = {}  # je Bereich eine Kachel, in der Reihenfolge der Prüfung
-    for service in services:
-        groups.setdefault(service.group, []).append(service)
+    # Die Dienste prüft die Seite nicht selbst: Liegt ein frischer Stand vor, steht er gleich da, sonst holt der
+    # Browser ihn nach (/verwaltung/dienste). So lädt die Übersicht auch dann sofort, wenn ein Dienst nicht antwortet.
     return render(
         request, "admin.html",
-        {"totals": totals, "errors": errors, "runs": runs, "vectors": vectors, "service_groups": list(groups.items()),
-         "problems": sum(1 for s in services if s.state == "fehler"),
+        {"totals": totals, "errors": errors, "runs": runs, "vectors": vectors, **_services(cached_status(request.app)),
          "embed_enabled": bool(request.app.state.settings.embed_base_url)},
         session=session, active="admin",
     )
+
+
+def _services(found) -> dict:
+    """Stand der Dienste für die Vorlage _services.html: je Bereich eine Kachel, in der Reihenfolge der Prüfung."""
+    if found is None:
+        return {"service_groups": None}
+    services, checked_at = found
+    groups: dict[str, list] = {}
+    for service in services:
+        groups.setdefault(service.group, []).append(service)
+    return {"service_groups": list(groups.items()), "problems": sum(1 for s in services if s.state == "fehler"),
+            "checked_at": checked_at}
+
+
+@router.get("/verwaltung/dienste")
+async def services_fragment(request: Request, neu: int = 0, user: User = ADMIN):
+    """Die Kacheln „Verbundene Dienste“ als HTML-Stück für die Übersicht. neu=1 prüft auch dann, wenn der letzte
+    Stand noch gilt („Neu prüfen“)."""
+    found = await current_status(request.app, fresh=bool(neu))
+    response = templates.TemplateResponse(request, "_services.html", _services(found))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @router.get("/verwaltung/benutzer")
@@ -134,7 +169,7 @@ async def add_user(request: Request, username: str = Form(""), display_name: str
         async with request.app.state.engine.begin() as conn:
             await create_user(conn, username=username, display_name=display_name, email=email, role=role,
                               password=password, must_change_password=True, settings=request.app.state.settings)
-            await audit.record(conn, "benutzer.angelegt", user, username.strip().lower(), rolle=role)
+            await audit.record(conn, "benutzer.angelegt", user, username.strip().lower(), gruppe=_group_name(request, role))
     except ValueError as exc:
         return redirect("/verwaltung/benutzer", error=str(exc))
     log.info("Benutzer angelegt", extra={"by": user.id, "role": role})
@@ -175,7 +210,7 @@ async def update_user(request: Request, user_id: int, role: str = Form(""), acti
                       email: str = Form(""), user: User = ADMIN):
     """role leer: bei Benutzern aus einem Verzeichnis folgt die Rolle wieder den Gruppen; sonst ist sie fest."""
     if role not in ROLES and role != "":
-        return redirect("/verwaltung/benutzer", error="Unbekannte Rolle.")
+        return redirect("/verwaltung/benutzer", error="Unbekannte Gruppe.")
     is_active = active == "on"
     async with request.app.state.engine.begin() as conn:
         if user_id == user.id and (role != "admin" or not is_active):
@@ -183,7 +218,13 @@ async def update_user(request: Request, user_id: int, role: str = Form(""), acti
         provider = (await conn.execute(text("SELECT auth_provider FROM users WHERE id = :id"),
                                        {"id": user_id})).scalar_one_or_none()
         if provider == "local" and role == "":
-            return redirect("/verwaltung/benutzer", error="Lokale Benutzer brauchen eine feste Rolle.")
+            return redirect("/verwaltung/benutzer", error="Lokale Benutzer brauchen eine feste Gruppe.")
+        if role != "admin" or not is_active:  # der letzte aktive Administrator bleibt es (C-44)
+            last = (await conn.execute(text(f"SELECT 1 FROM users u WHERE u.id = :id AND {LAST_ADMIN_SQL}"),
+                                       {"id": user_id})).scalar_one_or_none()
+            if last:
+                return redirect("/verwaltung/benutzer", error=LAST_ADMIN_MESSAGE + " Zuerst ein anderes Konto zum "
+                                                              "Administrator machen.")
         done = await conn.execute(
             text("UPDATE users SET role = COALESCE(CAST(NULLIF(:r, '') AS text), role), "
                  "role_fixed = auth_provider <> 'local' AND :r <> '', active = :a, email = NULLIF(:e, ''), "
@@ -194,7 +235,7 @@ async def update_user(request: Request, user_id: int, role: str = Form(""), acti
             await delete_user_sessions(conn, user_id)
         if done.rowcount:
             name = (await conn.execute(text("SELECT username FROM users WHERE id = :id"), {"id": user_id})).scalar_one()
-            await audit.record(conn, "benutzer.geaendert", user, name, rolle=role or "nach Gruppen", aktiv=is_active,
+            await audit.record(conn, "benutzer.geaendert", user, name, gruppe=_group_name(request, role) if role else "nach Verzeichnis", aktiv=is_active,
                                email=email.strip() or "–")
     if done.rowcount == 0:
         return redirect("/verwaltung/benutzer", error="Diesen Benutzer gibt es nicht mehr.")
@@ -235,6 +276,7 @@ async def add_source(request: Request, root: str = Form(""), min_role: str = For
     except IntegrityError:
         return redirect(SOURCES, error="Diese Freigabe ist schon aufgenommen.")
     log.info("Freigabe aufgenommen", extra={"by": user.id, "source_id": source_id})
+    forget_status(request.app)
     return redirect(SOURCES, ok=f"Freigabe „{root}“ aufgenommen. Der erste Abgleich läuft im Hintergrund.")
 
 
@@ -242,7 +284,7 @@ async def add_source(request: Request, root: str = Form(""), min_role: str = For
 async def update_source(request: Request, source_id: int, min_role: str = Form(...), enabled: str = Form(""),
                         allowed_groups: str = Form(""), user: User = ADMIN):
     if min_role not in ROLES:
-        return redirect(SOURCES, error="Unbekannte Rolle.")
+        return redirect(SOURCES, error="Unbekannte Auswahl.")
     groups = sorted({g.strip().lower() for g in allowed_groups.split(",") if g.strip()})[:50]
     async with request.app.state.engine.begin() as conn:
         # die Ablage ist immer eingeschaltet und für alle Angemeldeten sichtbar
@@ -259,6 +301,7 @@ async def update_source(request: Request, source_id: int, min_role: str = Form(.
             await audit.record(conn, "quelle.geaendert", user, source.name, sichtbar_ab=source.min_role,
                                eingeschaltet=source.enabled, gruppen=list(source.allowed_groups or []))
     log.info("Quelle geändert", extra={"by": user.id, "source_id": source_id, "min_role": min_role})
+    forget_status(request.app)
     return redirect(SOURCES, ok="Quelle gespeichert.")
 
 
@@ -312,6 +355,7 @@ async def remove_source(request: Request, source_id: int, user: User = ADMIN):
         await audit.record(conn, "quelle.entfernt", user, f"Freigabe „{source.name}“", dokumente=source.documents)
     log.info("Freigabe entfernt", extra={"by": user.id, "source_id": source_id, "dokumente": source.documents,
                                          "abschnitte": source.chunks})
+    forget_status(request.app)
     # aufräumen im Hintergrund: bei großen Freigaben dauert das länger als die Anfrage dauern soll
     request.app.state.tidy_task = asyncio.create_task(tidy_database(request.app.state.engine))
     return redirect(SOURCES, ok=f"Freigabe „{source.name}“ entfernt: {source.documents} "
@@ -398,6 +442,7 @@ async def add_smb_source(request: Request, user: User = ADMIN):
     except IntegrityError:
         return redirect(SOURCES, error=f"Eine Quelle „{name}“ gibt es schon. Bitte einen anderen Namen wählen.")
     log.info("Freigabe über SMB aufgenommen", extra={"by": user.id, "source_id": source_id})
+    forget_status(request.app)
     return redirect(SOURCES, ok=f"Freigabe „{name}“ aufgenommen. Der erste Abgleich läuft im Hintergrund.")
 
 
@@ -430,6 +475,7 @@ async def update_connection(request: Request, source_id: int, user: User = ADMIN
         await audit.record(conn, "quelle.geaendert", user, f"Freigabe „{source.name}“",
                            zugang="SMB" if access != "mount" else "eingehängter Ordner")
     log.info("Zugang einer Freigabe geändert", extra={"by": user.id, "source_id": source_id, "access": access})
+    forget_status(request.app)
     return redirect(SOURCES, ok=f"Zugang zu „{source.name}“ gespeichert. „Jetzt abgleichen“ prüft den Bestand.")
 
 

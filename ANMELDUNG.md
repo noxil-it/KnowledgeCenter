@@ -31,22 +31,22 @@ Benutzer aus dem Verzeichnis entstehen bei der ersten Anmeldung; aus Microsoft 3
 ebenso, solange sie nicht in der Verwaltung fest vergeben ist. Sperren lassen sie sich in der Verwaltung; ihr
 Kennwort kennt die Anwendung nie.
 
-## Rollen aus Gruppen
+## Standardgruppen aus Verzeichnisgruppen
 
 Für jeden Weg gibt es drei Einstellungen:
 
-- `…_ADMIN_GROUPS`: Mitglieder werden Administrator
-- `…_EDITOR_GROUPS`: Mitglieder werden Redakteur
-- `…_DEFAULT_ROLE`: Rolle für alle anderen, Standard `leser`. Leer heißt: Wer in keiner der genannten Gruppen
+- `…_ADMIN_GROUPS` („Verzeichnisgruppen für Administratoren“): Mitglieder gehören zur Gruppe Administratoren
+- `…_EDITOR_GROUPS` („Verzeichnisgruppen für Redakteure“): Mitglieder gehören zur Gruppe Redakteure
+- `…_DEFAULT_ROLE` („Ohne passende Verzeichnisgruppe“): Gruppe für alle anderen, Standard `leser`. Leer heißt: Wer in keiner der genannten Gruppen
   ist, wird abgewiesen.
 
 Mehrere Gruppen werden mit Komma getrennt; Groß- und Kleinschreibung spielt keine Rolle. Bei Microsoft 365
 lassen sich die Gruppen in der Verwaltung ankreuzen.
 
-Unter Verwaltung › Benutzer und Rechte hat jeder Verzeichnisbenutzer bei der Rolle die Wahl:
+Unter Verwaltung › Benutzer und Rechte hat jeder Verzeichnisbenutzer bei der Gruppe die Wahl:
 
-- **nach Gruppen** (Vorgabe): Die Rolle ergibt sich bei jeder Anmeldung aus den Gruppen oben.
-- **fest** (Leser, Redakteur oder Administrator): Die Gruppen ändern sie nicht mehr, und der Benutzer kommt
+- **nach Verzeichnis** (Vorgabe): Die Gruppe ergibt sich bei jeder Anmeldung aus den Verzeichnisgruppen oben.
+- **fest** (Leser, Redakteure oder Administratoren): Das Verzeichnis ändert sie nicht mehr, und der Benutzer kommt
   auch dann hinein, wenn `…_DEFAULT_ROLE` leer ist und er in keiner der Gruppen steht.
 
 ## Sichtbarkeit von Quellen über Gruppen
@@ -84,7 +84,7 @@ Rückkehradresse nur `https://` an), unter „Anbindungen“ steht die Adresse d
    und Dateien (`Sites.Read.All`, `Files.Read.All`) für die Dateien aus Microsoft 365. Dazu einen geheimen
    Schlüssel für 24 Monate. Aussteller, Client-ID und Schlüssel trägt sie selbst ein; die Anmeldung mit
    Microsoft ist danach eingeschaltet.
-4. Unter „Gruppen für Administratoren/Redakteure“ erscheinen die Sicherheitsgruppen und Teams des Mandanten
+4. Unter „Verzeichnisgruppen für Administratoren/Redakteure“ erscheinen die Sicherheitsgruppen und Teams des Mandanten
    zum Ankreuzen. Kurz nach der Einrichtung kann es ein paar Minuten dauern, bis Microsoft die Rechte freigibt;
    bis dahin steht der Grund unter den Feldern.
 
@@ -117,8 +117,8 @@ Geht etwas schief, steht der Grund in der Karte, bei Fehlern von Microsoft mit d
   Microsoft Graph, dazu, ob er Gast ist: Gäste zählen nicht zur Organisation und finden Dateien aus Microsoft 365
   nur über Freigaben an sie selbst oder ihre Gruppen. Ist Graph nicht erreichbar, gelten die Sicherheitsgruppen
   aus dem Token und keine Freigaben für die ganze Organisation, bis zur nächsten Anmeldung oder zum nächsten
-  Abgleich; hat ein Benutzer mehr als 200 Gruppen, stehen im Token keine, und er bekommt die „Rolle ohne
-  passende Gruppe“.
+  Abgleich; hat ein Benutzer mehr als 200 Gruppen, stehen im Token keine, und er bekommt die Gruppe aus „Ohne
+  passende Verzeichnisgruppe“.
 
 ### Einrichtung von Hand
 

@@ -1,11 +1,13 @@
 """Stand der verbundenen Dienste für die Übersicht der Verwaltung.
 
-Alle Prüfungen laufen gleichzeitig und jede höchstens CHECK_TIMEOUT_S Sekunden, damit die Seite auch dann zügig
-lädt, wenn ein Dienst hängt. Geprüft wird nur lesend: anmelden, auflisten, nachfragen, nie etwas ändern.
+Alle Prüfungen laufen gleichzeitig und jede höchstens CHECK_TIMEOUT_S Sekunden. Die Übersicht wartet nicht darauf:
+Sie lädt sofort und holt den Stand nach (current_status); das Ergebnis gilt CACHE_S Sekunden, bis jemand neu prüfen
+lässt oder Einstellungen ändert. Geprüft wird nur lesend: anmelden, auflisten, nachfragen, nie etwas ändern.
 """
 
 import asyncio
 import os
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,6 +23,7 @@ from app.m365 import secret_days_left
 from shared import smb
 
 CHECK_TIMEOUT_S = 5.0
+CACHE_S = 60.0  # so lange gilt ein Ergebnis, ohne dass neu geprüft wird
 
 
 @dataclass
@@ -119,20 +122,21 @@ async def _m365_files_status(app: FastAPI) -> list[Status]:
 async def _ai_status(app: FastAPI, s: Settings) -> list[Status]:
     link = connection_url("ki")
     http = app.state.http
-    entries = []
-    for label, url, model, external in (("Bedeutungssuche", s.embed_base_url, s.embed_model, False),
-                                        ("Reranker", s.rerank_base_url, "", False),
-                                        ("Antwort-KI", s.llm_base_url, s.llm_model, s.llm_external)):
+
+    async def one(label: str, url: str, model: str, external: bool) -> Status:
         if not url:
-            entries.append(Status("KI", label, "aus", "nicht verbunden; die Suche läuft ohne diesen Dienst", link))
-        elif external:
-            entries.append(Status("KI", label, "hinweis", f"{model} außer Haus; Fragen und Textabschnitte gehen an den "
-                                                          "Anbieter (wird hier nicht geprüft)", link))
-        else:
-            ok, result = await _timed(_http_alive(http, url))
-            detail = f"{model} · " if model else ""
-            entries.append(Status("KI", label, "ok" if ok else "fehler", detail + (result if ok else f"nicht erreichbar ({result})"), link))
-    return entries
+            return Status("KI", label, "aus", "nicht verbunden; die Suche läuft ohne diesen Dienst", link)
+        if external:
+            return Status("KI", label, "hinweis", f"{model} außer Haus; Fragen und Textabschnitte gehen an den "
+                                                  "Anbieter (wird hier nicht geprüft)", link)
+        ok, result = await _timed(_http_alive(http, url))
+        detail = f"{model} · " if model else ""
+        return Status("KI", label, "ok" if ok else "fehler", detail + (result if ok else f"nicht erreichbar ({result})"), link)
+
+    # die drei Dienste gleichzeitig: Ein abgeschalteter hält die anderen nicht auf
+    return list(await asyncio.gather(one("Bedeutungssuche", s.embed_base_url, s.embed_model, False),
+                                     one("Reranker", s.rerank_base_url, "", False),
+                                     one("Antwort-KI", s.llm_base_url, s.llm_model, s.llm_external)))
 
 
 async def _oidc_status(app: FastAPI, s: Settings) -> Status:
@@ -219,3 +223,30 @@ async def service_status(app: FastAPI) -> list[Status]:
     if not sources:
         flat.insert(0, Status("Freigaben", "Freigaben", "aus", "keine Freigabe eingebunden", connection_url("freigaben")))
     return flat
+
+
+def cached_status(app: FastAPI) -> tuple[list[Status], datetime] | None:
+    """Der zuletzt geprüfte Stand mit seinem Zeitpunkt, solange er noch gilt; sonst None."""
+    cached = getattr(app.state, "status_cache", None)
+    if cached is None or time.monotonic() - cached[0] >= CACHE_S:
+        return None
+    return cached[1], cached[2]
+
+
+async def current_status(app: FastAPI, *, fresh: bool = False) -> tuple[list[Status], datetime]:
+    """Stand der Dienste und wann er geprüft wurde. Geprüft wird nur, wenn kein gültiges Ergebnis vorliegt oder
+    fresh es verlangt; gleichzeitige Aufrufe teilen sich eine Prüfung."""
+    lock = getattr(app.state, "status_lock", None)
+    if lock is None:
+        lock = app.state.status_lock = asyncio.Lock()
+    async with lock:
+        cached = None if fresh else cached_status(app)
+        if cached is None:
+            cached = (await service_status(app), datetime.now(UTC))
+            app.state.status_cache = (time.monotonic(), *cached)
+        return cached
+
+
+def forget_status(app: FastAPI) -> None:
+    """Nach Änderungen an Anbindungen oder Quellen: Die Übersicht prüft beim nächsten Aufruf neu."""
+    app.state.status_cache = None

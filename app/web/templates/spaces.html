@@ -20,7 +20,7 @@
       <li class="card p-6 text-muted">Für Sie ist noch kein Bereich freigegeben.</li>
       {% endfor %}
     </ul>
-    {% if is_admin %}
+    {% if can_manage %}
     <form method="post" action="/bereiche" class="card mt-5 flex flex-wrap items-end gap-3 p-6" autocomplete="off">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div class="min-w-0 flex-1 basis-64">
