@@ -69,6 +69,21 @@ def _tree_open(areas: list[dict], current: int | None = None, hits: bool = False
     return opened
 
 
+def _group_path(areas: list[dict], group_id: int) -> list:
+    """Weg zu einer Gruppe im Baum der Landkarte: die Gruppen von der obersten bis zu ihr selbst."""
+    def walk(groups: list, path: list) -> list:
+        for g in groups:
+            found = [*path, g] if g.id == group_id else walk(g.children, [*path, g])
+            if found:
+                return found
+        return []
+
+    for area in areas:
+        if found := walk(area["groups"], []):
+            return found
+    return []
+
+
 def _areas(area_list: list[dict], tree: dict) -> list[dict]:
     """Je Bereich der Landkarte: Stammdaten, Gruppen, Prozesse ohne Gruppe, Zahl aller Prozesse darin."""
     return [{**area, "groups": tree[area["key"]][0], "loose": tree[area["key"]][1],
@@ -81,14 +96,16 @@ async def _nav_tree(conn, current: int | None = None) -> dict:
     area_list = await proc.areas(conn)
     shown = _areas(area_list, proc.group_tree(area_list, await proc.groups(conn), await _items(conn)))
     return {"nav_tree": shown, "tree_current": current, "tree_open": _tree_open(shown, current),
-            "tree_base": PAGE + "?karte=gruppe"}
+            "tree_url": lambda **choice: PAGE + "?" + urlencode({"karte": "gruppe", **choice})}
 
 
 @router.get(PAGE)
 async def landscape(request: Request, system: str = "", q: str = "", gesellschaft: int = 0, abteilung: int = 0,
-                    karte: str = "", user: User = Depends(require("leser")), session: Session = Depends(current_session)):
+                    karte: str = "", kategorie: str = "", gruppe: int = 0, user: User = Depends(require("leser")),
+                    session: Session = Depends(current_session)):
     """Ohne Auswahl und mit Gesellschaften: die Prozessübersicht (je Gesellschaft eine Landkarte); sonst die
-    Landkarte der ganzen Gruppe (karte=gruppe), einer Gesellschaft oder einer Abteilung."""
+    Landkarte der ganzen Gruppe (karte=gruppe), einer Gesellschaft oder einer Abteilung. Eine im Baum gewählte
+    Kategorie (kategorie) oder Prozessgruppe (gruppe) zeigt nur diesen Ausschnitt mit allem darin."""
     q = q.strip()[:100]
     async with request.app.state.engine.connect() as conn:
         systems = await proc.systems(conn)
@@ -98,7 +115,7 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
         units = await proc.unit_options(conn)
         abteilung = abteilung if abteilung in parents else 0
         gesellschaft = 0 if abteilung else (gesellschaft if gesellschaft in {c["id"] for c in companies} else 0)
-        if companies and not (system or q or gesellschaft or abteilung or karte):
+        if companies and not (system or q or gesellschaft or abteilung or karte or kategorie or gruppe):
             counts = {0: (await conn.execute(text("SELECT count(*) FROM processes WHERE variant_of IS NULL"))).scalar_one()}
             for c in companies:
                 co, co_units = proc.scope_for(parents, unit_company, company_id=c["id"])
@@ -116,18 +133,38 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
         total = (await conn.execute(text(
             "SELECT count(*) AS all, count(*) FILTER (WHERE status = 'freigegeben') AS released FROM processes"))).one()
     tree = proc.group_tree(area_list, by_id, items)
+    shown_areas = _areas(area_list, tree)
+    gruppe = gruppe if _group_path(shown_areas, gruppe) else 0
+    kategorie = "" if gruppe else (kategorie if kategorie in {a["key"] for a in area_list} else "")
     current = {"system": system, "q": q, "gesellschaft": gesellschaft or "", "abteilung": abteilung or "",
-               "karte": "gruppe" if companies and not gesellschaft and not abteilung else ""}
+               "karte": "gruppe" if companies and not gesellschaft and not abteilung else "",
+               "kategorie": kategorie, "gruppe": gruppe or ""}
     chosen = next((c for c in companies if c["id"] == gesellschaft), None)
 
     def link(**changes) -> str:
         values = {k: v for k, v in {**current, **changes}.items() if v}
         return PAGE + ("?" + urlencode(values) if values else "")
 
-    shown_areas = _areas(area_list, tree)
+    # Ausschnitt: die gewählte Kategorie oder Gruppe mit allem darin; path ist der Weg dorthin (Name, Adresse)
+    map_areas, opened = shown_areas, _tree_open(shown_areas, hits=bool(q or system))
+    path: list[tuple[str, str]] = []
+    if gruppe:
+        chain = _group_path(shown_areas, gruppe)  # von der obersten Gruppe bis zur gewählten, samt Inhalt
+        map_areas = [{**a, "groups": [chain[-1]], "loose": [], "count": chain[-1].count()}
+                     for a in shown_areas if a["key"] == chain[-1].category]
+        opened |= {f"a:{chain[-1].category}", *(f"g:{g.id}" for g in chain)}
+        path = [(a["name"], link(kategorie=a["key"], gruppe="")) for a in map_areas]
+        path += [(g.name, link(kategorie="", gruppe=g.id)) for g in chain]
+    elif kategorie:
+        map_areas = [a for a in shown_areas if a["key"] == kategorie]
+        opened.add(f"a:{kategorie}")
+        path = [(a["name"], link()) for a in map_areas]
     return render(request, "processes.html", {
-        "areas": shown_areas, "nav_tree": shown_areas, "tree_open": _tree_open(shown_areas, hits=bool(q or system)),
-        "tree_base": link(),
+        "areas": map_areas, "nav_tree": shown_areas, "tree_open": opened,
+        "tree_selected": f"g:{gruppe}" if gruppe else f"a:{kategorie}" if kategorie else "",
+        "tree_url": lambda **choice: link(**{"kategorie": "", "gruppe": "", **choice}),
+        "path": path, "all_url": link(kategorie="", gruppe=""), "kategorie": kategorie, "gruppe": gruppe,
+        "depth_base": map_areas[0]["groups"][0].depth if gruppe else 0,  # eine gewählte Untergruppe beginnt am Rand
         "systems": systems, "system_colors": {s["key"]: s["color"] for s in systems},
         "system_names": {s["key"]: s["name"] for s in systems}, "system": system, "q": q,
         "companies": companies, "company": gesellschaft, "units": units, "unit": abteilung,

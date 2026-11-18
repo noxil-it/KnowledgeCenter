@@ -288,7 +288,10 @@ Ablauf, alle verknüpften Dokumente, die Historie der freigegebenen Versionen (j
 Der **Prozessbaum** (Kategorien › Gruppen › Prozesse) steht nicht auf der Seite, sondern in der Seitenleiste: Auf
 allen Seiten der Prozesse klappt er unter dem Reiter „Prozesse“ auf. Der Name des Reiters führt zur Landkarte, der
 Pfeil daneben klappt den Baum ein und aus (der Browser merkt sich das). Im Baum führt der Name einer Kategorie oder
-Gruppe zur Landkarte an diese Stelle, ebenso Kategorie und Gruppe im Pfad über dem Titel eines Prozesses. So haben Landkarte und Steckbrief die ganze
+Gruppe zur Landkarte mit nur diesem Ausschnitt: die Kategorie mit allen Gruppen und Prozessen darin bzw. die Gruppe
+mit ihren Untergruppen. Der Baum bleibt dabei ganz; über dem Ausschnitt steht der Weg dorthin, „Alle Kategorien“
+zeigt wieder die ganze Landkarte. Suche und Filter gelten im Ausschnitt weiter. Dieselben Verweise tragen Kategorie
+und Gruppe im Pfad über dem Titel eines Prozesses. So haben Landkarte und Steckbrief die ganze
 Breite. Auf dem Handy, wo die Seitenleiste eine Zeile ist, gibt es den Baum nicht; dort führt die Landkarte zu den
 Prozessen.
 

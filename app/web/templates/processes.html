@@ -27,7 +27,7 @@
 
 {% macro group_blocks(groups) %}
 {% for g in groups if g.count() or not filtering %}
-<div class="mt-4 border-l-2 border-line pl-3" style="margin-left: {{ g.depth * 0.75 }}rem">
+<div class="mt-4 border-l-2 border-line pl-3" style="margin-left: {{ (g.depth - (depth_base or 0)) * 0.75 }}rem">
   <h3 id="gruppe-{{ g.id }}" class="scroll-mt-6 text-sm font-semibold">{{ g.name }} <span class="font-normal text-muted">· {{ g.count() }}</span></h3>
   {% if g.items %}{{ cards(g.items) }}{% elif not g.children %}<p class="mt-1 text-sm text-muted">Noch keine Prozesse.</p>{% endif %}
   {{ group_blocks(g.children) }}
@@ -46,6 +46,7 @@
     <form method="get" action="/prozesse" class="flex">
       {% if system %}<input type="hidden" name="system" value="{{ system }}">{% endif %}
       {% if company %}<input type="hidden" name="gesellschaft" value="{{ company }}">{% elif companies and not unit %}<input type="hidden" name="karte" value="gruppe">{% endif %}
+      {% if kategorie %}<input type="hidden" name="kategorie" value="{{ kategorie }}">{% endif %}{% if gruppe %}<input type="hidden" name="gruppe" value="{{ gruppe }}">{% endif %}
       <label class="sr-only" for="prozess-suche">Prozess, Stelle oder Dokument suchen</label>
       <input class="input w-72" id="prozess-suche" name="q" value="{{ q }}" type="search" placeholder="Prozess, Stelle oder Dokument suchen …">
     </form>
@@ -78,6 +79,7 @@
     {% if system %}<input type="hidden" name="system" value="{{ system }}">{% endif %}
     {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
     {% if companies %}<input type="hidden" name="karte" value="gruppe">{% endif %}
+    {% if kategorie %}<input type="hidden" name="kategorie" value="{{ kategorie }}">{% endif %}{% if gruppe %}<input type="hidden" name="gruppe" value="{{ gruppe }}">{% endif %}
     <label class="sr-only" for="filter-abteilung">Abteilung</label>
     <select class="input w-56 {{ 'border-accent' if unit }}" id="filter-abteilung" name="abteilung" @change="$el.form.submit()">
       <option value="">Abteilung …</option>{% for u in units %}<option value="{{ u.id }}" {{ "selected" if u.id == unit }}>{{ u.name }}</option>{% endfor %}
@@ -101,7 +103,11 @@
   {% for item in due %}<a class="underline-offset-2 hover:underline" href="/prozesse/{{ item.id }}?tab=ueberpruefung">{{ item.title }}</a> ({% if item.next_review < today %}seit {{ (today - item.next_review).days }} Tagen{% else %}in {{ (item.next_review - today).days }} Tagen{% endif %}){{ " · " if not loop.last }}{% endfor %}</p>
 {% endif %}
 
-<div class="mt-5 space-y-5" id="landkarte">
+{% if path %}
+{# im Baum gewählter Ausschnitt: Weg dorthin, der erste Eintrag führt zurück zur ganzen Landkarte #}
+<nav aria-label="Ausschnitt" class="mt-5 text-sm text-muted"><a class="text-link" href="{{ all_url }}">Alle Kategorien</a>{% for name, url in path %} › {% if loop.last %}<span class="font-medium text-fg" aria-current="true">{{ name }}</span>{% else %}<a class="underline-offset-2 hover:text-link hover:underline" href="{{ url }}">{{ name }}</a>{% endif %}{% endfor %}</nav>
+{% endif %}
+<div class="{{ 'mt-3' if path else 'mt-5' }} space-y-5" id="landkarte">
     {% for a in areas %}
     <section aria-labelledby="kategorie-{{ a.key }}" class="card map-area p-6" style="--band: {{ a.color }}">
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
