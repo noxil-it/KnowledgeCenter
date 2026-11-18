@@ -237,6 +237,10 @@
       {% endif %}
     </section>
     {% endif %}
+    {# Bühne: Pfad, Ebenen und Diagramm; im Vollbild füllt sie das Fenster. Der Vollbildmodus gilt für die Sitzung und
+       wird schon beim Laden gesetzt, damit er einen Klick auf Knoten, Pfad oder Ebenen übersteht. #}
+    <div class="org-stage" :class="{ 'org-full': full }">
+    <script>try{if(sessionStorage.getItem("kc-org-full")==="1"){document.currentScript.parentElement.classList.add("org-full");document.documentElement.style.overflow="hidden"}}catch(e){}</script>
     <div class="flex flex-wrap items-center gap-2 text-sm print:hidden">
       <nav aria-label="Pfad" class="flex min-w-0 flex-wrap items-center gap-1">
         <a class="chip {{ 'chip-on' if not crumbs }}" href="{{ link() }}">Gesamt</a>
@@ -263,7 +267,7 @@
     </section>
     {% endif %}
 
-    <div class="org-view card mt-3" :class="{ 'org-full': full }">
+    <div class="org-view card mt-3">
       {% if chart %}
       <div class="org-tools print:hidden" role="group" aria-label="Ansicht des Organigramms">
         <button type="button" class="org-tool" @click="zoomBy(0.8)" aria-label="Verkleinern" title="Verkleinern">−</button>
@@ -279,6 +283,7 @@
         <div class="org-sizer" x-ref="sizer"><div class="orgchart" x-ref="chart"><ul>{% for n in chart %}{{ node_item(n) }}{% endfor %}</ul></div></div>
       </div>
       {% else %}<p class="p-6 text-muted">Noch kein Organigramm.{% if source and can_sync %} <a class="text-link" href="{{ connection }}">Unter Anbindungen</a> lässt es sich aus dem Verzeichnis abgleichen.{% endif %}{% if editing %} Oben die erste Gesellschaft, Abteilung oder Position eintragen.{% endif %}</p>{% endif %}
+    </div>
     </div>
     {% if editing and hidden %}
     <details class="card mt-3 p-6 print:hidden" aria-label="Ausgeblendet">

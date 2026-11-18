@@ -364,8 +364,15 @@
   .org-view {
     @apply flex min-w-0 flex-col overflow-hidden;
   }
+  /* Vollbild: die Bühne (Pfad, Ebenen, Diagramm) füllt das Fenster; Treffer einer Suche bleiben außen vor */
   .org-full {
-    @apply fixed inset-0 z-40 mt-0! rounded-none border-0;
+    @apply fixed inset-0 z-40 flex flex-col gap-3 bg-bg p-3;
+  }
+  .org-full > section {
+    @apply hidden;
+  }
+  .org-full > .org-view {
+    @apply mt-0! min-h-0 flex-1;
   }
   .org-tools {
     @apply flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2;
@@ -536,6 +543,9 @@
     }
     main:has(.org-view) > div {
       @apply max-w-none!;
+    }
+    .org-stage {
+      @apply static block p-0;
     }
     .org-view,
     .org-pane {
@@ -775,11 +785,12 @@
   .org-detail-close:hover {
     border-color: var(--nkc-link);
   }
-  /* im Vollbild über dem Diagramm bleiben */
+  /* im Vollbild über dem Diagramm bleiben (Lage dann bezogen auf das Fenster, von kcOrgChart gesetzt) */
   .org-layout-full > .org-detail {
     position: fixed;
-    top: 4.25rem;
+    top: var(--org-popup-top, 8rem);
+    right: 1.5rem;
     z-index: 50;
-    max-height: calc(100dvh - 5rem);
+    max-height: var(--org-popup-h, calc(100dvh - 9rem));
   }
 }

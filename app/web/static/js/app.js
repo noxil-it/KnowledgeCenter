@@ -479,8 +479,15 @@ document.addEventListener("alpine:init", () => {
         pane = this.$refs.pane;
         chart = this.$refs.chart;
         sizer = this.$refs.sizer;
+        this.full = Boolean(chart) && read("sessionStorage", "kc-org-full") === 1; // ohne Diagramm kein Vollbild
+        document.documentElement.style.overflow = this.full ? "hidden" : "";
         if (!chart) return;
         if (options.detail) detail = this.$el.querySelector(".org-detail");
+        // wer das Organigramm über einen Verweis verlässt, kommt später nicht im Vollbild zurück
+        document.addEventListener("click", (e) => {
+          const link = e.target.closest("a[href]");
+          if (link && !link.getAttribute("href").startsWith("/organigramm")) write("sessionStorage", "kc-org-full", null);
+        });
         this.restoreOpen();
         // wer einen Knoten wählt oder die Ebenen ändert, sieht das Diagramm danach so, wie der Server es zeigt:
         // eigene Klappzustände gelten dafür nicht mehr (außer beim Bearbeiten)
@@ -567,7 +574,14 @@ document.addEventListener("alpine:init", () => {
       },
       // Höhe des Ausschnitts: bis zum unteren Fensterrand; steht der Steckbrief darunter, bleibt er in Sicht
       resize() {
-        if (this.full) return;
+        if (this.full) {
+          // die Höhe ergibt sich aus dem Fenster; der Steckbrief liegt oben rechts über dem Ausschnitt
+          if (detail) {
+            detail.style.setProperty("--org-popup-top", pane.getBoundingClientRect().top + 12 + "px");
+            detail.style.setProperty("--org-popup-h", pane.clientHeight - 24 + "px");
+          }
+          return;
+        }
         const top = pane.getBoundingClientRect().top + window.scrollY;
         let height = window.innerHeight - top - 24;
         // schmal steht der Steckbrief unter dem Diagramm und soll in Sicht bleiben
@@ -647,8 +661,11 @@ document.addEventListener("alpine:init", () => {
         pane.scrollLeft += box.left + box.width / 2 - view.left - (pane.clientWidth - this.covered()) / 2;
         if (vertical) pane.scrollTop += box.top + box.height / 2 - view.top - pane.clientHeight / 2;
       },
+      // Vollbild gilt für die Sitzung: Ein Klick auf einen Knoten, den Pfad oder die Ebenen lädt die Seite neu und
+      // soll es nicht beenden (base: das kleine Skript an der Bühne setzt es schon vor dem Zeichnen).
       toggleFull() {
         this.full = !this.full;
+        write("sessionStorage", "kc-org-full", this.full ? 1 : null);
         document.documentElement.style.overflow = this.full ? "hidden" : "";
         this.$nextTick(() => {
           this.resize();

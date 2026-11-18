@@ -150,7 +150,9 @@ Gesellschaft mit Treffern zum Anklicken.
 
 - **Ansicht**: Beim Öffnen ist das Diagramm so verkleinert, dass es in den Ausschnitt passt („Einpassen“). Wäre
   es dafür kleiner als 70 %, bleibt es bei 70 %, und die Spitze steht oben in der Mitte. Über dem Diagramm
-  stehen −, +, „Einpassen“, „100 %“ und „Vollbild“ (Esc beendet es). Zoomen geht auch mit Strg bzw. Cmd und dem
+  stehen −, +, „Einpassen“, „100 %“ und „Vollbild“. Im Vollbild füllen Pfad, „Ebenen“ und Diagramm das Fenster;
+  es bleibt bestehen, wenn man einen Knoten, den Pfad oder die Ebenen anklickt, bis man es mit „Vollbild beenden“
+  oder Esc verlässt. Zoomen geht auch mit Strg bzw. Cmd und dem
   Mausrad oder mit zwei Fingern, verschoben wird durch Ziehen mit der Maus oder durch Rollen. Die Zoomstufe merkt
   sich der Browser. Der Ausschnitt reicht bis zum unteren Fensterrand.
 - **Auf- und Zuklappen**: Jeder Kasten mit etwas darunter trägt an der Unterkante einen kleinen Knopf. Eingeklappt
