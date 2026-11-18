@@ -331,6 +331,16 @@
   .data-table .row-on td {
     @apply bg-accent-surface;
   }
+  /* ganze Zeile wählt den Eintrag (Telefonliste); der Knopf im Namen bleibt für die Tastatur */
+  .data-table .row-pick {
+    @apply cursor-pointer;
+  }
+  .data-table .row-pick:hover td {
+    @apply bg-accent-surface/50;
+  }
+  .data-table .row-pick.row-on:hover td {
+    @apply bg-accent-surface;
+  }
   .data-table .group-row th {
     @apply bg-bg pt-4 text-fg;
   }

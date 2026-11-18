@@ -115,7 +115,7 @@ Liste ist nach Durchwahl sortiert (als Zahl), Einträge ohne Festnetz stehen am 
 Abteilung, auf Wunsch gruppiert nach Standort.
 
 **Liste**: Das Suchfeld filtert sofort über Name, Position, Abteilung, Standort, Durchwahl und Nummern. Ein Klick
-auf einen Namen zeigt die Details mit Anrufen (`tel:`), vCard, Verweis ins Organigramm und Favorit. Beim Öffnen
+irgendwo in die Zeile zeigt die Details mit Anrufen (`tel:`), vCard, Verweis ins Organigramm und Favorit. Beim Öffnen
 ist der eigene Eintrag gewählt. „Drucken / PDF“ druckt die Liste ohne Bedienelemente und mit Festnetznummer.
 
 **Datenschutz**: Mitarbeitende blenden ihre Mobilnummer unter „Mein Konto“ aus (abschaltbar). Das Drucken lässt

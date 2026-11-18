@@ -53,10 +53,10 @@
         {% set ns.site = r.location %}
         <tr class="group-row"><th colspan="7" scope="colgroup">{{ r.location or "Ohne Standort" }}</th></tr>
         {% endif %}
-        <tr x-show="match({{ r.id }})" class="{{ 'row-on' if selected.id == r.id }}" :class="{ 'row-on': sel === {{ r.id }} }">
+        <tr x-show="match({{ r.id }})" class="row-pick {{ 'row-on' if selected.id == r.id }}" :class="{ 'row-on': sel === {{ r.id }} }" @click="sel = {{ r.id }}">
           <td class="whitespace-nowrap font-mono text-lg font-semibold text-link">{{ r.ext or "–" }}</td>
           <td>
-            <button type="button" class="flex items-center gap-3 text-left" @click="sel = {{ r.id }}" :aria-pressed="(sel === {{ r.id }}).toString()">
+            <button type="button" class="flex items-center gap-3 text-left" :aria-pressed="(sel === {{ r.id }}).toString()">
               {{ avatar(r.kind, r.ini) }}
               <span class="min-w-32"><span class="block font-semibold">{{ r.name }}</span>{% if r.title %}<span class="block text-xs text-muted">{{ r.title }}</span>{% endif %}</span>
             </button>
