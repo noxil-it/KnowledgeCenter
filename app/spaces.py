@@ -123,6 +123,18 @@ async def unindex_pages(conn: AsyncConnection, page_ids: set[int] | list[int]) -
                             "AND d.path = ANY(:p)"), {"p": [str(i) for i in page_ids]})
 
 
+async def reindex(conn: AsyncConnection) -> int:
+    """Die Suche an den Bestand angleichen, wenn Bereiche oder der Suchindex aus einer Sicherung kommen: Einträge zu
+    Seiten, die es nicht gibt, gehen; alle Seiten stehen danach mit ihrem jetzigen Inhalt darin. Liefert ihre Zahl."""
+    await conn.execute(text(
+        "DELETE FROM documents d USING sources s WHERE s.id = d.source_id AND s.kind = 'seite' AND NOT EXISTS "
+        "(SELECT 1 FROM pages p WHERE CAST(p.id AS text) = d.path)"))
+    page_ids = (await conn.execute(text("SELECT id FROM pages ORDER BY id"))).scalars().all()
+    for page_id in page_ids:
+        await index_page(conn, page_id)
+    return len(page_ids)
+
+
 # --- Seiten -------------------------------------------------------------------------------------------
 
 async def file_of(conn: AsyncConnection, page_id: int) -> dict | None:

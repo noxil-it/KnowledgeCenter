@@ -12,7 +12,10 @@ target_metadata = None
 
 
 def run_migrations_online() -> None:
-    engine = create_engine(get_settings().database_url, poolclass=pool.NullPool)
+    # Beim Wiederherstellen einzelner Teile aus einer älteren Sicherung laufen die Migrationen in einer
+    # Zwischendatenbank (app/backup.py); sonst in der Datenbank der Anwendung.
+    url = context.config.attributes.get("database_url") or get_settings().database_url
+    engine = create_engine(url, poolclass=pool.NullPool)
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():

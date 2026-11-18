@@ -30,7 +30,7 @@ einem eigenen Server und kommt ohne KI aus; eine KI lässt sich zuschalten, loka
 
 **Verwaltung in der Oberfläche**, ohne Neustart: Benutzer, Gruppen, Rechte und Module; Anbindungen (Freigaben,
 Microsoft 365, Active Directory, E-Mail, Teams-Kanäle, KI, Virenprüfung) mit Verbindungstest; Design; Sicherung und
-Wiederherstellung; Protokoll der Änderungen.
+Wiederherstellung (alles oder einzelne Teile); Protokoll der Änderungen.
 
 ## Aufbau
 

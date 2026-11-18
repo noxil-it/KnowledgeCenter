@@ -479,6 +479,21 @@ async def index_missing(conn: AsyncConnection) -> int:
     return len(rows)
 
 
+async def reindex(conn: AsyncConnection) -> int:
+    """Die Suche an den Bestand angleichen, wenn Prozesse oder der Suchindex aus einer Sicherung kommen: Einträge zu
+    Prozessen, die es nicht gibt oder die nicht freigegeben sind, gehen; alle freigegebenen stehen danach mit ihrer
+    geltenden Fassung darin. Liefert deren Zahl."""
+    await conn.execute(text(
+        "DELETE FROM documents d USING sources s WHERE s.id = d.source_id AND s.kind = 'prozess' AND NOT EXISTS "
+        "(SELECT 1 FROM processes p WHERE p.version > 0 AND CAST(p.id AS text) = d.path)"))
+    rows = (await conn.execute(text(
+        "SELECT v.content FROM processes p JOIN process_versions v ON v.process_id = p.id AND v.version = p.version "
+        "WHERE p.version > 0 ORDER BY p.id"))).scalars().all()
+    for stored in rows:
+        await index_process(conn, stored)
+    return len(rows)
+
+
 async def mark_reviewed(conn: AsyncConnection, process_id: int, user_id: int, note: str, today: date) -> date:
     row = (await conn.execute(text(
         "UPDATE processes SET next_review = CAST(:today AS date) + make_interval(months => review_months) "

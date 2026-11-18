@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Wiederherstellen – Verwaltung{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/verwaltung/wartung">← Sicherung und Wartung</a></p>
+<h1 class="page-title mt-2">Wiederherstellen</h1>
+<p class="mt-2 text-sm text-muted">Sicherung vom {{ backup.created_at | dt }} · {{ kinds[backup.kind] }} · Version {{ backup.app_version }} · {{ backup.size | filesize }}<span class="block font-mono text-xs [overflow-wrap:anywhere]">{{ backup.name }}</span></p>
+
+{% if busy %}
+<p class="notice mt-6 border-accent text-link" role="status">{{ busy }} läuft … Bitte warten.</p>
+{% endif %}
+
+{# Ohne Skript gilt, was angekreuzt ist; mit Skript sind die Teile nur wählbar, solange „Einzelne Teile“ gewählt ist #}
+<form method="post" action="/verwaltung/wartung/sicherung/{{ backup.name }}/wiederherstellen" class="mt-6 max-w-4xl space-y-5"
+      x-data='{ umfang: "teile", gewaehlt: [] }'>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="card p-6" aria-labelledby="r-teile">
+    <label class="flex items-center gap-2 font-semibold" id="r-teile">
+      <input type="radio" name="umfang" value="teile" x-model="umfang" checked> Einzelne Teile
+    </label>
+    <p class="mt-1 text-sm text-muted">Alles andere bleibt, wie es ist.</p>
+    <div class="mt-4 grid gap-3 sm:grid-cols-2">
+      {% for part in backup.parts %}
+      <label class="flex items-start gap-3 rounded-lg border border-line p-3 {{ 'opacity-60' if not part.included }}">
+        <input class="mt-1" type="checkbox" name="teil" value="{{ part.key }}" x-model="gewaehlt" {% if part.included %}:disabled='umfang !== "teile"'{% else %}disabled{% endif %}>
+        <span class="min-w-0">
+          <span class="block font-medium">{{ part.label }}</span>
+          <span class="block text-xs text-muted">{{ part.hint }}</span>
+        </span>
+        <span class="ml-auto whitespace-nowrap text-right font-mono text-xs text-muted">{% if part.included %}{{ part.rows | thousands }} Zeilen{% else %}nicht enthalten{% endif %}</span>
+      </label>
+      {% endfor %}
+    </div>
+  </section>
+  <section class="card p-6">
+    <label class="flex items-center gap-2 font-semibold">
+      <input type="radio" name="umfang" value="alles" x-model="umfang"> Alles
+    </label>
+    <p class="mt-1 text-sm text-muted">Ersetzt den gesamten Bestand ({{ backup.rows | thousands }} Zeilen, {{ backup.files | thousands }} Dateien). Alle Benutzer melden sich neu an.</p>
+  </section>
+  <div class="flex flex-wrap items-center gap-3">
+    <button type="submit" class="btn btn-primary" {{ "disabled" if busy }}
+            :disabled='{{ "true" if busy else "false" }} || (umfang === "teile" && !gewaehlt.length)'
+            data-teile="Die gewählten Teile durch den Stand der Sicherung vom {{ backup.created_at | dt }} ersetzen? Was dort danach geändert wurde, geht verloren. Vorher wird der jetzige Stand gesichert."
+            data-alles="Den gesamten Bestand durch die Sicherung vom {{ backup.created_at | dt }} ersetzen? Alles, was danach geändert wurde, geht verloren. Vorher wird der jetzige Stand gesichert. Alle Benutzer müssen sich neu anmelden."
+            onclick="return confirm(this.form.elements.umfang.value === 'alles' ? this.dataset.alles : this.dataset.teile)">Wiederherstellen</button>
+    <a class="btn btn-quiet" href="/verwaltung/wartung">Abbrechen</a>
+    <span class="text-sm text-muted">Vorher wird der jetzige Stand gesichert.</span>
+  </div>
+</form>
+{% endblock %}

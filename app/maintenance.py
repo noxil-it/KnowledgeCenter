@@ -26,7 +26,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app import audit, backup
+from app import audit, backup, processes, spaces
 from app.config import Settings
 
 log = logging.getLogger("kc.maintenance")
@@ -148,6 +148,30 @@ async def make_backup(app, kind: str = "hand", user=None) -> dict:
         await _set_meta(conn, "backup_at", datetime.now(UTC).isoformat())
         await audit.record(conn, "sicherung.erstellt", user, manifest["name"], art=kind)
     return manifest
+
+
+INDEXED = {"dokumente", "prozesse", "bereiche"}  # Teile, an denen die Suche hängt
+
+
+async def restore_backup(app, name: str, parts: list[str] | None = None, user=None) -> dict:
+    """Sicherung einspielen (im Thread), ganz oder nur die genannten Teile, und den Rest daran angleichen.
+    Liefert, was geschah."""
+    settings: Settings = app.state.settings
+    engine = app.state.engine
+    outcome = await asyncio.to_thread(backup.restore, settings, name, app.state.version, parts)
+    if parts is not None:
+        if INDEXED & set(outcome["parts"]):  # Prozesse und Seiten stehen als Abschnitte in der Suche
+            async with engine.begin() as conn:
+                await processes.reindex(conn)
+                await spaces.reindex(conn)
+        # Verweise ohne Fremdschlüssel (Verknüpfungen der Seiten, Rechte) und Dateien ohne Eintrag
+        outcome["orphans"] = await remove_orphans(engine, settings)
+    app.state.group_labels = None  # Namen der Standardgruppen neu lesen
+    app.state.status_cache = None
+    # erst danach: Die vollständige Wiederherstellung ersetzt auch das Protokoll
+    await audit.record_now(engine, "sicherung.wiederhergestellt", user, name, stand_vorher=outcome["before"],
+                           **({"teile": ", ".join(outcome["labels"])} if parts is not None else {}))
+    return outcome
 
 
 async def run_if_due(app) -> None:

@@ -168,21 +168,62 @@ Ausfall: Laden Sie Sicherungen herunter oder legen Sie den Ordner auf einen ande
 **Automatisch**: „Automatische Sicherung alle … Stunden“ (0: aus) legt Sicherungen von selbst an; es bleiben
 die neuesten nach „Automatische Sicherungen aufbewahren“. Von Hand angelegte bleiben, bis sie gelöscht werden.
 
-**Wiederherstellen** ersetzt den gesamten Bestand durch den der Sicherung; alles, was danach geändert wurde,
-geht verloren. Der Ablauf:
+**Wiederherstellen**: „Wiederherstellen“ an einer Sicherung öffnet die Auswahl, was zurückkommen soll: einzelne
+Teile oder alles. In beiden Fällen sichert die Anwendung zuerst den jetzigen Stand („vor dem Wiederherstellen“);
+eine Sicherung aus einer neueren Version lehnt sie ab (dann zuerst die Anwendung aktualisieren).
 
-1. Die Anwendung sichert zuerst den jetzigen Stand („vor dem Wiederherstellen“).
-2. Sie spielt Tabellen und Dateien der Sicherung ein. Stammt die Sicherung aus einer älteren Version, stellt
-   sie zuerst deren Schema her, lädt den Inhalt und migriert danach auf den aktuellen Stand. Eine Sicherung aus
-   einer neueren Version lehnt sie ab; dann zuerst die Anwendung aktualisieren.
-3. Scheitert das Einspielen, spielt sie den Stand von vorher zurück und meldet den Fehler.
-4. Alle Benutzer müssen sich neu anmelden. Aufträge des Indexers, die beim Sichern liefen, beginnen neu.
+**Einzelne Teile** ersetzt nur das Gewählte durch den Stand der Sicherung; alles andere bleibt, wie es ist, und
+niemand wird abgemeldet.
 
-Während des Wiederherstellens ist die Anwendung kurz nicht benutzbar (bei rund 40.000 Abschnitten etwa eine
-Minute). Die Seite zeigt den Fortschritt und danach das Ergebnis.
+| Teil | Inhalt |
+|---|---|
+| Benutzer und Rechte | Konten, Gruppen mit Mitgliedern, Rechte, Module |
+| Einstellungen | alles aus Anbindungen, Design, Anordnung der Startseite, Zeitplan der Wartung, Teams-Kanäle |
+| Dokumente und Suche | Ablage mit Ordnern, Dateien und Versionen, Quellen (Freigaben, Microsoft 365), Suchindex mit Vektoren |
+| Überprüfungen | Fristen, Verantwortliche, Prüfende, Verlauf |
+| Organigramm | Gesellschaften, Abteilungen, Stellen, Positionen, Personen, Matrix |
+| Prozesse | Prozesse mit Schritten, Ablauf und Fassungen, Kategorien, Gruppen, Managementsysteme |
+| Bereiche | Bereiche mit Seiten, Fassungen, Dateien, Kommentaren, Aufgaben, Verknüpfungen |
+| Nachrichten | Nachrichten mit Bildern und Vorlagen, Lesemarken |
+| Formulare | Formulare mit Fragen, Empfängern und Antworten |
+| Telefonliste | Einträge und Favoriten |
+| Anwendungen | Kacheln der Startseite |
+| IT-Infrastruktur | Systeme, Störungen, Wartungen |
+
+Protokoll, Suchverlauf und Mitteilungen gehören zu keinem Teil; sie kommen nur mit „Alles“ zurück. Was dabei gilt:
+
+- **Verweise über die Grenze eines Teils.** Zeigt nach dem Wiederherstellen etwas auf einen Eintrag, den es nicht
+  mehr gibt, wird der Verweis geleert oder der abhängige Eintrag entfernt, so wie beim Löschen des Ziels von Hand.
+  Beispiel: Kommt nur das Organigramm zurück, verliert ein Prozess die Abteilung, die es im Stand der Sicherung
+  noch nicht gab; kommen nur die Benutzer zurück, bleiben Inhalte später angelegter Konten ohne Namen der Person.
+  Die Meldung nach dem Wiederherstellen nennt die Zahl. Was zusammengehört, wählt man deshalb zusammen (etwa
+  Prozesse und Organigramm, Überprüfungen und Dokumente).
+- **Nummern** werden nicht neu vergeben: Ein später angelegter Eintrag bekommt nie die Nummer eines Eintrags, den
+  das Wiederherstellen entfernt hat.
+- **Suche.** Prozesse und Seiten der Bereiche stehen danach mit ihrem geltenden Stand in der Suche; die
+  Vektoren dafür rechnet der Indexer im Hintergrund nach. Freigaben gleicht der Indexer beim nächsten Abgleich ab.
+- **Ältere Sicherung.** Sie wird in eine Zwischendatenbank geladen, dort auf den aktuellen Stand migriert, und
+  nur die gewählten Teile kommen von dort. Das dauert so lange wie das Laden der ganzen Sicherung, braucht
+  vorübergehend deren Platz ein zweites Mal und das Recht des Datenbankkontos, Datenbanken anzulegen (in der
+  mitgelieferten Compose-Datei hat es das).
+- **Fehler.** Die Tabellen kommen in einem Schritt: Scheitert er, ist nichts geändert. Scheitert danach das
+  Holen der Dateien, spielt die Anwendung den Stand von vorher vollständig zurück.
+
+Kleine Teile dauern wenige Sekunden zuzüglich der Sicherung von vorher. Solange „Dokumente und Suche“ lädt (bei
+rund 40.000 Abschnitten etwa 40 Sekunden), warten andere Anfragen.
+
+**Alles** ersetzt den gesamten Bestand durch den der Sicherung; alles, was danach geändert wurde, geht verloren.
+
+1. Die Anwendung spielt Tabellen und Dateien der Sicherung ein. Stammt die Sicherung aus einer älteren Version,
+   stellt sie zuerst deren Schema her, lädt den Inhalt und migriert danach auf den aktuellen Stand.
+2. Scheitert das Einspielen, spielt sie den Stand von vorher zurück und meldet den Fehler.
+3. Alle Benutzer müssen sich neu anmelden. Aufträge des Indexers, die beim Sichern liefen, beginnen neu.
+
+Dabei ist die Anwendung kurz nicht benutzbar (bei rund 40.000 Abschnitten etwa eine Minute). Die Seite zeigt den
+Fortschritt und danach das Ergebnis.
 
 **Auf einen anderen Server umziehen**: dort dieselbe oder eine neuere Version installieren, `SETTINGS_KEY` aus
-der alten `.env` übernehmen, anmelden, unter Verwaltung › Wartung die Sicherung hochladen und wiederherstellen.
+der alten `.env` übernehmen, anmelden, unter Verwaltung › Wartung die Sicherung hochladen und alles wiederherstellen.
 
 Von Hand, ohne die Oberfläche, geht es weiterhin (der Ordner `.sicherungen` gehört nicht in das Archiv):
 

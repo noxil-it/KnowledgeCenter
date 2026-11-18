@@ -141,7 +141,7 @@ Seiten der Verwaltung. Festgehalten werden:
 - Freigaben aufgenommen, geändert und entfernt
 - Dokumente gelöscht und verschoben, Ordner gelöscht
 - Einstellungen geändert (nur die Namen der Felder, nie die Werte)
-- Sicherungen erstellt, gelöscht und wiederhergestellt
+- Sicherungen erstellt, gelöscht und wiederhergestellt (bei einzelnen Teilen mit deren Namen)
 
 Je Eintrag: Zeitpunkt, Person (oder „System“ bei Abgleichen und Zeitplänen), Ereignis, betroffenes Objekt,
 Einzelheiten und die Adresse, von der die Anfrage kam. Kennwörter, Schlüssel und Inhalte von Dokumenten stehen
@@ -150,8 +150,9 @@ Liste (Semikolon getrennt, für Excel).
 
 In der Oberfläche lassen sich Einträge weder ändern noch löschen. Die Wartung entfernt Einträge, die älter sind
 als die Aufbewahrung (Vorgabe 365 Tage, `0` = unbegrenzt). Einstellen unten auf der Seite Protokoll
-(„Aufbewahren … Tage“, gilt sofort, statt `.env`) oder in `.env` mit `AUDIT_RETENTION_DAYS`. Eine Wiederherstellung ersetzt auch das
+(„Aufbewahren … Tage“, gilt sofort, statt `.env`) oder in `.env` mit `AUDIT_RETENTION_DAYS`. Eine vollständige Wiederherstellung ersetzt auch das
 Protokoll durch den Stand der Sicherung; die Wiederherstellung selbst steht danach als erster neuer Eintrag darin.
+Beim Wiederherstellen einzelner Teile bleibt das Protokoll, wie es ist.
 
 Jedes Ereignis steht außerdem als JSON-Zeile im Log der App (Logger `kc.audit`, Felder `event`, `actor`,
 `actor_id`, `target`, `detail`, `ip`). Wer ein SIEM betreibt, leitet die Container-Logs dorthin weiter,

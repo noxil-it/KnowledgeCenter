@@ -5,7 +5,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from app import audit, backup, maintenance
@@ -134,24 +134,53 @@ async def delete_backup(request: Request, name: str, user: User = ADMIN):
     return redirect(PAGE, ok="Sicherung gelöscht.")
 
 
+def _restored(name: str, r: dict) -> str:
+    """Meldung nach dem Wiederherstellen."""
+    if not r["parts"]:
+        return (f"Stand aus {name} wiederhergestellt: {r['rows']} Zeilen, {r['files']} Dateien. "
+                f"Der Stand von vorher liegt in {r['before']}. Alle Benutzer müssen sich neu anmelden.")
+    notes = [f"Aus {name} wiederhergestellt: {', '.join(r['labels'])} ({r['rows']} Zeilen, {r['files']} Dateien)."]
+    if r["cleared"] or r["removed"]:
+        notes.append(f"{r['cleared']} Verweise auf nicht mehr Vorhandenes geleert, {r['removed']} abhängige Einträge entfernt.")
+    if r["absent"]:
+        notes.append(f"{r['absent']} Dateien fehlen in der Sicherung.")
+    notes.append(f"Der Stand von vorher liegt in {r['before']}.")
+    return " ".join(notes)
+
+
+@router.get(PAGE + "/sicherung/{name}/wiederherstellen")
+async def restore_page(request: Request, name: str, user: User = ADMIN, session: Session = Depends(current_session)):
+    """Auswahl: alles oder einzelne Teile der Sicherung."""
+    try:
+        found = await asyncio.to_thread(backup.describe, request.app.state.settings, name)
+    except backup.BackupError as exc:
+        raise HTTPException(404, str(exc)) from None
+    return render(request, "restore.html", {"backup": found, "kinds": backup.KIND_LABELS, "busy": _busy(request.app)},
+                  session=session, active="admin-maintenance")
+
+
 @router.post(PAGE + "/sicherung/{name}/wiederherstellen", dependencies=[Depends(csrf_protect)])
-async def restore_backup(request: Request, name: str, user: User = ADMIN):
+async def restore_backup(request: Request, name: str, umfang: str = Form(""), teil: list[str] = Form([]),
+                         user: User = ADMIN):
     if blocked := _blocked(request):
         return blocked
     _path(request, name)
+    choice = f"{PAGE}/sicherung/{name}/wiederherstellen"
+    if umfang not in ("alles", "teile"):
+        return redirect(choice, error="Bitte wählen, was wiederhergestellt werden soll.")
+    parts = None if umfang == "alles" else [key for key in teil if key in backup.PART_KEYS]
+    if parts is not None and not parts:
+        return redirect(choice, error="Bitte mindestens einen Teil wählen.")
     app = request.app
 
     async def work() -> dict:
-        outcome = await asyncio.to_thread(backup.restore, app.state.settings, name, app.state.version)
-        await reload_settings(app)  # die Einstellungen kommen jetzt aus der Sicherung
-        # erst danach: die Wiederherstellung ersetzt auch das Protokoll
-        await audit.record_now(app.state.engine, "sicherung.wiederhergestellt", user, name, stand_vorher=outcome["before"])
+        outcome = await maintenance.restore_backup(app, name, parts, user)
+        if parts is None or "einstellungen" in parts:
+            await reload_settings(app)  # die Einstellungen kommen jetzt aus der Sicherung
         return outcome
 
-    _start(app, "Wiederherstellung", work,
-           lambda r: f"Stand aus {name} wiederhergestellt: {r['rows']} Zeilen, {r['files']} Dateien. "
-                     f"Der Stand von vorher liegt in {r['before']}. Alle Benutzer müssen sich neu anmelden.")
-    log.info("Wiederherstellung gestartet", extra={"by": user.id, "datei": name})
+    _start(app, "Wiederherstellung", work, lambda r: _restored(name, r))
+    log.info("Wiederherstellung gestartet", extra={"by": user.id, "datei": name, "teile": parts or "alles"})
     return redirect(PAGE)
 
 

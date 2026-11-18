@@ -37,7 +37,7 @@
           <td class="whitespace-nowrap text-right font-mono">{{ b.size | filesize }}</td>
           <td class="whitespace-nowrap text-right">
             <a class="btn btn-quiet btn-small" href="/verwaltung/wartung/sicherung/{{ b.name }}">Herunterladen</a>
-            {{ post("/verwaltung/wartung/sicherung/" ~ b.name ~ "/wiederherstellen", "Wiederherstellen", "btn btn-quiet btn-small", "Den gesamten Bestand durch die Sicherung vom " ~ (b.created_at | dt) ~ " ersetzen? Alles, was danach geändert wurde, geht verloren. Vorher wird der jetzige Stand gesichert. Alle Benutzer müssen sich neu anmelden.") }}
+            <a class="btn btn-quiet btn-small" href="/verwaltung/wartung/sicherung/{{ b.name }}/wiederherstellen">Wiederherstellen</a>
             {{ post("/verwaltung/wartung/sicherung/" ~ b.name ~ "/loeschen", "Löschen", "btn btn-danger btn-small", "Sicherung vom " ~ (b.created_at | dt) ~ " löschen?") }}
           </td>
         </tr>
