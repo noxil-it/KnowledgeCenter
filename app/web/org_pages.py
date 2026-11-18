@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 from sqlalchemy import text
 
 from app import org, syncjobs
+from app import processes as proc
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
@@ -522,6 +523,11 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         opened.add(f"{current[0]}:{current[1]}")
         current = _above(by_id, companies, posts, *current)
     stelle_chosen = next((s for s in owner.positions if s.title.lower() == stelle.lower()), None) if owner and stelle else None
+    role = post.name if post else stelle_chosen.title if stelle_chosen else ""
+    role_processes = []
+    if role:  # in welchen Prozessen diese Stelle bzw. Position vorkommt
+        async with request.app.state.engine.connect() as conn:
+            role_processes = await proc.role_processes(conn, role)
     target = {"einheit": einheit if detail else None, "gesellschaft": gesellschaft if company_detail else None,
               "position": post.id if post else None, "stelle": stelle if stelle_chosen else ""}
 
@@ -560,7 +566,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         "detail": detail, "company_detail": company_detail, "synced": synced,
         "synced_from": dict(org.SOURCES).get(meta.get("org_synced_from", ""), ""),
         "source": request.app.state.settings.org_source, "can_edit": user.can("org.edit"),
-        "can_sync": user.has("admin"), "candidates": candidates, "hidden": hidden, "initials": initials, "connection": CONNECTION,
+        "can_sync": user.has("admin"), "candidates": candidates, "hidden": hidden, "role_processes": role_processes, "initials": initials, "connection": CONNECTION,
         "sync_error": meta.get("org_sync_error", "") if user.has("admin") else "",
         "all_people": (await _all_people(request)) if user.can("org.edit") and (focus or editing) else [],
     }, session=session, active="org")

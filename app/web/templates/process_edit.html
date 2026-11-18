@@ -6,6 +6,7 @@
 <p class="mt-2 text-sm text-muted">{{ "Entwurf" if p.status == "entwurf" else "Freigegeben" }}{% if p.version %} · zuletzt freigegeben v{{ p.version }}{% endif %}</p>
 
 <datalist id="ablage-dokumente">{% for name in candidates %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+<datalist id="org-stellen">{% for name in org_roles %}<option value="{{ name }}"></option>{% endfor %}</datalist>
 
 <form method="post" action="/prozesse/{{ p.id }}" class="card mt-6 grid gap-4 p-6 sm:grid-cols-2">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -77,12 +78,18 @@
     <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}" class="mt-3 grid gap-3 sm:grid-cols-2">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div><label class="field-label" for="s-{{ s.id }}-titel">Name</label><input class="input" id="s-{{ s.id }}-titel" name="title" value="{{ s.title }}" maxlength="200" required></div>
-      <div><label class="field-label" for="s-{{ s.id }}-stellen">Stellen</label><input class="input" id="s-{{ s.id }}-stellen" name="roles" value="{{ s.roles | join(', ') }}" placeholder="kommagetrennt"></div>
+      <div x-data="{ add(name) { const parts = $refs.stellen.value.split(',').map((x) => x.trim()).filter(Boolean); if (name && !parts.includes(name)) parts.push(name); $refs.stellen.value = parts.join(', ') } }">
+        <label class="field-label" for="s-{{ s.id }}-stellen">Stellen</label><input class="input" id="s-{{ s.id }}-stellen" name="roles" x-ref="stellen" value="{{ s.roles | join(', ') }}" placeholder="kommagetrennt">
+        {% if org_roles %}
+        <label class="sr-only" for="s-{{ s.id }}-stelle-org">Stelle aus dem Organigramm hinzufügen</label>
+        <input class="input mt-1.5 min-h-9 text-sm" id="s-{{ s.id }}-stelle-org" list="org-stellen" autocomplete="off" placeholder="aus dem Organigramm hinzufügen …" @change="add($el.value.trim()); $el.value = ''" @keydown.enter.prevent="add($el.value.trim()); $el.value = ''">
+        {% endif %}
+      </div>
       <div class="sm:col-span-2"><label class="field-label" for="s-{{ s.id }}-text">Beschreibung</label><textarea class="input min-h-20" id="s-{{ s.id }}-text" name="description" maxlength="3000">{{ s.description }}</textarea></div>
-      <div><label class="field-label" for="s-{{ s.id }}-ein">Eingang</label><textarea class="input min-h-20" id="s-{{ s.id }}-ein" name="inputs" placeholder="einer je Zeile">{{ s.inputs | join("\n") }}</textarea></div>
-      <div><label class="field-label" for="s-{{ s.id }}-aus">Ausgang</label><textarea class="input min-h-20" id="s-{{ s.id }}-aus" name="outputs" placeholder="eines je Zeile">{{ s.outputs | join("\n") }}</textarea></div>
+      <div><label class="field-label" for="s-{{ s.id }}-ein">Eingang</label><textarea class="input min-h-20" id="s-{{ s.id }}-ein" name="inputs" placeholder="einer je Zeile; der Name eines anderen Prozesses wird zum Verweis">{{ s.inputs | join("\n") }}</textarea></div>
+      <div><label class="field-label" for="s-{{ s.id }}-aus">Ausgang</label><textarea class="input min-h-20" id="s-{{ s.id }}-aus" name="outputs" placeholder="eines je Zeile; der Name eines anderen Prozesses wird zum Verweis">{{ s.outputs | join("\n") }}</textarea></div>
       <div><label class="field-label" for="s-{{ s.id }}-mittel">Hilfsmittel</label><input class="input" id="s-{{ s.id }}-mittel" name="tools" value="{{ s.tools | join(', ') }}" placeholder="kommagetrennt, z. B. Active Directory"></div>
-      <div><label class="field-label" for="s-{{ s.id }}-risiken">Risiken</label><textarea class="input min-h-20" id="s-{{ s.id }}-risiken" name="risks" placeholder="je Zeile, z. B. mittel: Zu weitreichende Rechte">{{ risks_text(s.risks) }}</textarea></div>
+      <div><label class="field-label" for="s-{{ s.id }}-risiken">Risiken</label><textarea class="input min-h-20" id="s-{{ s.id }}-risiken" name="risks" placeholder="je Zeile: Stufe: Risiko | Maßnahme, z. B. mittel: Zu weitreichende Rechte | Prüfung halbjährlich">{{ risks_text(s.risks) }}</textarea></div>
       <div class="sm:col-span-2"><button type="submit" class="btn btn-quiet btn-small">Schritt speichern</button></div>
     </form>
     <div class="mt-4 border-t border-line pt-3">

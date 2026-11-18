@@ -111,6 +111,14 @@
 {% endif %}
 {% endmacro %}
 
+{# In welchen Prozessen eine Stelle oder Position vorkommt (Stellen der Schritte, gleicher Name) #}
+{% macro role_process_list() %}
+{% if role_processes %}
+<p class="label-caps mt-5">Beteiligt an</p>
+<ul class="mt-2 space-y-1.5">{% for pr in role_processes %}<li class="flex items-center gap-2"><span class="badge text-link">{{ "Variante" if pr.variant_of else "Prozess" }}</span><a class="min-w-0 truncate text-sm hover:text-link" href="/prozesse/{{ pr.id }}">{{ pr.title }}</a></li>{% endfor %}</ul>
+{% endif %}
+{% endmacro %}
+
 {# Löschen eines Knotens. Von Hand Angelegtes wird gelöscht; was aus dem Verzeichnis kommt, käme mit dem nächsten
    Abgleich zurück und wird deshalb ausgeblendet (dieselbe Adresse, der Server unterscheidet). #}
 {% macro remove_form(action, what, name, by_hand, classes, label) %}
@@ -334,6 +342,7 @@
       </li>
       {% endfor %}
     </ul>
+    {{ role_process_list() }}
   </section>
   {% endif %}
 
@@ -354,6 +363,7 @@
       <dt class="text-muted">Gehört zu</dt><dd class="text-right"><a class="text-link" href="{{ post_parent[1] }}">{{ post_parent[0] }}</a></dd>
     </dl>
     {% endif %}
+    {{ role_process_list() }}
     {% if can_edit %}
     <details class="mt-5 border-t border-line pt-4 print:hidden" {{ "open" if editing }}>
       <summary class="cursor-pointer text-sm text-link">Bearbeiten</summary>

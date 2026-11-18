@@ -18,6 +18,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from urllib.parse import urlencode
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -43,8 +44,9 @@ def state(status: str, next_review: date | None, today: date) -> str:
 
 
 def lines(value: str, limit: int = 50) -> list[str]:
-    """Eine Angabe je Zeile (oder durch Komma getrennt, wenn es nur eine Zeile ist)."""
-    parts = value.splitlines() if "\n" in value.strip() else value.split(",")
+    """Eine Angabe je Zeile (oder durch Komma getrennt, wenn es nur eine Zeile ist; ein Komma in Klammern trennt
+    nicht: „Infrastruktur (Server, Netzwerke)“ ist eine Angabe)."""
+    parts = value.splitlines() if "\n" in value.strip() else re.split(r",(?![^()]*\))", value)
     return [" ".join(p.split())[:300] for p in parts if p.strip()][:limit]
 
 
@@ -60,17 +62,19 @@ def parse_kpis(value: str) -> list[dict]:
 
 
 def parse_risks(value: str) -> list[dict]:
-    """Je Zeile: „mittel: Zu weitreichende Rechte“ (ohne Stufe: mittel)."""
+    """Je Zeile: „mittel: Zu weitreichende Rechte | Rezertifizierung halbjährlich“, also Stufe, Risiko und nach dem
+    senkrechten Strich die Maßnahme dagegen (ohne Stufe: mittel; ohne Strich: noch keine Maßnahme)."""
     risks = []
     for line in value.splitlines():
         if not line.strip():
             continue
+        line, _, measure = line.partition("|")
         level, _, rest = line.partition(":")
-        if rest and level.strip().lower() in RISK_LEVELS:
-            risks.append({"level": level.strip().lower(), "text": " ".join(rest.split())[:300]})
-        else:
-            risks.append({"level": "mittel", "text": " ".join(line.split())[:300]})
-    return risks[:20]
+        if not (rest.strip() and level.strip().lower() in RISK_LEVELS):
+            level, rest = "mittel", line
+        risks.append({"level": level.strip().lower(), "text": " ".join(rest.split())[:300],
+                      "measure": " ".join(measure.split())[:300]})
+    return [r for r in risks if r["text"]][:20]
 
 
 def kpis_text(kpis: list[dict]) -> str:
@@ -79,7 +83,27 @@ def kpis_text(kpis: list[dict]) -> str:
 
 
 def risks_text(risks: list[dict]) -> str:
-    return "\n".join(f"{r.get('level', 'mittel')}: {r.get('text', '')}" for r in risks)
+    return "\n".join(f"{r.get('level', 'mittel')}: {r.get('text', '')}" + (f" | {r['measure']}" if r.get("measure") else "")
+                     for r in risks)
+
+
+async def risk_register(conn: AsyncConnection) -> list[dict]:
+    """Alle Risiken aller Prozesse im aktuellen Stand, die schwersten zuerst: die der Schritte (mit Stufe und Maßnahme)
+    und die des ganzen Prozesses (ohne beides)."""
+    rows = (await conn.execute(text(
+        "SELECT p.id, p.title, p.status, p.risks AS overall, s.title AS step, s.risks, "
+        "row_number() OVER (PARTITION BY p.id ORDER BY s.position, s.id) AS number "
+        "FROM processes p LEFT JOIN process_steps s ON s.process_id = p.id ORDER BY lower(p.title), p.id, number"))).mappings().all()
+    register, seen = [], set()
+    for r in rows:
+        base = {"process_id": r["id"], "process": r["title"], "draft": r["status"] == "entwurf"}
+        if r["id"] not in seen:
+            seen.add(r["id"])
+            register += [{**base, "level": "", "text": t, "measure": "", "step": "", "number": 0} for t in r["overall"]]
+        register += [{**base, "level": k.get("level", "mittel"), "text": k.get("text", ""), "measure": k.get("measure", ""),
+                      "step": r["step"], "number": r["number"]} for k in (r["risks"] or [])]
+    order = {"hoch": 0, "mittel": 1, "niedrig": 2, "": 3}
+    return sorted(register, key=lambda k: (order.get(k["level"], 3), k["process"].lower(), k["number"]))
 
 
 async def content(conn: AsyncConnection, process_id: int) -> dict | None:
@@ -251,7 +275,9 @@ def _sections(c: dict) -> list[tuple[str, str]]:
                  "Hilfsmittel: " + ", ".join(step["tools"]) + "." if step.get("tools") else "",
                  "Dokumente: " + ", ".join(d["filename"] for d in step.get("documents", [])) + "."
                  if step.get("documents") else "",
-                 "Risiken: " + ", ".join(r["text"] for r in step.get("risks", [])) + "." if step.get("risks") else ""]
+                 "Risiken: " + "; ".join(
+                     r["text"] + (f" (Maßnahme: {r['measure']})" if r.get("measure") else "")
+                     for r in step.get("risks", [])) + "." if step.get("risks") else ""]
         sections.append((f"Schritt {number}: {step['title']}", "\n".join(p for p in parts if p)))
     if c.get("flow"):
         names = {f["id"]: f["label"] for f in c["flow"]}
@@ -330,6 +356,62 @@ async def mark_reviewed(conn: AsyncConnection, process_id: int, user_id: int, no
     await conn.execute(text("INSERT INTO process_reviews (process_id, reviewed_by, note) VALUES (:p, :u, :n)"),
                        {"p": process_id, "u": user_id, "n": note.strip()[:500]})
     return row.next_review
+
+
+async def org_roles(conn: AsyncConnection) -> dict[str, tuple[str, str]]:
+    """Stellen und Positionen des Organigramms: klein geschriebener Name -> (Name, Adresse im Organigramm). Darüber
+    wird eine Stelle eines Schritts zum Verweis, wenn es im Organigramm eine gleichen Namens gibt: zuerst eine
+    Position, sonst die Stelle einer Abteilung, sonst die Geschäftsführung einer Gesellschaft."""
+    rows = (await conn.execute(text(
+        "SELECT name, 'position' AS key, id, 1 AS rank FROM org_positions "
+        "UNION ALL SELECT p.title, 'einheit', p.unit_id, 2 FROM org_people p "
+        "JOIN org_units u ON u.id = p.unit_id AND NOT u.hidden WHERE p.title <> '' AND NOT p.hidden "
+        "UNION ALL SELECT l.title, 'gesellschaft', l.company_id, 3 "
+        "FROM org_company_leads l JOIN org_companies c ON c.id = l.company_id AND NOT c.hidden WHERE l.title <> '' "
+        "ORDER BY 4, 1"))).all()
+    found: dict[str, tuple[str, str]] = {}
+    for name, key, ident, _ in rows:
+        target = {key: ident} if key == "position" else {key: ident, "stelle": name}
+        found.setdefault(" ".join(name.split()).lower(), (name, "/organigramm?" + urlencode(target)))
+    return found
+
+
+async def role_processes(conn: AsyncConnection, role: str) -> list[dict]:
+    """Prozesse, in deren Schritten diese Stelle steht (für das Organigramm)."""
+    rows = await conn.execute(text(
+        "SELECT DISTINCT p.id, p.title, p.variant_of, lower(p.title) AS sort FROM processes p "
+        "JOIN process_steps s ON s.process_id = p.id WHERE EXISTS (SELECT 1 FROM unnest(s.roles) r "
+        "WHERE lower(r) = lower(:t)) ORDER BY sort, p.id"), {"t": " ".join(role.split())})
+    return [dict(r) for r in rows.mappings()]
+
+
+async def interfaces(conn: AsyncConnection, c: dict) -> dict:
+    """Schnittstellen zu anderen Prozessen. Nennt ein Eingang oder Ausgang eines Schritts den Namen eines anderen
+    Prozesses, ist das ein Verweis dorthin: Der Prozess erhält etwas von ihm (Eingang) bzw. liefert an ihn (Ausgang).
+    Dasselbe gilt umgekehrt, wenn ein anderer Prozess diesen hier nennt. Liefert die Adressen je Name (urls) und die
+    beiden Listen (receives, delivers) mit id und title. Varianten zählen nicht als Ziel."""
+    own = c.get("variant_of") or c["id"]
+    others = {r.key: {"id": r.id, "title": r.title} for r in await conn.execute(text(
+        "SELECT id, title, lower(title) AS key FROM processes WHERE variant_of IS NULL AND id <> :id ORDER BY id DESC"),
+        {"id": own})}
+    sides: dict[str, dict[int, dict]] = {"receives": {}, "delivers": {}}
+    for step in c.get("steps", []):
+        for field_, side in (("inputs", "receives"), ("outputs", "delivers")):
+            for name in step.get(field_) or []:
+                other = others.get(" ".join(name.split()).lower())
+                if other:
+                    sides[side][other["id"]] = other
+    for r in await conn.execute(text(
+            "SELECT DISTINCT p.id, p.title, EXISTS (SELECT 1 FROM unnest(s.outputs) x WHERE lower(x) = lower(:t)) AS gives, "
+            "EXISTS (SELECT 1 FROM unnest(s.inputs) x WHERE lower(x) = lower(:t)) AS takes FROM processes p "
+            "JOIN process_steps s ON s.process_id = p.id WHERE p.variant_of IS NULL AND p.id <> :id"),
+            {"t": " ".join(c["title"].split()), "id": own}):
+        if r.gives:  # der andere nennt diesen Prozess als Ausgang: er liefert hierher
+            sides["receives"][r.id] = {"id": r.id, "title": r.title}
+        if r.takes:
+            sides["delivers"][r.id] = {"id": r.id, "title": r.title}
+    return {"urls": {key: f"/prozesse/{other['id']}" for key, other in others.items()},
+            **{side: sorted(found.values(), key=lambda o: o["title"].lower()) for side, found in sides.items()}}
 
 
 async def find_ablage_document(conn: AsyncConnection, value: str) -> int | None:

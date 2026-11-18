@@ -285,6 +285,17 @@ mit Zielwert, Normen/Gesetze/Vorgaben, Risiken des ganzen Prozesses und zusätzl
 Ablauf, alle verknüpften Dokumente, die Historie der freigegebenen Versionen (jede lässt sich nachlesen) und die
 Überprüfung. „PDF“ druckt den Steckbrief. Auf breiten Bildschirmen steht links der Prozessbaum.
 
+- **Stellen und Organigramm**: Gibt es im Organigramm eine Position, eine Stelle einer Abteilung oder eine
+  Geschäftsführung mit dem Namen einer Stelle eines Schritts, führt die Stelle im Steckbrief dorthin. Beim Bearbeiten
+  eines Schritts lassen sich Stellen aus dem Organigramm hinzufügen (Feld unter „Stellen“). Umgekehrt steht im
+  Organigramm im Steckbrief einer Stelle oder Position unter „Beteiligt an“, in welchen Prozessen sie vorkommt.
+  Verglichen wird der Name; eine Stelle ohne Gegenstück bleibt Text.
+- **Schnittstellen**: Trägt ein Eingang oder Ausgang eines Schritts den Namen eines anderen Prozesses, ist er im
+  Steckbrief ein Verweis dorthin. Der Rahmen des Prozesses nennt unter „Schnittstellen“, von welchen Prozessen er
+  etwas erhält und an welche er liefert, auch dann, wenn nur der andere Prozess ihn nennt.
+- **Risikoregister** (Knopf auf Übersicht und Landkarte): alle Risiken aller Prozesse im aktuellen Stand an einer
+  Stelle, die schwersten zuerst, mit Maßnahme, Prozess und Schritt. Filter nach Stufe und „nur ohne Maßnahme“
+  zeigen, wo noch etwas offen ist. Die Risiken des ganzen Prozesses stehen ohne Bewertung darin.
 - **Kategorien und Systeme** (Administratoren, Knopf auf der Landkarte): Prozesskategorien anlegen, umbenennen,
   umfärben und sortieren (löschen nur, wenn leer); Managementsysteme anlegen, umbenennen,
   umfärben, sortieren und löschen (die Zuordnung verschwindet dann bei allen Prozessen; freigegebene Fassungen
@@ -299,7 +310,8 @@ Ablauf, alle verknüpften Dokumente, die Historie der freigegebenen Versionen (j
   In der Landkarte dieser Gesellschaft ersetzt die Variante den Ausgangsprozess, in der Ansicht „Ganze Gruppe“
   steht beim Ausgangsprozess die Zahl seiner Varianten.
 - **Bearbeiten** dürfen nur Administratoren. Listen werden zeilenweise eingegeben, Kennzahlen als
-  `Name | Ziel | gemessen`, Risiken eines Schritts als `mittel: Text`. Jede Änderung macht den Prozess zum
+  `Name | Ziel | gemessen`, Risiken eines Schritts als `mittel: Text | Maßnahme` (Stufe niedrig, mittel oder hoch; nach dem senkrechten
+  Strich die Maßnahme dagegen, sie steht im Steckbrief unter dem Risiko). Jede Änderung macht den Prozess zum
   Entwurf.
 - **Freigeben** dürfen Administratoren, sobald Ziel und Zweck und ein Schritt da sind. Die Version steigt, der
   Steckbrief wird als Fassung gespeichert, und der erste Überprüfungstermin entsteht (Turnus, Vorgabe 12 Monate).

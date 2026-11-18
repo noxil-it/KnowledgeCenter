@@ -359,6 +359,21 @@ async def delete_group(request: Request, group_id: int, user: User = ADMIN):
 
 # --- Steckbrief ------------------------------------------------------------------------------------------
 
+@router.get(PAGE + "/risiken")
+async def risk_page(request: Request, stufe: str = "", offen: int = 0, user: User = Depends(require("leser")),
+                    session: Session = Depends(current_session)):
+    """Risikoregister: die Risiken aller Prozesse an einer Stelle, wahlweise nur eine Stufe oder nur die ohne Maßnahme."""
+    stufe = stufe if stufe in proc.RISK_LEVELS else ""
+    async with request.app.state.engine.connect() as conn:
+        register = await proc.risk_register(conn)
+    counts = {level: sum(r["level"] == level for r in register) for level in proc.RISK_LEVELS}
+    return render(request, "process_risks.html", {
+        "risks": [r for r in register if (not stufe or r["level"] == stufe) and (not offen or not r["measure"])],
+        "total": len(register), "counts": counts, "open": sum(not r["measure"] for r in register),
+        "stufe": stufe, "offen": bool(offen), "levels": proc.RISK_LEVELS,
+    }, session=session, active="processes")
+
+
 @router.get(PAGE + "/{process_id}")
 async def profile(request: Request, process_id: int, tab: str = "sicht", version: int | None = None,
                   knoten: int | None = None, user: User = Depends(require("leser")),
@@ -393,6 +408,8 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         by_id = await proc.groups(conn)
         area_list = await proc.areas(conn)
         tree = proc.group_tree(area_list, by_id, await _items(conn))
+        org_roles = await proc.org_roles(conn)
+        interfaces = await proc.interfaces(conn, shown)
     flow = shown.get("flow") or []
     layout = proc.flow_layout(flow)
     node = None
@@ -415,6 +432,10 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         "tree_current": current["variant_of"] or current["id"],
         "tree_open": _tree_open(shown_areas, current["variant_of"] or current["id"]),
         "initials": initials, "can_edit": user.can("processes.edit"), "can_release": user.can("processes.release"),
+        # Stelle eines Schritts -> Adresse im Organigramm, wenn es dort eine gleichen Namens gibt
+        "role_url": lambda name: org_roles.get(" ".join(name.split()).lower(), ("", ""))[1],
+        # Eingang oder Ausgang mit dem Namen eines anderen Prozesses -> dessen Adresse (Schnittstelle)
+        "process_url": lambda name: interfaces["urls"].get(" ".join(name.split()).lower(), ""), "interfaces": interfaces,
     }, session=session, active="processes")
 
 
@@ -444,13 +465,14 @@ async def edit_page(request: Request, process_id: int, user: User = ADMIN, sessi
         systems = await proc.systems(conn)
         companies = await proc.companies(conn)
         placements = proc.placements(await proc.areas(conn), await proc.groups(conn))
+        org_roles = sorted({name for name, _ in (await proc.org_roles(conn)).values()}, key=str.lower)
     lanes = sorted({f["lane"] for f in current["flow"] if f["lane"]} | {r for s in current["steps"] for r in s["roles"]})
     return render(request, "process_edit.html", {
         "flow_kinds": proc.FLOW_KINDS, "lanes": lanes, "placements": placements,
         "placement": f"g:{current['group_id']}" if current["group_id"] else current["category"],
         "p": current, "units": units, "candidates": candidates, "systems": systems, "companies": companies,
         "scope": {c["id"] for c in current["companies"]}, "scope_units": {u["id"] for u in current["units"]},
-        "kpis_text": proc.kpis_text(current["kpis"]), "risks_text": proc.risks_text,
+        "kpis_text": proc.kpis_text(current["kpis"]), "risks_text": proc.risks_text, "org_roles": org_roles,
         "can_release": user.can("processes.release"),
     }, session=session, active="processes")
 
