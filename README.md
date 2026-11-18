@@ -126,14 +126,23 @@ Dokumenten.
 
 ## Organigramm
 
-Der Reiter **Organigramm** zeigt das Organigramm, immer den ganzen Aufbau; die ganze Organisation als Baum
-(Gesellschaften, Abteilungen, Stellen, Positionen) klappt in der Seitenleiste unter dem Reiter auf. „Ebenen“ (− / +) legt fest, wie viele Ebenen
-aufgeklappt sind; was darunter liegt, ist eingeklappt. Ein Klick auf einen Eintrag im Baum, auf einen Suchtreffer
-oder auf einen Kasten wählt den Knoten: Er steht dann in der Mitte, ist kurz hervorgehoben, der Weg zu ihm ist
-aufgeklappt, und daneben bzw. darunter stehen seine Angaben (Leitung, Stellvertretung, Mitarbeitende, Standort,
-Gesellschaft, Aufgaben, fachliche Zuständigkeiten, Dokumente und Prozesse, dazu „KI fragen“). Dazu die Ansichten
-**Personen** (Position, Abteilung, Standort, Kontakt) und **Standorte** sowie eine Suche nach Person, Abteilung,
-Position oder Gesellschaft mit Treffern zum Anklicken.
+Der Reiter **Organigramm** zeigt das Organigramm; die ganze Organisation als Baum (Gesellschaften, Abteilungen,
+Stellen, Positionen) klappt in der Seitenleiste unter dem Reiter auf. Was gewählt ist, bestimmt den Ausschnitt
+des Diagramms (Klick im Baum, auf einen Suchtreffer, im Pfad oder auf einen Kasten):
+
+| Gewählt | Das Diagramm zeigt |
+|---|---|
+| nichts („Gesamt“) | den ganzen Aufbau, so viele Ebenen wie unter „Ebenen“ eingestellt |
+| eine Gesellschaft | nur diese Gesellschaft mit dem, was unter ihr steht, so viele Ebenen wie eingestellt |
+| eine Abteilung | nur diese Abteilung und alles darunter, ganz aufgeklappt |
+| eine Stelle oder Position | die Abteilung bzw. Gesellschaft darüber und darunter nur diese Stelle mit ihren Personen |
+
+Der Pfad über dem Diagramm führt nach oben bis „Gesamt“. „Ebenen“ (− / +) zählt ab der Spitze des Ausschnitts;
+was darunter liegt, ist eingeklappt. Neben bzw. unter dem Diagramm stehen die Angaben zum gewählten Knoten
+(Leitung, Stellvertretung, Mitarbeitende, Standort, Gesellschaft, Aufgaben, fachliche Zuständigkeiten, Dokumente
+und Prozesse, dazu „KI fragen“). Beim Bearbeiten bleibt der ganze Aufbau stehen. Dazu die Ansichten **Personen**
+(Position, Abteilung, Standort, Kontakt) und **Standorte** sowie eine Suche nach Person, Abteilung, Position oder
+Gesellschaft mit Treffern zum Anklicken.
 
 - **Ansicht**: Beim Öffnen ist das Diagramm so verkleinert, dass es in den Ausschnitt passt („Einpassen“). Wäre
   es dafür kleiner als 70 %, bleibt es bei 70 %, und die Spitze steht oben in der Mitte. Über dem Diagramm
@@ -142,9 +151,8 @@ Position oder Gesellschaft mit Treffern zum Anklicken.
   sich der Browser. Der Ausschnitt reicht bis zum unteren Fensterrand.
 - **Auf- und Zuklappen**: Jeder Kasten mit etwas darunter trägt an der Unterkante einen kleinen Knopf. Eingeklappt
   steht dort, was verborgen ist („+ 5 Einheiten · 23 MA“). Was man selbst auf- oder zugeklappt hat, bleibt für
-  die Sitzung so, bis man die Ebenen ändert oder auf „Gesamt“ zurückgeht. „Ebenen“ − / + zeigt danach genau so
-  viele Ebenen, auch wenn ein Knoten gewählt ist: Liegt er tiefer, ist er eingeklappt, sein Steckbrief bleibt
-  stehen; wählt man ihn oder einen anderen Knoten erneut, klappt der Weg dorthin wieder auf.
+  die Sitzung so, solange Auswahl und Ebenen gleich bleiben. „Ebenen“ − / + zeigt danach genau so viele Ebenen,
+  auch im ganz aufgeklappten Ausschnitt einer Abteilung.
 - **Baum der Organisation**: Er steht nicht auf der Seite, sondern in der Seitenleiste: Auf der Organigramm-Seite
   klappt er unter dem Reiter „Organigramm“ auf, ein Klick auf den Reiter klappt ihn zu und wieder auf (der Browser
   merkt sich das). So hat das Diagramm die ganze Breite. Auf dem Handy, wo die Seitenleiste eine Zeile ist, liegt

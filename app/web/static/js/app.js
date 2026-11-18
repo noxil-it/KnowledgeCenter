@@ -478,10 +478,13 @@ document.addEventListener("alpine:init", () => {
         sizer = this.$refs.sizer;
         if (!chart) return;
         this.restoreOpen();
-        // wer im Baum (Seitenleiste), in den Treffern oder im Pfad einen Knoten wählt, will ihn sehen: der Weg dorthin klappt wieder auf
+        // wer einen Knoten wählt (Baum in der Seitenleiste, Treffer, Pfad, Diagramm), sieht ihn danach so, wie der
+        // Server ihn zeigt: eigene Klappzustände und „strict“ gelten dafür nicht mehr (außer beim Bearbeiten)
         document.addEventListener("click", (e) => {
           const link = e.target.closest('a[href^="/organigramm"]');
-          if (link && !link.closest("[aria-label=Ebenen]")) this.saveOpen(false);
+          if (!link || link.closest("[aria-label=Ebenen]") || options.mode === "edit") return;
+          opened = {};
+          this.saveOpen(false);
         });
         this.resize();
         this.measure();
@@ -634,10 +637,10 @@ document.addEventListener("alpine:init", () => {
         const button = li.querySelector(":scope > .org-toggle");
         if (button) button.setAttribute("aria-expanded", open.toString());
       },
-      // Der Klappzustand der Sitzung: was der Benutzer auf- oder zugeklappt hat, gilt weiter, solange die Zahl der
-      // Ebenen gleich bleibt. Wird ein Knoten gewählt, klappt der Weg zu ihm auf. Ändert der Benutzer danach die
-      // Ebenen (gleiche Auswahl), gilt genau diese Zahl, auch auf dem Weg zum gewählten Knoten (strict), bis er
-      // wieder einen Knoten wählt. „Gesamt“ zeigt wieder genau die gewählten Ebenen.
+      // Der Klappzustand der Sitzung: was der Benutzer auf- oder zugeklappt hat, gilt weiter, solange Auswahl und
+      // Zahl der Ebenen gleich bleiben (beim Bearbeiten, wo der ganze Aufbau stehen bleibt, auch über die Auswahl
+      // hinweg). Ändert der Benutzer die Ebenen bei gleicher Auswahl, gilt genau diese Zahl (strict), auch wo der
+      // Server mehr aufgeklappt hat, bis er wieder einen Knoten wählt.
       saveOpen(strict) {
         strictLevels = strict;
         write("sessionStorage", "kc-org-open", { mode: options.mode, map: opened, focus: options.focus, strict });
@@ -648,9 +651,7 @@ document.addEventListener("alpine:init", () => {
         const sameFocus = saved.focus === options.focus;
         const sameMode = saved.mode === options.mode;
         const relevel = sameFocus && !sameMode && !Number.isNaN(levels) && !Number.isNaN(Number(saved.mode));
-        // zurück auf „Gesamt“ (keine Auswahl mehr): wieder genau die gewählten Ebenen
-        const overview = !options.focus && Boolean(saved.focus);
-        opened = sameMode && saved.map && !overview ? saved.map : {};
+        opened = sameMode && (sameFocus || options.mode === "edit") && saved.map ? saved.map : {};
         const folds = chart.querySelectorAll("li[data-key]");
         if (relevel) {
           for (const li of folds) {
@@ -661,16 +662,7 @@ document.addEventListener("alpine:init", () => {
           return this.saveOpen(true);
         }
         for (const li of folds) if (li.dataset.key in opened) this.setOpen(li, opened[li.dataset.key]);
-        const strict = Boolean(saved.strict) && sameFocus && sameMode;
-        const focus = options.focus && !strict ? chart.querySelector(FOCUS) : null;
-        let li = focus ? focus.closest("li") : null;
-        if (li && li.dataset.key && !(li.dataset.key in opened)) opened[li.dataset.key] = !li.classList.contains("org-closed");
-        for (li = li ? li.parentElement.closest("li") : null; li; li = li.parentElement.closest("li")) {
-          if (!li.dataset.key) continue;
-          this.setOpen(li, true);
-          opened[li.dataset.key] = true;
-        }
-        this.saveOpen(strict);
+        this.saveOpen(Boolean(saved.strict) && sameFocus && sameMode);
       },
       toggle(button) {
         const li = button.closest("li");
@@ -733,8 +725,9 @@ document.addEventListener("alpine:init", () => {
         }
         const button = e.target.closest("[data-toggle]");
         if (button) return this.toggle(button);
+        // beim Bearbeiten bleibt der ganze Aufbau stehen: der angeklickte Kasten soll dann bleiben, wo er ist
         const link = e.target.closest("a[href]");
-        if (link) {
+        if (link && options.mode === "edit") {
           const box = link.getBoundingClientRect();
           const view = pane.getBoundingClientRect();
           write("sessionStorage", "kc-org-view", { z: this.zoom, x: box.left - view.left, y: box.top - view.top });

@@ -280,19 +280,21 @@ MAX_COLUMNS = 16  # breiter wird ein Baum nicht: tiefere Ebenen hängen dann als
 
 def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int] | None, levels: int, link,
            stelle: str = "", editing: bool = False) -> tuple[list[Node], list[tuple[str, str]]]:
-    """Kästen für die Anzeige: immer der ganze Aufbau. Aufgeklappt sind so viele Ebenen wie gewünscht, dazu der Weg
-    zum gewählten Knoten und dieser selbst; was darunter liegt, ist eingeklappt und lässt sich im Bild aufklappen.
-    Dazu der Pfad von der Spitze bis zum gewählten Knoten.
+    """Kästen für die Anzeige. Was gewählt ist, bestimmt den Ausschnitt:
+    nichts – der ganze Aufbau; eine Gesellschaft – nur sie mit dem, was unter ihr steht; eine Abteilung – nur sie mit
+    allem darunter, ganz aufgeklappt; eine Stelle oder Position – der Knoten darüber und darunter nur sie mit ihren
+    Personen. Aufgeklappt sind sonst so viele Ebenen wie gewünscht, gezählt ab der Spitze des Ausschnitts; was darunter
+    liegt, ist eingeklappt und lässt sich im Bild aufklappen. Dazu der Pfad von der Spitze bis zum gewählten Knoten.
 
-    Beim Bearbeiten ist alles aufgeklappt; Stellen zeigt dann nur der gewählte Knoten, damit das Bild bei vielen
-    Personen lesbar bleibt. Hat ein Knoten STACK_FROM oder mehr Kinder ohne eigene Unterknoten, stehen diese als
+    Beim Bearbeiten bleibt der ganze Aufbau stehen und ist aufgeklappt; Stellen zeigt dann nur der gewählte Knoten, damit
+    das Bild bei vielen Personen lesbar bleibt. Hat ein Knoten STACK_FROM oder mehr Kinder ohne eigene Unterknoten, stehen diese als
     Liste untereinander (Node.stack). Wäre ein Baum breiter als MAX_COLUMNS Spalten, hängen seine tieferen Ebenen
     als eingerückte Liste (Node.hang); das richtet sich nach dem ganzen Aufbau, nicht nach dem, was aufgeklappt ist."""
     path, current = [], focus
     while current is not None and current not in path:
         path.append(current)
         current = _above(by_id, companies, posts, *current)
-    opened = set(path)
+    expand = False  # alles aufgeklappt (Ausschnitt einer Abteilung)
 
     def stelle_node(s: Stelle, owner: str, **target) -> Node:
         names = [p["name"] for p in s.people]
@@ -318,37 +320,64 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
         node.children = children
         node.units = sum(1 + c.units for c in (*children, *node.stack) if c.kind != "stelle")
         node.depth = depth
-        node.open = editing or depth < levels or ident in opened
+        node.open = editing or expand or depth < levels
         jobs = sum(1 for c in (*children, *node.stack) if c.kind == "stelle")
         hidden = (f"{node.units} {'Einheit' if node.units == 1 else 'Einheiten'}" if node.units
                   else f"{jobs} {'Stelle' if jobs == 1 else 'Stellen'}")
         node.count = hidden + (f" · {total} MA" if total else "")
         return node
 
-    def unit_node(u: Unit, depth: int) -> Node:
+    def unit_node(u: Unit, depth: int, only: list[Node] | None = None) -> Node:
+        """only: statt allem, was unter der Abteilung steht, nur diese Kästen (Ausschnitt einer Stelle oder Position)."""
         node = Node("abteilung", f"u:{u.id}", u.name, link(einheit=u.id), lines=[u.lead] if u.lead else [],
                     meta=f"{u.total} MA" if u.total else "", matrix=u.matrix, on=focus == ("u", u.id) and not stelle,
                     leaf=not (u.children or u.positions or u.posts))
-        children = (stellen(u.positions, "u", u.id, einheit=u.id) + [post_node(o) for o in u.posts]
-                    + [unit_node(c, depth + 1) for c in u.children])
+        children = only if only is not None else (
+            stellen(u.positions, "u", u.id, einheit=u.id) + [post_node(o) for o in u.posts]
+            + [unit_node(c, depth + 1) for c in u.children])
         return finish(node, children, ("u", u.id), depth, u.total)
 
-    def company_node(c: Company, depth: int) -> Node:
+    def company_node(c: Company, depth: int, only: list[Node] | None = None) -> Node:
         node = Node("gesellschaft", f"c:{c.id}", c.name, link(gesellschaft=c.id),
                     lines=[p["name"] for s in c.positions for p in s.people][:6],
                     meta=" · ".join(x for x in (c.location, f"{c.total} MA" if c.total else "") if x),
                     share=share_text(c.share), on=focus == ("c", c.id) and not stelle, logo=c.logo_url)
-        children = (stellen(c.positions, "c", c.id, gesellschaft=c.id) + [post_node(o) for o in c.posts]
-                    + [company_node(k, depth + 1) for k in c.children] + [unit_node(u, depth + 1) for u in c.units])
+        children = only if only is not None else (
+            stellen(c.positions, "c", c.id, gesellschaft=c.id) + [post_node(o) for o in c.posts]
+            + [company_node(k, depth + 1) for k in c.children] + [unit_node(u, depth + 1) for u in c.units])
         return finish(node, children, ("c", c.id), depth, c.total)
+
+    def above_with(parent: tuple[str, int], leaf: Node) -> Node:
+        """Der Knoten darüber und darunter nur dieser eine Kasten."""
+        kind, ident = parent
+        node = company_node(companies[ident], 1, [leaf]) if kind == "c" else unit_node(by_id[ident], 1, [leaf])
+        node.open = True
+        return node
 
     def name_link(kind: str, ident: int) -> tuple[str, str]:
         if kind == "c":
             return companies[ident].name, link(gesellschaft=ident)
         return (by_id[ident].name, link(einheit=ident)) if kind == "u" else (posts[ident].name, link(position=ident))
 
-    forest = ([company_node(c, 1) for c in company_roots] + [post_node(o) for o in posts.values() if o.above is None]
-              + [unit_node(u, 1) for u in roots])
+    if focus is None or editing:
+        forest = ([company_node(c, 1) for c in company_roots] + [post_node(o) for o in posts.values() if o.above is None]
+                  + [unit_node(u, 1) for u in roots])
+    else:
+        kind, ident = focus
+        owner = companies[ident] if kind == "c" else by_id[ident] if kind == "u" else None
+        job = next((s for s in owner.positions if s.title.lower() == stelle.lower()), None) if owner and stelle else None
+        if kind == "p":
+            post = posts[ident]
+            root = above_with(post.above, post_node(post)) if post.above else post_node(post)
+        elif job:
+            root = above_with(focus, stelle_node(job, f"{kind}:{ident}", **{"gesellschaft" if kind == "c" else "einheit": ident}))
+        elif kind == "c":
+            root = company_node(owner, 1)
+        else:
+            expand = True
+            root = unit_node(owner, 1)
+        root.share = ""  # die Quote stünde auf der Verbindung nach oben, die es im Ausschnitt nicht gibt
+        forest = [root]
     for root in forest:
         _hang(root)
     return forest, [name_link(k, i) for k, i in reversed(path)]
