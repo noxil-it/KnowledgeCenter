@@ -1,0 +1,318 @@
+# Wissen: Suche, Dokumente, Organigramm, Prozesse, Überprüfungen
+
+Was die Reiter der Gruppe **Wissen** in der Seitenleiste tun. Die Reiter der Gruppe Intranet (Start, Nachrichten,
+Bereiche, Formulare, Telefonliste, IT-Infrastruktur) beschreibt [INTRANET.md](INTRANET.md); wie Quellen angebunden
+werden, [QUELLEN.md](QUELLEN.md); wer was darf, [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md).
+
+## Fragen & Suchen
+
+Die Suche geht über Inhalt und Dateiname aller Quellen, die die angemeldete Person sehen darf: Ablage, Freigaben,
+Microsoft 365, Seiten der Bereiche und freigegebene Prozesse. Jeder Treffer zeigt die Fundstelle. Ohne KI ist es
+eine Volltextsuche; mit zugeschalteter KI kommen Bedeutungssuche, Reranking und eine Antwort mit Quellenangabe
+dazu ([KI.md](KI.md)). Die Quellen lassen sich in der Suche an- und abwählen.
+
+### Treffer öffnen
+
+Ein Klick auf einen Treffer (auch auf eine Quelle der KI-Antwort und in der Ablage) öffnet das Dokument:
+
+| Art | öffnet |
+|---|---|
+| Datei aus Microsoft 365 | in Microsoft 365, Office-Dateien in Office für das Web |
+| PDF | im Browser, auf der Seite des Treffers |
+| Text, Markdown | im Browser |
+| Word, Excel, PowerPoint | als Datei mit ihrem richtigen Typ: Der Browser bietet „Öffnen“ an. In Chrome und Edge lässt sich im Download-Menü „Dateien dieses Typs immer öffnen“ wählen; danach geht die Datei mit einem Klick in Word, Excel oder PowerPoint auf. |
+| HTML und alles andere | als Datei; HTML wird nie im Browser dargestellt |
+
+Für Dateien einer Freigabe über SMB zeigt der Treffer zusätzlich den Pfad wie im Windows-Explorer
+(`\\server\freigabe\ordner\datei.docx`) mit „Pfad kopieren“. Im Explorer eingefügt, öffnet sich die Datei
+direkt vom Dateiserver, mit den Rechten des Benutzers dort und zum Bearbeiten. Einen Link, der das mit einem
+Klick tut, lassen die Browser nicht zu.
+
+## Dokumente
+
+- **Ablage** ganz oben: Jeder Hauptordner ist eine Karte; aufgeklappt links der Ordnerbaum, rechts die Dateien des
+  gewählten Ordners. Wer „Dokumente hochladen und bearbeiten“ darf (Vorgabe: Redakteure), legt Hauptordner oben an; „Bearbeiten“ an einem Ordner
+  bietet Hochladen, Unterordner, Umbenennen, Löschen und je Dokument Ersetzen, Verschieben, Überprüfung und
+  Löschen. Die alte Adresse `/ablage` leitet hierher.
+- **Freigaben und Microsoft 365** darunter, je Quelle eine Karte mit Ordnerbaum; ein Klick auf den Kopf einer
+  offenen Karte klappt sie wieder zu (auch in der Ablage), ein Klick auf einen offenen Ordner im Baum ebenso.
+  Die Ordner ergeben sich aus den
+  indexierten Dateien (bei Microsoft 365: Seite / Bibliothek / Ordner bzw. OneDrive). Es erscheinen nur Quellen,
+  Ordner und Dateien, die der Benutzer auch in der Suche fände; je Ordner höchstens 500 Dateien, die Suche
+  findet alle. Bei SMB-Freigaben steht der Pfad des Ordners zum Kopieren dabei.
+
+## Organigramm
+
+Der Reiter **Organigramm** zeigt das Organigramm; die ganze Organisation als Baum (Gesellschaften, Abteilungen,
+Stellen, Positionen) klappt in der Seitenleiste unter dem Reiter auf. Was gewählt ist, bestimmt den Ausschnitt
+des Diagramms (Klick im Baum, auf einen Suchtreffer, im Pfad oder auf einen Kasten):
+
+| Gewählt | Das Diagramm zeigt |
+|---|---|
+| nichts („Gesamt“) | den ganzen Aufbau, zunächst zwei Ebenen |
+| eine Gesellschaft | nur diese Gesellschaft mit dem, was unter ihr steht, zunächst zwei Ebenen |
+| eine Abteilung | nur diese Abteilung und alles darunter, ganz aufgeklappt |
+| eine Stelle oder Position | die Abteilung bzw. Gesellschaft darüber und darunter nur diese Stelle mit ihren Personen |
+
+Der Pfad über dem Diagramm führt nach oben bis „Gesamt“. „Ebenen“ oben rechts nennt, wie viele Ebenen gerade zu
+sehen sind, gezählt ab der Spitze des Ausschnitts (bei einer Abteilung also gleich alle); die Zahl geht mit, wenn
+man im Bild auf- oder zuklappt. „−“ zeigt eine Ebene weniger, „+“ eine mehr, bis nichts Tieferes mehr da ist. Jeder
+neu gewählte Knoten beginnt wieder mit seiner Vorgabe. Die Angaben zum gewählten Knoten (Leitung, Stellvertretung, Mitarbeitende, Standort, Gesellschaft, Aufgaben,
+fachliche Zuständigkeiten, Dokumente und Prozesse, dazu „KI fragen“ und beim Bearbeiten die Formulare) stehen als
+**Steckbrief** in einem Fenster über dem Diagramm, oben rechts. Es lässt sich mit „×“ schließen und mit
+„Steckbrief“ in der Leiste des Diagramms wieder öffnen; ist Platz, steht das Diagramm daneben statt darunter. Auf
+schmalen Bildschirmen (unter 1024 px) und im Druck steht der Steckbrief als Block unter dem Diagramm. Beim Bearbeiten bleibt der ganze Aufbau stehen. Dazu die Ansichten **Personen**
+(Position, Abteilung, Standort, Kontakt) und **Standorte** sowie eine Suche nach Person, Abteilung, Position oder
+Gesellschaft mit Treffern zum Anklicken.
+
+- **Ansicht**: Beim Öffnen ist das Diagramm so verkleinert, dass es in den Ausschnitt passt („Einpassen“). Wäre
+  es dafür kleiner als 70 %, bleibt es bei 70 %, und die Spitze steht oben in der Mitte. Über dem Diagramm
+  stehen −, +, „Einpassen“, „100 %“ und „Vollbild“. Im Vollbild füllen Pfad, „Ebenen“ und Diagramm das Fenster;
+  es bleibt bestehen, wenn man einen Knoten, den Pfad oder die Ebenen anklickt, bis man es mit „Vollbild beenden“
+  oder Esc verlässt. Zoomen geht auch mit Strg bzw. Cmd und dem
+  Mausrad oder mit zwei Fingern, verschoben wird durch Ziehen mit der Maus oder durch Rollen. Die Zoomstufe merkt
+  sich der Browser. Der Ausschnitt reicht bis zum unteren Fensterrand.
+- **Auf- und Zuklappen**: Jeder Kasten mit etwas darunter trägt an der Unterkante einen kleinen Knopf. Eingeklappt
+  steht dort, was verborgen ist („+ 5 Einheiten · 23 MA“). Was man selbst auf- oder zugeklappt hat, bleibt für
+  die Sitzung so, solange Auswahl und Ebenen gleich bleiben.
+- **Baum der Organisation**: Er steht nicht auf der Seite, sondern in der Seitenleiste: Auf der Organigramm-Seite
+  klappt er unter dem Reiter „Organigramm“ auf, ein Klick auf den Reiter klappt ihn zu und wieder auf (der Browser
+  merkt sich das). So hat das Diagramm die ganze Breite. Auf dem Handy, wo die Seitenleiste eine Zeile ist, liegt
+  der Baum zum Aufklappen über dem Diagramm.
+- **Kompakte Anordnung**: Hat ein Knoten vier oder mehr Kinder ohne eigene Unterknoten (Stellen, Positionen,
+  Abteilungen ohne Stellen), stehen diese als Liste untereinander statt nebeneinander (`STACK_FROM` in
+  `app/web/org_pages.py`). Wäre ein Baum breiter als 16 Spalten (`MAX_COLUMNS`), hängen seine tieferen Ebenen als
+  eingerückte Liste unter ihrem Knoten; das richtet sich nach dem ganzen Aufbau, nicht danach, was gerade
+  aufgeklappt ist.
+- **Als PDF exportieren** (Druckansicht des Browsers): „A4 quer“ oder „A3 quer“, das passende Format ist als
+  „empfohlen“ markiert. Gedruckt wird immer das ganze Diagramm auf eine Seite, unabhängig von Zoom und Ausschnitt,
+  so wie es gerade auf- und zugeklappt ist. Ein sehr großes, ganz aufgeklapptes Diagramm wird dabei klein; weniger
+  Ebenen oder eingeklappte Zweige machen es lesbar.
+
+- **Stellen**: Alle Personen einer Abteilung mit derselben Bezeichnung bilden eine Stelle (z. B.
+  „Systemadministration“ mit fünf Personen); die Stelle der Leitung steht vorn und ist farblich abgesetzt. Ein
+  Klick auf eine Stelle zeigt ihre Personen mit Kontakt. Die Geschäftsführung einer Gesellschaft steht im Kasten
+  der Gesellschaft und als Stelle darunter.
+- **Positionen**: Eine Position ist eine einzelne Rolle ohne eigene Abteilung (z. B. Inhaber, Datenschutz, eine
+  Stabsstelle) mit höchstens einer Person; ohne Person steht sie als „unbesetzt“ da. Sie hängt unter einer
+  Gesellschaft, unter einer Abteilung oder steht ganz oben, hat nichts unter sich und ist im Baum und im Bild
+  rund und grün mit einem Personen-Zeichen. Angelegt wird sie in der Leiste „Hinzufügen“ (Bezeichnung und
+  Person) oder über „Mehrere auf einmal“ (`Bezeichnung: Person`); ein Klick zeigt die Person mit Kontakt, dort
+  lassen sich Bezeichnung, Person, Platz („Gehört zu“) und Reihenfolge ändern und die Position löschen. Die Suche
+  findet sie über Bezeichnung und Person. Der Abgleich lässt Positionen stehen: Der Name der Person kommt weiter
+  aus dem Verzeichnis; fehlt sie dort oder ist sie deaktiviert, ist die Position unbesetzt. Eine von Hand
+  angelegte Abteilung, die nur für eine Rolle steht (keine Unterabteilung, höchstens eine Person), lässt sich
+  unter „Bearbeiten“ mit **In Position umwandeln** umstellen; von selbst geschieht das nicht.
+- **Bearbeiten** (mit dem Recht „Organigramm bearbeiten“, Vorgabe: Redakteure; ein leeres Organigramm öffnet sich gleich so): Der ganze
+  Aufbau bleibt stehen, ein Klick auf einen Kasten wählt ihn nur aus. Oben steht die Leiste **Hinzufügen**: Art
+  wählen (Gesellschaft, Abteilung, Stelle / Person, Geschäftsführung, Position), Name eintragen, Eingabetaste – der Eintrag
+  entsteht unter dem gewählten Kasten, und der Cursor steht wieder im Feld für den nächsten. Bei einer Stelle
+  gibt es zwei Felder (Stelle und Person; ohne Person ist sie unbesetzt), vorhandene Stellen werden
+  vorgeschlagen; ist eine Stelle gewählt, kommt die nächste Person direkt dazu. Das Feld Person schlägt alle
+  bekannten Personen vor, auch die aus Microsoft 365 oder Active Directory: Eine Person aus dem Verzeichnis wird
+  damit in diese Abteilung und Stelle eingeordnet und bleibt dort auch nach dem nächsten Abgleich; Name, E-Mail,
+  Telefon und Standort kommen weiter aus dem Verzeichnis. „entfernen“ überlässt sie wieder dem Verzeichnis.
+  Ist kein Verzeichnis angebunden, führt „Verzeichnis anbinden“ unter der Überschrift zu den Anbindungen.
+  „Mehrere auf einmal“ nimmt eine Liste, ein Eintrag je Zeile (`Name | Quote`, `Stelle: Name, Name`). Der gewählte
+  Kasten lässt sich in der
+  Leiste löschen, wenn er von Hand angelegt ist; umbenennen, Reihenfolge und alles Weitere stehen darunter.
+  Eine Bezeichnung wie „Leitung IT“ macht die Person zur Leitung der Abteilung, solange keine eingetragen ist.
+  Wer schon als Geschäftsführung eingetragen ist und dann eine Stelle in einer Abteilung bekommt, bleibt eine
+  Person. Von Hand angelegte Abteilungen dürfen in verschiedenen Gesellschaften gleich heißen (in Auswahllisten
+  steht die Gesellschaft dabei).
+- **Mitarbeitende**: Eine Abteilung zählt ihre Personen und die ihrer Unterabteilungen, eine Gesellschaft die
+  ihrer Abteilungen, ihrer Geschäftsführung, ihrer Positionen und ihrer Töchter – jede Person einmal, unbesetzte
+  Stellen und Positionen nicht.
+- **Unternehmensgruppe**: Gesellschaften stehen als eigene Kästen über ihren Abteilungen, Tochtergesellschaften
+  unter der Muttergesellschaft; die Beteiligungsquote (optional) steht an der Verbindung. Eine Abteilung gehört
+  zur Gesellschaft, die bei ihr eingetragen ist, sonst zu der ihrer Oberabteilung. Ein Klick auf eine
+  Gesellschaft zeigt Beteiligungen, Abteilungen, die Prozesse nur für diese Gesellschaft und den Weg zu ihrer
+  Prozesslandkarte. Ohne Gesellschaften sieht das Organigramm aus wie bisher.
+- **Logo**: Beim Bearbeiten einer Gesellschaft lässt sich ein Logo hochladen (PNG, JPEG, GIF oder WebP, höchstens
+  1 MB; SVG wird nicht angenommen, weil es Skripte tragen kann). Es steht im Kasten der Gesellschaft, in ihrer
+  Detailansicht, in der Prozessübersicht und über ihrer Landkarte.
+- **Fachliche Zuständigkeiten (Matrix)**, optional: Eine Abteilung kann fachlich für eine andere Abteilung oder
+  eine Gesellschaft zuständig sein (z. B. die IT der Holding für die IT-Sicherheit einer Tochter). Sie erscheinen
+  gestrichelt an der Abteilung („fachlich ⇢ 2“) und in beiden Detailansichten; die Linienstruktur bleibt davon
+  unberührt.
+
+- **Abgleich** (Verwaltung › Anbindungen › Organigramm): aus Microsoft 365 (Abteilung, Position, Standort,
+  Vorgesetzter aus Entra ID; braucht „Mit Microsoft einrichten“) oder aus Active Directory (über das
+  LDAP-Dienstkonto: `department`, `title`, `physicalDeliveryOfficeName`, `manager`, `company`). Ist eine Quelle
+  gewählt, gleicht die Anwendung einmal täglich im Hintergrund ab, zur eingestellten Uhrzeit (Vorgabe 02:00,
+  Ortszeit des Servers; leer heißt nur auf Knopfdruck). Dort stehen auch **Jetzt abgleichen**, der letzte Abgleich
+  mit Ergebnis und Zahl der Änderungen, der nächste geplante Abgleich und nach einem Fehlschlag der Grund. Schlägt
+  ein Abgleich fehl, bleibt das Organigramm, wie es war, und der nächste Versuch folgt nach einer Stunde. Auf der
+  Organigramm-Seite steht „Abgeglichen aus … · Zeit“ (für Administratoren ein Verweis zur Anbindung, nach einem
+  Fehlschlag mit Hinweis). Es läuft nie mehr als ein Abgleich zugleich (`app/syncjobs.py`, wie bei der
+  Telefonliste). Gäste und deaktivierte Konten kommen nicht hinein.
+- **Wie die Abteilungen entstehen**: je Wert im Feld „Abteilung“ eine Abteilung. Leitung ist, wer darin arbeitet
+  und dessen Vorgesetzter nicht darin arbeitet; die Abteilung dieses Vorgesetzten ist die Oberabteilung. Die
+  Gesellschaft einer Abteilung ist die der meisten ihrer Personen; Muttergesellschaft und Quote werden von Hand
+  gepflegt.
+- **Gesellschaft über die E-Mail-Domain**: Unter „Bearbeiten“ an einer Gesellschaft stehen ihre **E-Mail-Domains**
+  (z. B. `firma.de`, mehrere mit Komma). Wer im Verzeichnis eine Adresse mit dieser Domain hat, gehört beim Abgleich
+  zu dieser Gesellschaft, und damit auch seine Abteilung. Hat ein Konto kein Postfach und damit keine
+  E-Mail-Adresse (etwa ein Administratorkonto ohne Lizenz), zählt die Domain seines Anmeldenamens. Das gilt vor der Angabe „Firma“ im Verzeichnis
+  (`companyName` bzw. `company`), die sonst zählt; eine Domain gehört zu höchstens einer Gesellschaft. Nach dem
+  Speichern läuft der Abgleich gleich an. Eine Gesellschaft, die an einer Abteilung von Hand festgelegt ist, bleibt.
+- **Von Hand** (mit dem Recht „Organigramm bearbeiten“): Gesellschaften, Abteilungen und Positionen anlegen (auch offene),
+  Leitung, Oberabteilung und Gesellschaft fest vorgeben statt „aus dem Verzeichnis“, Stellvertretung, Standort,
+  Aufgaben, fachliche Zuständigkeiten und verknüpfte Dokumente der Ablage pflegen (das Feld sucht beim Tippen und
+  schlägt Dokumente vor). Das alles lässt der Abgleich
+  stehen; Gesellschaften aus dem Verzeichnis behalten ihren Namen von dort. Wer im Verzeichnis fehlt, verschwindet beim
+  nächsten Abgleich; eine Abteilung aus dem Verzeichnis nur, wenn sie leer ist und nichts von Hand daran hängt.
+- **Benutzer vom Abgleich ausnehmen** (Verwaltung › Anbindungen › Organigramm): Unter „Nicht aufnehmen: Benutzer“
+  stehen Teile von Anmeldename, E-Mail-Adresse oder Name, mit Komma getrennt (z. B. `admin, m365.`); wer dazu passt,
+  kommt nicht ins Organigramm. „Konten ohne Lizenz nicht aufnehmen“ nimmt bei Microsoft 365 alle Konten ohne Lizenz
+  aus, etwa solche, die nur der Administration dienen. Nach dem Speichern läuft der Abgleich gleich an; die Anbindung
+  zeigt, wie viele ausgenommen sind, „Verbindung testen“ zeigt es schon vor dem Speichern. Wären alle ausgenommen,
+  ändert der Abgleich nichts.
+- **Einträge aus dem Verzeichnis entfernen**: Was aus Microsoft 365 oder Active Directory kommt, käme nach dem
+  Löschen mit dem nächsten Abgleich zurück. „ausblenden“ (an der Person, in der Leiste „Hinzufügen“ und unter
+  „Bearbeiten“ an Abteilung und Gesellschaft) nimmt den Eintrag deshalb dauerhaft aus dem Organigramm: Eine
+  ausgeblendete Person fehlt in Diagramm, Listen und Auswahlfeldern und zählt nicht mehr als Leitung (die Abteilung
+  bekommt die nächste aus dem Verzeichnis); eine ausgeblendete Abteilung verschwindet mit ihren Personen, ihre
+  Unterabteilungen rücken nach oben. Beim Bearbeiten steht unter dem Diagramm „Ausgeblendet (n)“ mit „wieder
+  anzeigen“. So lassen sich Dienstkonten, Sammelpostfächer oder Abteilungen fernhalten, die nicht ins Organigramm
+  gehören. Von Hand Angelegtes wird wie bisher gelöscht.
+- Ohne Quelle („nur von Hand“) wird das Organigramm ganz in der Anwendung gepflegt.
+
+## Prozesse
+
+Gibt es Gesellschaften, beginnt der Reiter **Prozesse** mit der **Prozessübersicht**: eine Karte je Gesellschaft
+mit Logo und Zahl der Prozesse, dazu „Ganze Gruppe“; ein Klick öffnet die jeweilige Landkarte, „Übersicht“ führt
+zurück. Ohne Gesellschaften öffnet sich gleich die Landkarte.
+
+Die **Prozesslandkarte** zeigt je Prozesskategorie einen Abschnitt mit farbigem Rand, darin die Prozesse als
+Karten und Prozessgruppen als Zwischenüberschrift; links derselbe Inhalt als Baum. Im Baum sind
+Kategorien und Gruppen eingeklappt und zeigen ihre Zahl der Prozesse; ein Klick (oder Eingabe- bzw. Leertaste)
+klappt sie auf, und der Browser merkt sich, was offen war. Immer offen ist der Weg zum gerade geöffneten Prozess;
+bei einer Suche oder einem Filter nach Managementsystem klappt alles mit Treffern auf. Die Kategorien sind frei:
+Vorgabe sind Führungs-, Kern- und Unterstützungsprozesse; wer Prozesse bearbeiten darf, benennt sie um, färbt und
+sortiert sie und legt weitere an („+ Kategorie“ unter der Landkarte oder „anpassen“ an der Kategorie). Auf der Karte stehen
+Stand (freigegeben mit Version, Überprüfung fällig, Entwurf; Entwürfe sieht nur, wer Prozesse bearbeiten oder
+freigeben darf, alle anderen lesen die freigegebene Fassung), Prozesseigner, Geltungsbereich und als farbige
+Punkte die Managementsysteme, nach denen sich die Landkarte filtern lässt; ebenso nach Gesellschaft und Abteilung.
+Die Suche findet Prozesse auch über Stellen und verknüpfte Dokumente. Fällige Überprüfungen stehen oben.
+
+Der **Steckbrief** eines Prozesses zeigt in der **Sicht** die Schritte untereinander an einer Linie: je Schritt
+eine Karte mit Nummer, Namen, Stellen und Beschreibung, darunter Eingang → Ausgang sowie Dokumente, Hilfsmittel und
+Risiken. Über den Schritten lassen sich diese Angaben für alle Schritte aus- und einblenden; leere Angaben
+erscheinen nicht. Daneben (auf schmalen Bildschirmen darunter) der Rahmen des Prozesses: Ziel und Zweck, Kennzahlen
+mit Zielwert, Normen/Gesetze/Vorgaben, Risiken des ganzen Prozesses und zusätzliche Informationen. Weitere Reiter:
+Ablauf, alle verknüpften Dokumente, die Historie der freigegebenen Versionen (jede lässt sich nachlesen) und die
+Überprüfung. „PDF“ druckt den Steckbrief.
+
+Der **Prozessbaum** (Kategorien › Gruppen › Prozesse) steht nicht auf der Seite, sondern in der Seitenleiste: Auf
+allen Seiten der Prozesse klappt er unter dem Reiter „Prozesse“ auf. Der Name des Reiters führt zur Landkarte, der
+Pfeil daneben klappt den Baum ein und aus (der Browser merkt sich das). Im Baum führt der Name einer Kategorie oder
+Gruppe zur Landkarte mit nur diesem Ausschnitt: die Kategorie mit allen Gruppen und Prozessen darin bzw. die Gruppe
+mit ihren Untergruppen. Der Baum bleibt dabei ganz; über dem Ausschnitt steht der Weg dorthin, „Alle Kategorien“
+zeigt wieder die ganze Landkarte. Suche und Filter gelten im Ausschnitt weiter. Dieselben Verweise tragen Kategorie
+und Gruppe im Pfad über dem Titel eines Prozesses. So haben Landkarte und Steckbrief die ganze
+Breite. Auf dem Handy, wo die Seitenleiste eine Zeile ist, gibt es den Baum nicht; dort führt die Landkarte zu den
+Prozessen.
+
+- **Ablauf oder Teilprozesse**: Ein Prozess besteht aus Schritten. Sind sie ein Ablauf (erst dies, dann das),
+  stehen sie in der Sicht untereinander an einer Linie. Besteht ein Prozess aus Teilprozessen, die für sich stehen
+  (z. B. „IT“ aus „Daten sichern“, „Berechtigungen managen“, „Systeme überwachen“), legt man jeden Teilprozess als
+  Schritt an und wählt beim Bearbeiten „Schritte anzeigen: nebeneinander“. Die Sicht zeigt dann je Teilprozess eine
+  Spalte und je Angabe (Stellen, Eingang, Ausgang, Dokumente, Hilfsmittel, Risiken) eine Zeile über alle Spalten;
+  der Rahmen des Prozesses steht darunter. Auf breiten Bildschirmen lässt sich zwischen beiden Darstellungen
+  umschalten; schmal und im Druck stehen die Schritte immer untereinander. Faustregel: Was einen Eigner, eine
+  Version und eine Überprüfung hat, ist ein Prozess; was darin geschieht, sind seine Schritte.
+- **Teilprozess mit eigenem Ablauf**: Braucht ein Schritt selbst einen Ablauf, legt man dafür einen eigenen Prozess
+  an und wählt ihn beim Bearbeiten des Schritts unter „Eigener Prozess“ aus. Der Name des Schritts führt dann
+  dorthin, und der Einzelprozess zeigt oben „Teil von …“ als Weg zurück. Im Baum der Seitenleiste hängt er unter
+  seinem Hauptprozess, und der Pfad über seinem Titel nennt den Hauptprozess; eine eigene Gruppe braucht es dafür
+  nicht. Die Verknüpfung hält beim Umbenennen; wird
+  der Einzelprozess gelöscht, steht der Schritt wieder für sich. Solange ein eigener Prozess hinterlegt ist, zeigt
+  der Schritt **dessen Angaben** statt seiner eigenen, gepflegt wird also nur an einer Stelle: Stellen, Hilfsmittel,
+  Risiken und Dokumente aller Schritte des Einzelprozesses (dazu dessen Risiken und Dokumente im Ganzen), als
+  Ausgang alle Ausgänge seiner Schritte, als Eingang alle Eingänge, die keiner seiner Schritte selbst liefert, als
+  Beschreibung sein Ziel und Zweck. Es gilt die zuletzt freigegebene Fassung des Einzelprozesses (am Namen steht
+  „v2“); ist noch nichts freigegeben, sein Entwurf („Entwurf“). Eine freigegebene Fassung des Hauptprozesses hält
+  fest, was bei ihrer Freigabe galt. Die eigenen Angaben des Schritts bleiben gespeichert und gelten wieder, wenn die
+  Auswahl entfernt wird; im Risikoregister und im Organigramm zählen sie so lange nicht. Hat der Einzelprozess einen
+  Ablauf, steht am Schritt der Knopf **Ablauf**: Er zeigt das Diagramm in einem Fenster über dem Steckbrief, ohne die
+  Seite zu verlassen („Zum Prozess“ führt hinein, Esc oder ein Klick daneben schließt).
+- **Stellen und Organigramm**: Gibt es im Organigramm eine Position, eine Stelle einer Abteilung oder eine
+  Geschäftsführung mit dem Namen einer Stelle eines Schritts, führt die Stelle im Steckbrief dorthin. Beim Bearbeiten
+  eines Schritts lassen sich Stellen aus dem Organigramm hinzufügen (Feld unter „Stellen“). Umgekehrt steht im
+  Organigramm im Steckbrief einer Stelle oder Position unter „Beteiligt an“, in welchen Prozessen sie vorkommt.
+  Verglichen wird der Name; eine Stelle ohne Gegenstück bleibt Text.
+- **Schnittstellen**: Trägt ein Eingang oder Ausgang eines Schritts den Namen eines anderen Prozesses, ist er im
+  Steckbrief ein Verweis dorthin. Der Rahmen des Prozesses nennt unter „Schnittstellen“, von welchen Prozessen er
+  etwas erhält und an welche er liefert, auch dann, wenn nur der andere Prozess ihn nennt.
+- **Risikoregister** (Knopf auf Übersicht und Landkarte): alle Risiken aller Prozesse im aktuellen Stand an einer
+  Stelle, die schwersten zuerst, mit Maßnahme, Prozess und Schritt. Filter nach Stufe und „nur ohne Maßnahme“
+  zeigen, wo noch etwas offen ist. Die Risiken des ganzen Prozesses stehen ohne Bewertung darin.
+- **Kategorien und Systeme** (mit dem Recht „Prozesse erstellen und bearbeiten“, Knopf auf der Landkarte): Prozesskategorien anlegen, umbenennen,
+  umfärben und sortieren (löschen nur, wenn leer); Managementsysteme anlegen, umbenennen,
+  umfärben, sortieren und löschen (die Zuordnung verschwindet dann bei allen Prozessen; freigegebene Fassungen
+  bleiben unverändert). Prozessgruppen unter Führung, Kern oder Unterstützung anlegen, auch verschachtelt
+  (z. B. Unterstützung › IT › Netzwerk); beim Löschen rücken Prozesse und Untergruppen eine Ebene nach oben. Der
+  Prozess wird über „Einordnung“ einem Bereich oder einer Gruppe zugeordnet.
+- **Geltungsbereich**: Ohne Auswahl gilt ein Prozess global, also für die ganze Unternehmensgruppe, sonst nur für
+  die angekreuzten Gesellschaften und Abteilungen. Die Landkarte einer Gesellschaft zeigt die globalen Prozesse,
+  ihre eigenen und die ihrer Abteilungen; die einer Abteilung die globalen, die ihrer Gesellschaft, ihre eigenen
+  und die ihrer Oberabteilungen. Im Organigramm führt „Prozesse dieser Abteilung“ dorthin. **Variante ableiten** kopiert den aktuellen Stand (Schritte, Ablauf, Dokumente) für
+  eine Gesellschaft als Entwurf mit eigener Freigabe und Version; je Gesellschaft gibt es höchstens eine Variante.
+  In der Landkarte dieser Gesellschaft ersetzt die Variante den Ausgangsprozess, in der Ansicht „Ganze Gruppe“
+  steht beim Ausgangsprozess die Zahl seiner Varianten.
+- **Bearbeiten** darf, wer das Recht „Prozesse erstellen und bearbeiten“ hat (Vorgabe: nur Administratoren).
+  Dokumente der Ablage hängt man über ein Feld an, das beim Tippen sucht und Dokumente vorschlägt. Listen werden zeilenweise eingegeben, Kennzahlen als
+  `Name | Ziel | gemessen`, Risiken eines Schritts als `mittel: Text | Maßnahme` (Stufe niedrig, mittel oder hoch; nach dem senkrechten
+  Strich die Maßnahme dagegen, sie steht im Steckbrief unter dem Risiko). Stufe und Maßnahme dürfen fehlen: Ein
+  Risiko ohne Stufe gilt als noch nicht bewertet und steht im Risikoregister am Ende. Jede Änderung macht den Prozess zum
+  Entwurf.
+- **Freigeben** darf, wer das Recht „Prozesse freigeben“ hat (Vorgabe: nur Administratoren), sobald Ziel und
+  Zweck und ein Schritt da sind. Die Version steigt, der
+  Steckbrief wird als Fassung gespeichert, und der erste Überprüfungstermin entsteht (Turnus, Vorgabe 12 Monate).
+- **Überprüfung**: Zwei Wochen vor dem Termin gilt der Prozess als „Überprüfung fällig“. „Als überprüft
+  eintragen“ setzt den nächsten Termin und steht im Protokoll; der Inhalt bleibt freigegeben.
+- Der Prozesseigner zeigt den Prozess im Organigramm unter „Verantwortlich für“.
+- **Ablauf**: Elemente (Start, Schritt, Entscheidung, Ende) mit Bahn (Rolle), Text, Zusatz und Beschreibung in
+  ihrer Reihenfolge pflegen; ohne Angabe geht es zum nächsten Element, eine Entscheidung hat „ja“ und „nein“. Ein
+  Element lässt sich einem Schritt der Prozesskette zuordnen; dann zeigt das Diagramm dessen Eingang, Ausgang und
+  Dokumente. Hat dieser Schritt einen eigenen Prozess, führt der Kasten im Diagramm dorthin (Pfeil in der Ecke); so
+  geht es Ebene für Ebene tiefer. Das Bahnendiagramm zeichnet die Anwendung daraus (Bahnen untereinander, Elemente
+  von links nach rechts, Rücksprünge unten entlang; überspringt eine Verbindung ein Element derselben Bahn, läuft
+  sie außen herum, „nein“ unten, sonst oben).
+- **Suche und KI**: Jeder freigegebene Prozess steht als Dokument der Quelle „Prozesse“ in der Suche (Steckbrief,
+  Schritte und Ablauf in Abschnitten); Entwürfe nicht. Eine Variante trägt ihre Gesellschaft im Namen, etwa
+  „IT (Service GmbH)“. Ein Treffer öffnet den Steckbrief. Die Quelle ist für alle
+  Angemeldeten sichtbar und lässt sich in der Suche wie jede andere an- und abwählen.
+
+## Überprüfungen und Mitteilungen
+
+Für jedes Dokument der Ablage lässt sich eine turnusmäßige Überprüfung einrichten: Turnus in Monaten,
+verantwortliche Person, nächster Termin. Einrichten darf, wer das Recht „Überprüfungen einrichten und
+Verantwortliche ändern“ hat (Vorgabe: Redakteure). Die Seite „Überprüfungen“ zeigt jedem seine eigenen, wer das
+Recht hat, sieht alle, nach Termin geordnet.
+
+- `REVIEW_NOTICE_DAYS` Tage vor dem Termin bekommt die verantwortliche Person eine Mitteilung, bei
+  Überfälligkeit eine weitere und danach alle `REVIEW_OVERDUE_REPEAT_DAYS` Tage eine Erinnerung.
+- „Überprüft“ darf die verantwortliche Person eintragen oder wer Überprüfungen einrichten darf, mit optionaler
+  Bemerkung. Der
+  nächste Termin ist das Datum der Überprüfung plus Turnus. Jede Überprüfung steht im Protokoll.
+- Gibt es die verantwortliche Person nicht mehr oder ist sie gesperrt, gehen die Mitteilungen an alle
+  Administratoren.
+- **Prüfer**: Die verantwortliche Person (oder wer Überprüfungen einrichten darf) trägt in der Liste unter
+  „Prüfer festlegen“ weitere Personen oder Gruppen ein, die das Dokument prüfen sollen. Prüfer bekommen eine Mitteilung, wenn sie eingetragen
+  werden, sehen das Dokument unter ihren Überprüfungen und werden bei anstehender und überfälliger Überprüfung
+  wie die verantwortliche Person benachrichtigt, solange sie noch nicht geprüft haben. Mit „Als geprüft melden“
+  vermerkt ein Prüfer seine Prüfung samt Bemerkung; die verantwortliche Person erfährt es und trägt am Ende
+  „Überprüft“ ein. Damit beginnt der nächste Turnus, und die Vermerke der Prüfer sind wieder offen.
+- Mitteilungen erscheinen immer in der Anwendung. Ist ein Mailserver eingetragen (Verwaltung › Anbindungen ›
+  Mitteilungen oder `SMTP_HOST`/`SMTP_FROM` in `.env`) und hat der Benutzer eine E-Mail-Adresse, gehen sie
+  zusätzlich per E-Mail hinaus, gesammelt alle `NOTIFY_INTERVAL_MINUTES` Minuten (Standard 15). Die Adresse
+  kommt bei Konten aus Microsoft 365 oder Active Directory aus dem Verzeichnis; sonst trägt die Verwaltung sie
+  unter Benutzer ein, oder jeder selbst unter „Mein Konto“ (dort nur Adressen, die zu keinem anderen Konto und zu
+  keiner Person in Organigramm oder Telefonliste gehören).
+- „Testmitteilung an mich“ (Verwaltung › Anbindungen › Mitteilungen) schickt sofort eine E-Mail an die eigene Adresse und zeigt das
+  Ergebnis: verschickt, keine Adresse am Konto, oder warum der Server ablehnt (Anmeldung, Absender,
+  Empfänger, nicht erreichbar).
+
+Überprüfungen gibt es für Dokumente der Ablage, nicht für Dateien aus Freigaben.

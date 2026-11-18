@@ -1,0 +1,102 @@
+# Quellen: Ablage, Freigaben, Microsoft 365 und der Indexer
+
+Woher die Dokumente kommen, die sich durchsuchen und durchblättern lassen, und wer sie sieht. Eingerichtet wird
+alles unter **Verwaltung › Anbindungen › Quellen**.
+
+| Quelle | Inhalt | Wer es sieht |
+|---|---|---|
+| Ablage | Dateien, die direkt in die Anwendung geladen werden | alle Angemeldeten |
+| Freigaben | Ordner eines Dateiservers (SMB), nur lesend | je Freigabe einstellbar |
+| Microsoft 365 | SharePoint, Teams, OneDrive aller Benutzer | je Datei wie in Microsoft 365 |
+| Bereiche | Seiten der Bereiche (auch Seiten aus Dateien) | wer den Bereich lesen darf |
+| Prozesse | freigegebene Prozesse | alle Angemeldeten |
+
+## Sichtbarkeit
+
+Die Ablage ist immer für alle Angemeldeten sichtbar. Je weiterer Quelle (jede Freigabe, SharePoint und Teams,
+OneDrive) legt die Verwaltung unter Anbindungen › Quellen fest, wer ihre Treffer sieht: alle Angemeldeten, Redakteure
+und Administratoren oder nur Administratoren. Zusätzlich lässt sie sich für Gruppen aus dem Verzeichnis öffnen
+([ANMELDUNG.md](ANMELDUNG.md)).
+Neue Freigaben sind zunächst nur für Administratoren sichtbar. Für Dateien aus Microsoft 365 gilt außerdem das
+Recht je Datei aus Microsoft 365. Der Filter gilt für die Suche, die Quellen der KI und das Öffnen von
+Dokumenten.
+
+## Freigaben einbinden
+
+Am einfachsten wird eine SMB-Freigabe unter Verwaltung › Anbindungen › Quellen bei „Freigabe hinzufügen“ eingetragen: Pfad
+(`\\server\freigabe\ordner`), Benutzer, Domäne und Kennwort. App und Indexer melden sich dann selbst am
+Dateiserver an und lesen nur; das Kennwort liegt verschlüsselt in der Datenbank (Schlüssel: `SETTINGS_KEY`).
+Aufgenommen wird nur, was sich verbinden lässt. Unter „Zugang“ lassen sich die Angaben später ändern.
+
+Alternativ kann jeder Unterordner von `SHARES_DIR` aufgenommen werden, etwa eine Freigabe, die auf dem Server
+nur lesend eingehängt ist, zum Beispiel über `/etc/fstab`:
+
+```
+//dateiserver/Freigabe  /pfad/zu/shares/Freigabe  cifs  ro,credentials=/root/.smb-zugang,iocharset=utf8,file_mode=0444,dir_mode=0555,nofail,_netdev  0  0
+```
+
+Die Zugangsdaten liegen in einer Datei mit Rechten 600 außerhalb des Repos. Die Anwendung schreibt nie in
+eine Freigabe. Freigaben sind über die Suche und im Reiter Dokumente erreichbar.
+
+Fehlen bei einem Abgleich plötzlich mehr als 20 % der bekannten Dateien (und mehr als 20), löscht der Indexer nichts und
+meldet einen Fehler: So räumt eine nicht eingehängte Freigabe den Index nicht leer. Ist der Dateiserver nicht
+erreichbar oder das Kennwort falsch, endet der Abgleich mit einer Meldung und ändert ebenfalls nichts.
+
+Eine eingehängte Freigabe lässt sich unter „Zugang“ auf SMB umstellen. Liegen dort dieselben Dateien, bleibt
+der Index erhalten; nichts wird neu gelesen.
+
+**Freigabe entfernen**: Unter Verwaltung › Anbindungen › Quellen hat jede Freigabe den Knopf „Entfernen“. Er löscht die
+Quelle mit ihrem gespeicherten Zugang und alles, was die Anwendung dazu angelegt hat: die Dokumente im Index mit
+Abschnitten und Vektoren, Rechte, Aufträge, Abgleiche und die Verknüpfungen aus Organigramm, Prozessen und
+Bereichen. Die Dateien auf dem Server fasst das nicht an. Danach räumt die Anwendung die Datenbank im Hintergrund
+auf (`VACUUM ANALYZE`), damit der Platz wieder genutzt wird und die Suche schnell bleibt. Ein eingehängter Ordner
+steht anschließend wieder unter den neuen Freigaben zur Auswahl; eine SMB-Freigabe lässt sich neu eintragen. Wer
+eine Freigabe nur vorübergehend aus der Suche nehmen will, schaltet sie stattdessen aus.
+
+## Dateien aus Microsoft 365
+
+SharePoint-Seiten, die Dateien der Teams und das OneDrive aller Benutzer lassen sich mit indexieren
+(Verwaltung › Anbindungen › Quellen › Dateien aus Microsoft 365; beides einzeln einschaltbar, mit „Verbindung testen“).
+Voraussetzung ist „Mit Microsoft einrichten“ ([ANMELDUNG.md](ANMELDUNG.md)); die App-Registrierung liest damit
+nur. Bei Einrichtungen vor 0.8.0 trägt „Schlüssel erneuern“ die nötigen Leserechte nach. Die Dateien selbst
+bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und speichert Text und Abschnitte.
+
+- Der Indexer findet alle Seiten und ihre Dokumentbibliotheken, ohne persönliche OneDrive-Seiten und ohne die
+  ausgenommenen. Er holt je Bibliothek nur die Änderungen seit dem letzten Abgleich und liest regelmäßig alle
+  Rechte neu (Vorgabe: alle 7 Tage).
+- **OneDrive**: Der Indexer liest das OneDrive jedes aktiven Mitglieds des Mandanten, ohne Gäste, ohne
+  deaktivierte und ohne ausgenommene Benutzer (Teil von Anmeldename, E-Mail-Adresse oder Name). Wer noch nie
+  OneDrive benutzt hat, hat keins und wird übersprungen. Den Inhalt eines OneDrive findet nur sein Besitzer und
+  wem er ihn ausdrücklich freigegeben hat (Person, Gruppe oder „Jeder außer externen Benutzern“). Benutzer A
+  findet also nichts aus dem OneDrive von Benutzer B. Ein Link „für alle in der Organisation“ zählt dabei nicht:
+  Mit ihm teilt man meist mit einzelnen Kollegen, und auch Microsoft zeigt die Datei nur dem, der den Link hat.
+  Verlässt jemand das Unternehmen oder wird ausgenommen, verschwinden seine Dateien beim nächsten Abgleich aus
+  dem Index.
+- Beim ersten Abgleich liest der Indexer jede Datei und ihre Rechte einzeln. Bei vielen Benutzern dauert das
+  Stunden; Microsoft bremst dabei, und der Indexer wartet so lange wie verlangt.
+- **Rechte je Datei**: Jeder findet nur, was er in Microsoft 365 öffnen darf, auch Administratoren der
+  Anwendung. Übernommen werden Benutzer, Entra- und Microsoft-365-Gruppen (Teams), Freigaben für die ganze
+  Organisation (in SharePoint und Teams auch Freigabelinks dafür) sowie Besitzer und Mitglieder von Seiten, die
+  zu einer Microsoft-365-Gruppe gehören. Die Gruppen eines Benutzers holt die Anwendung bei der Anmeldung mit
+  Microsoft und bei jedem Abgleich, auch über mehrere Stufen. Wer sich nicht mit Microsoft anmeldet, sieht keine
+  Dateien aus Microsoft 365.
+- **Gäste** des Mandanten zählen nicht zur Organisation: Sie finden nur, was ihnen selbst oder ihren Gruppen
+  freigegeben ist, wie in Microsoft 365.
+- Was sich nicht auflösen lässt (Besuchergruppen, eigene SharePoint-Gruppen, externe Benutzer), gibt
+  niemandem Zugriff. Die Übersicht der Verwaltung zählt Dateien, die deshalb für niemanden sichtbar sind.
+- Treffer öffnen sich in Microsoft 365; dort prüft Microsoft die Rechte noch einmal.
+- Die Übersicht der Verwaltung zeigt je Quelle Bibliotheken bzw. OneDrive-Speicher, Dateien und den letzten
+  Abgleich; ausgeschaltet heißt die Quelle dort „aus“.
+- Vor dem Einschalten von OneDrive klären, ob das mit Datenschutz und Betriebsrat abgestimmt ist: Auch wenn
+  jeder nur seine eigenen und ihm freigegebenen Dateien findet, liegt der Text aller OneDrives im Index.
+
+## Indexer
+
+- Ein Upload wird sofort vorgemerkt und kommt vor dem Abgleich großer Freigaben dran.
+- Freigaben werden alle `SCAN_INTERVAL_MINUTES` Minuten, Microsoft 365 nach der Einstellung „Abgleich alle …
+  Minuten“ (Standard 60) und beides auf Knopfdruck in der Verwaltung abgeglichen; neu gelesen wird nur, was
+  sich geändert hat.
+- Stürzt der Indexer an einer Datei ab, versucht er sie einmal erneut und vermerkt sie dann als Fehler. Die
+  Liste steht in der Verwaltung, mit Schaltfläche zum erneuten Versuch.
+- Rechenzeit und Speicher lassen sich in `.env` begrenzen (`INDEXER_THREADS`, `INDEXER_CPUSET`,
+  `INDEXER_MEM_LIMIT`, `OCR_ENABLED`).

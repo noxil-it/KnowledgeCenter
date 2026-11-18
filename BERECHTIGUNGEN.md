@@ -27,7 +27,7 @@ Warnung im Log). Zusätzlich sichert es die Datenbank selbst ab.
 
 ## Was jeder Angemeldete darf
 
-Ein Konto mit der Rolle Leser und ohne jedes weitere Recht kann lesen, was für es freigegeben ist, und ändert nur,
+Ein Konto, das nur zur Gruppe Leser gehört und kein weiteres Recht hat, kann lesen, was für es freigegeben ist, und ändert nur,
 was es selbst betrifft:
 
 - **eigenes Konto**: Kennwort (lokale Konten), E-Mail-Adresse für Mitteilungen, Farbmodus, die eigene
@@ -95,7 +95,7 @@ Ihre Mitglieder sehen den Reiter und pflegen ihn; alle anderen sehen nur die Kar
 Startseite.
 
 Nicht über Rechte, sondern am Gegenstand geregelt bleiben: Lesen und Bearbeiten in den **Bereichen** (je Bereich),
-die Sichtbarkeit von **Freigaben** und Microsoft 365 (Verwaltung › Anbindungen › Quellen) und alles, was nur der Person
+die Sichtbarkeit von **Freigaben** und Microsoft 365 (Verwaltung › Anbindungen › Quellen, [QUELLEN.md](QUELLEN.md)) und alles, was nur der Person
 zusteht, die es betrifft (eigene Überprüfung erledigen, zugewiesene Aufgabe abhaken, eigenes Formular auswerten).
 
 ## Module
@@ -105,7 +105,7 @@ Jedes Modul ist **an**, **aus** oder im **Testbetrieb**:
 | Stand | Wer sieht das Modul |
 |---|---|
 | an | alle, im Rahmen ihrer Rechte |
-| Testbetrieb | die eingetragenen Tester (Rollen, Gruppen, Benutzer) und alle Administratoren |
+| Testbetrieb | die eingetragenen Tester (Gruppen, Benutzer) und alle Administratoren |
 | aus | niemand, auch kein Administrator; einschalten lässt es sich jederzeit wieder |
 
 Module: Nachrichten, Bereiche, Formulare, Telefonliste, IT-Infrastruktur, Fragen & Suchen, Dokumente, Organigramm,
@@ -135,7 +135,7 @@ Seiten der Verwaltung. Festgehalten werden:
 
 - Anmeldung (lokal, Active Directory, Microsoft), fehlgeschlagene Anmeldung mit Grund, Abmeldung, eigenes
   Kennwort geändert
-- Benutzer angelegt, geändert (Rolle, aktiv, E-Mail), Kennwort zurückgesetzt, aus Microsoft 365 übernommen,
+- Benutzer angelegt, geändert (Gruppe, aktiv, E-Mail), Kennwort zurückgesetzt, aus Microsoft 365 übernommen,
   vom Verzeichnis gesperrt oder freigegeben
 - Gruppen angelegt, geändert (mit Mitgliedern) und gelöscht, Rechte vergeben und entzogen, Module umgestellt
 - Freigaben aufgenommen, geändert und entfernt

@@ -63,41 +63,37 @@ melden sich dann selbst am Dateiserver an (Port 445), einhängen ist nicht nöti
 
 ## Erste Installation
 
-```bash
-git clone https://github.com/noxil-it/KnowledgeCenter.git knowledgecenter
-cd knowledgecenter
-cp .env.example .env && chmod 600 .env        # POSTGRES_PASSWORD, ADMIN_PASSWORD und SETTINGS_KEY setzen
-mkdir -p data/uploads data/shares
-docker login ghcr.io                           # Benutzername und ein Token, das Pakete nur lesen darf
-docker compose pull
-docker compose up -d
-```
+Die Schritte stehen in der [README](README.md#installation): Repository holen, `.env` anlegen
+(`POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, `SETTINGS_KEY`), Ordner anlegen, Images laden, starten, anmelden. Hier, was
+dabei zu beachten ist:
 
-Dann im Browser anmelden und das Kennwort des Administrators ändern. `data/uploads` muss dem Benutzer aus
-`PUID`/`PGID` gehören.
+- **Registry**: `docker login ghcr.io` mit Benutzername und einem Token, das Pakete nur lesen darf. Wer nicht aus
+  der Registry laden will, baut auf dem Server selbst: `docker compose up -d --build`.
+- **`SETTINGS_KEY`** (`openssl rand -hex 32`): Kennwörter und Schlüssel aus der Oberfläche liegen damit
+  verschlüsselt in der Datenbank. Ohne ihn lassen sich Kennwörter nicht speichern; geht er verloren oder wird er
+  geändert, müssen sie neu eingegeben werden.
+- **`data/uploads`** muss dem Benutzer aus `PUID`/`PGID` gehören (Vorgabe 1000). Dort liegen die Dateien der Ablage,
+  die Dateien von Seiten der Bereiche und, solange `BACKUP_DIR` nichts anderes sagt, die Sicherungen.
+- **Hinter einem Reverse-Proxy**: `APP_BIND=127.0.0.1`, `COOKIE_SECURE=true` und `FORWARDED_ALLOW_IPS` mit der
+  Adresse des Proxys setzen; die Adresse der Anwendung unter Verwaltung › Anbindungen › Anmeldung eintragen.
+- **Virenprüfung**: in der Vorgabe an, siehe unten.
 
 Alles Weitere wird in der Oberfläche eingerichtet. Die **Verwaltung** in der Seitenleiste klappt auf:
 
-- **Übersicht**: Stand aller verbundenen Dienste (Freigaben, Microsoft 365, KI, Anmeldung, E-Mail), beim
-  Laden der Seite geprüft, dazu Indexierung und Dokumente mit Fehler.
-- **Benutzer**: anlegen, sperren, Rollen vergeben (bei Verzeichnisbenutzern „nach Gruppen“ oder fest),
-  Kennwörter zurücksetzen, Benutzer aus Microsoft 365 übernehmen.
-- **Anbindungen**: Freigaben über SMB aufnehmen (Pfad `\\server\freigabe`, Benutzer, Kennwort; am besten ein
-  eigenes Konto, das nur lesen darf) und ihre Sichtbarkeit festlegen; Adresse der Anwendung, Microsoft 365
-  („Mit Microsoft einrichten“, Anmeldung, Dateien aus SharePoint, Teams und OneDrive), Active Directory,
-  E-Mail-Versand und KI-Anbindung. Jeweils mit „Verbindung testen“. Was dort gespeichert ist, gilt sofort und
-  statt der Werte in `.env`; „Werte aus .env“ nimmt es zurück. Wer wann was geändert hat, steht unten auf der
-  Seite.
-
-Kennwörter und Schlüssel aus der Oberfläche liegen verschlüsselt in der Datenbank. Der Schlüssel dazu ist
-`SETTINGS_KEY` in `.env` (`openssl rand -hex 32`). Ohne ihn lassen sich Kennwörter nicht speichern; geht er
-verloren oder wird er geändert, müssen sie neu eingegeben werden.
-
-Wer nicht aus der Registry laden will, baut auf dem Server selbst: `docker compose up -d --build`.
-
-Weitere Ausbaustufen: [KI.md](KI.md) (KI-Suche, auch mit der Antwort-KI auf einem eigenen Server),
-[ANMELDUNG.md](ANMELDUNG.md) (Microsoft 365, Active Directory), Abschnitte „Dateien aus Microsoft 365“ und
-„Überprüfungen und Mitteilungen“ in der [README](README.md) (E-Mail-Versand).
+- **Übersicht**: Stand aller verbundenen Dienste (Freigaben, Microsoft 365, KI, Anmeldung, E-Mail, Virenprüfung),
+  dazu Indexierung und Dokumente mit Fehler. Die Seite lädt sofort und prüft die Dienste im Hintergrund; der Stand
+  gilt eine Minute, „Neu prüfen“ prüft sofort.
+- **Benutzer und Rechte**: Benutzer anlegen und sperren, Kennwörter zurücksetzen, Benutzer aus Microsoft 365
+  übernehmen; Gruppen (auch die Standardgruppen Leser, Redakteure, Administratoren), Rechte und Module
+  ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)).
+- **Anbindungen** in Reitern, jeweils mit „Verbindung testen“: Quellen (Freigaben über SMB, Dateien aus
+  Microsoft 365; [QUELLEN.md](QUELLEN.md)), Anmeldung (Adresse der Anwendung, Microsoft 365, Active Directory;
+  [ANMELDUNG.md](ANMELDUNG.md)), Organigramm, Telefonliste, Mitteilungen (E-Mail-Versand, Teams-Kanäle), KI
+  ([KI.md](KI.md)), Sicherheit (Virenprüfung). Was dort gespeichert ist, gilt sofort und statt der Werte in `.env`;
+  „Werte aus .env“ nimmt es zurück.
+- **Design**: Farben und Schriften.
+- **Wartung**: Sicherung, Wiederherstellung, Optimierung der Datenbank (siehe unten).
+- **Protokoll**: wer wann was geändert hat.
 
 ## Aktualisieren
 
@@ -109,6 +105,17 @@ docker compose up -d
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
 bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
+
+Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
+(zuletzt den Dienst `clamav`). Vor einem Update lohnt eine Sicherung (Verwaltung › Wartung).
+
+Von 0.38.x oder früher kommend: Aus den Rollen werden die Standardgruppen Leser, Redakteure und Administratoren.
+Das Update hängt alle Rechte, die an einer Rolle hingen, an die passende Gruppe um; zu tun ist nichts. Der letzte
+aktive Administrator lässt sich seitdem weder herabstufen noch sperren.
+
+Von 0.33.x oder früher kommend: Neu ist die Virenprüfung der Uploads, in der Vorgabe eingeschaltet (Dienst
+`clamav`, rund 1,5 GB Arbeitsspeicher). Wer sie nicht will, trägt vor dem Start `VIRUS_SCAN=false` und
+`CLAMAV_REPLICAS=0` in `.env` ein. Ohne die neue `compose.yml` fehlt der Dienst, und Uploads werden abgelehnt.
 
 Von 0.10.1 oder früher kommend: Beim Start liest die Anwendung die Rechte aus Microsoft 365 beim nächsten
 Abgleich neu (Gäste, OneDrive-Links). Bis dahin finden OneDrive-Dateien nur ihr Besitzer und wem sie ausdrücklich
@@ -252,3 +259,26 @@ docker compose logs --tail 50 indexer
 Die Logs sind JSON-Zeilen mit Request-ID. Suchanfragen und Dokumentinhalte stehen dort nicht.
 Ereignisse des Protokolls (Verwaltung › Protokoll) stehen zusätzlich mit `"logger": "kc.audit"` darin;
 wie man sie an ein SIEM weitergibt, steht in `BERECHTIGUNGEN.md` unter „Protokoll“.
+
+## Sicherheit
+
+- Kennwörter als Argon2id; Sitzungen auf dem Server, im Cookie steht nur ein Zufallswert
+- Bei Anmeldung über das Verzeichnis sieht oder speichert die Anwendung kein Kennwort (OpenID Connect) bzw.
+  speichert es nicht (LDAP)
+- CSRF-Schutz für alle schreibenden Anfragen
+- Kennwörter und Schlüssel aus der Verwaltung (Freigaben, Verzeichnis, Microsoft 365, E-Mail, KI) liegen
+  verschlüsselt in der Datenbank und werden nie wieder angezeigt; das Protokoll enthält nur die Namen
+  der Einstellungen
+- Der Zugriff des Microsoft-Administrators bei „Mit Microsoft einrichten“ wird nur für diesen Vorgang genutzt
+  und nicht gespeichert; die angelegte App-Registrierung liest nur
+- Sperre nach wiederholten Fehlversuchen bei der Anmeldung
+- Hochgeladene und eingebundene HTML-Dateien werden nie im Browser gerendert, sondern heruntergeladen
+- Suchanfragen stehen nur in der Tabelle `query_log`, nicht in den Container-Logs
+- Die KI bekommt nur Abschnitte, die der angemeldete Benutzer sehen darf; läuft die Antwort-KI außer Haus,
+  zeigt die Oberfläche das an ([KI.md](KI.md))
+- Die Anwendung selbst spricht kein HTTPS. Für den Zugriff von außerhalb des eigenen Netzes gehört ein
+  Reverse-Proxy mit TLS davor; dann `COOKIE_SECURE=true` und `APP_BIND=127.0.0.1` setzen.
+- Uploads (Ablage, Seiten der Bereiche, Bilder von Nachrichten, Logos) werden vor dem Speichern auf Schadsoftware
+  geprüft; Inhalte aus Word-Dateien, die eine Seite anzeigt, gehen durch einen Filter ohne Skripte
+- Es bleibt immer mindestens ein aktiver Administrator; die Datenbank sichert das zusätzlich selbst ab
+- Wer was geändert hat, steht unter Verwaltung › Protokoll ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md))

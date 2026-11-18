@@ -1,8 +1,8 @@
 # Intranet
 
 Die Seitenleiste hat drei Gruppen: **Intranet** (Start, Nachrichten, Bereiche, Formulare, Telefonliste,
-IT-Infrastruktur, Mitteilungen), **Wissen** (Fragen & Suchen, Dokumente, Organigramm, Prozesse, Überprüfungen) und
-**System** (Verwaltung, nur für Administratoren). Die Suche liegt unter `/suchen`, die Startseite unter `/`.
+IT-Infrastruktur, Mitteilungen), **Wissen** (Fragen & Suchen, Dokumente, Organigramm, Prozesse, Überprüfungen;
+beschrieben in [WISSEN.md](WISSEN.md)) und **System** (Verwaltung, nur für Administratoren). Die Suche liegt unter `/suchen`, die Startseite unter `/`.
 
 Wo dieses Dokument „Redakteure“ nennt, ist die Vorgabe gemeint: Die Rechte dahinter lassen sich einzeln an
 Gruppen und Benutzer vergeben, und jedes Modul lässt sich ausschalten ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)).
@@ -86,7 +86,7 @@ Einträge kommen aus drei Quellen, erkennbar an der Marke in der Liste:
 |---|---|---|
 | Microsoft 365 (M365) | `businessPhones`, `mobilePhone` | im Benutzerkonto |
 | Active Directory (AD) | `telephoneNumber`, `mobile`, `ipPhone` | im Active Directory |
-| Manuell | Person ohne Konto, Raum oder Funktionsnummer | in der Anwendung, ab Redakteur |
+| Manuell | Person ohne Konto, Raum oder Funktionsnummer | in der Anwendung, mit dem Recht „Telefonliste bearbeiten“ (Vorgabe: Redakteure) |
 
 Aus beiden Verzeichnissen kommen außerdem Name, Position, Abteilung, Standort und E-Mail-Adresse.
 Eingeschaltet werden die Quellen unter **Verwaltung › Anbindungen › Telefonliste**; die Verbindungen selbst stehen
@@ -170,7 +170,7 @@ Beides hält Wissen fest, aber auf verschiedene Art. Derselbe Inhalt gehört nur
 
 | | Ablage (unter Dokumente) | Bereiche |
 |---|---|---|
-| Was | fertige **Dateien**: PDF, Word, Excel, PowerPoint | **Seiten**, die in der Anwendung geschrieben werden |
+| Was | fertige **Dateien**: PDF, Word, Excel, PowerPoint | **Seiten**: in der Anwendung geschrieben oder aus einer Datei (PDF, Word, Excel), deren Inhalt die Seite zeigt |
 | Wofür | verbindliche Dokumente, Formblätter, Verträge, alles mit festem Stand | Anleitungen, Regeln, Ansprechpartner, laufend gepflegter Text |
 | Sichtbar für | alle Angemeldeten | wer im Bereich Leserecht hat |
 | Stand | Ersetzen mit Versionsstand | Version bei jeder Änderung |
@@ -180,6 +180,10 @@ Eine Seite **verknüpft** Dateien aus der Ablage, den Freigaben oder Microsoft 3
 Inhalt zu wiederholen: Die Seite erklärt und ordnet ein, die Datei bleibt an ihrem Ort und ist immer aktuell.
 Beispiel: Die Reisekostenrichtlinie liegt als Datei in der Ablage und wird dort im Turnus überprüft; die Seite
 „Reisekostenrichtlinie“ im Bereich Personal fasst zusammen, wen sie betrifft, und hängt die Datei an.
+
+Eine **Seite aus einer Datei** passt, wenn der Inhalt im Bereich gelesen werden soll, mit dem Leserecht des
+Bereichs, und keine Überprüfung im Turnus braucht: Die Seite zeigt den Inhalt der Datei, bewahrt aber nur die
+jeweils aktuelle Datei auf. Was verbindlich ist und regelmäßig geprüft wird, gehört in die Ablage.
 
 ## Bereiche
 

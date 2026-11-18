@@ -27,8 +27,8 @@ In den letzten beiden Fällen gilt das acht Stunden lang oder bis zur nächsten 
 OpenID Connect verhält sich die Anmeldeseite wie bisher.
 
 Benutzer aus dem Verzeichnis entstehen bei der ersten Anmeldung; aus Microsoft 365 lassen sie sich auch vorab
-übernehmen (siehe unten). Name, E-Mail und Gruppen folgen dem Verzeichnis bei jeder Anmeldung, die Rolle
-ebenso, solange sie nicht in der Verwaltung fest vergeben ist. Sperren lassen sie sich in der Verwaltung; ihr
+übernehmen (siehe unten). Name, E-Mail und Gruppen folgen dem Verzeichnis bei jeder Anmeldung, die Standardgruppe
+(Leser, Redakteure, Administratoren) ebenso, solange sie nicht in der Verwaltung fest vergeben ist. Sperren lassen sie sich in der Verwaltung; ihr
 Kennwort kennt die Anwendung nie.
 
 ## Standardgruppen aus Verzeichnisgruppen
@@ -52,7 +52,7 @@ Unter Verwaltung › Benutzer und Rechte hat jeder Verzeichnisbenutzer bei der G
 ## Sichtbarkeit von Quellen über Gruppen
 
 In der Verwaltung lässt sich bei jeder Quelle neben „Sichtbar für“ eine Liste von Gruppen eintragen.
-Mitglieder dieser Gruppen sehen die Quelle auch dann, wenn ihre Rolle allein nicht reicht. So bleibt eine
+Mitglieder dieser Gruppen sehen die Quelle auch dann, wenn ihre Standardgruppe allein nicht reicht. So bleibt eine
 Freigabe auf „nur Administratoren“ und ist trotzdem für die Abteilung sichtbar, der sie gehört.
 
 Die Gruppen eines Benutzers stehen in der Verwaltung an seinem Eintrag. Sie werden bei der Anmeldung
@@ -60,7 +60,7 @@ gelesen; eine Änderung im Verzeichnis wirkt nach der nächsten Anmeldung.
 
 Rechte einzelner Dateien innerhalb einer Freigabe (NTFS-Berechtigungen) wertet die Anwendung nicht aus: Wer
 eine Quelle sieht, findet alle Dokumente darin. Anders bei Dateien aus Microsoft 365: Dort gilt zusätzlich das
-Recht je Datei aus Microsoft 365 ([README](README.md#dateien-aus-microsoft-365)).
+Recht je Datei aus Microsoft 365 ([QUELLEN.md](QUELLEN.md#dateien-aus-microsoft-365)).
 
 ## Microsoft 365 (Entra ID)
 
@@ -105,14 +105,14 @@ Geht etwas schief, steht der Grund in der Karte, bei Fehlern von Microsoft mit d
 | „Microsoft kennt den geheimen Schlüssel (noch) nicht“ (AADSTS7000215) | kurz nach der Einrichtung ein paar Minuten warten, sonst „Schlüssel erneuern“ |
 | „Der geheime Schlüssel ist abgelaufen“ (AADSTS7000222) | „Schlüssel erneuern“ |
 
-### Benutzer und Rollen
+### Benutzer und Gruppen
 
 - **Benutzer aus Microsoft 365 übernehmen** (Verwaltung › Benutzer und Rechte) legt alle aktiven Mitglieder des Mandanten
   an, mit Name und E-Mail-Adresse, ohne Gäste und deaktivierte Konten. So stehen sie schon vor der ersten
-  Anmeldung in der Liste („noch nicht angemeldet“) und können eine Rolle bekommen; die erste Anmeldung findet
+  Anmeldung in der Liste („noch nicht angemeldet“) und können einer Standardgruppe zugeordnet werden; die erste Anmeldung findet
   sie über ihre Objekt-ID. Mehrfach ausführbar; vorhandene Benutzer bleiben, wie sie sind. Gibt es den
   Benutzernamen schon als lokales Konto, wird er nicht übernommen.
-- Für die Rolle und die Gruppenliste der Quellen zählen bei Microsoft 365 alle Gruppen, in denen der Benutzer
+- Für die Standardgruppe und die Gruppenliste der Quellen zählen bei Microsoft 365 alle Gruppen, in denen der Benutzer
   direkt oder über andere Gruppen Mitglied ist, auch Teams. Die Anwendung liest sie bei der Anmeldung über
   Microsoft Graph, dazu, ob er Gast ist: Gäste zählen nicht zur Organisation und finden Dateien aus Microsoft 365
   nur über Freigaben an sie selbst oder ihre Gruppen. Ist Graph nicht erreichbar, gelten die Sicherheitsgruppen
@@ -127,7 +127,7 @@ Geht etwas schief, steht der Grund in der Karte, bei Fehlern von Microsoft mit d
    `https://<Adresse der Anwendung>/anmelden/oidc/callback`. Die genaue Adresse zeigt die Verwaltung unter
    „Anbindungen“, sobald die Adresse der Anwendung (`APP_BASE_URL`) eingetragen ist.
 2. Unter „Zertifikate & Geheimnisse“ einen geheimen Clientschlüssel anlegen.
-3. Für Rollen aus Gruppen: unter „Tokenkonfiguration“ den Anspruch „Gruppen“ hinzufügen
+3. Für Standardgruppen aus Verzeichnisgruppen: unter „Tokenkonfiguration“ den Anspruch „Gruppen“ hinzufügen
    (Sicherheitsgruppen). Im Token stehen dann die Objekt-IDs der Gruppen; diese IDs gehören in die
    Einstellungen und in die Gruppenliste der Quellen.
 4. In der Verwaltung unter „Anbindungen“ eintragen oder in `.env`:
