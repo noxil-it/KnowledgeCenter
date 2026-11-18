@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app import forms, maintenance, org, phones, syncjobs
+from app import accounts, forms, maintenance, org, phones, syncjobs, teams
 from app.admin_settings import rebuild_services, reload_settings
 from app.api.health import router as health_router
 from app.auth.deps import Forbidden, NotAuthenticated, PasswordChangeRequired
@@ -26,6 +26,7 @@ from app.processes import index_missing
 from app.reviews import create_due_notifications
 from app.web.access_pages import router as access_router
 from app.web.admin_pages import router as admin_router
+from app.web.audit_pages import router as audit_router
 from app.web.auth_pages import router as auth_router
 from app.web.common import STATIC_DIR, render
 from app.web.design_pages import router as design_router
@@ -42,6 +43,7 @@ from app.web.review_pages import router as review_router
 from app.web.search_pages import router as search_router
 from app.web.settings_pages import router as settings_router
 from app.web.space_pages import router as space_router
+from app.web.teams_pages import router as teams_router
 from shared.secretbox import SecretBox
 
 mimetypes.add_type("font/woff2", ".woff2")  # fehlt in der Typliste von Python 3.12
@@ -53,7 +55,7 @@ log = logging.getLogger("kc.app")
 ENGINE_ARGS = {"options": "-c jit=off"}
 
 
-SYNC_JOBS = (phones.JOB, org.JOB)  # Abgleiche mit den Verzeichnissen, im Hintergrund nach Plan (app/syncjobs.py)
+SYNC_JOBS = (phones.JOB, org.JOB, accounts.JOB)  # Abgleiche mit den Verzeichnissen, im Hintergrund nach Plan (app/syncjobs.py)
 
 
 async def notifier_loop(app: FastAPI) -> None:
@@ -69,6 +71,7 @@ async def notifier_loop(app: FastAPI) -> None:
                 created += await remind_secret_expiry(conn, settings, date.today())
                 created += await forms.send_due_reminders(conn, date.today())
             mails = await deliver_pending_mails(app.state.engine, app.state.mailer, settings)
+            await teams.deliver_pending(app)  # auch Wiederholungen und Karten der fälligen Überprüfungen
             await maintenance.run_if_due(app)
             if created or mails["sent"] or mails["failed"]:
                 log.info("Mitteilungen", extra={"neu": created, **mails})
@@ -183,5 +186,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(design_router)
     app.include_router(access_router)
     app.include_router(maintenance_router)
+    app.include_router(audit_router)
+    app.include_router(teams_router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

@@ -7,7 +7,7 @@ es nur für x86-64. Eine Grafikkarte wird nicht benutzt; alle Angaben gelten fü
 
 | Ausbau | Kerne | Arbeitsspeicher | Platte (ohne Dokumente) |
 |---|---|---|---|
-| **Ohne KI:** Anmeldung, Ablage, Volltextsuche, Indexer mit Texterkennung | 2, besser 4 | 4 GB, besser 8 GB | 20 GB |
+| **Ohne KI:** Anmeldung, Ablage, Volltextsuche, Indexer mit Texterkennung, Virenprüfung | 2, besser 4 | 6 GB, besser 8 GB | 20 GB |
 | **Mit Bedeutungssuche und Reranker** | 8 | 16 GB | 30 GB |
 | **Mit lokaler Antwort-KI, kleines Modell** (Qwen3-4B) | 8 | 24 GB | 35 GB |
 | **Mit lokaler Antwort-KI, großes Modell** (Qwen3-30B) | 8 schnelle Kerne, dazu 4 oder mehr für Embedding und Indexer | 32 GB | 50 GB |
@@ -24,11 +24,13 @@ Abschnitte im Index):
 | Indexer | 0,4 GB im Leerlauf, Grenze 6 GB | die Grenze wird beim Lesen großer PDF mit Texterkennung gebraucht; `INDEXER_MEM_LIMIT` |
 | Embedding | 4 GB | nur mit lokaler KI |
 | Reranker | 2 bis 3 GB | nur mit lokaler KI; der Prozessor braucht AVX2 |
+| Virenprüfung (ClamAV) | 1 bis 1,5 GB, Grenze 3 GB | beim Nachladen der Signaturen kurz mehr; `CLAMAV_MEM_LIMIT`, abschaltbar |
 | Antwort-KI | 6 GB (kleines Modell) oder 20 GB (großes Modell) | nur mit lokaler KI |
 
 Platte:
 
-- Images: App 0,4 GB, Indexer 4,4 GB, Datenbank 0,7 GB; mit lokaler KI zusätzlich 2,1 GB.
+- Images: App 0,4 GB, Indexer 4,4 GB, Datenbank 0,7 GB, Virenprüfung 0,2 GB (dazu rund 0,2 GB Signaturen);
+  mit lokaler KI zusätzlich 2,1 GB.
 - Modelle der lokalen KI: Embedding und Reranker 2,4 GB, Antwort-KI 2,5 GB (klein) oder 18,6 GB (groß).
 - Index in der Datenbank: rund 12 MB je 1.000 Abschnitte mit Vektoren, rund 4 MB ohne. Die 900 Dokumente
   der Messung belegen 450 MB.
@@ -138,6 +140,7 @@ Hand die Images für App und Indexer und legt sie in der Registry ab, angemeldet
 | Git-Tag `vX.Y.Z` | `X.Y.Z`, `X.Y` |
 
 Images: `ghcr.io/noxil-it/knowledgecenter-app` und `ghcr.io/noxil-it/knowledgecenter-indexer`.
+Datenbank (`pgvector/pgvector`) und Virenprüfung (`clamav/clamav`) kommen fertig von Docker Hub.
 
 ## Sichern und Wiederherstellen
 
@@ -211,6 +214,26 @@ Fehlen plötzlich mehr als 20 % der Dateien der Ablage (und mehr als 20), wird d
 gemeldet: Dann ist eher der Ordner nicht eingehängt. Dateien der Freigaben gleicht weiterhin der Indexer ab.
 
 
+## Virenprüfung
+
+Jede Datei, die in die Ablage hochgeladen wird (auch eine neue Version), dazu Bilder von Nachrichten und Logos,
+prüft ClamAV, bevor sie gespeichert wird. Der Dienst `clamav` läuft im internen Netz. Seine Signaturen holt er
+selbst regelmäßig aus dem Internet (Netz `virenschutz`), gespeichert im Volume `clamav`. Nach dem ersten
+Start dauert es ein bis zwei Minuten, bis er antwortet; in dieser Zeit werden Uploads abgelehnt.
+
+- Fund: Die Datei wird nicht gespeichert, wer sie hochgeladen hat, sieht den Namen des Fundes, alle
+  Administratoren bekommen eine Mitteilung, und im Log der App steht ein Eintrag (`kc.virus`).
+- ClamAV nicht erreichbar: Der Upload wird abgelehnt, nie ungeprüft gespeichert.
+- Verwaltung › Übersicht zeigt unter „Sicherheit“ die Version und den Stand der Signaturen. Sind sie älter als
+  drei Tage, steht dort ein Hinweis; dann kommt `clamav` meist nicht ins Internet.
+- Größe: ClamAV nimmt Dateien bis 100 MB an, so viel wie `UPLOAD_MAX_MB` als Vorgabe erlaubt. Wer größere
+  Uploads zulässt, muss in einer eigenen `clamd.conf` `StreamMaxLength` erhöhen und sie in den Dienst einhängen.
+- Ausschalten (zum Beispiel bei wenig Arbeitsspeicher): in `.env` `VIRUS_SCAN=false` und `CLAMAV_REPLICAS=0`,
+  dann `docker compose up -d`. Uploads werden dann nicht geprüft.
+
+Dateien aus Freigaben und Microsoft 365 prüft die Anwendung nicht; das übernehmen der Dateiserver bzw. Microsoft.
+
+
 ## Nachsehen, ob alles läuft
 
 ```bash
@@ -220,3 +243,5 @@ docker compose logs --tail 50 indexer
 ```
 
 Die Logs sind JSON-Zeilen mit Request-ID. Suchanfragen und Dokumentinhalte stehen dort nicht.
+Ereignisse des Protokolls (Verwaltung › Protokoll) stehen zusätzlich mit `"logger": "kc.audit"` darin;
+wie man sie an ein SIEM weitergibt, steht in `BERECHTIGUNGEN.md` unter „Protokoll“.

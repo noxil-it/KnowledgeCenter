@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Berechtigungen – Verwaltung{% endblock %}
+{% from "_tabs.html" import tab_bar %}
+{% block title %}{{ dict(views)[view] }} – Verwaltung{% endblock %}
 {# Wer ein Recht hat: Marken mit „entfernen“, darunter die Auswahl zum Hinzufügen #}
 {% macro grant_list(key) %}
 <ul class="flex flex-wrap gap-2">
@@ -29,12 +30,8 @@
 </form>
 {% endmacro %}
 {% block content %}
-<h1 class="page-title">Berechtigungen</h1>
-<div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Ansicht">
-  {% for key, label in views %}
-  <a class="chip {{ 'chip-on' if view == key }}" href="/verwaltung/berechtigungen?ansicht={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label }}</a>
-  {% endfor %}
-</div>
+<h1 class="page-title">Benutzer und Rechte</h1>
+{{ tab_bar(account_tabs, view, "Benutzer und Rechte") }}
 
 {% if view == "rechte" %}
 <p class="mt-4 text-sm text-muted">Administratoren haben immer alle Rechte.</p>

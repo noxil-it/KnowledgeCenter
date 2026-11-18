@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 
-from app import browse, files, reviews, storage
+from app import audit, browse, files, reviews, storage, virus
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.search.fulltext import AccessScope
@@ -129,7 +129,9 @@ async def rename_folder(request: Request, folder_id: int, name: str = Form(""), 
 async def delete_folder(request: Request, folder_id: int, user: User = EDITOR):
     try:
         async with request.app.state.engine.begin() as conn:
+            name = (await conn.execute(text("SELECT name FROM folders WHERE id = :id"), {"id": folder_id})).scalar()
             parent_id = await files.delete_folder(conn, folder_id)
+            await audit.record(conn, "ordner.geloescht", user, name or str(folder_id))
     except files.FilesError as exc:
         return redirect(_folder_url(folder_id), error=str(exc))
     return redirect(_folder_url(parent_id), ok="Ordner gelöscht.")
@@ -148,6 +150,7 @@ async def upload(request: Request, folder_id: int = Form(...), dateien: list[Upl
         try:
             key, filename, size, sha256 = await storage.save_upload(
                 item, base, settings.upload_max_mb << 20, settings.allowed_exts)
+            await virus.guard(request.app, filename=filename, user_id=user.id, path=storage.resolve(base, key))
             async with request.app.state.engine.begin() as conn:
                 await files.add_document(conn, folder_id=folder_id, key=key, filename=filename, size=size,
                                          sha256=sha256, user_id=user.id)
@@ -177,6 +180,7 @@ async def replace(request: Request, document_id: int, folder_id: int = Form(...)
     try:
         key, filename, size, sha256 = await storage.save_upload(
             datei, base, settings.upload_max_mb << 20, settings.allowed_exts)
+        await virus.guard(request.app, filename=filename, user_id=user.id, path=storage.resolve(base, key))
         async with request.app.state.engine.begin() as conn:
             version = await files.replace_document(conn, document_id=document_id, key=key, filename=filename,
                                                    size=size, sha256=sha256, user_id=user.id)
@@ -193,6 +197,10 @@ async def move(request: Request, document_id: int, folder_id: int = Form(...), z
     try:
         async with request.app.state.engine.begin() as conn:
             await files.move_document(conn, document_id, ziel)
+            row = (await conn.execute(text(
+                "SELECT d.filename, f.name FROM documents d JOIN folders f ON f.id = d.folder_id WHERE d.id = :d"),
+                {"d": document_id})).one()
+            await audit.record(conn, "dokument.verschoben", user, row.filename, nach=row.name)
     except files.FilesError as exc:
         return redirect(_folder_url(folder_id), error=str(exc))
     return redirect(_folder_url(folder_id), ok="Dokument verschoben.")
@@ -202,7 +210,9 @@ async def move(request: Request, document_id: int, folder_id: int = Form(...), z
 async def delete(request: Request, document_id: int, folder_id: int = Form(...), user: User = EDITOR):
     try:
         async with request.app.state.engine.begin() as conn:
+            name = (await conn.execute(text("SELECT filename FROM documents WHERE id = :d"), {"d": document_id})).scalar()
             keys = await files.delete_document(conn, document_id)
+            await audit.record(conn, "dokument.geloescht", user, name or str(document_id), fassungen=len(keys))
     except files.FilesError as exc:
         return redirect(_folder_url(folder_id), error=str(exc))
     base = Path(request.app.state.settings.upload_dir)

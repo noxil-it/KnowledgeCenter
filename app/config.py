@@ -19,12 +19,19 @@ class Settings(BaseSettings):
     upload_max_mb: int = 100
     upload_request_max_mb: int = 1024  # ganze Anfrage, auch bei mehreren Dateien auf einmal
     upload_allowed_exts: str = "pdf,docx,xlsx,pptx,txt,md,html,htm"
+    # Virenprüfung der Uploads mit ClamAV (Dienst clamav). Eingeschaltet und nicht erreichbar: Upload abgelehnt
+    virus_scan: bool = True
+    clamav_host: str = "clamav"
+    clamav_port: int = 3310
+    virus_timeout_s: float = 120.0
 
     # Anmeldung
     admin_username: str = "admin"
     admin_password: str = ""  # nur für die Erstanlage; danach ohne Wirkung
     password_min_length: int = 10
     session_hours: int = 12
+    audit_retention_days: int = 365  # Protokoll (Verwaltung › Protokoll) so lange aufbewahren; 0: unbegrenzt
+    account_sync_minutes: int = 15  # in M365/AD gesperrte Konten alle … Minuten auch hier sperren; 0: aus (B-12)
     cookie_secure: bool = False  # true, sobald die Anwendung hinter HTTPS läuft
     login_max_failures: int = 5
     login_lock_minutes: int = 5

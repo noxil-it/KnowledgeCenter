@@ -270,6 +270,11 @@
     background: var(--nkc-slide-bg);
     color: var(--nkc-slide-fg);
   }
+  /* Stand „aus“: weder gut noch schlecht */
+  .badge-off {
+    @apply border border-line text-muted;
+    background: transparent;
+  }
   .btn-small {
     @apply min-h-9 px-3;
   }

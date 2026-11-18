@@ -139,7 +139,7 @@
 <p class="mt-4 flex flex-wrap items-center gap-4 text-xs text-muted">
   <span class="flex items-center gap-1.5">{{ dot("freigegeben") }} freigegeben</span>
   <span class="flex items-center gap-1.5">{{ dot("faellig") }} Überprüfung fällig</span>
-  <span class="flex items-center gap-1.5">{{ dot("entwurf") }} Entwurf</span>
+  {% if drafts %}<span class="flex items-center gap-1.5">{{ dot("entwurf") }} Entwurf</span>{% endif %}
   <span>Farbige Punkte = Managementsysteme</span>
 </p>
 {% endblock %}

@@ -18,7 +18,9 @@ erscheint (auch die Anmeldeseite). Druck und PDF sind immer hell.
 ## Abteilung und Standort einer Person
 
 Was die Startseite zeigt, richtet sich nach Abteilung und Standort der angemeldeten Person. Beides kommt aus dem
-Organigramm, sonst aus der Telefonliste; zugeordnet wird über die E-Mail-Adresse des Kontos (Mein Konto). Ohne
+Organigramm, sonst aus der Telefonliste; zugeordnet wird über die E-Mail-Adresse des Kontos. Sie kommt bei der Anmeldung aus dem
+Verzeichnis oder wird unter Verwaltung › Benutzer und Rechte eingetragen; unter Mein Konto lässt sich nur eine Adresse
+eintragen, die zu keiner Person in Organigramm oder Telefonliste und zu keinem anderen Konto gehört. Ohne
 Treffer sieht die Person alles, was an alle gerichtet ist.
 
 ## Startseite
@@ -87,10 +89,10 @@ Einträge kommen aus drei Quellen, erkennbar an der Marke in der Liste:
 | Manuell | Person ohne Konto, Raum oder Funktionsnummer | in der Anwendung, ab Redakteur |
 
 Aus beiden Verzeichnissen kommen außerdem Name, Position, Abteilung, Standort und E-Mail-Adresse.
-Eingeschaltet werden die Quellen unter **Verwaltung › Telefonliste**; die Verbindungen selbst stehen unter
-Anbindungen (Microsoft 365, Active Directory). Beide Quellen können gleichzeitig laufen. Steht ein Konto in
+Eingeschaltet werden die Quellen unter **Verwaltung › Anbindungen › Telefonliste**; die Verbindungen selbst stehen
+auf dem Reiter Anmeldung (Microsoft 365, Active Directory). Beide Quellen können gleichzeitig laufen. Steht ein Konto in
 beiden (gleiche E-Mail-Adresse), erscheint es einmal: Es gilt der Eintrag der bevorzugten Quelle, leere Felder
-füllt die andere. Abgeglichen wird im Hintergrund im eingestellten Abstand (Verwaltung › Telefonliste, Vorgabe: alle 15 Minuten;
+füllt die andere. Abgeglichen wird im Hintergrund im eingestellten Abstand (Verwaltung › Anbindungen › Telefonliste, Vorgabe: alle 15 Minuten;
 0 schaltet das ab) und mit „Jetzt abgleichen“ sofort. Es läuft nie mehr als ein Abgleich zugleich: Der Knopf
 wartet auf einen laufenden, der Plan überspringt ihn. Die Zeit unter der Überschrift nennt den letzten
 erfolgreichen Abgleich. Schlägt einer fehl, bleibt die Liste, wie sie war; wer sie pflegen darf, sieht daneben
@@ -136,7 +138,8 @@ Redakteure und Administratoren legen Formulare an; ausfüllen kann jede Person, 
 **Baukasten**: Titel, Einleitung und beliebig viele Fragen. Fragetypen: Auswahl (einfach oder mehrfach, auf
 Wunsch mit „Sonstiges“ und Textfeld), Text, Bewertung 1–5, Ja / Nein, Datum und Abschnitt (Zwischenüberschrift).
 Fragen lassen sich verschieben, duplizieren, löschen und als Pflichtfrage kennzeichnen. Rechts stehen Empfänger,
-Frist, Erinnerung, „Anonym auswerten“ und „Als Nachricht auf der Startseite“.
+Frist, Erinnerung, „Anonym auswerten“ und „Als Nachricht auf der Startseite“ (nur mit dem Recht „Nachrichten
+erstellen“).
 
 **Ablauf**: Ein Formular ist zuerst **Entwurf** und nur für die Person sichtbar, die es bearbeitet. „Senden“
 speichert, prüft (mindestens eine Frage, mindestens ein Empfänger, Frist nicht in der Vergangenheit) und
@@ -225,7 +228,8 @@ Person sieht nur die Dateien, die sie auch unter Dokumente findet.
 bearbeiten darf.
 
 **Als Nachricht auf der Startseite**: legt beim Speichern eine Nachricht mit Verweis auf die Seite an, für die
-Abteilungen und Standorte, die den Bereich lesen dürfen (oder für alle).
+Abteilungen und Standorte, die den Bereich lesen dürfen (oder für alle). Den Haken sieht nur, wer das Recht
+„Nachrichten erstellen“ hat; das Bearbeiten im Bereich allein genügt dafür nicht.
 
 **Suche**: Jede Seite steht als Treffer der Quelle „Bereiche“ in „Fragen & Suchen“ und ist Quelle für die KI,
 jeweils nur für Personen mit Leserecht im Bereich. Ein Klick auf den Treffer öffnet die Seite.
@@ -313,3 +317,31 @@ Die Felder der Startseite werden nicht hier, sondern auf der Startseite selbst a
 bearbeiten“).
 
 „Auf Vorgabe zurücksetzen“ stellt Farben und Schrift wieder her.
+
+## Teams-Kanäle
+
+Unter Verwaltung › Anbindungen › Mitteilungen › Teams-Kanäle lassen sich Kanäle eintragen, in die das KnowledgeCenter zusätzlich
+zu den Mitteilungen in der App und per E-Mail eine Karte schickt. Je Kanal wird gewählt, was dorthin geht:
+
+| Thema | Wann eine Karte kommt |
+|---|---|
+| Störungen und Wartungen der IT-Infrastruktur | beim Anlegen einer Störung oder Wartung und bei „behoben“ (nicht beim Bearbeiten) |
+| Wichtige Nachrichten | beim Speichern mit „Benachrichtigen“, wenn die Nachricht als wichtig markiert ist |
+| Nachrichten an alle | beim Speichern mit „Benachrichtigen“, wenn die Zielgruppe „alle“ ist |
+| Fällige Überprüfungen | mit der Vorankündigung und den Erinnerungen an überfällige Überprüfungen |
+
+Nachrichten mit eingeschränkter Zielgruppe (Abteilung, Standort, Gruppe) gehen nur in Kanäle, bei denen „auch
+Inhalte mit eingeschränkter Zielgruppe“ angekreuzt ist; wer den Kanal liest, ist dem KnowledgeCenter nicht
+bekannt. Eine Karte zeigt Titel, kurzen Text und den Knopf „Im KnowledgeCenter öffnen“ (nur wenn unter
+Anbindungen › Anmeldung die Adresse der Anwendung steht).
+
+Einrichten in Teams: im Kanal „…“ › Workflows, die Vorlage zum Posten in einen Kanal bei Empfang einer
+Webhook-Anforderung wählen (der genaue Name hängt von Sprache und Version ab), die erzeugte Adresse kopieren und
+hier eintragen. Die alten Office-365-Connectors („Incoming Webhook“) hat Microsoft
+abgekündigt; solche Adressen nimmt die Anwendung nicht an. Die Adresse ist ein Geheimnis (wer sie kennt, kann in
+den Kanal schreiben): Sie wird verschlüsselt gespeichert (braucht `SETTINGS_KEY`), nie angezeigt und steht nicht im
+Protokoll. „Testnachricht“ prüft sie sofort.
+
+Versand: Die Karte wird nach dem Speichern im Hintergrund verschickt; ein Fehler in Teams hält nichts auf.
+Schlägt der Versand fehl, versucht es die Anwendung noch zweimal im Abstand von zehn Minuten. Der letzte Fehler
+steht am Kanal. Die Anwendung muss dafür ins Internet dürfen (wie für Microsoft Graph).

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -10,8 +11,10 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app import accounts, audit, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import ROLES, Session, User, create_user, delete_user_sessions, password_problem, set_password
+from app.connections import connection_url
 from app.files import enqueue_index
 from app.m365 import M365Error, import_users, tenant_of
 from app.notify import add_notification, mail_text, smtp_reason
@@ -23,7 +26,7 @@ router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.admin")
 ADMIN = Depends(require("admin"))
 JOB_PRIORITY_SCAN = 5
-SOURCES = "/verwaltung/anbindungen#freigaben"
+SOURCES = connection_url("freigaben")
 
 
 def _source_view(row) -> dict:
@@ -88,9 +91,12 @@ async def admin_page(request: Request, user: User = ADMIN, session: Session = De
         vectors = (await conn.execute(text(
             "SELECT count(*) AS chunks, count(embedding) AS embedded FROM chunks"))).mappings().one()
     services = await service_status(request.app)
+    groups: dict[str, list] = {}  # je Bereich eine Kachel, in der Reihenfolge der Prüfung
+    for service in services:
+        groups.setdefault(service.group, []).append(service)
     return render(
         request, "admin.html",
-        {"totals": totals, "errors": errors, "runs": runs, "vectors": vectors, "services": services,
+        {"totals": totals, "errors": errors, "runs": runs, "vectors": vectors, "service_groups": list(groups.items()),
          "problems": sum(1 for s in services if s.state == "fehler"),
          "embed_enabled": bool(request.app.state.settings.embed_base_url)},
         session=session, active="admin",
@@ -103,14 +109,18 @@ async def users_page(request: Request, user: User = ADMIN, session: Session = De
     async with request.app.state.engine.connect() as conn:
         users = (await conn.execute(text(
             "SELECT id, username, display_name, email, role, role_fixed, active, must_change_password, auth_provider, "
-            "groups, last_login_at, external_id IS NULL AND m365_oid IS NOT NULL AS waiting "
+            "groups, last_login_at, dir_locked_at, external_id IS NULL AND m365_oid IS NOT NULL AS waiting "
             "FROM users ORDER BY lower(username)"))).mappings().all()
+        account_sync = await syncjobs.state(conn, accounts.JOB)
+    account_sync_on = accounts.next_due(settings, account_sync, datetime.now(UTC)) is not None
     return render(
         request, "users.html",
         {"users": users, "min_length": settings.password_min_length,
          "signin": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
                     "oidc_label": settings.oidc_label,
-                    "m365_import": bool(tenant_of(settings) and settings.oidc_client_id and settings.oidc_client_secret)}},
+                    "m365_import": bool(tenant_of(settings) and settings.oidc_client_id and settings.oidc_client_secret)},
+         "account_sync": account_sync, "account_sync_on": account_sync_on,
+         "account_sync_running": syncjobs.running(request.app, accounts.JOB)},
         session=session, active="admin-users",
     )
 
@@ -124,6 +134,7 @@ async def add_user(request: Request, username: str = Form(""), display_name: str
         async with request.app.state.engine.begin() as conn:
             await create_user(conn, username=username, display_name=display_name, email=email, role=role,
                               password=password, must_change_password=True, settings=request.app.state.settings)
+            await audit.record(conn, "benutzer.angelegt", user, username.strip().lower(), rolle=role)
     except ValueError as exc:
         return redirect("/verwaltung/benutzer", error=str(exc))
     log.info("Benutzer angelegt", extra={"by": user.id, "role": role})
@@ -139,11 +150,24 @@ async def import_m365_users(request: Request, user: User = ADMIN):
     except Exception as exc:
         log.warning("Benutzer aus Microsoft 365 nicht abrufbar", extra={"error_type": type(exc).__name__})
         return redirect("/verwaltung/benutzer", error=f"Microsoft 365 antwortet nicht wie erwartet ({type(exc).__name__}).")
+    await audit.record_now(request.app.state.engine, "benutzer.uebernommen", user, "Microsoft 365", neu=counts["neu"],
+                           vorhanden=counts["vorhanden"], belegt=counts["belegt"])
     message = f"Aus Microsoft 365: {counts['neu']} neu, {counts['vorhanden']} schon vorhanden."
     if counts["belegt"]:
         message += (f" {counts['belegt']} nicht übernommen, weil es den Benutzernamen schon als lokales Konto oder aus "
                     "Active Directory gibt.")
     return redirect("/verwaltung/benutzer", ok=message)
+
+
+@router.post("/verwaltung/benutzer/abgleich", dependencies=[Depends(csrf_protect)])
+async def sync_accounts(request: Request, user: User = ADMIN):
+    """Gesperrte Konten jetzt mit dem Verzeichnis abgleichen (B-12)."""
+    done = await syncjobs.run(request.app, accounts.JOB)
+    if done.status == "failed":
+        return redirect("/verwaltung/benutzer", error=done.error)
+    c = done.counts
+    return redirect("/verwaltung/benutzer", ok=f"Abgeglichen: {c.get('geprueft', 0)} Konten geprüft, "
+                                               f"{c.get('gesperrt', 0)} gesperrt, {c.get('freigegeben', 0)} freigegeben.")
 
 
 @router.post("/verwaltung/benutzer/{user_id}", dependencies=[Depends(csrf_protect)])
@@ -162,11 +186,16 @@ async def update_user(request: Request, user_id: int, role: str = Form(""), acti
             return redirect("/verwaltung/benutzer", error="Lokale Benutzer brauchen eine feste Rolle.")
         done = await conn.execute(
             text("UPDATE users SET role = COALESCE(CAST(NULLIF(:r, '') AS text), role), "
-                 "role_fixed = auth_provider <> 'local' AND :r <> '', active = :a, email = NULLIF(:e, '') WHERE id = :id"),
+                 "role_fixed = auth_provider <> 'local' AND :r <> '', active = :a, email = NULLIF(:e, ''), "
+                 "dir_locked_at = CASE WHEN active = :a THEN dir_locked_at END WHERE id = :id"),
             {"r": role, "a": is_active, "e": email.strip(), "id": user_id},
         )
         if not is_active:
             await delete_user_sessions(conn, user_id)
+        if done.rowcount:
+            name = (await conn.execute(text("SELECT username FROM users WHERE id = :id"), {"id": user_id})).scalar_one()
+            await audit.record(conn, "benutzer.geaendert", user, name, rolle=role or "nach Gruppen", aktiv=is_active,
+                               email=email.strip() or "–")
     if done.rowcount == 0:
         return redirect("/verwaltung/benutzer", error="Diesen Benutzer gibt es nicht mehr.")
     log.info("Benutzer geändert", extra={"by": user.id, "user_id": user_id, "role": role, "active": is_active})
@@ -182,6 +211,8 @@ async def reset_password(request: Request, user_id: int, password: str = Form(""
         await set_password(conn, user_id, password, must_change_password=user_id != user.id)
         await delete_user_sessions(conn, user_id, keep=None if user_id != user.id else
                                    (await current_session(request)).token_hash)
+        name = (await conn.execute(text("SELECT username FROM users WHERE id = :id"), {"id": user_id})).scalar_one_or_none()
+        await audit.record(conn, "benutzer.kennwort", user, name or str(user_id))
     log.info("Kennwort zurückgesetzt", extra={"by": user.id, "user_id": user_id})
     return redirect("/verwaltung/benutzer", ok="Kennwort gesetzt. Der Benutzer muss es beim nächsten Anmelden ändern.")
 
@@ -199,6 +230,8 @@ async def add_source(request: Request, root: str = Form(""), min_role: str = For
                 {"n": root, "r": min_role})).scalar_one()
             await conn.execute(text("INSERT INTO jobs (kind, source_id, priority) VALUES ('scan', :s, :p)"),
                                {"s": source_id, "p": JOB_PRIORITY_SCAN})
+            await audit.record(conn, "quelle.angelegt", user, f"Freigabe „{root}“", zugang="eingehängter Ordner",
+                               sichtbar_ab=min_role)
     except IntegrityError:
         return redirect(SOURCES, error="Diese Freigabe ist schon aufgenommen.")
     log.info("Freigabe aufgenommen", extra={"by": user.id, "source_id": source_id})
@@ -220,6 +253,11 @@ async def update_source(request: Request, source_id: int, min_role: str = Form(.
                  "THEN true WHEN 'prozess' THEN true WHEN 'seite' THEN true WHEN 'm365' THEN enabled ELSE :e END WHERE id = :id"),
             {"r": min_role, "e": enabled == "on", "g": groups, "id": source_id},
         )
+        source = (await conn.execute(text("SELECT name, kind, min_role, enabled, allowed_groups FROM sources "
+                                          "WHERE id = :id"), {"id": source_id})).one_or_none()
+        if source is not None:
+            await audit.record(conn, "quelle.geaendert", user, source.name, sichtbar_ab=source.min_role,
+                               eingeschaltet=source.enabled, gruppen=list(source.allowed_groups or []))
     log.info("Quelle geändert", extra={"by": user.id, "source_id": source_id, "min_role": min_role})
     return redirect(SOURCES, ok="Quelle gespeichert.")
 
@@ -271,6 +309,7 @@ async def remove_source(request: Request, source_id: int, user: User = ADMIN):
             "DELETE FROM page_links l USING documents d WHERE l.kind = 'dokument' AND l.target_id = d.id "
             "AND d.source_id = :s"), {"s": source_id})
         await conn.execute(text("DELETE FROM sources WHERE id = :s"), {"s": source_id})
+        await audit.record(conn, "quelle.entfernt", user, f"Freigabe „{source.name}“", dokumente=source.documents)
     log.info("Freigabe entfernt", extra={"by": user.id, "source_id": source_id, "dokumente": source.documents,
                                          "abschnitte": source.chunks})
     # aufräumen im Hintergrund: bei großen Freigaben dauert das länger als die Anfrage dauern soll
@@ -354,8 +393,8 @@ async def add_smb_source(request: Request, user: User = ADMIN):
                 {"n": name, "r": min_role, "smb": json.dumps(target.as_dict(encrypted))})).scalar_one()
             await conn.execute(text("INSERT INTO jobs (kind, source_id, priority) VALUES ('scan', :s, :p)"),
                                {"s": source_id, "p": JOB_PRIORITY_SCAN})
-            await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, :a, '{}')"),
-                               {"u": user.id, "a": f"Freigabe „{name}“ aufgenommen"})
+            await audit.record(conn, "quelle.angelegt", user, f"Freigabe „{name}“", zugang="SMB",
+                               sichtbar_ab=min_role)
     except IntegrityError:
         return redirect(SOURCES, error=f"Eine Quelle „{name}“ gibt es schon. Bitte einen anderen Namen wählen.")
     log.info("Freigabe über SMB aufgenommen", extra={"by": user.id, "source_id": source_id})
@@ -388,8 +427,8 @@ async def update_connection(request: Request, source_id: int, user: User = ADMIN
     async with request.app.state.engine.begin() as conn:
         await conn.execute(text("UPDATE sources SET access = :access, smb = CAST(:smb AS jsonb) WHERE id = :id"),
                            {**values, "id": source_id})
-        await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, :a, '{}')"),
-                           {"u": user.id, "a": f"Zugang zur Freigabe „{source.name}“ geändert"})
+        await audit.record(conn, "quelle.geaendert", user, f"Freigabe „{source.name}“",
+                           zugang="SMB" if access != "mount" else "eingehängter Ordner")
     log.info("Zugang einer Freigabe geändert", extra={"by": user.id, "source_id": source_id, "access": access})
     return redirect(SOURCES, ok=f"Zugang zu „{source.name}“ gespeichert. „Jetzt abgleichen“ prüft den Bestand.")
 
@@ -428,7 +467,7 @@ async def retry_document(request: Request, document_id: int, user: User = ADMIN)
 async def test_mail(request: Request, user: User = ADMIN):
     """Eine Mitteilung an sich selbst anlegen und sofort per E-Mail schicken; das Ergebnis steht gleich auf der Seite
     (nicht erst beim nächsten Durchlauf). Gesendet wird mit den gespeicherten Einstellungen."""
-    target = "/verwaltung/anbindungen#email"
+    target = connection_url("email")
     mailer = request.app.state.mailer
     async with request.app.state.engine.begin() as conn:
         email = (await conn.execute(text("SELECT email FROM users WHERE id = :id"), {"id": user.id})).scalar_one()

@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from app import design
+from app import audit, design
 from app.ai.clients import AiClients
 from app.ai.queue import LlmQueue
 from app.auth.ldap import LdapAuthenticator
@@ -40,10 +40,17 @@ class Field:
     help: str = ""
     placeholder: str = ""
     options: tuple[tuple[str, str], ...] = ()
+    group: str = ""  # Zwischenüberschrift im Formular; Felder derselben Gruppe stehen zusammen
+    advanced: bool = False  # steht im Formular unter „Erweitert“
 
     @property
     def secret(self) -> bool:
         return self.kind == "password"
+
+    @property
+    def short(self) -> str:
+        """Beschriftung unter der Zwischenüberschrift der Gruppe: ohne den vorangestellten Namen der Gruppe."""
+        return self.label.split(": ", 1)[-1] if self.group else self.label
 
 
 @dataclass(frozen=True)
@@ -57,6 +64,19 @@ class Area:
     def keys(self) -> list[str]:
         return [f.key for f in self.fields]
 
+    @property
+    def blocks(self) -> list[tuple[str, list[Field]]]:
+        """Felder des Formulars ohne die erweiterten, in der Reihenfolge der Gruppen: [(Überschrift, Felder)]."""
+        found: dict[str, list[Field]] = {}
+        for f in self.fields:
+            if not f.advanced:
+                found.setdefault(f.group, []).append(f)
+        return list(found.items())
+
+    @property
+    def advanced(self) -> list[Field]:
+        return [f for f in self.fields if f.advanced]
+
 
 AREAS: tuple[Area, ...] = (
     Area("allgemein", "Adresse der Anwendung",
@@ -64,13 +84,14 @@ AREAS: tuple[Area, ...] = (
     Area("oidc", "Anmeldung über Microsoft 365 (OpenID Connect)",
          (Field("m365_setup_client_id", "Einrichtungs-App: Anwendungs-ID",
                 help="Nur für „Mit Microsoft einrichten“.",
-                placeholder="00000000-0000-0000-0000-000000000000"),
+                placeholder="00000000-0000-0000-0000-000000000000", advanced=True),
           Field("oidc_issuer", "Aussteller", "url", placeholder="https://login.microsoftonline.com/<Mandant>/v2.0"),
           Field("oidc_client_id", "Client-ID (Anwendungs-ID)"),
           Field("oidc_client_secret", "Geheimer Clientschlüssel", "password"),
-          Field("oidc_label", "Beschriftung der Schaltfläche"),
-          Field("oidc_scopes", "Bereiche (scopes)"),
-          Field("oidc_groups_claim", "Feld mit den Gruppen im Token", help="Bei Entra ID „groups“ oder „roles“."),
+          Field("oidc_label", "Beschriftung der Schaltfläche", advanced=True),
+          Field("oidc_scopes", "Bereiche (scopes)", advanced=True),
+          Field("oidc_groups_claim", "Feld mit den Gruppen im Token", help="Bei Entra ID „groups“ oder „roles“.",
+                advanced=True),
           Field("oidc_admin_groups", "Gruppen für Administratoren", help="Kommagetrennt, bei Entra ID die Objekt-IDs."),
           Field("oidc_editor_groups", "Gruppen für Redakteure", help="Kommagetrennt."),
           Field("oidc_default_role", "Rolle ohne passende Gruppe", "select", options=ROLE_CHOICES))),
@@ -95,12 +116,13 @@ AREAS: tuple[Area, ...] = (
           Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
           Field("ldap_bind_password", "Kennwort des Dienstkontos", "password"),
           Field("ldap_base_dn", "Suchbasis", placeholder="DC=firma,DC=local"),
-          Field("ldap_user_filter", "Filter für Benutzer", help="{username} steht für den eingegebenen Namen."),
+          Field("ldap_user_filter", "Filter für Benutzer", help="{username} steht für den eingegebenen Namen.",
+                advanced=True),
           Field("ldap_admin_groups", "Gruppen für Administratoren", help="Namen (CN), kommagetrennt."),
           Field("ldap_editor_groups", "Gruppen für Redakteure", help="Namen (CN), kommagetrennt."),
           Field("ldap_default_role", "Rolle ohne passende Gruppe", "select", options=ROLE_CHOICES),
           Field("ldap_tls_verify", "Zertifikat des Servers prüfen", "bool",
-                help="Nur zum Testen ausschalten."))),
+                help="Nur zum Testen ausschalten.", advanced=True))),
     Area("email", "E-Mail-Versand",
          (Field("smtp_host", "Server", placeholder="smtp.firma.de"),
           Field("smtp_port", "Port", "int"),
@@ -110,22 +132,23 @@ AREAS: tuple[Area, ...] = (
           Field("smtp_password", "Kennwort", "password"),
           Field("smtp_from", "Absender", placeholder="wissen@firma.de"))),
     Area("ki", "KI-Anbindung",
-         (Field("embed_base_url", "Bedeutungssuche (Embedding): Adresse", "url", placeholder="http://embed:80"),
-          Field("embed_api", "Bedeutungssuche: Schnittstelle", "select",
+         (Field("embed_base_url", "Bedeutungssuche (Embedding): Adresse", "url", placeholder="http://embed:80",
+                group="Bedeutungssuche"),
+          Field("embed_api", "Bedeutungssuche: Schnittstelle", "select", group="Bedeutungssuche",
                 options=(("tei", "Text Embeddings Inference"), ("openai", "OpenAI-kompatibel (/v1/embeddings)"))),
-          Field("embed_model", "Bedeutungssuche: Modell",
+          Field("embed_model", "Bedeutungssuche: Modell", group="Bedeutungssuche",
                 help="1024 Werte je Vektor; ein Wechsel rechnet alle neu."),
-          Field("embed_api_key", "Bedeutungssuche: Schlüssel", "password"),
-          Field("rerank_base_url", "Reranker: Adresse", "url", placeholder="http://rerank:80"),
-          Field("llm_base_url", "Antwort-KI: Adresse", "url", placeholder="http://ki-server:8080"),
-          Field("llm_model", "Antwort-KI: Modell"),
-          Field("llm_api_key", "Antwort-KI: Schlüssel", "password"),
+          Field("embed_api_key", "Bedeutungssuche: Schlüssel", "password", group="Bedeutungssuche"),
+          Field("rerank_base_url", "Reranker: Adresse", "url", placeholder="http://rerank:80", group="Reranker"),
+          Field("llm_base_url", "Antwort-KI: Adresse", "url", placeholder="http://ki-server:8080", group="Antwort-KI"),
+          Field("llm_model", "Antwort-KI: Modell", group="Antwort-KI"),
+          Field("llm_api_key", "Antwort-KI: Schlüssel", "password", group="Antwort-KI"),
           Field("llm_external", "Antwort-KI läuft außer Haus", "bool",
-                help="Die Oberfläche zeigt dann „extern erzeugt“."),
-          Field("llm_provider_name", "Antwort-KI: Name des Anbieters", help="Steht neben der Antwort."),
+                help="Die Oberfläche zeigt dann „extern erzeugt“.", advanced=True),
+          Field("llm_provider_name", "Antwort-KI: Name des Anbieters", help="Steht neben der Antwort.", advanced=True),
           Field("llm_extra_body", "Antwort-KI: zusätzliche Felder (JSON)",
-                placeholder='{"chat_template_kwargs": {"enable_thinking": false}}'),
-          Field("llm_parallel", "Antwort-KI: Antworten gleichzeitig", "int"))),
+                placeholder='{"chat_template_kwargs": {"enable_thinking": false}}', advanced=True),
+          Field("llm_parallel", "Antwort-KI: Antworten gleichzeitig", "int", advanced=True))),
 )
 AREAS_BY_KEY = {area.key: area for area in AREAS}
 # Eigene Seite statt Anbindungen: Verwaltung › Telefonliste
@@ -161,7 +184,11 @@ MAINTENANCE_AREA = Area("wartung", "Sicherung und Wartung", (
     Field("backup_keep", "Automatische Sicherungen aufbewahren", "int"),
     Field("maintenance_hours", "Datenbank optimieren alle … Stunden", "int", help="0: aus."),
 ), testable=False)
-FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA, START_AREA, MAINTENANCE_AREA)
+# Eigene Seite: Verwaltung › Protokoll (gelöscht wird beim Optimieren der Wartung)
+AUDIT_AREA = Area("protokoll", "Protokoll", (
+    Field("audit_retention_days", "Aufbewahren … Tage", "int", help="0: unbegrenzt."),
+), testable=False)
+FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA, START_AREA, MAINTENANCE_AREA, AUDIT_AREA)
           for f in area.fields}
 EDITABLE_KEYS = set(FIELDS)
 # Von der Einrichtung über Microsoft gespeichert; werden mit geladen, aber nicht im Formular geändert
@@ -229,10 +256,7 @@ async def page_state(conn: AsyncConnection, settings: Settings) -> dict:
             "source": "Verwaltung" if key in stored else ".env",
             "updated_at": stored[key].updated_at if key in stored else None,
         }
-    log_rows = (await conn.execute(text(
-        "SELECT l.changed_at, l.area, l.keys, u.username FROM settings_log l LEFT JOIN users u ON u.id = l.changed_by "
-        "ORDER BY l.id DESC LIMIT 15"))).mappings().all()
-    return {"values": values, "log": log_rows}
+    return {"values": values}
 
 
 # --- Prüfen und speichern -------------------------------------------------------------------------
@@ -252,6 +276,8 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         raise SettingsError(f"{f.label}: Bitte eine Uhrzeit wie 02:00 angeben.")
     if f.key in ("backup_hours", "maintenance_hours") and not 0 <= value <= 720:
         raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 720.")
+    if f.key == "audit_retention_days" and not 0 <= value <= 3650:
+        raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 3650.")
     if f.key == "backup_keep" and not 1 <= value <= 365:
         raise SettingsError("Aufbewahren: Bitte eine Zahl von 1 bis 365.")
     if f.key == "phone_sync_minutes" and not 0 <= value <= 1440:
@@ -333,8 +359,7 @@ async def save_area(conn: AsyncConnection, area: Area, values: dict[str, str], s
         )
         result.changed.append(key)
     if result.changed:
-        await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, :a, :k)"),
-                           {"u": user_id, "a": area.key, "k": result.changed})
+        await audit.record(conn, "einstellung.geaendert", user_id, area.title, felder=result.changed)
     return result
 
 
@@ -344,8 +369,8 @@ async def reset_area(conn: AsyncConnection, area: Area, user_id: int) -> list[st
     removed = list((await conn.execute(text("DELETE FROM settings WHERE key = ANY(:k) RETURNING key"),
                                        {"k": keys})).scalars())
     if removed:
-        await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, :a, :k)"),
-                           {"u": user_id, "a": f"{area.key} (auf .env zurück)", "k": sorted(removed)})
+        await audit.record(conn, "einstellung.geaendert", user_id, f"{area.title} (auf .env zurück)",
+                           felder=sorted(removed))
     return removed
 
 

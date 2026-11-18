@@ -4,7 +4,7 @@ Neben lokalen Benutzern kennt das KnowledgeCenter zwei Wege zur Anmeldung mit de
 sich einzeln einschalten und gleichzeitig mit lokalen Konten betreiben; ein lokaler Administrator bleibt
 als Zugang für den Notfall sinnvoll.
 
-Alle Angaben unten lassen sich in der Verwaltung unter **Anbindungen** eintragen und mit „Verbindung testen“
+Alle Angaben unten lassen sich in der Verwaltung unter **Anbindungen › Anmeldung** eintragen und mit „Verbindung testen“
 prüfen; sie gelten dann sofort, ohne Neustart. Die Einträge in `.env` sind die Alternative für eine Einrichtung
 ohne Oberfläche. Was in der Verwaltung gespeichert ist, gilt statt `.env`. Nur `COOKIE_SECURE` und
 `LDAP_CA_FILE` stehen ausschließlich in `.env`.
@@ -43,7 +43,7 @@ Für jeden Weg gibt es drei Einstellungen:
 Mehrere Gruppen werden mit Komma getrennt; Groß- und Kleinschreibung spielt keine Rolle. Bei Microsoft 365
 lassen sich die Gruppen in der Verwaltung ankreuzen.
 
-Unter Verwaltung › Benutzer hat jeder Verzeichnisbenutzer bei der Rolle die Wahl:
+Unter Verwaltung › Benutzer und Rechte hat jeder Verzeichnisbenutzer bei der Rolle die Wahl:
 
 - **nach Gruppen** (Vorgabe): Die Rolle ergibt sich bei jeder Anmeldung aus den Gruppen oben.
 - **fest** (Leser, Redakteur oder Administrator): Die Gruppen ändern sie nicht mehr, und der Benutzer kommt
@@ -73,7 +73,7 @@ Rückkehradresse nur `https://` an), unter „Anbindungen“ steht die Adresse d
 „Öffentliche Clientflows zulassen“ und den delegierten Graph-Berechtigungen `Application.ReadWrite.All`,
 `DelegatedPermissionGrant.ReadWrite.All` und `AppRoleAssignment.ReadWrite.All`, ohne geheimen Schlüssel).
 
-1. Verwaltung › Anbindungen › Microsoft 365 › **Mit Microsoft einrichten**.
+1. Verwaltung › Anbindungen › Anmeldung › Microsoft 365 › **Mit Microsoft einrichten**.
 2. Die Karte zeigt einen Code. Auf `microsoft.com/devicelogin` (auch auf einem anderen Gerät) den Code eingeben
    und mit einem Konto anmelden, das Anwendungsadministrator oder Globaler Administrator ist. Der
    Einrichtungs-App „NOXIL KnowledgeCenter Einrichtung“ zustimmen. Die Seite wartet und macht danach von
@@ -107,7 +107,7 @@ Geht etwas schief, steht der Grund in der Karte, bei Fehlern von Microsoft mit d
 
 ### Benutzer und Rollen
 
-- **Benutzer aus Microsoft 365 übernehmen** (Verwaltung › Benutzer) legt alle aktiven Mitglieder des Mandanten
+- **Benutzer aus Microsoft 365 übernehmen** (Verwaltung › Benutzer und Rechte) legt alle aktiven Mitglieder des Mandanten
   an, mit Name und E-Mail-Adresse, ohne Gäste und deaktivierte Konten. So stehen sie schon vor der ersten
   Anmeldung in der Liste („noch nicht angemeldet“) und können eine Rolle bekommen; die erste Anmeldung findet
   sie über ihre Objekt-ID. Mehrfach ausführbar; vorhandene Benutzer bleiben, wie sie sind. Gibt es den
@@ -190,3 +190,30 @@ LDAP_EDITOR_GROUPS=KC-Redaktion
 - Die Sperre nach Fehlversuchen gilt auch hier, damit die Anwendung nicht zum Sperren von Windows-Konten
   taugt: Nach `LOGIN_MAX_FAILURES` falschen Kennwörtern fragt sie das Verzeichnis für diesen Namen einige
   Minuten nicht mehr.
+
+## Gesperrte und gelöschte Konten
+
+Wer im Verzeichnis gesperrt oder gelöscht wird, kann sich nicht mehr neu anmelden. Eine laufende Sitzung
+verlängert sich aber bei jeder Nutzung. Deshalb gleicht die Anwendung die Konten im Hintergrund ab, alle
+`ACCOUNT_SYNC_MINUTES` Minuten (Vorgabe 15, `0` schaltet den Abgleich ab):
+
+- **Microsoft 365:** Konten mit Objekt-ID, über Microsoft Graph (`accountEnabled`). Das braucht die
+  App-Registrierung (Einrichtung per Anmeldung oder Client-Geheimnis) mit der Anwendungsberechtigung
+  `User.Read.All`.
+- **Active Directory:** Konten aus der LDAP-Anmeldung, über das Dienstkonto. Gesucht wird mit dem Filter für
+  Benutzer, wobei `{username}` durch `*` ersetzt wird. Gesperrt heißt `userAccountControl` mit Bit 2.
+
+Ist ein Konto im Verzeichnis gesperrt, gelöscht oder nicht mehr zu finden, wird es hier gesperrt, und alle
+Sitzungen enden. Unter Verwaltung › Benutzer und Rechte steht dann „vom Verzeichnis gesperrt“. Gibt das Verzeichnis das
+Konto wieder frei, hebt der nächste Abgleich die Sperre auf, ebenso eine erfolgreiche Anmeldung. Ein Konto, das
+ein Administrator von Hand gesperrt hat, bleibt gesperrt. Gibt ein Administrator ein vom Verzeichnis gesperrtes
+Konto von Hand frei, sperrt der nächste Abgleich es wieder, solange es im Verzeichnis gesperrt ist.
+
+Schutz vor Störungen: Antwortet das Verzeichnis nicht oder liefert es keine Konten, wird niemand gesperrt. Das
+gilt auch, wenn auf einmal mindestens fünf Konten und mehr als die Hälfte der aktiven Konten einer Quelle
+gesperrt würden. Das deutet eher auf einen falschen Filter oder eine falsche Suchbasis hin. Der Grund steht unter
+Verwaltung › Benutzer und Rechte, dort gibt es auch „Jetzt abgleichen“.
+
+Nicht abgeglichen werden lokale Konten und Konten von anderen OpenID-Anbietern als Microsoft 365. Ebenfalls
+nicht abgeglichen werden Microsoft-Konten ohne gespeicherte Objekt-ID; sie bekommen sie bei der nächsten
+Anmeldung oder über „Benutzer aus Microsoft 365 übernehmen“.

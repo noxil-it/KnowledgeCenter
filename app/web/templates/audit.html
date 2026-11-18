@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Protokoll – Verwaltung{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center gap-3">
+  <h1 class="page-title mr-auto">Protokoll</h1>
+  <a class="btn btn-quiet" href="{{ csv }}" download>CSV exportieren</a>
+</div>
+
+<form method="get" action="/verwaltung/protokoll" class="card mt-6 grid gap-4 p-6 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto] xl:items-end">
+  <div><label class="field-label" for="p-von">Von</label><input class="input" id="p-von" name="von" type="date" value="{{ f.start.isoformat() if f.start else '' }}"></div>
+  <div><label class="field-label" for="p-bis">Bis</label><input class="input" id="p-bis" name="bis" type="date" value="{{ f.end.isoformat() if f.end else '' }}"></div>
+  <div><label class="field-label" for="p-person">Person</label>
+    <select class="input" id="p-person" name="person">
+      <option value="">alle</option>
+      <option value="system" {{ "selected" if f.system }}>System (Abgleiche, Zeitpläne)</option>
+      {% for p in people %}<option value="{{ p.id }}" {{ "selected" if f.user_id == p.id }}>{{ p.name }}</option>{% endfor %}
+    </select></div>
+  <div><label class="field-label" for="p-ereignis">Ereignis</label>
+    <select class="input" id="p-ereignis" name="ereignis">
+      <option value="">alle</option>
+      {% for g, items in groups.items() %}
+      <optgroup label="{{ g | capitalize }}">
+        {% if items | length > 1 %}<option value="{{ g }}" {{ "selected" if f.event == g }}>{{ g | capitalize }}: alle</option>{% endif %}
+        {% for key, label in items %}<option value="{{ key }}" {{ "selected" if f.event == key }}>{{ label }}</option>{% endfor %}
+      </optgroup>
+      {% endfor %}
+    </select></div>
+  <div class="flex gap-2">
+    <button type="submit" class="btn btn-primary">Filtern</button>
+    {% if filtered %}<a class="btn btn-quiet" href="/verwaltung/protokoll">Alle</a>{% endif %}
+  </div>
+</form>
+
+<div class="card relative mt-4 overflow-x-auto">
+  {% if rows %}
+  <table class="data-table">
+    <thead><tr><th>Zeitpunkt</th><th>Person</th><th>Ereignis</th><th class="min-w-40">Objekt</th><th class="min-w-64">Einzelheiten</th><th>Adresse</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="whitespace-nowrap">{{ r.at | dt }}</td>
+        <td>{{ r.actor or "–" }}</td>
+        <td class="whitespace-nowrap {{ 'text-danger' if r.event in ('anmeldung.fehlgeschlagen', 'benutzer.gesperrt') }}">{{ events.get(r.event, r.event) }}</td>
+        <td class="[overflow-wrap:anywhere]">{{ r.target }}</td>
+        <td class="text-sm text-muted [overflow-wrap:anywhere]">{{ describe(r.detail) }}</td>
+        <td class="font-mono text-xs">{{ r.ip }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="p-4 text-muted">Keine Einträge{% if filtered %} für diese Auswahl{% endif %}.</p>{% endif %}
+</div>
+<div class="mt-3 flex flex-wrap items-center gap-3">
+  {% if more %}<a class="btn btn-quiet btn-small mr-auto" href="{{ more }}">Ältere Einträge</a>{% endif %}
+  <form method="post" action="/verwaltung/protokoll" class="ml-auto flex flex-wrap items-center gap-2 text-sm" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="p-aufbewahrung">Aufbewahren</label>
+    <input class="input w-24" id="p-aufbewahrung" name="audit_retention_days" type="number" min="0" max="3650" value="{{ retention }}" aria-describedby="p-aufbewahrung-hinweis">
+    <span id="p-aufbewahrung-hinweis" class="text-muted">Tage · 0: unbegrenzt</span>
+    <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
+  </form>
+</div>
+{% endblock %}

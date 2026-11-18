@@ -96,7 +96,7 @@ async def edit_page(request: Request, form_id: int, user: User = EDITOR, session
         "form": form, "questions": [{k: q[k] for k in ("kind", "label", "required", "other", "options")}
                                     for q in questions],
         "recipients": recipients, "choices": choices, "kinds": forms.KINDS, "audience_kinds": audience.KINDS,
-        "total": total, "done": done, "status_labels": forms.STATUS_LABELS,
+        "total": total, "done": done, "status_labels": forms.STATUS_LABELS, "can_news": user.can("news.write"),
     }, session=session, active="forms")
 
 
@@ -128,7 +128,8 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
              "r": max(0, min(30, remind_days)), "f": form_id})
         if draft:
             await conn.execute(text("UPDATE forms SET anonymous = :a, as_news = :n WHERE id = :f"),
-                               {"a": anonymous == "on", "n": as_news == "on", "f": form_id})
+                               # die Nachricht zum Formular setzt das Recht „Nachrichten erstellen“ voraus (C-39)
+                               {"a": anonymous == "on", "n": as_news == "on" and user.can("news.write"), "f": form_id})
             await forms.replace_questions(conn, form_id, asked)
             await conn.execute(text("DELETE FROM form_recipients WHERE form_id = :f"), {"f": form_id})
             for kind, value in targets:
@@ -146,7 +147,7 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
         await conn.execute(text("UPDATE forms SET status = 'laeuft', sent_at = now() WHERE id = :f"), {"f": form_id})
         form = await _form(conn, form_id)
         count = await forms.notify_recipients(conn, form, reminder=False)
-        if form["as_news"]:
+        if form["as_news"] and user.can("news.write"):
             for kind, value in targets:
                 if kind in ("alle", "abteilung", "standort"):
                     await conn.execute(text(

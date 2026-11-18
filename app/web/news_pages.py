@@ -7,9 +7,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import Response
 from sqlalchemy import text
 
-from app import audience, news, richtext
+from app import audience, news, richtext, teams, virus
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.storage import UploadError
 from app.web.common import redirect, render
 from app.web.org_pages import logo_type as image_type
 
@@ -155,6 +156,11 @@ async def save_news(request: Request, news_id: int | None = None, title: str = F
             problem = (f"„{upload.filename}“: Bilder müssen PNG, JPEG, GIF oder WebP sein und höchstens "
                        f"{news.IMAGE_MAX >> 20} MB groß.")
             break
+        try:
+            await virus.guard(request.app, filename=upload.filename or "Bild", user_id=user.id, data=data)
+        except UploadError as exc:
+            problem = str(exc)
+            break
         uploads.append((media_type, data))
     if problem:
         return redirect(back, error=problem)
@@ -184,11 +190,19 @@ async def save_news(request: Request, news_id: int | None = None, title: str = F
         for media_type, data in uploads[:max(0, room)]:
             await conn.execute(text("INSERT INTO news_images (news_id, media_type, data) VALUES (:n, :m, :d)"),
                                {"n": news_id, "m": media_type, "d": data})
-        sent = 0
+        sent = posted = 0
         if notify == "on" and not template:
             sent = await audience.notify(conn, [(kind, value)], "news", f"Neue Nachricht: {values['t']}",
                                          richtext.plain(values["b"], 300), f"{PAGE}/{news_id}", skip=user.id)
             await conn.execute(text("UPDATE news SET notified_at = now() WHERE id = :n"), {"n": news_id})
+            # Teams (C-32): wichtige Nachrichten und Nachrichten an alle; eingeschränkte nur, wo der Kanal es erlaubt
+            topics = (["wichtig"] if values["i"] else []) + (["nachrichten"] if kind == "alle" else [])
+            if topics:
+                posted = await teams.post(conn, topics, ("Wichtig: " if values["i"] else "") + values["t"],
+                                          richtext.plain(values["b"], 300), f"{PAGE}/{news_id}",
+                                          restricted=kind != "alle")
+    if posted:
+        teams.kick(request.app)
     log.info("Nachricht gespeichert", extra={"by": user.id, "news_id": news_id, "bilder": len(uploads),
                                              "benachrichtigt": sent})
     if template:

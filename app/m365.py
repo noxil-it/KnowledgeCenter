@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.auth.oidc import CALLBACK_PATH
 from app.config import Settings
+from app.connections import connection_url
 from shared.secretbox import SecretBox
 
 log = logging.getLogger("kc.m365")
@@ -215,8 +216,10 @@ async def store_registration(conn: AsyncConnection, reg: Registration, box: Secr
                  "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, secret = EXCLUDED.secret, "
                  "updated_at = now(), updated_by = EXCLUDED.updated_by"),
             {"k": key, "v": value, "s": secret, "u": user_id})
-    await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, :a, :k)"),
-                       {"u": user_id, "a": "oidc (Einrichtung über Microsoft)", "k": sorted(values)})
+    from app import audit
+
+    await audit.record(conn, "einstellung.geaendert", user_id, "Microsoft 365 (Einrichtung über Microsoft)",
+                       felder=sorted(values))
     await conn.execute(text("DELETE FROM meta WHERE key = 'm365_secret_reminded'"))
 
 
@@ -565,7 +568,7 @@ async def remind_secret_expiry(conn: AsyncConnection, settings: Settings, today:
             "Administratorkonto bei Microsoft anmelden. Danach gilt er wieder zwei Jahre.")
     admins = (await conn.execute(text("SELECT id FROM users WHERE role = 'admin' AND active"))).scalars().all()
     for admin in admins:
-        await add_notification(conn, admin, "m365", title, body, "/verwaltung/anbindungen#oidc")
+        await add_notification(conn, admin, "m365", title, body, connection_url("oidc"))
     await conn.execute(text("INSERT INTO meta (key, value) VALUES ('m365_secret_reminded', :d) "
                             "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"d": today.isoformat()})
     return len(admins)

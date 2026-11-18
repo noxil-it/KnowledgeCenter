@@ -57,7 +57,9 @@ RETURNING = ("RETURNING id, username, display_name, role, must_change_password, 
 
 async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str | None) -> User:
     """Benutzer zur Anmeldung aus dem Verzeichnis finden oder anlegen; Name und Gruppen folgen dem Verzeichnis bei
-    jeder Anmeldung, die Rolle auch, solange die Verwaltung sie nicht fest vergeben hat (role_fixed).
+    jeder Anmeldung, die Rolle auch, solange die Verwaltung sie nicht fest vergeben hat (role_fixed). Hat der
+    Abgleich das Konto gesperrt (dir_locked_at), gibt die Anmeldung es wieder frei: Das Verzeichnis hat es eben
+    angenommen. Von Hand gesperrte Konten bleiben gesperrt.
 
     Gefunden wird der Benutzer über seine Kennung beim Anbieter; ein aus Microsoft 365 vorab übernommener Benutzer
     (noch ohne Kennung) über seine Objekt-ID. role None heißt: nach den Gruppen keine Berechtigung."""
@@ -76,6 +78,7 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
                  "role = CASE WHEN role_fixed THEN role ELSE CAST(:r AS text) END, groups = :g, "
                  "m365_oid = COALESCE(:oid, m365_oid), m365_principals = COALESCE(CAST(:mp AS text[]), m365_principals), "
                  "m365_principals_at = CASE WHEN CAST(:mp AS text[]) IS NULL THEN m365_principals_at ELSE now() END, "
+                 "active = active OR dir_locked_at IS NOT NULL, dir_locked_at = NULL, "
                  "last_login_at = now() WHERE id = :id " + RETURNING),
             {**values, "id": existing.id})).one()
     else:

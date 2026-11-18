@@ -7,9 +7,8 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app import org, syncjobs
+from app import org, syncjobs, teams
 from app.admin_settings import (
-    AREAS,
     AREAS_BY_KEY,
     SettingsError,
     candidate,
@@ -24,6 +23,7 @@ from app.admin_settings import (
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.oidc import CALLBACK_PATH
 from app.auth.service import Session, User
+from app.connections import ANCHOR_TABS, CONNECTIONS, TABS, TABS_BY_KEY, connection_url
 from app.m365 import M365Error, SetupFlow, cancel_setup, list_groups, secret_days_left, setup_problem, start_setup
 from app.web.admin_pages import load_sources, new_share_dirs
 from app.web.common import redirect, render
@@ -31,7 +31,7 @@ from app.web.common import redirect, render
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.admin")
 ADMIN = Depends(require("admin"))
-PAGE = "/verwaltung/anbindungen"
+PAGE = CONNECTIONS
 
 
 def _area(key: str):
@@ -47,31 +47,49 @@ async def old_settings_page():
 
 
 @router.get(PAGE)
-async def settings_page(request: Request, user: User = ADMIN, session: Session = Depends(current_session)):
+async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
+                        session: Session = Depends(current_session)):
+    """Ein Reiter der Anbindungen; geladen wird nur, was er zeigt."""
+    current = TABS_BY_KEY.get(tab) or TABS[0]
+    if current.href:
+        return RedirectResponse(current.href, status_code=303)
     settings = request.app.state.settings
+    box = request.app.state.box
+    context: dict = {}
     async with request.app.state.engine.connect() as conn:
         state = await page_state(conn, settings)
-        sources = await load_sources(conn)
-        org_state = await syncjobs.state(conn, org.JOB)
-    counts = org_state.counts
-    org_sync = {"state": org_state, "source": bool(settings.org_source),
+        if current.key == "quellen":
+            sources = await load_sources(conn)
+            context |= {"sources": sources, "new_shares": new_share_dirs(settings, sources)}
+        elif current.key == "organigramm":
+            org_state = await syncjobs.state(conn, org.JOB)
+            counts = org_state.counts
+            context["org_sync"] = {
+                "state": org_state, "source": bool(settings.org_source),
                 "next": org.next_due(settings, org_state, datetime.now(UTC)), "now": datetime.now(UTC),
                 "changes": sum(counts.get(k, 0) for k in ("neu", "geaendert", "entfernt", "abteilungen_entfernt"))}
-    box = request.app.state.box
-    flow = getattr(request.app.state, "m365_flow", None)
-    m365 = {"problem": setup_problem(settings, box), "configured": bool(settings.m365_app_object_id),
+        elif current.key == "mitteilungen":
+            context |= {"channels": await teams.channels(conn), "topics": teams.TOPICS}
+    if current.key == "anmeldung":
+        flow = getattr(request.app.state, "m365_flow", None)
+        context["m365"] = {
+            "problem": setup_problem(settings, box), "configured": bool(settings.m365_app_object_id),
             "expires": settings.m365_secret_expires, "days_left": secret_days_left(settings),
             "flow": flow.as_dict() if flow is not None and (flow.active or flow.recently_failed) else None,
-            "groups": await list_groups(request.app)}
-    m365["groups_problem"] = getattr(request.app.state, "m365_groups_problem", None)
+            "groups": await list_groups(request.app),
+            "groups_problem": getattr(request.app.state, "m365_groups_problem", None)}
+        context["redirect_uri"] = settings.app_base_url.rstrip("/") + CALLBACK_PATH if settings.app_base_url else ""
+    values = state["values"]
     return render(
         request, "connections.html",
-        {"areas": AREAS, "state": state["values"], "log": state["log"], "box_enabled": box.enabled,
-         "sources": sources, "org_sync": org_sync, "new_shares": new_share_dirs(settings, sources),
-         "box_problem": box.problem, "m365": m365,
-         "redirect_uri": settings.app_base_url.rstrip("/") + CALLBACK_PATH if settings.app_base_url else "",
+        {"tabs": TABS, "tab": current, "areas": [AREAS_BY_KEY[key] for key in current.areas],
+         "anchor_tabs": ANCHOR_TABS, "state": values, "box_enabled": box.enabled, "box_problem": box.problem,
+         # in der Verwaltung geändert: je Bereich der letzte Zeitpunkt (dann gibt es „Werte aus .env“)
+         "changed": {key: max((values[k]["updated_at"] for k in AREAS_BY_KEY[key].keys if values[k]["updated_at"]),
+                              default=None) for key in current.areas},
          "status": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
-                    "email": request.app.state.mailer.enabled}},
+                    "email": request.app.state.mailer.enabled},
+         **context},
         session=session, active="admin-connections",
     )
 
@@ -88,7 +106,7 @@ async def m365_start(request: Request, user: User = ADMIN):
     except Exception as exc:
         log.warning("Gerätecode nicht erhalten", extra={"error_type": type(exc).__name__})
         _failed(request.app, user.id, "Microsoft ist nicht erreichbar.")
-    return redirect(f"{PAGE}#m365einrichten")
+    return redirect(connection_url("m365einrichten"))
 
 
 def _failed(app, user_id: int, message: str) -> None:
@@ -106,7 +124,7 @@ async def m365_state(request: Request, user: User = ADMIN):
 @router.post(PAGE + "/m365/abbrechen", dependencies=[Depends(csrf_protect)])
 async def m365_cancel(request: Request, user: User = ADMIN):
     await cancel_setup(request.app)
-    return redirect(f"{PAGE}#oidc", ok="Einrichtung abgebrochen.")
+    return redirect(connection_url("oidc"), ok="Einrichtung abgebrochen.")
 
 
 @router.post(PAGE + "/{area_key}", dependencies=[Depends(csrf_protect)])
@@ -118,9 +136,9 @@ async def save_settings(request: Request, area_key: str, user: User = ADMIN):
         async with request.app.state.engine.begin() as conn:
             result = await save_area(conn, area, values, settings, request.app.state.box, user.id)
     except SettingsError as exc:
-        return redirect(f"{PAGE}#{area.key}", error=str(exc))
+        return redirect(connection_url(area.key), error=str(exc))
     if not result.changed:
-        return redirect(f"{PAGE}#{area.key}", ok="Nichts geändert.")
+        return redirect(connection_url(area.key), ok="Nichts geändert.")
     settings = await reload_settings(request.app)
     if area.key == "m365dateien":
         async with request.app.state.engine.begin() as conn:
@@ -128,7 +146,7 @@ async def save_settings(request: Request, area_key: str, user: User = ADMIN):
     if area.key == "organigramm" and settings.org_source:
         syncjobs.kick(request.app, org.JOB)  # Quelle und Ausnahmen wirken gleich, nicht erst mit dem nächsten Termin
     log.info("Einstellungen geändert", extra={"by": user.id, "bereich": area.key, "keys": result.changed})
-    return redirect(f"{PAGE}#{area.key}", ok=f"{area.title}: gespeichert. Die Änderung gilt ab sofort.")
+    return redirect(connection_url(area.key), ok=f"{area.title}: gespeichert. Die Änderung gilt ab sofort.")
 
 
 @router.post(PAGE + "/{area_key}/zuruecksetzen", dependencies=[Depends(csrf_protect)])
@@ -137,13 +155,13 @@ async def reset_settings(request: Request, area_key: str, user: User = ADMIN):
     async with request.app.state.engine.begin() as conn:
         removed = await reset_area(conn, area, user.id)
     if not removed:
-        return redirect(f"{PAGE}#{area.key}", ok="Hier gelten schon die Werte aus .env.")
+        return redirect(connection_url(area.key), ok="Hier gelten schon die Werte aus .env.")
     settings = await reload_settings(request.app)
     if area.key == "m365dateien":
         async with request.app.state.engine.begin() as conn:
             await sync_m365_sources(conn, settings)
     log.info("Einstellungen auf .env zurückgesetzt", extra={"by": user.id, "bereich": area.key, "keys": removed})
-    return redirect(f"{PAGE}#{area.key}", ok=f"{area.title}: Es gelten wieder die Werte aus .env.")
+    return redirect(connection_url(area.key), ok=f"{area.title}: Es gelten wieder die Werte aus .env.")
 
 
 @router.post(PAGE + "/{area_key}/test", dependencies=[Depends(csrf_protect)])

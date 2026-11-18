@@ -26,7 +26,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app import backup
+from app import audit, backup
 from app.config import Settings
 
 log = logging.getLogger("kc.maintenance")
@@ -59,8 +59,9 @@ async def state(engine: AsyncEngine) -> dict:
             "orphans": json.loads(meta.get("orphans_result") or "{}")}
 
 
-async def optimize(engine: AsyncEngine) -> dict:
-    """Abgelaufenes löschen, dann VACUUM ANALYZE über alle Tabellen. Liefert, was geschah."""
+async def optimize(engine: AsyncEngine, audit_days: int = 0) -> dict:
+    """Abgelaufenes löschen (auch Protokolleinträge älter als audit_days), dann VACUUM ANALYZE über alle Tabellen.
+    Liefert, was geschah."""
     started = time.monotonic()
     async with engine.begin() as conn:
         before = (await conn.execute(text("SELECT pg_database_size(current_database())"))).scalar_one()
@@ -69,11 +70,13 @@ async def optimize(engine: AsyncEngine) -> dict:
             "DELETE FROM jobs WHERE status IN ('done', 'error') AND finished_at < now() - interval '30 days'"))).rowcount
         runs = (await conn.execute(text(
             "DELETE FROM index_runs WHERE finished_at < now() - interval '90 days'"))).rowcount
+        logged = await audit.prune(conn, audit_days)
     async with engine.connect() as conn:
         conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
         await conn.execute(text("VACUUM (ANALYZE)"))
         after = (await conn.execute(text("SELECT pg_database_size(current_database())"))).scalar_one()
-    result = {"sitzungen": sessions, "auftraege": jobs, "abgleiche": runs, "vorher": before, "nachher": after,
+    result = {"sitzungen": sessions, "auftraege": jobs, "abgleiche": runs, "protokoll": logged, "vorher": before,
+              "nachher": after,
               "sekunden": round(time.monotonic() - started, 1)}
     async with engine.begin() as conn:
         await _set_meta(conn, "optimize_at", datetime.now(UTC).isoformat())
@@ -132,14 +135,16 @@ async def remove_orphans(engine: AsyncEngine, settings: Settings) -> dict:
     return result
 
 
-async def make_backup(app, kind: str = "hand") -> dict:
-    """Sicherung anlegen (im Thread); bei automatischen danach die ältesten löschen."""
+async def make_backup(app, kind: str = "hand", user=None) -> dict:
+    """Sicherung anlegen (im Thread); bei automatischen danach die ältesten löschen. user: wer sie angestoßen hat
+    (fürs Protokoll), None bei automatischen."""
     settings: Settings = app.state.settings
     manifest = await asyncio.to_thread(backup.create, settings, app.state.version, kind)
     if kind == "auto":
         await asyncio.to_thread(backup.prune, settings, settings.backup_keep)
     async with app.state.engine.begin() as conn:
         await _set_meta(conn, "backup_at", datetime.now(UTC).isoformat())
+        await audit.record(conn, "sicherung.erstellt", user, manifest["name"], art=kind)
     return manifest
 
 
@@ -159,6 +164,6 @@ async def run_if_due(app) -> None:
             await make_backup(app, "auto")
         if due(current["optimize_at"], settings.maintenance_hours):
             await remove_orphans(app.state.engine, settings)
-            await optimize(app.state.engine)
+            await optimize(app.state.engine, settings.audit_retention_days)
     except Exception as exc:
         log.warning("Wartung fehlgeschlagen", extra={"grund": str(exc)[:200], "error_type": type(exc).__name__})

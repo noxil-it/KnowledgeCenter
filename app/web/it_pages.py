@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import audience, it
+from app import audience, it, teams
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.web.common import redirect, render
@@ -117,12 +117,8 @@ async def delete_system(request: Request, system_id: int, user: User = ADMIN):
 
 # --- Störungen und Wartungen --------------------------------------------------------------------------
 
-async def _announce(conn, incident_id: int, notify: str, department: str, location: str, user: User, *,
-                    resolved: bool = False) -> int:
-    """Benutzer über eine Störung oder ihr Ende benachrichtigen (Mitteilung; mit Versand auch E-Mail)."""
-    value = {"abteilung": department, "standort": location}.get(notify, "").strip()
-    if notify not in ("alle", "abteilung", "standort") or (notify != "alle" and not value):
-        return 0
+async def _message(conn, incident_id: int, resolved: bool) -> tuple[str, str]:
+    """Titel und Text einer Meldung zu einer Störung oder ihrem Ende."""
     row = (await conn.execute(text(
         "SELECT i.kind, i.title, i.description, i.started_at, i.ended_at, s.name FROM it_incidents i "
         "JOIN it_systems s ON s.id = i.system_id WHERE i.id = :i"), {"i": incident_id})).one()
@@ -130,8 +126,23 @@ async def _announce(conn, incident_id: int, notify: str, department: str, locati
     when = f"Beginn {row.started_at.astimezone():%d.%m.%Y %H:%M}"
     if row.ended_at:
         when += f", Ende {row.ended_at.astimezone():%d.%m.%Y %H:%M}"
-    return await audience.notify(conn, [(notify, value)], "it_incident", f"{head}: {row.name} – {row.title}",
-                                 f"{when}. {row.description}".strip(), PAGE, skip=user.id)
+    return f"{head}: {row.name} – {row.title}", f"{when}. {row.description}".strip()
+
+
+async def _announce(conn, incident_id: int, notify: str, department: str, location: str, user: User, *,
+                    resolved: bool = False) -> int:
+    """Benutzer über eine Störung oder ihr Ende benachrichtigen (Mitteilung; mit Versand auch E-Mail)."""
+    value = {"abteilung": department, "standort": location}.get(notify, "").strip()
+    if notify not in ("alle", "abteilung", "standort") or (notify != "alle" and not value):
+        return 0
+    title, body = await _message(conn, incident_id, resolved)
+    return await audience.notify(conn, [(notify, value)], "it_incident", title, body, PAGE, skip=user.id)
+
+
+async def _to_teams(conn, incident_id: int, resolved: bool = False) -> int:
+    """Neue Störung oder Wartung und ihr Ende in die Teams-Kanäle mit Thema „it“ (C-32)."""
+    title, body = await _message(conn, incident_id, resolved)
+    return await teams.post(conn, "it", title, body, PAGE)
 
 
 @router.get(PAGE + "/stoerung")
@@ -180,15 +191,19 @@ async def save_incident(request: Request, incident_id: int | None = None, system
     async with request.app.state.engine.begin() as conn:
         if not (await conn.execute(text("SELECT 1 FROM it_systems WHERE id = :s"), {"s": system_id})).first():
             return redirect(back, error="Bitte ein System wählen.")
+        posted = 0
         if incident_id is None:
             incident_id = (await conn.execute(text(
                 "INSERT INTO it_incidents (system_id, kind, title, description, started_at, ended_at, created_by) "
                 "VALUES (:s, :k, :t, :d, :a, :e, :u) RETURNING id"), {**values, "u": user.id})).scalar_one()
+            posted = await _to_teams(conn, incident_id)
         elif not (await conn.execute(text(
                 "UPDATE it_incidents SET system_id = :s, kind = :k, title = :t, description = :d, started_at = :a, "
                 "ended_at = :e WHERE id = :i"), {**values, "i": incident_id})).rowcount:
             raise HTTPException(404, "Diese Störung gibt es nicht.")
         sent = await _announce(conn, incident_id, notify, department, location, user)
+    if posted:
+        teams.kick(request.app)
     log.info("Störung gespeichert", extra={"by": user.id, "incident_id": incident_id, "benachrichtigt": sent})
     return redirect(PAGE, ok="Gespeichert." + (f" {sent} {'Person' if sent == 1 else 'Personen'} benachrichtigt." if sent else ""))
 
@@ -202,6 +217,9 @@ async def resolve_incident(request: Request, incident_id: int, notify: str = For
         if not done:
             return redirect(PAGE, error="Diese Störung läuft nicht mehr.")
         sent = await _announce(conn, incident_id, "alle" if notify == "on" else "", "", "", user, resolved=True)
+        posted = await _to_teams(conn, incident_id, resolved=True)
+    if posted:
+        teams.kick(request.app)
     log.info("Störung behoben", extra={"by": user.id, "incident_id": incident_id, "benachrichtigt": sent})
     return redirect(PAGE, ok="Als behoben vermerkt." + (f" {sent} {'Person' if sent == 1 else 'Personen'} benachrichtigt." if sent else ""))
 

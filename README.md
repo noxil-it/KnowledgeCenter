@@ -52,9 +52,9 @@ Stand 0.10:
 - **Sicherung und Wartung** in der Oberfläche: sichern, herunterladen, wiederherstellen (auch aus älteren
   Versionen), automatische Sicherungen, regelmäßige Optimierung der Datenbank, verwaiste Einträge entfernen
   ([PRODUKTION.md](PRODUKTION.md))
-- **Verwaltung** in der Oberfläche: Übersicht über alle verbundenen Dienste, Benutzer und Rollen, Anbindungen
-  (Freigaben, Microsoft 365, Active Directory, E-Mail, KI) mit Verbindungstest; nichts davon braucht einen
-  Neustart
+- **Verwaltung** in der Oberfläche: Übersicht über alle verbundenen Dienste, Benutzer und Rechte (Benutzer,
+  Gruppen, Rechte, Module), Anbindungen in Reitern (Quellen, Anmeldung, Organigramm, Telefonliste, Mitteilungen,
+  KI) mit Verbindungstest, Design, Wartung und Protokoll; nichts davon braucht einen Neustart
 
 ## Aufbau
 
@@ -99,7 +99,7 @@ Standard 1000).
 | Redakteur | in der Vorgabe zusätzlich: Dokumente hochladen und bearbeiten, Überprüfungen einrichten, Nachrichten und Formulare schreiben, Telefonliste und Organigramm bearbeiten |
 | Administrator | alles, dazu Benutzer verwalten, Freigaben und Dienste anbinden, Sichtbarkeit festlegen, Gruppen und Berechtigungen pflegen |
 
-Was an der Rolle Redakteur hängt, ist nur die Vorgabe: Unter Verwaltung › Berechtigungen lässt sich jedes Recht
+Was an der Rolle Redakteur hängt, ist nur die Vorgabe: Unter Verwaltung › Benutzer und Rechte lässt sich jedes Recht
 einzeln an Rollen, Gruppen (von Hand oder aus Microsoft 365 / Active Directory) und Benutzer vergeben, und jedes
 Modul lässt sich ausschalten oder im Testbetrieb nur für bestimmte Personen einschalten. Einzelheiten stehen in
 [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md).
@@ -273,7 +273,8 @@ klappt sie auf, und der Browser merkt sich, was offen war. Immer offen ist der W
 bei einer Suche oder einem Filter nach Managementsystem klappt alles mit Treffern auf. Die Kategorien sind frei:
 Vorgabe sind Führungs-, Kern- und Unterstützungsprozesse, der Administrator benennt sie um, färbt und sortiert sie
 und legt weitere an („+ Kategorie“ unter der Landkarte oder „anpassen“ an der Kategorie). Auf der Karte stehen
-Stand (freigegeben mit Version, Überprüfung fällig, Entwurf), Prozesseigner, Geltungsbereich und als farbige
+Stand (freigegeben mit Version, Überprüfung fällig, Entwurf; Entwürfe sieht nur, wer Prozesse bearbeiten oder
+freigeben darf, alle anderen lesen die freigegebene Fassung), Prozesseigner, Geltungsbereich und als farbige
 Punkte die Managementsysteme, nach denen sich die Landkarte filtern lässt; ebenso nach Gesellschaft und Abteilung.
 Die Suche findet Prozesse auch über Stellen und verknüpfte Dokumente. Fällige Überprüfungen stehen oben.
 
@@ -400,7 +401,7 @@ Redakteuren und Administratoren alle, nach Termin geordnet.
   vermerkt ein Prüfer seine Prüfung samt Bemerkung; die verantwortliche Person erfährt es und trägt am Ende
   „Überprüft“ ein. Damit beginnt der nächste Turnus, und die Vermerke der Prüfer sind wieder offen.
 - Mitteilungen erscheinen immer in der Anwendung. Ist ein Mailserver eingetragen (Verwaltung › Anbindungen ›
-  E-Mail-Versand oder `SMTP_HOST`/`SMTP_FROM` in `.env`) und hat der Benutzer eine E-Mail-Adresse, gehen sie
+  Mitteilungen oder `SMTP_HOST`/`SMTP_FROM` in `.env`) und hat der Benutzer eine E-Mail-Adresse, gehen sie
   zusätzlich per E-Mail hinaus, gesammelt alle `NOTIFY_INTERVAL_MINUTES` Minuten (Standard 15). Die Adresse
   trägt jeder unter „Mein Konto“ selbst ein, Administratoren auch unter Benutzer; aus Microsoft 365
   übernommene Benutzer bringen sie mit.
@@ -412,7 +413,7 @@ Redakteuren und Administratoren alle, nach Termin geordnet.
 
 ## Freigaben einbinden
 
-Am einfachsten wird eine SMB-Freigabe unter Verwaltung › Anbindungen bei „Freigabe über SMB aufnehmen“ eingetragen: Pfad
+Am einfachsten wird eine SMB-Freigabe unter Verwaltung › Anbindungen › Quellen bei „Freigabe hinzufügen“ eingetragen: Pfad
 (`\\server\freigabe\ordner`), Benutzer, Domäne und Kennwort. App und Indexer melden sich dann selbst am
 Dateiserver an und lesen nur; das Kennwort liegt verschlüsselt in der Datenbank (Schlüssel: `SETTINGS_KEY`).
 Aufgenommen wird nur, was sich verbinden lässt. Unter „Zugang“ lassen sich die Angaben später ändern.
@@ -434,7 +435,7 @@ erreichbar oder das Kennwort falsch, endet der Abgleich mit einer Meldung und ä
 Eine eingehängte Freigabe lässt sich unter „Zugang“ auf SMB umstellen. Liegen dort dieselben Dateien, bleibt
 der Index erhalten; nichts wird neu gelesen.
 
-**Freigabe entfernen**: Unter Verwaltung › Anbindungen hat jede Freigabe den Knopf „Entfernen“. Er löscht die
+**Freigabe entfernen**: Unter Verwaltung › Anbindungen › Quellen hat jede Freigabe den Knopf „Entfernen“. Er löscht die
 Quelle mit ihrem gespeicherten Zugang und alles, was die Anwendung dazu angelegt hat: die Dokumente im Index mit
 Abschnitten und Vektoren, Rechte, Aufträge, Abgleiche und die Verknüpfungen aus Organigramm, Prozessen und
 Bereichen. Die Dateien auf dem Server fasst das nicht an. Danach räumt die Anwendung die Datenbank im Hintergrund
@@ -445,7 +446,7 @@ eine Freigabe nur vorübergehend aus der Suche nehmen will, schaltet sie stattde
 ## Dateien aus Microsoft 365
 
 SharePoint-Seiten, die Dateien der Teams und das OneDrive aller Benutzer lassen sich mit indexieren
-(Verwaltung › Anbindungen › Dateien aus Microsoft 365; beides einzeln einschaltbar, mit „Verbindung testen“).
+(Verwaltung › Anbindungen › Quellen › Dateien aus Microsoft 365; beides einzeln einschaltbar, mit „Verbindung testen“).
 Voraussetzung ist „Mit Microsoft einrichten“ ([ANMELDUNG.md](ANMELDUNG.md)); die App-Registrierung liest damit
 nur. Bei Einrichtungen vor 0.8.0 trägt „Schlüssel erneuern“ die nötigen Leserechte nach. Die Dateien selbst
 bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und speichert Text und Abschnitte.

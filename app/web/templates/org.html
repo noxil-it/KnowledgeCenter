@@ -142,7 +142,7 @@
 <p class="mt-2 text-sm {{ 'text-success' if synced else 'text-muted' }}">
   {% if synced %}{% if can_sync %}<a class="hover:underline" href="{{ connection }}" title="Zur Anbindung">Abgeglichen aus {{ synced_from }} · {{ synced | dt }}</a>{% else %}Abgeglichen aus {{ synced_from }} · {{ synced | dt }}{% endif %}
   {% elif source %}Noch nicht abgeglichen{% if can_sync %} · <a class="text-link print:hidden" href="{{ connection }}">Anbindung</a>{% endif %}
-  {% else %}Von Hand gepflegt{% if can_sync %} · <a class="text-link print:hidden" href="/verwaltung/anbindungen#organigramm">Verzeichnis anbinden</a>{% endif %}{% endif %}
+  {% else %}Von Hand gepflegt{% if can_sync %} · <a class="text-link print:hidden" href="{{ connection }}">Verzeichnis anbinden</a>{% endif %}{% endif %}
   {% if sync_error %}<a class="text-warning hover:underline print:hidden" href="{{ connection }}" title="{{ sync_error }}"> · letzter Abgleich fehlgeschlagen</a>{% endif %}
 </p>
 

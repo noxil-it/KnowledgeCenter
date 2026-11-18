@@ -1,7 +1,8 @@
 # Berechtigungen
 
 Wer was darf, ergibt sich aus drei Dingen: der **Rolle** des Kontos, einzeln vergebenen **Rechten** und dem Stand
-der **Module**. Eingestellt wird alles unter **Verwaltung › Berechtigungen**; Änderungen gelten sofort.
+der **Module**. Eingestellt wird alles unter **Verwaltung › Benutzer und Rechte** (Reiter Benutzer, Gruppen, Rechte, Module);
+Änderungen gelten sofort.
 
 ## Rollen
 
@@ -11,6 +12,33 @@ Jedes Konto hat eine Rolle: Leser, Redakteur oder Administrator. Die Rolle besti
 - **Redakteur** ist eine Abkürzung: An dieser Rolle hängen in der Vorgabe die meisten Rechte der Tabelle unten.
 - **Administratoren** haben immer alle Rechte, sehen jedes Modul im Testbetrieb und verwalten Benutzer,
   Anbindungen, Design, Gruppen und Berechtigungen. Das lässt sich nicht einschränken.
+
+## Was jeder Angemeldete darf
+
+Ein Konto mit der Rolle Leser und ohne jedes weitere Recht kann lesen, was für es freigegeben ist, und ändert nur,
+was es selbst betrifft:
+
+- **eigenes Konto**: Kennwort (lokale Konten), E-Mail-Adresse für Mitteilungen, Farbmodus, die eigene
+  Mobilnummer in der Telefonliste ausblenden (wenn die Verwaltung das erlaubt). Über die Adresse hängen Abteilung,
+  Standort und der eigene Eintrag der Telefonliste am Konto. Deshalb lässt sich selbst nur eine Adresse eintragen,
+  die zu keinem anderen Konto und zu keiner Person in Organigramm oder Telefonliste gehört; solche Adressen kommen
+  aus dem Verzeichnis oder von der Verwaltung (Benutzer und Rechte).
+- **eigene Ansicht**: eigene Kacheln unter „Ihre Anwendungen“, Favoriten der Telefonliste, Mitteilungen und
+  Nachrichten als gelesen vermerken, Rückmeldung zur eigenen Suchanfrage.
+- **was an sie gerichtet ist**: Formulare ausfüllen, deren Zielgruppe sie angehört; Nachrichten und Seiten mit
+  Lesebestätigung bestätigen; die eigene Überprüfung erledigen und als eingetragener Prüfer „geprüft“ melden;
+  eine zugewiesene Aufgabe abhaken.
+- **in Bereichen, die sie lesen darf**: Seiten beobachten, kommentieren und eigene Kommentare löschen. Seiten
+  anlegen, ändern und löschen nur dort, wo der Bereich ihr „Bearbeiten“ gibt; eine Nachricht zur Seite legt auch
+  dann nur an, wer „Nachrichten erstellen“ darf.
+- **Prozesse**: Zu sehen ist, was freigegeben ist. Einen Prozess gibt es für sie erst mit seiner ersten Freigabe;
+  wird danach wieder daran gearbeitet, liest sie weiter die freigegebene Fassung. Entwürfe sieht, wer Prozesse
+  bearbeiten oder freigeben darf.
+- **Telefonliste drucken und exportieren**: in der Vorgabe für alle (Recht in der Tabelle unten, entziehbar).
+
+Alles andere antwortet mit „Dafür fehlt Ihnen die Berechtigung“: jede Seite der Verwaltung, Hochladen und Ändern
+von Dokumenten, Nachrichten und Formulare erstellen, Organigramm, Telefonliste, Prozesse und IT-Infrastruktur
+bearbeiten.
 
 ## Gruppen
 
@@ -46,12 +74,15 @@ Gruppen und an einzelne Benutzer. Es genügt ein Treffer.
 | Prozesse | Prozesse erstellen und bearbeiten, Kategorien und Managementsysteme pflegen | nur Administratoren |
 | Prozesse | Prozesse freigeben | nur Administratoren |
 
+Eine Nachricht auf der Startseite entsteht nur mit dem Recht „Nachrichten erstellen“, auch über den Haken „Als
+Nachricht auf der Startseite“ an einem Formular oder an der Seite eines Bereichs.
+
 Beispiel: Die Gruppe „IT“ bekommt „IT-Infrastruktur ansehen“ und „Systeme, Störungen und Wartungen pflegen“.
 Ihre Mitglieder sehen den Reiter und pflegen ihn; alle anderen sehen nur die Karte „Systemstatus“ auf der
 Startseite.
 
 Nicht über Rechte, sondern am Gegenstand geregelt bleiben: Lesen und Bearbeiten in den **Bereichen** (je Bereich),
-die Sichtbarkeit von **Freigaben** und Microsoft 365 (Verwaltung › Anbindungen) und alles, was nur der Person
+die Sichtbarkeit von **Freigaben** und Microsoft 365 (Verwaltung › Anbindungen › Quellen) und alles, was nur der Person
 zusteht, die es betrifft (eigene Überprüfung erledigen, zugewiesene Aufgabe abhaken, eigenes Formular auswerten).
 
 ## Module
@@ -83,3 +114,35 @@ Als Prüfende lassen sich einzelne Personen und **Gruppen** eintragen. Alle Mitg
 werden benachrichtigt, wenn die Gruppe eingetragen wird und wenn die Überprüfung ansteht oder überfällig ist. Es
 genügt, dass ein Mitglied „Als geprüft melden“ wählt: Der Vermerk gilt für die ganze Gruppe und nennt, wer
 geprüft hat. Mit „Überprüft“ beginnt der nächste Turnus, und die Vermerke sind wieder offen.
+
+## Protokoll
+
+Unter Verwaltung › Protokoll steht, wer wann was geändert hat. Die Seite sehen nur Administratoren, wie alle
+Seiten der Verwaltung. Festgehalten werden:
+
+- Anmeldung (lokal, Active Directory, Microsoft), fehlgeschlagene Anmeldung mit Grund, Abmeldung, eigenes
+  Kennwort geändert
+- Benutzer angelegt, geändert (Rolle, aktiv, E-Mail), Kennwort zurückgesetzt, aus Microsoft 365 übernommen,
+  vom Verzeichnis gesperrt oder freigegeben
+- Gruppen angelegt, geändert (mit Mitgliedern) und gelöscht, Rechte vergeben und entzogen, Module umgestellt
+- Freigaben aufgenommen, geändert und entfernt
+- Dokumente gelöscht und verschoben, Ordner gelöscht
+- Einstellungen geändert (nur die Namen der Felder, nie die Werte)
+- Sicherungen erstellt, gelöscht und wiederhergestellt
+
+Je Eintrag: Zeitpunkt, Person (oder „System“ bei Abgleichen und Zeitplänen), Ereignis, betroffenes Objekt,
+Einzelheiten und die Adresse, von der die Anfrage kam. Kennwörter, Schlüssel und Inhalte von Dokumenten stehen
+nie darin. Filtern lässt sich nach Zeitraum, Person und Ereignis; „CSV exportieren“ liefert die gefilterte
+Liste (Semikolon getrennt, für Excel).
+
+In der Oberfläche lassen sich Einträge weder ändern noch löschen. Die Wartung entfernt Einträge, die älter sind
+als die Aufbewahrung (Vorgabe 365 Tage, `0` = unbegrenzt). Einstellen unten auf der Seite Protokoll
+(„Aufbewahren … Tage“, gilt sofort, statt `.env`) oder in `.env` mit `AUDIT_RETENTION_DAYS`. Eine Wiederherstellung ersetzt auch das
+Protokoll durch den Stand der Sicherung; die Wiederherstellung selbst steht danach als erster neuer Eintrag darin.
+
+Jedes Ereignis steht außerdem als JSON-Zeile im Log der App (Logger `kc.audit`, Felder `event`, `actor`,
+`actor_id`, `target`, `detail`, `ip`). Wer ein SIEM betreibt, leitet die Container-Logs dorthin weiter,
+z. B. mit dem Logging-Treiber `syslog` oder `fluentd` von Docker, und filtert auf `"logger": "kc.audit"`.
+
+Hinter einem Reverse-Proxy sieht die Anwendung nur dessen Adresse. Steht seine Adresse in
+`FORWARDED_ALLOW_IPS` (in `.env`), übernimmt sie die echte Adresse aus `X-Forwarded-For`.

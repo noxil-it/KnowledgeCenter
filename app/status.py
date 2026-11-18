@@ -7,6 +7,7 @@ lädt, wenn ein Dienst hängt. Geprüft wird nur lesend: anmelden, auflisten, na
 import asyncio
 import os
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -15,11 +16,11 @@ from sqlalchemy import text
 from app.auth.ldap import LdapAuthenticator
 from app.auth.oidc import OidcClient
 from app.config import Settings
+from app.connections import connection_url
 from app.m365 import secret_days_left
 from shared import smb
 
 CHECK_TIMEOUT_S = 5.0
-CONNECTIONS = "/verwaltung/anbindungen"
 
 
 @dataclass
@@ -62,7 +63,7 @@ def _mount_alive(path: Path) -> str:
 
 
 async def _source_status(app: FastAPI, source) -> Status:
-    link = CONNECTIONS + "#freigaben"
+    link = connection_url("freigaben")
     label = source.name
     if not source.enabled:
         return Status("Freigaben", label, "aus", "ausgeschaltet", link)
@@ -82,7 +83,7 @@ async def _source_status(app: FastAPI, source) -> Status:
 
 
 async def _m365_files_status(app: FastAPI) -> list[Status]:
-    link = CONNECTIONS + "#m365dateien"
+    link = connection_url("m365dateien")
     async with app.state.engine.connect() as conn:
         rows = (await conn.execute(text(
             "SELECT s.id, s.name, s.root, s.enabled, "
@@ -116,7 +117,7 @@ async def _m365_files_status(app: FastAPI) -> list[Status]:
 
 
 async def _ai_status(app: FastAPI, s: Settings) -> list[Status]:
-    link = CONNECTIONS + "#ki"
+    link = connection_url("ki")
     http = app.state.http
     entries = []
     for label, url, model, external in (("Bedeutungssuche", s.embed_base_url, s.embed_model, False),
@@ -135,7 +136,7 @@ async def _ai_status(app: FastAPI, s: Settings) -> list[Status]:
 
 
 async def _oidc_status(app: FastAPI, s: Settings) -> Status:
-    link = CONNECTIONS + "#oidc"
+    link = connection_url("oidc")
     if not (s.oidc_issuer and s.oidc_client_id):
         return Status("Anmeldung", "Microsoft 365", "aus", "nicht eingerichtet", link)
     ok, result = await _timed(OidcClient(app.state.http, s).metadata())
@@ -143,7 +144,7 @@ async def _oidc_status(app: FastAPI, s: Settings) -> Status:
         return Status("Anmeldung", "Microsoft 365", "fehler", f"Anbieter nicht erreichbar ({result})", link)
     if not s.app_base_url:
         return Status("Anmeldung", "Microsoft 365", "hinweis", "Anbieter erreichbar, aber die Adresse der Anwendung fehlt; "
-                                                               "die Anmeldung bleibt aus", CONNECTIONS + "#allgemein")
+                                                               "die Anmeldung bleibt aus", connection_url("allgemein"))
     days = secret_days_left(s)
     if days is not None and days < 0:
         return Status("Anmeldung", "Microsoft 365", "fehler", "Der geheime Schlüssel ist abgelaufen; „Schlüssel erneuern“", link)
@@ -155,15 +156,34 @@ async def _oidc_status(app: FastAPI, s: Settings) -> Status:
 
 
 async def _ldap_status(s: Settings) -> Status:
-    link = CONNECTIONS + "#ldap"
+    link = connection_url("ldap")
     if not (s.ldap_url and s.ldap_base_dn):
         return Status("Anmeldung", "Active Directory", "aus", "nicht eingerichtet", link)
     ok, result = await _timed(asyncio.to_thread(LdapAuthenticator(s).check))
     return Status("Anmeldung", "Active Directory", "ok" if ok else "fehler", result if ok else f"{result}", link)
 
 
+async def _virus_status(s: Settings) -> Status:
+    from app import virus
+
+    if not s.virus_scan:
+        return Status("Sicherheit", "Virenprüfung", "aus", "ausgeschaltet (VIRUS_SCAN); Uploads werden nicht geprüft")
+    ok, result = await _timed(virus.version(s))
+    if not ok:
+        return Status("Sicherheit", "Virenprüfung", "fehler", f"ClamAV {result}; Uploads werden abgelehnt")
+    name, stamp = result
+    if stamp is None:
+        return Status("Sicherheit", "Virenprüfung", "ok", name)
+    age = (datetime.now(UTC) - stamp).days
+    message = f"{name}, Signaturen vom {stamp:%d.%m.%Y}"
+    if age > virus.SIGNATURES_OLD_DAYS:
+        return Status("Sicherheit", "Virenprüfung", "hinweis",
+                      f"{message}: seit {age} Tagen nicht aktualisiert (Verbindung von clamav nach außen prüfen)")
+    return Status("Sicherheit", "Virenprüfung", "ok", message)
+
+
 async def _mail_status(app: FastAPI, s: Settings) -> Status:
-    link = CONNECTIONS + "#email"
+    link = connection_url("email")
     if not app.state.mailer.enabled:
         return Status("Mitteilungen", "E-Mail-Versand", "aus", "nicht eingerichtet; Mitteilungen nur in der Anwendung", link)
     ok, result = await _timed(_tcp_alive(s.smtp_host, s.smtp_port))
@@ -190,11 +210,11 @@ async def service_status(app: FastAPI) -> list[Status]:
     results = await asyncio.gather(
         *(_source_status(app, source) for source in sources),
         _m365_files_status(app),
-        _ai_status(app, s), _oidc_status(app, s), _ldap_status(s), _mail_status(app, s),
+        _ai_status(app, s), _oidc_status(app, s), _ldap_status(s), _mail_status(app, s), _virus_status(s),
     )
     flat: list[Status] = []
     for item in results:
         flat.extend(item if isinstance(item, list) else [item])
     if not sources:
-        flat.insert(0, Status("Freigaben", "Freigaben", "aus", "keine Freigabe eingebunden", CONNECTIONS + "#freigaben"))
+        flat.insert(0, Status("Freigaben", "Freigaben", "aus", "keine Freigabe eingebunden", connection_url("freigaben")))
     return flat

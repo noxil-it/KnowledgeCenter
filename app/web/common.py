@@ -13,6 +13,7 @@ from markupsafe import Markup
 
 from app import design
 from app.auth.service import ROLE_LABELS, ROLES, Session
+from app.connections import TABS
 
 WEB_DIR = Path(__file__).parent
 STATIC_DIR = WEB_DIR / "static"
@@ -55,6 +56,20 @@ templates.env.globals["badge_class"] = lambda ext: BADGE_CLASSES.get(ext, "")
 templates.env.globals["role_labels"] = ROLE_LABELS
 templates.env.globals["roles"] = ROLES
 templates.env.globals["status_labels"] = STATUS_LABELS
+# Reiter innerhalb der Verwaltung (Makro tab_bar in _tabs.html): Anbindungen, Benutzer und Rechte
+templates.env.globals["connection_tabs"] = tuple((tab.key, tab.url, tab.title) for tab in TABS)
+templates.env.globals["account_tabs"] = (
+    ("benutzer", "/verwaltung/benutzer", "Benutzer"), ("gruppen", "/verwaltung/berechtigungen?ansicht=gruppen", "Gruppen"),
+    ("rechte", "/verwaltung/berechtigungen", "Rechte"), ("module", "/verwaltung/berechtigungen?ansicht=module", "Module"))
+# Unterpunkte der Verwaltung in der Seitenleiste: (Schlüssel, Adresse, Beschriftung, weitere Seiten des Punkts)
+templates.env.globals["admin_nav"] = (
+    ("admin", "/verwaltung", "Übersicht", ()),
+    ("admin-users", "/verwaltung/benutzer", "Benutzer und Rechte", ("admin-access",)),
+    ("admin-connections", "/verwaltung/anbindungen", "Anbindungen", ("admin-phones",)),
+    ("admin-design", "/verwaltung/design", "Design", ()),
+    ("admin-maintenance", "/verwaltung/wartung", "Wartung", ()),
+    ("admin-audit", "/verwaltung/protokoll", "Protokoll", ()),
+)
 
 
 # Seitenleiste: Gruppe -> (Schlüssel, Adresse, Beschriftung, Modul)

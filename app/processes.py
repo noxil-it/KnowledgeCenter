@@ -31,6 +31,13 @@ LAYOUTS = ("liste", "spalten")
 FLOW_KINDS = (("start", "Start"), ("schritt", "Schritt"), ("entscheidung", "Entscheidung"), ("ende", "Ende"))
 FLOW_KIND_LABELS = dict(FLOW_KINDS)
 REVIEW_NOTICE_DAYS = 14  # so lange vor dem Termin zeigt die Landkarte „Überprüfung fällig“
+# Entwürfe sieht nur, wer Prozesse bearbeiten oder freigeben darf. Alle anderen sehen einen Prozess `p` erst mit
+# seiner ersten freigegebenen Fassung (version > 0) und lesen diese, auch wenn schon wieder daran gearbeitet wird.
+RELEASED_SQL = "(:drafts OR p.version > 0)"
+
+
+def sees_drafts(user) -> bool:
+    return user.can("processes.edit") or user.can("processes.release")
 
 
 class ProcessError(ValueError):
@@ -91,18 +98,30 @@ def risks_text(risks: list[dict]) -> str:
                      + (f" | {r['measure']}" if r.get("measure") else "") for r in risks)
 
 
-async def risk_register(conn: AsyncConnection) -> list[dict]:
+async def risk_register(conn: AsyncConnection, *, drafts: bool) -> list[dict]:
     """Alle Risiken aller Prozesse im aktuellen Stand, die schwersten zuerst, die ohne Stufe am Ende: die der Schritte
-    (Stufe und Maßnahme, soweit angegeben) und die des ganzen Prozesses (ohne beides)."""
+    (Stufe und Maßnahme, soweit angegeben) und die des ganzen Prozesses (ohne beides). Ohne drafts: nur
+    Freigegebenes, bei einem Prozess in Arbeit aus seiner letzten freigegebenen Fassung."""
     rows = (await conn.execute(text(
-        "SELECT p.id, p.title, p.status, p.risks AS overall, s.title AS step, s.risks, s.detail_id, "
+        "SELECT p.id, p.title, p.status, p.version, p.risks AS overall, s.title AS step, s.risks, s.detail_id, "
         "row_number() OVER (PARTITION BY p.id ORDER BY s.position, s.id) AS number "
-        "FROM processes p LEFT JOIN process_steps s ON s.process_id = p.id ORDER BY lower(p.title), p.id, number"))).mappings().all()
+        f"FROM processes p LEFT JOIN process_steps s ON s.process_id = p.id WHERE {RELEASED_SQL} "
+        "ORDER BY lower(p.title), p.id, number"), {"drafts": drafts})).mappings().all()
     register, seen = [], set()
     for r in rows:
-        base = {"process_id": r["id"], "process": r["title"], "draft": r["status"] == "entwurf"}
-        if r["id"] not in seen:
-            seen.add(r["id"])
+        base = {"process_id": r["id"], "process": r["title"], "draft": drafts and r["status"] == "entwurf"}
+        first = r["id"] not in seen
+        seen.add(r["id"])
+        if not drafts and r["status"] == "entwurf":  # in Arbeit: es gilt die freigegebene Fassung
+            released = (await released_content(conn, r["id"], r["version"]) if first else None) or {}
+            register += [{**base, "level": "", "text": t, "measure": "", "step": "", "number": 0}
+                         for t in released.get("risks") or []]
+            register += [{**base, "level": k.get("level", ""), "text": k.get("text", ""), "measure": k.get("measure", ""),
+                          "step": s.get("title", ""), "number": number}
+                         for number, s in enumerate(released.get("steps") or [], 1) if not s.get("detail")
+                         for k in s.get("risks") or []]
+            continue
+        if first:
             register += [{**base, "level": "", "text": t, "measure": "", "step": "", "number": 0} for t in r["overall"]]
         register += [{**base, "level": k.get("level", ""), "text": k.get("text", ""), "measure": k.get("measure", ""),
                       "step": r["step"], "number": r["number"]}
@@ -199,11 +218,36 @@ def summarize(c: dict) -> dict:
     }
 
 
-async def with_details(conn: AsyncConnection, c: dict, seen: frozenset[int] = frozenset()) -> dict:
+async def released_content(conn: AsyncConnection, process_id: int, version: int) -> dict | None:
+    """Eine freigegebene Fassung, wie sie gespeichert wurde."""
+    return (await conn.execute(text("SELECT content FROM process_versions WHERE process_id = :p AND version = :v"),
+                               {"p": process_id, "v": version})).scalar_one_or_none()
+
+
+async def without_drafts(conn: AsyncConnection, c: dict) -> dict:
+    """Für alle, die keine Entwürfe sehen: Verweise auf Prozesse ohne freigegebene Fassung entfallen (eigener Prozess
+    eines Schritts, Kasten im Ablauf). Der Schritt selbst bleibt, wie er freigegeben wurde."""
+    hidden = set((await conn.execute(text("SELECT id FROM processes WHERE version = 0"))).scalars())
+
+    def flow(items: list[dict] | None) -> list[dict]:
+        return [{**n, "detail_id": None, "detail_title": ""} if n.get("detail_id") in hidden else n for n in items or []]
+
+    steps = []
+    for step in c.get("steps") or []:
+        if step.get("detail_id") in hidden:
+            step = {k: v for k, v in step.items() if k != "detail"} | {"detail_id": None, "detail_title": ""}
+        elif step.get("detail"):
+            step = {**step, "detail": {**step["detail"], "flow": flow(step["detail"].get("flow"))}}
+        steps.append(step)
+    return {**c, "steps": steps}
+
+
+async def with_details(conn: AsyncConnection, c: dict, seen: frozenset[int] = frozenset(), *, drafts: bool = True) -> dict:
     """Der Steckbrief, wie er gelesen wird: Hat ein Schritt einen eigenen Prozess (detail_id), gelten dessen Angaben
     statt der eigenen des Schritts (summarize), und zwar aus dessen letzter freigegebener Fassung; gibt es noch
-    keine, aus seinem Entwurf. step["detail"] nennt Prozess und Fassung (version 0: Entwurf). Der Name des Schritts
-    bleibt. Verweist ein Einzelprozess im Kreis zurück, bleibt der Schritt, wie er ist."""
+    keine, aus seinem Entwurf (ohne drafts: dann bleibt der Schritt, wie er ist). step["detail"] nennt Prozess und
+    Fassung (version 0: Entwurf). Der Name des Schritts bleibt. Verweist ein Einzelprozess im Kreis zurück, bleibt
+    der Schritt, wie er ist."""
     seen = seen | {c["id"]}
     steps = []
     for step in c.get("steps") or []:
@@ -215,7 +259,7 @@ async def with_details(conn: AsyncConnection, c: dict, seen: frozenset[int] = fr
                 {"d": detail_id})).one_or_none()
             if released is not None:
                 source, version = released.content, released.version  # dort ist schon aufgelöst, was darunter hängt
-            else:
+            elif drafts:
                 draft = await content(conn, detail_id)
                 source = await with_details(conn, draft, seen) if draft else None
         if source is None:
@@ -464,17 +508,18 @@ async def org_roles(conn: AsyncConnection) -> dict[str, tuple[str, str]]:
     return found
 
 
-async def role_processes(conn: AsyncConnection, role: str) -> list[dict]:
+async def role_processes(conn: AsyncConnection, role: str, *, drafts: bool) -> list[dict]:
     """Prozesse, in deren Schritten diese Stelle steht (für das Organigramm). Schritte mit eigenem Prozess zählen
     nicht: Für sie gelten dessen Angaben, und der nennt die Stelle selbst."""
     rows = await conn.execute(text(
         "SELECT DISTINCT p.id, p.title, p.variant_of, lower(p.title) AS sort FROM processes p "
         "JOIN process_steps s ON s.process_id = p.id AND s.detail_id IS NULL WHERE EXISTS (SELECT 1 FROM "
-        "unnest(s.roles) r WHERE lower(r) = lower(:t)) ORDER BY sort, p.id"), {"t": " ".join(role.split())})
+        f"unnest(s.roles) r WHERE lower(r) = lower(:t)) AND {RELEASED_SQL} ORDER BY sort, p.id"),
+        {"t": " ".join(role.split()), "drafts": drafts})
     return [dict(r) for r in rows.mappings()]
 
 
-async def interfaces(conn: AsyncConnection, c: dict) -> dict:
+async def interfaces(conn: AsyncConnection, c: dict, *, drafts: bool) -> dict:
     """Schnittstellen zu anderen Prozessen. Nennt ein Eingang oder Ausgang eines Schritts den Namen eines anderen
     Prozesses, ist das ein Verweis dorthin: Der Prozess erhält etwas von ihm (Eingang) bzw. liefert an ihn (Ausgang).
     Dasselbe gilt umgekehrt, wenn ein anderer Prozess diesen hier nennt. Ist dieser Prozess als eigener Prozess eines
@@ -482,8 +527,8 @@ async def interfaces(conn: AsyncConnection, c: dict) -> dict:
     Listen (receives, delivers, part_of) mit id und title. Varianten zählen nicht als Ziel."""
     own = c.get("variant_of") or c["id"]
     others = {r.key: {"id": r.id, "title": r.title} for r in await conn.execute(text(
-        "SELECT id, title, lower(title) AS key FROM processes WHERE variant_of IS NULL AND id <> :id ORDER BY id DESC"),
-        {"id": own})}
+        "SELECT p.id, p.title, lower(p.title) AS key FROM processes p WHERE p.variant_of IS NULL AND p.id <> :id "
+        f"AND {RELEASED_SQL} ORDER BY p.id DESC"), {"id": own, "drafts": drafts})}
     sides: dict[str, dict[int, dict]] = {"receives": {}, "delivers": {}, "part_of": {}}
     for step in c.get("steps", []):
         for field_, side in (("inputs", "receives"), ("outputs", "delivers")):
@@ -495,8 +540,8 @@ async def interfaces(conn: AsyncConnection, c: dict) -> dict:
             "SELECT DISTINCT p.id, p.title, EXISTS (SELECT 1 FROM unnest(s.outputs) x WHERE lower(x) = lower(:t)) AS gives, "
             "EXISTS (SELECT 1 FROM unnest(s.inputs) x WHERE lower(x) = lower(:t)) AS takes, "
             "COALESCE(s.detail_id = :id, false) AS part FROM processes p "
-            "JOIN process_steps s ON s.process_id = p.id WHERE p.variant_of IS NULL AND p.id <> :id"),
-            {"t": " ".join(c["title"].split()), "id": own}):
+            f"JOIN process_steps s ON s.process_id = p.id WHERE p.variant_of IS NULL AND p.id <> :id AND {RELEASED_SQL}"),
+            {"t": " ".join(c["title"].split()), "id": own, "drafts": drafts}):
         if r.gives:  # der andere nennt diesen Prozess als Ausgang: er liefert hierher
             sides["receives"][r.id] = {"id": r.id, "title": r.title}
         if r.takes:

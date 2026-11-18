@@ -29,23 +29,26 @@ def _url(process_id: int, suffix: str = "") -> str:
     return f"{PAGE}/{process_id}{suffix}"
 
 
-async def _items(conn, *, system: str = "", q: str = "", company: int = 0, units: list[int] | None = None) -> list[dict]:
-    """Prozesse der Landkarte (gefiltert) mit Stand, Geltungsbereich und Zahl der Varianten."""
+async def _items(conn, *, drafts: bool, system: str = "", q: str = "", company: int = 0,
+                 units: list[int] | None = None) -> list[dict]:
+    """Prozesse der Landkarte (gefiltert) mit Stand, Geltungsbereich und Zahl der Varianten. Ohne drafts nur
+    Prozesse mit freigegebener Fassung; ein Prozess in Arbeit zählt dann als freigegeben (gelesen wird die Fassung)."""
     rows = (await conn.execute(text(
         "SELECT p.id, p.title, p.category, p.group_id, p.position, p.status, p.version, p.next_review, p.systems, "
         "p.variant_of, COALESCE(NULLIF(p.owner_label, ''), u.name, '') AS owner, "
         "ARRAY(SELECT c.name FROM process_companies pc JOIN org_companies c ON c.id = pc.company_id "
         "WHERE pc.process_id = p.id ORDER BY lower(c.name)) || ARRAY(SELECT 'Abt. ' || ou.name FROM process_units pu "
         "JOIN org_units ou ON ou.id = pu.unit_id WHERE pu.process_id = p.id ORDER BY lower(ou.name)) AS scope, "
-        "(SELECT count(*) FROM processes v WHERE v.variant_of = p.id) AS variants "
+        "(SELECT count(*) FROM processes v WHERE v.variant_of = p.id AND (:drafts OR v.version > 0)) AS variants "
         "FROM processes p LEFT JOIN org_units u ON u.id = p.owner_unit_id "
-        f"WHERE {proc.APPLIES_SQL} AND (:sys = '' OR :sys = ANY(p.systems)) AND (:q = '' OR p.title ILIKE :p "
+        f"WHERE {proc.APPLIES_SQL} AND {proc.RELEASED_SQL} AND (:sys = '' OR :sys = ANY(p.systems)) AND (:q = '' OR p.title ILIKE :p "
         "OR p.owner_label ILIKE :p OR u.name ILIKE :p OR EXISTS (SELECT 1 FROM process_steps s WHERE s.process_id = p.id "
         "AND (s.title ILIKE :p OR array_to_string(s.roles, ' ') ILIKE :p)) OR EXISTS (SELECT 1 FROM process_documents pd "
         "JOIN documents d ON d.id = pd.document_id WHERE pd.process_id = p.id AND d.filename ILIKE :p)) "
-        "ORDER BY p.position, lower(p.title)"), {"sys": system, "q": q, "p": f"%{q}%", "co": company, "units": units or []})).mappings().all()
+        "ORDER BY p.position, lower(p.title)"),
+        {"sys": system, "q": q, "p": f"%{q}%", "co": company, "units": units or [], "drafts": drafts})).mappings().all()
     today = date.today()
-    return [{**r, "state": proc.state(r["status"], r["next_review"], today)} for r in rows]
+    return [{**r, "state": proc.state(r["status"] if drafts else "freigegeben", r["next_review"], today)} for r in rows]
 
 
 def _tree_open(areas: list[dict], current: int | None = None, hits: bool = False) -> set[str]:
@@ -99,11 +102,11 @@ def _areas(area_list: list[dict], tree: dict) -> list[dict]:
              "count": len(tree[area["key"]][1]) + sum(g.count() for g in tree[area["key"]][0])} for area in area_list]
 
 
-async def _nav_tree(conn, current: int | None = None) -> dict:
+async def _nav_tree(conn, current: int | None = None, *, drafts: bool) -> dict:
     """Baum der Landkarte für die Seitenleiste (base.html zeigt ihn unter dem Reiter „Prozesse“), ungefiltert;
-    current: der gewählte Prozess, der Weg dorthin ist offen."""
+    current: der gewählte Prozess, der Weg dorthin ist offen. drafts: mit Entwürfen (wer sie sehen darf)."""
     area_list = await proc.areas(conn)
-    shown = _areas(area_list, proc.group_tree(area_list, await proc.groups(conn), await _items(conn)))
+    shown = _areas(area_list, proc.group_tree(area_list, await proc.groups(conn), await _items(conn, drafts=drafts)))
     proc.nest_items(shown, await proc.step_parents(conn))  # Teilprozesse stehen unter ihrem Hauptprozess
     return {"nav_tree": shown, "tree_current": current, "tree_open": _tree_open(shown, current),
             "tree_url": lambda **choice: PAGE + "?" + urlencode({"karte": "gruppe", **choice})}
@@ -117,6 +120,7 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
     Landkarte der ganzen Gruppe (karte=gruppe), einer Gesellschaft oder einer Abteilung. Eine im Baum gewählte
     Kategorie (kategorie) oder Prozessgruppe (gruppe) zeigt nur diesen Ausschnitt mit allem darin."""
     q = q.strip()[:100]
+    drafts = proc.sees_drafts(user)
     async with request.app.state.engine.connect() as conn:
         systems = await proc.systems(conn)
         system = system if system in {s["key"] for s in systems} else ""
@@ -126,22 +130,26 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
         abteilung = abteilung if abteilung in parents else 0
         gesellschaft = 0 if abteilung else (gesellschaft if gesellschaft in {c["id"] for c in companies} else 0)
         if companies and not (system or q or gesellschaft or abteilung or karte or kategorie or gruppe):
-            counts = {0: (await conn.execute(text("SELECT count(*) FROM processes WHERE variant_of IS NULL"))).scalar_one()}
+            counts = {0: (await conn.execute(text(
+                f"SELECT count(*) FROM processes p WHERE p.variant_of IS NULL AND {proc.RELEASED_SQL}"),
+                {"drafts": drafts})).scalar_one()}
             for c in companies:
                 co, co_units = proc.scope_for(parents, unit_company, company_id=c["id"])
-                counts[c["id"]] = (await conn.execute(text(f"SELECT count(*) FROM processes p WHERE {proc.APPLIES_SQL}"),
-                                                      {"co": co, "units": co_units})).scalar_one()
+                counts[c["id"]] = (await conn.execute(text(
+                    f"SELECT count(*) FROM processes p WHERE {proc.APPLIES_SQL} AND {proc.RELEASED_SQL}"),
+                    {"co": co, "units": co_units, "drafts": drafts})).scalar_one()
             return render(request, "process_overview.html", {
                 "companies": [{**c, "logo_url": logo_url(c["id"], c["logo"]), "count": counts[c["id"]]} for c in companies],
-                "total": counts[0], "initials": initials, "can_edit": user.can("processes.edit"),
-                **await _nav_tree(conn),
+                "total": counts[0], "initials": initials, "can_edit": user.can("processes.edit"), "drafts": drafts,
+                **await _nav_tree(conn, drafts=drafts),
             }, session=session, active="processes")
         company, scope_units = proc.scope_for(parents, unit_company, company_id=gesellschaft, unit_id=abteilung)
-        items = await _items(conn, system=system, q=q, company=company, units=scope_units)
+        items = await _items(conn, drafts=drafts, system=system, q=q, company=company, units=scope_units)
         by_id = await proc.groups(conn)
         area_list = await proc.areas(conn)
         total = (await conn.execute(text(
-            "SELECT count(*) AS all, count(*) FILTER (WHERE status = 'freigegeben') AS released FROM processes"))).one()
+            "SELECT count(*) AS all, count(*) FILTER (WHERE p.status = 'freigegeben' OR NOT :drafts) AS released "
+            f"FROM processes p WHERE {proc.RELEASED_SQL}"), {"drafts": drafts})).one()
         step_parents = await proc.step_parents(conn)
     tree = proc.group_tree(area_list, by_id, items)
     # der Baum der Seitenleiste: dieselben Prozesse, Teilprozesse aber unter ihrem Hauptprozess
@@ -185,7 +193,7 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
         "company_name": chosen["name"] if chosen else "", "company_logo": logo_url(chosen["id"], chosen["logo"]) if chosen else "",
         "filtering": bool(q or system or gesellschaft or abteilung),
         "total": total, "due": [i for i in items if i["state"] == "faellig"], "today": date.today(),
-        "can_edit": user.can("processes.edit"), "placements": proc.placements(area_list, by_id), "link": link,
+        "can_edit": user.can("processes.edit"), "drafts": drafts, "placements": proc.placements(area_list, by_id), "link": link,
     }, session=session, active="processes")
 
 
@@ -220,7 +228,7 @@ async def setup_page(request: Request, user: User = ADMIN, session: Session = De
             "SELECT group_id, count(*) FROM processes WHERE group_id IS NOT NULL GROUP BY group_id"))).all())
         area_list = await proc.areas(conn)
         area_usage = dict((await conn.execute(text("SELECT category, count(*) FROM processes GROUP BY category"))).all())
-        nav = await _nav_tree(conn)
+        nav = await _nav_tree(conn, drafts=True)
     tree = proc.group_tree(area_list, by_id)
     flat = []
 
@@ -428,8 +436,8 @@ async def risk_page(request: Request, stufe: str = "", offen: int = 0, user: Use
     """Risikoregister: die Risiken aller Prozesse an einer Stelle, wahlweise nur eine Stufe oder nur die ohne Maßnahme."""
     stufe = stufe if stufe in proc.RISK_LEVELS else ""
     async with request.app.state.engine.connect() as conn:
-        register = await proc.risk_register(conn)
-        nav = await _nav_tree(conn)
+        register = await proc.risk_register(conn, drafts=proc.sees_drafts(user))
+        nav = await _nav_tree(conn, drafts=proc.sees_drafts(user))
     counts = {level: sum(r["level"] == level for r in register) for level in proc.RISK_LEVELS}
     return render(request, "process_risks.html", {
         "risks": [r for r in register if (not stufe or r["level"] == stufe) and (not offen or not r["measure"])],
@@ -443,20 +451,27 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
                   knoten: int | None = None, user: User = Depends(require("leser")),
                   session: Session = Depends(current_session)):
     tab = tab if tab in dict(TABS) else "sicht"
+    drafts = proc.sees_drafts(user)
     async with request.app.state.engine.connect() as conn:
         current = await proc.content(conn, process_id)
-        if current is None:
+        if current is None or not (drafts or current["version"]):  # Entwürfe gibt es nur für die, die sie sehen dürfen
             raise HTTPException(404, "Prozess nicht gefunden")
-        shown = current
+        shown = None
+        if not drafts and current["status"] == "entwurf":
+            # in Arbeit: gelesen wird die freigegebene Fassung, auch Geltungsbereich und Turnus kommen aus ihr
+            valid = await proc.released_content(conn, process_id, current["version"]) or {}
+            current = {**current, "status": "freigegeben",
+                       **{k: valid[k] for k in ("companies", "units", "review_months") if k in valid}}
+            if version is None or version >= current["version"]:
+                version, shown = None, valid
         if version is not None:  # eine frühere Fassung ansehen
-            stored = (await conn.execute(text(
-                "SELECT content FROM process_versions WHERE process_id = :p AND version = :v"),
-                {"p": process_id, "v": version})).scalar_one_or_none()
-            if stored is None:
+            shown = await proc.released_content(conn, process_id, version)
+            if shown is None:
                 raise HTTPException(404, "Diese Fassung gibt es nicht")
-            shown = stored
-        else:  # der aktuelle Stand: Schritte mit eigenem Prozess zeigen dessen Angaben
-            shown = await proc.with_details(conn, current)
+        elif shown is None:  # der aktuelle Stand: Schritte mit eigenem Prozess zeigen dessen Angaben
+            shown = await proc.with_details(conn, current, drafts=drafts)
+        if not drafts:
+            shown = await proc.without_drafts(conn, shown)
         versions = (await conn.execute(text(
             "SELECT v.version, v.note, v.released_at, u.display_name AS by FROM process_versions v "
             "LEFT JOIN users u ON u.id = v.released_by WHERE v.process_id = :p ORDER BY v.version DESC"),
@@ -468,19 +483,23 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         variants = (await conn.execute(text(
             "SELECT v.id, v.status, v.version, c.id AS company_id, c.name AS company FROM processes v "
             "JOIN process_companies pc ON pc.process_id = v.id JOIN org_companies c ON c.id = pc.company_id "
-            "WHERE v.variant_of = :p ORDER BY lower(c.name)"), {"p": process_id})).mappings().all()
+            "WHERE v.variant_of = :p AND (:drafts OR v.version > 0) ORDER BY lower(c.name)"),
+            {"p": process_id, "drafts": drafts})).mappings().all()
+        if not drafts:
+            variants = [{**v, "status": "freigegeben"} for v in variants]
         companies = await proc.companies(conn)
         systems = await proc.systems(conn)
         area_list = await proc.areas(conn)
-        nav = await _nav_tree(conn, current["variant_of"] or current["id"])
+        nav = await _nav_tree(conn, current["variant_of"] or current["id"], drafts=drafts)
         # Pfad über dem Titel: bei einem Teilprozess der Weg des obersten Hauptprozesses, dann die Hauptprozesse
         chain = proc.ancestors(await proc.step_parents(conn), current["id"])
         trail = (await conn.execute(text(
             "SELECT p.id, p.title, p.category, p.group_id, g.name AS group_name FROM processes p "
-            "LEFT JOIN process_groups g ON g.id = p.group_id WHERE p.id = ANY(:ids)"), {"ids": chain})).mappings().all()
+            f"LEFT JOIN process_groups g ON g.id = p.group_id WHERE p.id = ANY(:ids) AND {proc.RELEASED_SQL}"),
+            {"ids": chain, "drafts": drafts})).mappings().all()
         trail = sorted(trail, key=lambda r: chain.index(r["id"]))
         org_roles = await proc.org_roles(conn)
-        interfaces = await proc.interfaces(conn, shown)
+        interfaces = await proc.interfaces(conn, shown, drafts=drafts)
     layout = proc.flow_layout(proc.linked_flow(shown))
     node = None
     if layout:
@@ -536,7 +555,7 @@ async def edit_page(request: Request, process_id: int, user: User = ADMIN, sessi
         placements = proc.placements(await proc.areas(conn), await proc.groups(conn))
         org_roles = sorted({name for name, _ in (await proc.org_roles(conn)).values()}, key=str.lower)
         detail_options = await proc.detail_options(conn, current)
-        nav = await _nav_tree(conn, current["variant_of"] or current["id"])
+        nav = await _nav_tree(conn, current["variant_of"] or current["id"], drafts=True)
         # Pfad über dem Titel: bei einem Teilprozess der Weg des obersten Hauptprozesses, dann die Hauptprozesse
         chain = proc.ancestors(await proc.step_parents(conn), current["id"])
         trail = (await conn.execute(text(

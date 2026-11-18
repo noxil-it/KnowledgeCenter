@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import access
+from app import access, audit
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.m365 import list_groups
@@ -56,6 +56,25 @@ def _right(key: str) -> str:
     raise HTTPException(404, "Dieses Recht gibt es nicht.")
 
 
+def _right_label(key: str) -> str:
+    if key.startswith("modul."):
+        return f"Testbetrieb: {access.MODULE_LABELS.get(key[6:], key)}"
+    return next((label for k, _module, label in access.RIGHTS if k == key), key)
+
+
+async def _holder(conn, kind: str, value: str) -> str:
+    """Wem ein Recht gehört, lesbar fürs Protokoll."""
+    if kind == "rolle":
+        return dict(access.ROLE_TARGETS).get(value, value)
+    if kind == "gruppe" and value.isdigit():
+        name = (await conn.execute(text("SELECT name FROM user_groups WHERE id = :i"), {"i": int(value)})).scalar()
+        return f"Gruppe {name or value}"
+    if kind == "benutzer" and value.isdigit():
+        name = (await conn.execute(text("SELECT username FROM users WHERE id = :i"), {"i": int(value)})).scalar()
+        return f"Benutzer {name or value}"
+    return f"{kind} {value}"
+
+
 def _back(key: str) -> str:
     return f"{PAGE}?ansicht=module#{key[6:]}" if key.startswith("modul.") else f"{PAGE}#{key}"
 
@@ -72,6 +91,7 @@ async def add_grant(request: Request, right_key: str = Form(""), target: str = F
             return redirect(_back(key), error="Bitte eine Rolle, Gruppe oder Person wählen.")
         await conn.execute(text("INSERT INTO right_grants (right_key, kind, value) VALUES (:r, :k, :v) "
                                 "ON CONFLICT DO NOTHING"), {"r": key, "k": kind, "v": value})
+        await audit.record(conn, "recht.geaendert", user, _right_label(key), vergeben_an=await _holder(conn, kind, value))
     log.info("Recht vergeben", extra={"by": user.id, "recht": key, "art": kind})
     return redirect(_back(key))
 
@@ -81,8 +101,11 @@ async def remove_grant(request: Request, right_key: str = Form(""), kind: str = 
                        user: User = ADMIN):
     key = _right(right_key)
     async with request.app.state.engine.begin() as conn:
-        await conn.execute(text("DELETE FROM right_grants WHERE right_key = :r AND kind = :k AND value = :v"),
-                           {"r": key, "k": kind, "v": value})
+        done = await conn.execute(text("DELETE FROM right_grants WHERE right_key = :r AND kind = :k AND value = :v"),
+                                  {"r": key, "k": kind, "v": value})
+        if done.rowcount:
+            await audit.record(conn, "recht.geaendert", user, _right_label(key),
+                               entzogen=await _holder(conn, kind, value))
     log.info("Recht entzogen", extra={"by": user.id, "recht": key, "art": kind})
     return redirect(_back(key))
 
@@ -94,6 +117,7 @@ async def set_module(request: Request, key: str, state: str = Form(""), user: Us
     async with request.app.state.engine.begin() as conn:
         await conn.execute(text("INSERT INTO modules (key, state) VALUES (:k, :s) "
                                 "ON CONFLICT (key) DO UPDATE SET state = EXCLUDED.state"), {"k": key, "s": state})
+        await audit.record(conn, "modul.geaendert", user, access.MODULE_LABELS[key], stand=dict(access.STATES)[state])
     log.info("Modul umgestellt", extra={"by": user.id, "modul": key, "stand": state})
     return redirect(f"{PAGE}?ansicht=module#{key}", ok=f"{access.MODULE_LABELS[key]}: {dict(access.STATES)[state]}.")
 
@@ -112,6 +136,7 @@ async def add_group(request: Request, name: str = Form(""), directory: str = For
             group_id = (await conn.execute(text(
                 "INSERT INTO user_groups (name, directory_key) VALUES (:n, :k) RETURNING id"),
                 {"n": name, "k": key.strip()[:200]})).scalar_one()
+            await audit.record(conn, "gruppe.angelegt", user, name, verzeichnisgruppe=label.strip() if key else "")
     except IntegrityError:
         return redirect(f"{PAGE}?ansicht=gruppen", error="Eine Gruppe mit diesem Namen gibt es schon.")
     log.info("Gruppe angelegt", extra={"by": user.id, "group_id": group_id, "verzeichnis": bool(key)})
@@ -161,6 +186,10 @@ async def save_group(request: Request, group_id: int, name: str = Form(""), desc
             await conn.execute(text("DELETE FROM user_group_members WHERE group_id = :g"), {"g": group_id})
             await conn.execute(text("INSERT INTO user_group_members (group_id, user_id) SELECT :g, id FROM users "
                                     "WHERE id = ANY(:ids)"), {"g": group_id, "ids": members})
+            names = (await conn.execute(text("SELECT username FROM users WHERE id = ANY(:ids) ORDER BY 1"),
+                                        {"ids": members})).scalars().all()
+            await audit.record(conn, "gruppe.geaendert", user, name, mitglieder=list(names) or "keine",
+                               verzeichnisgruppe=directory_key.strip())
     except IntegrityError:
         return redirect(f"{GROUPS}/{group_id}", error="Eine Gruppe mit diesem Namen gibt es schon.")
     log.info("Gruppe geändert", extra={"by": user.id, "group_id": group_id, "mitglieder": len(members)})
@@ -170,8 +199,9 @@ async def save_group(request: Request, group_id: int, name: str = Form(""), desc
 @router.post(GROUPS + "/{group_id:int}/loeschen", dependencies=[Depends(csrf_protect)])
 async def delete_group(request: Request, group_id: int, user: User = ADMIN):
     async with request.app.state.engine.begin() as conn:
-        await _group(conn, group_id)
+        group = await _group(conn, group_id)
         await conn.execute(text("DELETE FROM right_grants WHERE kind = 'gruppe' AND value = :v"), {"v": str(group_id)})
+        await audit.record(conn, "gruppe.geloescht", user, group["name"])
         await conn.execute(text("DELETE FROM user_groups WHERE id = :g"), {"g": group_id})
     log.info("Gruppe gelöscht", extra={"by": user.id, "group_id": group_id})
     return redirect(f"{PAGE}?ansicht=gruppen", ok="Gruppe gelöscht; ihre Rechte sind entzogen.")

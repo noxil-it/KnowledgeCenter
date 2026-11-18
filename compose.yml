@@ -38,7 +38,10 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PASSWORD_MIN_LENGTH: ${PASSWORD_MIN_LENGTH:-10}
       SESSION_HOURS: ${SESSION_HOURS:-12}
+      ACCOUNT_SYNC_MINUTES: ${ACCOUNT_SYNC_MINUTES:-15}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
       LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-5}
       LOGIN_LOCK_MINUTES: ${LOGIN_LOCK_MINUTES:-5}
       UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-100}
@@ -100,6 +103,7 @@ services:
       SEARCH_FOLLOWUP_MAX: ${SEARCH_FOLLOWUP_MAX:-20}
       TOP_K: ${TOP_K:-3}
       MIN_RERANK_SCORE: ${MIN_RERANK_SCORE:-0.05}
+      VIRUS_SCAN: ${VIRUS_SCAN:-true}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - ${UPLOAD_DIR:-./data/uploads}:/data/uploads
@@ -165,8 +169,23 @@ services:
         condition: service_healthy   # die App legt das Datenbankschema an
     networks: [backend, ki, dateien]
 
+  # Virenprüfung der Uploads (C-30). Braucht rund 1,5 GB Arbeitsspeicher; aus: VIRUS_SCAN=false und
+  # CLAMAV_REPLICAS=0 in .env. Die Signaturen aktualisiert der Dienst selbst (freshclam, Netz virenschutz).
+  clamav:
+    image: clamav/clamav:${CLAMAV_VERSION:-1.4}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - clamav:/var/lib/clamav
+    mem_limit: ${CLAMAV_MEM_LIMIT:-3g}   # beim Nachladen der Signaturen kurz doppelt so viel
+    deploy:
+      replicas: ${CLAMAV_REPLICAS:-1}
+    networks: [backend, virenschutz]
+
 volumes:
   pgdata:
+  clamav:
 
 networks:
   backend:
@@ -180,3 +199,5 @@ networks:
   # SharePoint, Teams, OneDrive). Wird beides nicht genutzt, kann es geschlossen werden: DATEIEN_NETWORK_INTERNAL=true.
   dateien:
     internal: ${DATEIEN_NETWORK_INTERNAL:-false}
+  # Netz nach außen nur für die Signaturen der Virenprüfung
+  virenschutz: {}

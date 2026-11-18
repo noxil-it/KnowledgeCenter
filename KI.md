@@ -12,7 +12,7 @@ was die Suche für den angemeldeten Benutzer freigibt.
 | dazu Antwort-KI | zusätzlich eine Antwort in ganzen Sätzen, jede Aussage mit Quellennummer |
 
 Welche Dienste verbunden und erreichbar sind, zeigt die Übersicht der Verwaltung; eingetragen und getestet
-werden sie unter Verwaltung › Anbindungen › KI-Anbindung (oder in `.env`). Fällt ein Dienst aus, läuft die
+werden sie unter Verwaltung › Anbindungen › KI (oder in `.env`). Fällt ein Dienst aus, läuft die
 Suche ohne ihn weiter und sagt das unter der Trefferliste.
 
 ## Wo die Dienste laufen können
@@ -106,7 +106,7 @@ nur die Frage und die ausgewählten Textabschnitte (Standard: drei).
 4. Den Port (Standard 8080) per Firewall nur für den Server der Anwendung öffnen.
 
 **Auf dem Server der Anwendung** in `.env` (Adressen, Modell und Schlüssel lassen sich stattdessen auch in der
-Verwaltung unter „Anbindungen › KI-Anbindung“ eintragen und testen; `COMPOSE_FILE` und `MODELS_DIR` gehören
+Verwaltung unter „Anbindungen › KI“ eintragen und testen; `COMPOSE_FILE` und `MODELS_DIR` gehören
 immer in `.env`):
 
 ```

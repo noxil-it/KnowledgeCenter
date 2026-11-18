@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Telefonliste – Verwaltung{% endblock %}
+{% from "_tabs.html" import tab_bar %}
+{% block title %}Telefonliste – Anbindungen{% endblock %}
 {% macro box(key) %}{% set f = fields[key] %}
 <label class="flex items-center gap-2"><input type="checkbox" name="{{ key }}" {{ "checked" if state[key].value == "true" }}> {{ f.label }}</label>
 {% endmacro %}
@@ -12,19 +13,19 @@
 </div>
 {% endmacro %}
 {% block content %}
-<h1 class="page-title">Telefonliste</h1>
-<p class="mt-3 text-[1.05rem] text-muted">Quellen, Durchwahl und Sichtbarkeit. <a class="text-link hover:underline" href="/telefonliste">Zur Telefonliste</a></p>
+<h1 class="page-title">Anbindungen</h1>
+{{ tab_bar(connection_tabs, "telefonliste", "Anbindungen") }}
 
 <form method="post" action="/verwaltung/telefonliste" class="mt-6 grid gap-5 xl:grid-cols-2" autocomplete="off" x-data='kcExtension({{ state.phone_ext_digits.value | int }})'>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
   <section class="card space-y-4 p-6" aria-labelledby="q-titel">
     <h2 id="q-titel" class="heading text-xl">Datenquellen</h2>
-    {% for key, where in (("phone_m365", "Anbindungen › Microsoft 365"), ("phone_ldap", "Anbindungen › Active Directory")) %}
+    {% for key, where, anchor in (("phone_m365", "Anmeldung › Microsoft 365", "oidc"), ("phone_ldap", "Anmeldung › Active Directory", "ldap")) %}
     <div class="rounded-xl border border-line p-4">
       {{ box(key) }}
       <p class="mt-1 text-xs {{ 'text-muted' if ready[key] else 'text-warning' }}">
-        {% if not ready[key] %}Noch nicht eingerichtet: <a class="underline" href="/verwaltung/anbindungen">{{ where }}</a>
+        {% if not ready[key] %}Noch nicht eingerichtet: <a class="underline" href="/verwaltung/anbindungen?tab=anmeldung#{{ anchor }}">{{ where }}</a>
         {% elif sync.at and (key[6:] in sync.counts) %}{{ sync.counts[key[6:]] }} Einträge · abgeglichen {{ sync.at | dt }}
         {% else %}Verbunden{% endif %}
       </p>
@@ -80,6 +81,7 @@
     <div class="flex flex-wrap gap-2">
       <a class="btn btn-quiet" href="/telefonliste/eintrag">+ Manueller Eintrag</a>
       <a class="btn btn-quiet" href="/telefonliste?quelle=hand">Anzeigen</a>
+      <a class="btn btn-quiet" href="/telefonliste">Zur Telefonliste</a>
     </div>
   </section>
 

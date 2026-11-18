@@ -11,11 +11,13 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from sqlalchemy import text
 
-from app import org, syncjobs
+from app import org, syncjobs, virus
 from app import processes as proc
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.connections import connection_url
 from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
+from app.storage import UploadError
 from app.web.common import redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -434,6 +436,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
     ebenen = max(1, min(20, ebenen)) if ebenen else None  # ohne Angabe: Vorgabe des Ausschnitts (siehe _chart)
     stelle = " ".join(stelle.split())[:120]
     editing = bool(bearbeiten) and user.can("org.edit")
+    drafts = proc.sees_drafts(user)  # Prozess-Entwürfe nennt das Organigramm nur denen, die sie sehen dürfen
 
     def link(**target) -> str:
         # die Zahl der Ebenen wandert nicht mit: jeder Ausschnitt beginnt mit seiner Vorgabe
@@ -467,11 +470,12 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 f"ON d.id = l.document_id WHERE l.unit_id = :u AND {where} ORDER BY lower(d.filename)"),
                 {**params, "u": einheit})).mappings().all()
             owned = (await conn.execute(text(
-                "SELECT id, title FROM processes WHERE owner_unit_id = :u ORDER BY lower(title)"),
-                {"u": einheit})).mappings().all()
+                f"SELECT p.id, p.title FROM processes p WHERE p.owner_unit_id = :u AND {proc.RELEASED_SQL} "
+                "ORDER BY lower(p.title)"), {"u": einheit, "drafts": drafts})).mappings().all()
             scoped = (await conn.execute(text(
                 "SELECT p.id, p.title FROM process_units pu JOIN processes p ON p.id = pu.process_id "
-                "WHERE pu.unit_id = :u ORDER BY lower(p.title)"), {"u": einheit})).mappings().all()
+                f"WHERE pu.unit_id = :u AND {proc.RELEASED_SQL} ORDER BY lower(p.title)"),
+                {"u": einheit, "drafts": drafts})).mappings().all()
             detail = {"unit": row, "members": members, "links": links, "children": by_id[einheit].children,
                       "total": by_id[einheit].total, "processes": owned, "scoped": scoped,
                       **await _matrix(conn, unit_id=einheit)}
@@ -482,7 +486,8 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 "WHERE c.id = :id"), {"id": gesellschaft})).mappings().one()
             scoped = (await conn.execute(text(
                 "SELECT p.id, p.title, p.variant_of FROM process_companies pc JOIN processes p ON p.id = pc.process_id "
-                "WHERE pc.company_id = :c ORDER BY lower(p.title)"), {"c": gesellschaft})).mappings().all()
+                f"WHERE pc.company_id = :c AND {proc.RELEASED_SQL} ORDER BY lower(p.title)"),
+                {"c": gesellschaft, "drafts": drafts})).mappings().all()
             company_detail = {"company": row, "node": companies[gesellschaft], "processes": scoped,
                               **await _matrix(conn, company_id=gesellschaft)}
         hidden = []
@@ -527,7 +532,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
     role_processes = []
     if role:  # in welchen Prozessen diese Stelle bzw. Position vorkommt
         async with request.app.state.engine.connect() as conn:
-            role_processes = await proc.role_processes(conn, role)
+            role_processes = await proc.role_processes(conn, role, drafts=drafts)
     target = {"einheit": einheit if detail else None, "gesellschaft": gesellschaft if company_detail else None,
               "position": post.id if post else None, "stelle": stelle if stelle_chosen else ""}
 
@@ -607,7 +612,7 @@ def _redirect(request: Request, url: str, **message):
 
 # --- Abgleich -----------------------------------------------------------------------------------------
 
-CONNECTION = "/verwaltung/anbindungen#organigramm"  # dort stehen Quelle, Uhrzeit, Stand und „Jetzt abgleichen“
+CONNECTION = connection_url("organigramm")  # dort stehen Quelle, Uhrzeit, Stand und „Jetzt abgleichen“
 
 
 @router.post(PAGE + "/abgleich", dependencies=[Depends(csrf_protect)])
@@ -835,6 +840,10 @@ async def upload_logo(request: Request, company_id: int, logo: UploadFile | None
     kind = logo_type(data)
     if not data or len(data) > LOGO_MAX or kind is None:
         return _redirect(request, _company_url(company_id), error="Bitte ein Bild wählen: PNG, JPEG, GIF oder WebP, höchstens 1 MB.")
+    try:
+        await virus.guard(request.app, filename=logo.filename or "Logo", user_id=user.id, data=data)
+    except UploadError as exc:
+        return _redirect(request, _company_url(company_id), error=str(exc))
     async with request.app.state.engine.begin() as conn:
         done = await conn.execute(text(
             "UPDATE org_companies SET logo = :d, logo_type = :t, logo_version = logo_version + 1 WHERE id = :id"),

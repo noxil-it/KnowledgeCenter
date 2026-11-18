@@ -33,7 +33,7 @@
         <input class="input" id="s-bis" name="read_by" type="date" value="{{ page.read_by.isoformat() if page and page.read_by }}">
       </div>
       {% if page %}<label class="flex items-center gap-2"><input type="checkbox" name="reset_reads"> Bestätigungen neu anfordern</label>{% endif %}
-      <label class="flex items-center gap-2"><input type="checkbox" name="as_news"> Als Nachricht auf der Startseite</label>
+      {% if can_news %}<label class="flex items-center gap-2"><input type="checkbox" name="as_news"> Als Nachricht auf der Startseite</label>{% endif %}
     </section>
     <div class="flex flex-wrap gap-2">
       <button type="submit" class="btn btn-primary">Speichern</button>

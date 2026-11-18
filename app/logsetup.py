@@ -14,6 +14,9 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
+# Adresse des Aufrufers für das Protokoll (app/audit.py). Hinter einem Reverse-Proxy nur richtig, wenn dessen
+# Adresse in FORWARDED_ALLOW_IPS steht (uvicorn übernimmt dann X-Forwarded-For).
+client_ip_var: ContextVar[str] = ContextVar("client_ip", default="")
 
 _STANDARD_ATTRS = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"message", "asctime"}
 _VALID_REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -74,6 +77,7 @@ class RequestContextMiddleware:
         incoming = dict(scope["headers"]).get(b"x-request-id", b"").decode("latin-1")
         request_id = incoming if _VALID_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex
         token = request_id_var.set(request_id)
+        ip_token = client_ip_var.set((scope.get("client") or ("",))[0] or "")
         start = time.perf_counter()
         status = 500
 
@@ -100,3 +104,4 @@ class RequestContextMiddleware:
                 },
             )
             request_id_var.reset(token)
+            client_ip_var.reset(ip_token)

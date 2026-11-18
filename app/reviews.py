@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app import teams
 from app.access import MEMBER, member_ids
 from app.auth.service import User
 from app.notify import add_notification
@@ -269,6 +270,8 @@ async def create_due_notifications(conn: AsyncConnection, *, today: date, notice
             await add_notification(conn, user_id, "review_due", f"Überprüfung fällig: „{row.filename}“",
                                    f"Fällig am {german_date(row.next_due)}.", LINK)
             created += 1
+        await teams.post(conn, "ueberpruefungen", f"Überprüfung fällig: „{row.filename}“",
+                         f"Fällig am {german_date(row.next_due)}.", LINK)
     overdue = await conn.execute(
         text(
             "UPDATE reviews r SET last_overdue_notice = :today FROM documents d "
@@ -283,4 +286,6 @@ async def create_due_notifications(conn: AsyncConnection, *, today: date, notice
             await add_notification(conn, user_id, "review_overdue", f"Überprüfung überfällig: „{row.filename}“",
                                    f"War fällig am {german_date(row.next_due)}.", LINK)
             created += 1
+        await teams.post(conn, "ueberpruefungen", f"Überprüfung überfällig: „{row.filename}“",
+                         f"War fällig am {german_date(row.next_due)}.", LINK)
     return created

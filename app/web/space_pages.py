@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app import audience, richtext, spaces
+from app import processes as proc
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.notify import add_notification
@@ -154,6 +155,7 @@ async def delete_space(request: Request, space_id: int, user: User = ADMIN):
 @router.get(PAGE + "/seite/{page_id:int}")
 async def page_view(request: Request, page_id: int, version: int | None = None, user: User = READER,
                     session: Session = Depends(current_session)):
+    drafts = proc.sees_drafts(user)  # Prozess-Entwürfe nennen wir nur denen, die sie sehen dürfen
     async with request.app.state.engine.connect() as conn:
         page, space, level = await _page(conn, page_id, user)
         shown = None
@@ -173,10 +175,10 @@ async def page_view(request: Request, page_id: int, version: int | None = None, 
             "ORDER BY lower(d.filename)"), {**params, "p": page_id})).mappings().all()
         related = (await conn.execute(text(
             "SELECT l.id, l.kind, l.target_id, coalesce(pr.title, f.title) AS title FROM page_links l "
-            "LEFT JOIN processes pr ON l.kind = 'prozess' AND pr.id = l.target_id "
+            "LEFT JOIN processes pr ON l.kind = 'prozess' AND pr.id = l.target_id AND (:drafts OR pr.version > 0) "
             "LEFT JOIN forms f ON l.kind = 'formular' AND f.id = l.target_id "
             "WHERE l.page_id = :p AND l.kind <> 'dokument' AND coalesce(pr.title, f.title) IS NOT NULL "
-            "ORDER BY l.kind, 4"), {"p": page_id})).mappings().all()
+            "ORDER BY l.kind, 4"), {"p": page_id, "drafts": drafts})).mappings().all()
         tasks = (await conn.execute(text(
             "SELECT t.id, t.text, t.due, t.done, t.assignee_id, u.display_name AS assignee FROM page_tasks t "
             "LEFT JOIN users u ON u.id = t.assignee_id WHERE t.page_id = :p ORDER BY t.done, t.due NULLS LAST, t.id"),
@@ -194,7 +196,8 @@ async def page_view(request: Request, page_id: int, version: int | None = None, 
         if can_edit:
             extra = {"users": (await audience.choices(conn))["benutzer"], "readers": await spaces.reader_count(conn, space["id"]),
                      "processes": (await conn.execute(text(
-                         "SELECT id, title FROM processes ORDER BY lower(title)"))).mappings().all(),
+                         "SELECT id, title FROM processes WHERE :drafts OR version > 0 ORDER BY lower(title)"),
+                         {"drafts": drafts})).mappings().all(),
                      "forms": (await conn.execute(text(
                          "SELECT id, title FROM forms WHERE NOT is_template AND status <> 'entwurf' "
                          "ORDER BY lower(title)"))).mappings().all()}
@@ -235,7 +238,8 @@ async def new_page(request: Request, space_id: int, unter: int | None = None, us
         space, _ = await _space(conn, space_id, user, edit=True)
         pages = await spaces.tree(conn, space_id)
     return render(request, "space_page_edit.html", {"space": space, "page": None, "pages": pages, "parent_id": unter,
-                                                    "blocked": set()}, session=session, active="spaces")
+                                                    "blocked": set(), "can_news": user.can("news.write")},
+                  session=session, active="spaces")
 
 
 @router.get(PAGE + "/seite/{page_id:int}/bearbeiten")
@@ -245,7 +249,7 @@ async def edit_page(request: Request, page_id: int, user: User = READER, session
         pages = await spaces.tree(conn, space["id"])
     return render(request, "space_page_edit.html", {
         "space": space, "page": page, "pages": pages, "parent_id": page["parent_id"],
-        "blocked": spaces.descendants(pages, page_id)}, session=session, active="spaces")
+        "blocked": spaces.descendants(pages, page_id), "can_news": user.can("news.write")}, session=session, active="spaces")
 
 
 @router.post(PAGE + "/{space_id:int}/neu", dependencies=[Depends(csrf_protect)])
@@ -277,7 +281,7 @@ async def save_page(request: Request, space_id: int | None = None, page_id: int 
                                          must_confirm=must_confirm == "on", read_by=due, user=user)
         if reset_reads == "on":
             await conn.execute(text("DELETE FROM page_reads WHERE page_id = :p"), {"p": page_id})
-        if as_news == "on":
+        if as_news == "on" and user.can("news.write"):  # eine Nachricht legt nur an, wer Nachrichten erstellen darf
             targets = (await conn.execute(text(
                 "SELECT DISTINCT kind, value FROM space_access WHERE space_id = :s AND kind IN ('alle', 'abteilung', "
                 "'standort')"), {"s": space["id"]})).all()
@@ -441,9 +445,10 @@ async def add_link(request: Request, page_id: int, kind: str = Form(""), target:
                 "AND (CAST(d.id AS text) = :v OR lower(d.filename) = lower(:v)) ORDER BY d.id LIMIT 1"),
                 {**params, "v": target.strip()})).scalar_one_or_none()
         elif kind in ("prozess", "formular") and target.isdigit():
-            table = "processes" if kind == "prozess" else "forms"
-            target_id = (await conn.execute(text(f"SELECT id FROM {table} WHERE id = :t"),
-                                            {"t": int(target)})).scalar_one_or_none()
+            # Prozesse nur, wenn man sie auch sieht (Entwürfe: wer bearbeiten oder freigeben darf)
+            found = "processes WHERE (:drafts OR version > 0) AND" if kind == "prozess" else "forms WHERE :drafts IS NOT NULL AND"
+            target_id = (await conn.execute(text(f"SELECT id FROM {found} id = :t"),
+                                            {"t": int(target), "drafts": proc.sees_drafts(user)})).scalar_one_or_none()
         if target_id is None:
             return redirect(back, error="Das Dokument wurde nicht gefunden." if kind == "dokument"
                             else "Bitte etwas zum Verknüpfen wählen.")

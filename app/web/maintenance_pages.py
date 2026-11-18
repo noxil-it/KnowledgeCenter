@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
-from app import backup, maintenance
+from app import audit, backup, maintenance
 from app.admin_settings import MAINTENANCE_AREA, SettingsError, page_state, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -82,7 +82,7 @@ async def create_backup(request: Request, user: User = ADMIN):
     if blocked := _blocked(request):
         return blocked
     app = request.app
-    _start(app, "Sicherung", lambda: maintenance.make_backup(app),
+    _start(app, "Sicherung", lambda: maintenance.make_backup(app, user=user),
            lambda m: f"Sicherung {m['name']} angelegt ({format_filesize(m['size'])}).")
     log.info("Sicherung gestartet", extra={"by": user.id})
     return redirect(PAGE)
@@ -129,6 +129,7 @@ async def download_backup(request: Request, name: str, user: User = ADMIN):
 @router.post(PAGE + "/sicherung/{name}/loeschen", dependencies=[Depends(csrf_protect)])
 async def delete_backup(request: Request, name: str, user: User = ADMIN):
     _path(request, name).unlink(missing_ok=True)
+    await audit.record_now(request.app.state.engine, "sicherung.geloescht", user, name)
     log.info("Sicherung gelöscht", extra={"by": user.id, "datei": name})
     return redirect(PAGE, ok="Sicherung gelöscht.")
 
@@ -143,6 +144,8 @@ async def restore_backup(request: Request, name: str, user: User = ADMIN):
     async def work() -> dict:
         outcome = await asyncio.to_thread(backup.restore, app.state.settings, name, app.state.version)
         await reload_settings(app)  # die Einstellungen kommen jetzt aus der Sicherung
+        # erst danach: die Wiederherstellung ersetzt auch das Protokoll
+        await audit.record_now(app.state.engine, "sicherung.wiederhergestellt", user, name, stand_vorher=outcome["before"])
         return outcome
 
     _start(app, "Wiederherstellung", work,
@@ -157,7 +160,8 @@ async def optimize_now(request: Request, user: User = ADMIN):
     if blocked := _blocked(request):
         return blocked
     engine = request.app.state.engine
-    _start(request.app, "Optimierung", lambda: maintenance.optimize(engine),
+    days = request.app.state.settings.audit_retention_days
+    _start(request.app, "Optimierung", lambda: maintenance.optimize(engine, days),
            lambda r: f"Datenbank optimiert in {str(r['sekunden']).replace('.', ',')} s: "
                      f"{format_filesize(r['vorher'])} → {format_filesize(r['nachher'])}.")
     return redirect(PAGE)

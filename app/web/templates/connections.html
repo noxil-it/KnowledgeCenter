@@ -1,7 +1,158 @@
 {% extends "base.html" %}
-{% block title %}Anbindungen{% endblock %}
+{% from "_tabs.html" import tab_bar %}
+{% block title %}{{ tab.title }} – Anbindungen{% endblock %}
+
+{# Ein Feld eines Bereichs. in_group: steht unter der Zwischenüberschrift seiner Gruppe (kurze Beschriftung) #}
+{% macro field(f, in_group=false) %}
+{% set st = state[f.key] %}
+{% set fid = "e-" ~ f.key %}
+{% set pick = f.key in ("oidc_admin_groups", "oidc_editor_groups") and m365 is defined and m365.groups is not none %}
+<div class="{{ 'col-span-full' if f.kind == 'bool' }}">
+  {% if pick %}
+  {% set chosen = st.value.split(",") | map("trim") | reject("equalto", "") | list %}
+  {% set known = m365.groups | map(attribute=0) | list %}
+  <fieldset>
+    <legend class="field-label">{{ f.label }}</legend>
+    <input type="hidden" name="{{ f.key }}__liste" value="1">
+    <div class="mt-1 max-h-48 overflow-y-auto rounded-lg border border-line p-2">
+      {% for group_id, name in m365.groups %}
+      <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="{{ f.key }}" value="{{ group_id }}" {{ "checked" if group_id in chosen }}> {{ name }}</label>
+      {% else %}<p class="text-sm text-muted">Keine Gruppen gefunden.</p>{% endfor %}
+      {% for group_id in chosen if group_id not in known %}
+      <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="{{ f.key }}" value="{{ group_id }}" checked> <span class="font-mono text-xs">{{ group_id }}</span> <span class="text-muted">(nicht gefunden)</span></label>
+      {% endfor %}
+    </div>
+    <p class="mt-1 text-xs text-muted">Sicherheitsgruppen und Teams aus Microsoft 365.</p>
+  </fieldset>
+  {% elif f.kind == "bool" %}
+  <label class="flex items-center gap-2"><input type="checkbox" name="{{ f.key }}" id="{{ fid }}" {{ "checked" if st.value == "true" }}> {{ f.label }}</label>
+  {% else %}
+  <label class="field-label" for="{{ fid }}">{{ f.short if in_group else f.label }}</label>
+  {% if f.kind == "select" %}
+  <select class="input" id="{{ fid }}" name="{{ f.key }}">
+    {% for value, label in f.options %}<option value="{{ value }}" {{ "selected" if value == st.value }}>{{ label }}</option>{% endfor %}
+  </select>
+  {% elif f.kind == "password" %}
+  <input class="input" id="{{ fid }}" name="{{ f.key }}" type="password" autocomplete="new-password" spellcheck="false"
+         placeholder="{{ 'gespeichert – leer lassen, um es zu behalten' if st.is_set else 'nicht gesetzt' }}">
+  {% if st.is_set %}<label class="mt-1 flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" name="{{ f.key }}__loeschen"> löschen</label>{% endif %}
+  {% elif f.kind == "int" %}
+  <input class="input" id="{{ fid }}" name="{{ f.key }}" type="number" inputmode="numeric" value="{{ st.value }}">
+  {% elif f.kind == "time" %}
+  <input class="input" id="{{ fid }}" name="{{ f.key }}" type="time" value="{{ st.value }}">
+  {% else %}
+  <input class="input" id="{{ fid }}" name="{{ f.key }}" type="text" value="{{ st.value }}" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">
+  {% endif %}
+  {% endif %}
+  {% if f.help and not pick %}<p class="mt-1 text-xs text-muted">{{ f.help }}</p>{% endif %}
+  {% if f.key == "oidc_admin_groups" and m365 is defined and m365.groups is none and m365.groups_problem %}<p class="mt-1 text-xs text-warning" role="status">Gruppen zum Ankreuzen nicht verfügbar: {{ m365.groups_problem }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{# Ein Bereich: Überschrift mit Stand (klappt ein und aus), darunter das Formular. Zu ist er nur, solange er aus ist
+   und nichts eingetragen wurde; eine Sprungmarke in der Adresse klappt ihn auf (Skript am Seitenanfang). #}
+{% macro area_section(area) %}
+{% set has_status = area.key in status %}
+{% set on = status[area.key] if has_status else true %}
+<section id="{{ area.key }}" aria-labelledby="{{ area.key }}-titel" class="mt-8 scroll-mt-6" x-data="kcSettingsTest('/verwaltung/anbindungen/{{ area.key }}/test')">
+  <details class="group/area" {{ "open" if on or changed[area.key] }}>
+    <summary class="flex cursor-pointer list-none flex-wrap items-center gap-3 [&::-webkit-details-marker]:hidden">
+      <h2 id="{{ area.key }}-titel" class="heading text-2xl">{{ area.title }}</h2>
+      {% if has_status %}<span class="badge {{ 'badge-sheet' if on else 'badge-off' }}">{{ "eingerichtet" if on else "aus" }}</span>{% endif %}
+      <svg class="ml-auto h-5 w-5 shrink-0 text-muted transition-transform group-open/area:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </summary>
+
+    {% if area.key == "oidc" %}
+    <p class="mt-2 text-sm">Rückkehradresse für die App-Registrierung:
+      {% if redirect_uri %}<span class="font-mono [overflow-wrap:anywhere]">{{ redirect_uri }}</span>{% else %}<span class="text-muted">entsteht, sobald oben die Adresse der Anwendung steht.</span>{% endif %}</p>
+    {% include "m365_setup.html" %}
+    {% endif %}
+
+    {% if area.key == "organigramm" %}
+    {% set last = org_sync.state %}
+    <div class="card mt-4 flex flex-wrap items-center gap-x-6 gap-y-4 p-6" aria-label="Stand des Abgleichs">
+      <dl class="grid min-w-0 flex-1 basis-80 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+        <dt class="text-muted">Letzter Abgleich</dt>
+        <dd>{% if last.synced_at %}{{ last.synced_at | dt }}{% if last.counts %} · {{ last.counts.personen }} Personen in {{ last.counts.abteilungen }} Abteilungen · {{ org_sync.changes }} {{ "Änderung" if org_sync.changes == 1 else "Änderungen" }}{% if last.counts.ausgenommen %} · {{ last.counts.ausgenommen }} ausgenommen{% endif %}{% endif %}{% else %}noch keiner{% endif %}</dd>
+        {% if last.error %}
+        <dt class="text-muted">Letzter Versuch</dt>
+        <dd class="text-danger [overflow-wrap:anywhere]" role="status">{{ last.tried_at | dt }} fehlgeschlagen: {{ last.error }}</dd>
+        {% endif %}
+        <dt class="text-muted">Nächster Abgleich</dt>
+        <dd>{% if not org_sync.source %}keine Quelle gewählt{% elif not org_sync.next %}nur auf Knopfdruck{% elif org_sync.next <= org_sync.now %}in Kürze{% else %}{{ org_sync.next | dt }}{% endif %}</dd>
+      </dl>
+      {% if org_sync.source %}
+      <form method="post" action="/organigramm/abgleich">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-quiet whitespace-nowrap">Jetzt abgleichen</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <form method="post" action="/verwaltung/anbindungen/{{ area.key }}" class="card mt-4 p-6" autocomplete="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% set blocks = area.blocks %}
+      <div class="grid gap-x-8 gap-y-6 {{ 'xl:grid-cols-3' if blocks | length > 1 }}">
+        {% for group, fields in blocks %}
+        {% if group %}
+        <fieldset class="grid content-start gap-4">
+          <legend class="label-caps mb-3">{{ group }}</legend>
+          {% for f in fields %}{{ field(f, true) }}{% endfor %}
+        </fieldset>
+        {% else %}
+        <div class="grid gap-4 {{ 'sm:grid-cols-2 2xl:grid-cols-3' if fields | length > 1 else 'max-w-2xl' }}">
+          {% for f in fields %}{{ field(f) }}{% endfor %}
+        </div>
+        {% endif %}
+        {% endfor %}
+      </div>
+      {% if area.advanced %}
+      <details class="mt-5 border-t border-line pt-4">
+        <summary class="cursor-pointer text-sm text-link">Erweitert</summary>
+        <div class="mt-4 grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+          {% for f in area.advanced %}{{ field(f) }}{% endfor %}
+        </div>
+      </details>
+      {% endif %}
+      <div class="mt-5 flex flex-wrap items-center gap-2">
+        <button type="submit" class="btn btn-primary">Speichern</button>
+        {% if area.testable %}<button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>{% endif %}
+        {% if area.key == "email" %}<button type="submit" class="btn btn-quiet" formaction="/verwaltung/testmail" formnovalidate title="Legt eine Mitteilung an Sie an; mit eingerichtetem Versand kommt sie auch per E-Mail.">Testmitteilung an mich</button>{% endif %}
+        {% if changed[area.key] %}
+        <button type="submit" class="btn btn-quiet" formaction="/verwaltung/anbindungen/{{ area.key }}/zuruecksetzen" formnovalidate>Werte aus .env</button>
+        <span class="ml-auto text-xs text-muted">hier geändert am {{ changed[area.key] | dt }}</span>
+        {% endif %}
+      </div>
+      {% if area.testable %}
+      <ul class="mt-3 space-y-1 text-sm" aria-live="polite" x-show="checks.length" x-cloak>
+        <template x-for="check in checks" :key="check.label">
+          <li><span class="font-medium" x-text="check.label + ': '"></span><span :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></span></li>
+        </template>
+      </ul>
+      {% endif %}
+    </form>
+  </details>
+</section>
+{% endmacro %}
+
+{# Teams-Kanäle (C-32): Themen eines Kanals #}
+{% macro topic_boxes(all_topics, chosen, restricted) %}
+<fieldset class="grid gap-1.5 sm:col-span-2">
+  <legend class="field-label">Was in den Kanal geht</legend>
+  {% for key, label in all_topics.items() %}
+  <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="topics" value="{{ key }}" {{ "checked" if key in chosen }}> {{ label }}</label>
+  {% endfor %}
+  <label class="mt-1 flex items-center gap-2 text-sm"><input type="checkbox" name="restricted" {{ "checked" if restricted }}> auch Inhalte mit eingeschränkter Zielgruppe (Abteilung, Standort)</label>
+</fieldset>
+{% endmacro %}
+
 {% block content %}
 <h1 class="page-title">Anbindungen</h1>
+{# Sprungmarke in der Adresse: steht ihr Abschnitt auf einem anderen Reiter (ältere Verweise ohne ?tab=), dorthin
+   wechseln; sonst den Abschnitt aufklappen #}
+<script>(function(){var tabs={{ anchor_tabs | tojson }},here={{ tab.key | tojson }},id=location.hash.slice(1),to=tabs[id];if(to&&to!==here){location.replace("/verwaltung/anbindungen?tab="+to+"#"+id);return}document.addEventListener("DOMContentLoaded",function(){var el=id&&document.getElementById(id),d=el&&(el.matches("details")?el:el.querySelector(":scope > details")||el.closest("details"));if(d&&!d.open){d.open=true;el.scrollIntoView()}})})()</script>
+{{ tab_bar(connection_tabs, tab.key, "Anbindungen") }}
 
 {% if not box_enabled %}
 <div class="card mt-6 border-danger p-6" role="alert">
@@ -10,13 +161,9 @@
 </div>
 {% endif %}
 
-<nav aria-label="Bereiche" class="mt-6 flex flex-wrap gap-2">
-  <a class="btn btn-quiet btn-small" href="#freigaben">Freigaben</a>
-  {% for area in areas %}<a class="btn btn-quiet btn-small" href="#{{ area.key }}">{{ area.title.split(" (")[0] }}</a>{% endfor %}
-</nav>
-
+{% if tab.key == "quellen" %}
 {# --- Freigaben ----------------------------------------------------------------------------------- #}
-<section id="freigaben" aria-labelledby="freigaben-titel" class="mt-10 scroll-mt-6">
+<section id="freigaben" aria-labelledby="freigaben-titel" class="mt-8 scroll-mt-6">
   <h2 id="freigaben-titel" class="heading text-2xl">Freigaben und Sichtbarkeit</h2>
   <div class="card relative mt-4 overflow-x-auto">
     {# gleich hohe Zeilen, Inhalt senkrecht mittig; unter 1900 px bricht „Sichtbar für“ auf zwei Zeilen um #}
@@ -104,152 +251,89 @@
       </tbody>
     </table>
   </div>
-  <form method="post" action="/verwaltung/smb" class="card mt-4 grid gap-4 p-6 sm:grid-cols-2 xl:grid-cols-3" autocomplete="off" x-data="kcSettingsTest('/verwaltung/smb/test')">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <h3 class="label-caps sm:col-span-2 xl:col-span-3">Freigabe über SMB aufnehmen</h3>
-    <div><label class="field-label" for="smb-ort">Pfad</label><input class="input" id="smb-ort" name="location" placeholder="\\server\freigabe\ordner" spellcheck="false" required></div>
-    <div><label class="field-label" for="smb-name">Name in der Anwendung (optional)</label><input class="input" id="smb-name" name="name" placeholder="wie die Freigabe"></div>
-    <div><label class="field-label" for="smb-rolle">Sichtbar für</label>
-      <select class="input" id="smb-rolle" name="min_role"><option value="admin" selected>nur Administratoren</option><option value="redakteur">Redakteure und Administratoren</option><option value="leser">alle Angemeldeten</option></select></div>
-    <div><label class="field-label" for="smb-user">Benutzer</label><input class="input" id="smb-user" name="smb_user" spellcheck="false" autocapitalize="none" required></div>
-    <div><label class="field-label" for="smb-domain">Domäne (optional)</label><input class="input" id="smb-domain" name="smb_domain" spellcheck="false" autocapitalize="none"></div>
-    <div><label class="field-label" for="smb-pw">Kennwort</label><input class="input" id="smb-pw" name="smb_password" type="password" autocomplete="new-password" required></div>
-    <div class="flex flex-wrap items-center gap-2 sm:col-span-2 xl:col-span-3">
-      <button type="submit" class="btn btn-primary" {{ "disabled" if not box_enabled }}>Aufnehmen und abgleichen</button>
-      <button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
-      {% if not box_enabled %}<span class="text-sm text-danger">Zum Speichern von Kennwörtern fehlt SETTINGS_KEY in .env.</span>{% endif %}
-    </div>
-    <ul class="space-y-1 text-sm sm:col-span-2 xl:col-span-3" aria-live="polite" x-show="checks.length" x-cloak>
-      <template x-for="check in checks" :key="check.label"><li :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></li></template>
-    </ul>
-  </form>
-  {% if new_shares %}
-  <form method="post" action="/verwaltung/quellen" class="card mt-4 flex flex-wrap items-end gap-3 p-6">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div>
-      <label class="field-label" for="neue-freigabe">Eingehängten Ordner aufnehmen</label>
-      <select class="input" id="neue-freigabe" name="root">{% for name in new_shares %}<option>{{ name }}</option>{% endfor %}</select>
-    </div>
-    <div>
-      <label class="field-label" for="neue-freigabe-rolle">Sichtbar für</label>
-      <select class="input" id="neue-freigabe-rolle" name="min_role">
-        <option value="admin" selected>nur Administratoren</option><option value="redakteur">Redakteure und Administratoren</option><option value="leser">alle Angemeldeten</option>
-      </select>
-    </div>
-    <button type="submit" class="btn btn-primary">Aufnehmen und abgleichen</button>
-  </form>
-  {% endif %}
-</section>
 
-{% for area in areas %}
-<section id="{{ area.key }}" aria-labelledby="{{ area.key }}-titel" class="mt-10 scroll-mt-6" x-data="kcSettingsTest('/verwaltung/anbindungen/{{ area.key }}/test')">
-  <div class="flex flex-wrap items-baseline gap-3">
-    <h2 id="{{ area.key }}-titel" class="heading text-2xl">{{ area.title }}</h2>
-    {% if area.key in status %}<span class="text-sm {{ 'text-success' if status[area.key] else 'text-muted' }}">{{ "eingerichtet" if status[area.key] else "aus" }}</span>{% endif %}
-  </div>
-  {% if area.key == "oidc" %}
-  <p class="mt-2 text-sm">Rückkehradresse für die App-Registrierung:
-    {% if redirect_uri %}<span class="font-mono [overflow-wrap:anywhere]">{{ redirect_uri }}</span>{% else %}<span class="text-muted">entsteht, sobald oben die Adresse der Anwendung steht.</span>{% endif %}</p>
-  {% include "m365_setup.html" %}
-  {% endif %}
-  {% if area.key == "organigramm" %}
-  {% set last = org_sync.state %}
-  <div class="card mt-4 flex flex-wrap items-center gap-x-6 gap-y-4 p-6" aria-label="Stand des Abgleichs">
-    <dl class="grid min-w-0 flex-1 basis-80 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
-      <dt class="text-muted">Letzter Abgleich</dt>
-      <dd>{% if last.synced_at %}{{ last.synced_at | dt }}{% if last.counts %} · {{ last.counts.personen }} Personen in {{ last.counts.abteilungen }} Abteilungen · {{ org_sync.changes }} {{ "Änderung" if org_sync.changes == 1 else "Änderungen" }}{% if last.counts.ausgenommen %} · {{ last.counts.ausgenommen }} ausgenommen{% endif %}{% endif %}{% else %}noch keiner{% endif %}</dd>
-      {% if last.error %}
-      <dt class="text-muted">Letzter Versuch</dt>
-      <dd class="text-danger [overflow-wrap:anywhere]" role="status">{{ last.tried_at | dt }} fehlgeschlagen: {{ last.error }}</dd>
-      {% endif %}
-      <dt class="text-muted">Nächster Abgleich</dt>
-      <dd>{% if not org_sync.source %}keine Quelle gewählt{% elif not org_sync.next %}nur auf Knopfdruck{% elif org_sync.next <= org_sync.now %}in Kürze{% else %}{{ org_sync.next | dt }}{% endif %}</dd>
-    </dl>
-    {% if org_sync.source %}
-    <form method="post" action="/organigramm/abgleich">
+  {# Neue Freigabe: zu, solange es schon Freigaben gibt #}
+  <details id="freigabe-neu" class="card mt-5 scroll-mt-6 p-6" {{ "open" if not sources | selectattr("kind", "equalto", "share") | list }}>
+    <summary class="cursor-pointer font-semibold">Freigabe hinzufügen</summary>
+    <form method="post" action="/verwaltung/smb" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3" autocomplete="off" x-data="kcSettingsTest('/verwaltung/smb/test')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button type="submit" class="btn btn-quiet whitespace-nowrap">Jetzt abgleichen</button>
+      <h3 class="label-caps col-span-full">Freigabe über SMB aufnehmen</h3>
+      <div><label class="field-label" for="smb-ort">Pfad</label><input class="input" id="smb-ort" name="location" placeholder="\\server\freigabe\ordner" spellcheck="false" required></div>
+      <div><label class="field-label" for="smb-name">Name in der Anwendung (optional)</label><input class="input" id="smb-name" name="name" placeholder="wie die Freigabe"></div>
+      <div><label class="field-label" for="smb-rolle">Sichtbar für</label>
+        <select class="input" id="smb-rolle" name="min_role"><option value="admin" selected>nur Administratoren</option><option value="redakteur">Redakteure und Administratoren</option><option value="leser">alle Angemeldeten</option></select></div>
+      <div><label class="field-label" for="smb-user">Benutzer</label><input class="input" id="smb-user" name="smb_user" spellcheck="false" autocapitalize="none" required></div>
+      <div><label class="field-label" for="smb-domain">Domäne (optional)</label><input class="input" id="smb-domain" name="smb_domain" spellcheck="false" autocapitalize="none"></div>
+      <div><label class="field-label" for="smb-pw">Kennwort</label><input class="input" id="smb-pw" name="smb_password" type="password" autocomplete="new-password" required></div>
+      <div class="col-span-full flex flex-wrap items-center gap-2">
+        <button type="submit" class="btn btn-primary" {{ "disabled" if not box_enabled }}>Aufnehmen und abgleichen</button>
+        <button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
+        {% if not box_enabled %}<span class="text-sm text-danger">Zum Speichern von Kennwörtern fehlt SETTINGS_KEY in .env.</span>{% endif %}
+      </div>
+      <ul class="col-span-full space-y-1 text-sm" aria-live="polite" x-show="checks.length" x-cloak>
+        <template x-for="check in checks" :key="check.label"><li :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></li></template>
+      </ul>
+    </form>
+    {% if new_shares %}
+    <form method="post" action="/verwaltung/quellen" class="mt-6 flex flex-wrap items-end gap-3 border-t border-line pt-5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div>
+        <label class="field-label" for="neue-freigabe">Eingehängten Ordner aufnehmen</label>
+        <select class="input" id="neue-freigabe" name="root">{% for name in new_shares %}<option>{{ name }}</option>{% endfor %}</select>
+      </div>
+      <div>
+        <label class="field-label" for="neue-freigabe-rolle">Sichtbar für</label>
+        <select class="input" id="neue-freigabe-rolle" name="min_role">
+          <option value="admin" selected>nur Administratoren</option><option value="redakteur">Redakteure und Administratoren</option><option value="leser">alle Angemeldeten</option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary">Aufnehmen und abgleichen</button>
     </form>
     {% endif %}
-  </div>
-  {% endif %}
-  <form method="post" action="/verwaltung/anbindungen/{{ area.key }}" class="card mt-4 grid gap-4 p-6 sm:grid-cols-2" autocomplete="off">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {% for f in area.fields %}
-    {% set st = state[f.key] %}
-    {% set fid = "e-" ~ f.key %}
-    <div class="{{ 'sm:col-span-2' if f.kind == 'bool' or area.fields | length == 1 }}">
-      {% if f.key in ("oidc_admin_groups", "oidc_editor_groups") and m365.groups is not none %}
-      {% set chosen = st.value.split(",") | map("trim") | reject("equalto", "") | list %}
-      {% set known = m365.groups | map(attribute=0) | list %}
-      <fieldset>
-        <legend class="field-label">{{ f.label }}</legend>
-        <input type="hidden" name="{{ f.key }}__liste" value="1">
-        <div class="mt-1 max-h-48 overflow-y-auto rounded-lg border border-line p-2">
-          {% for group_id, name in m365.groups %}
-          <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="{{ f.key }}" value="{{ group_id }}" {{ "checked" if group_id in chosen }}> {{ name }}</label>
-          {% else %}<p class="text-sm text-muted">Keine Gruppen gefunden.</p>{% endfor %}
-          {% for group_id in chosen if group_id not in known %}
-          <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="{{ f.key }}" value="{{ group_id }}" checked> <span class="font-mono text-xs">{{ group_id }}</span> <span class="text-muted">(nicht gefunden)</span></label>
-          {% endfor %}
-        </div>
-        <p class="mt-1 text-xs text-muted">Sicherheitsgruppen und Teams aus Microsoft 365.</p>
-      </fieldset>
-      {% elif f.kind == "bool" %}
-      <label class="flex items-center gap-2"><input type="checkbox" name="{{ f.key }}" id="{{ fid }}" {{ "checked" if st.value == "true" }}> {{ f.label }}</label>
-      {% else %}
-      <label class="field-label" for="{{ fid }}">{{ f.label }}</label>
-      {% if f.kind == "select" %}
-      <select class="input" id="{{ fid }}" name="{{ f.key }}">
-        {% for value, label in f.options %}<option value="{{ value }}" {{ "selected" if value == st.value }}>{{ label }}</option>{% endfor %}
-      </select>
-      {% elif f.kind == "password" %}
-      <input class="input" id="{{ fid }}" name="{{ f.key }}" type="password" autocomplete="new-password" spellcheck="false"
-             placeholder="{{ 'gespeichert – leer lassen, um es zu behalten' if st.is_set else 'nicht gesetzt' }}">
-      {% if st.is_set %}<label class="mt-1 flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" name="{{ f.key }}__loeschen"> löschen</label>{% endif %}
-      {% elif f.kind == "int" %}
-      <input class="input" id="{{ fid }}" name="{{ f.key }}" type="number" inputmode="numeric" value="{{ st.value }}">
-      {% elif f.kind == "time" %}
-      <input class="input" id="{{ fid }}" name="{{ f.key }}" type="time" value="{{ st.value }}">
-      {% else %}
-      <input class="input" id="{{ fid }}" name="{{ f.key }}" type="text" value="{{ st.value }}" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">
-      {% endif %}
-      {% endif %}
-      {% if f.help and not (f.key in ("oidc_admin_groups", "oidc_editor_groups") and m365.groups is not none) %}<p class="mt-1 text-xs text-muted">{{ f.help }}</p>{% endif %}
-      {% if f.key == "oidc_admin_groups" and m365.groups is none and m365.groups_problem %}<p class="mt-1 text-xs text-warning" role="status">Gruppen zum Ankreuzen nicht verfügbar: {{ m365.groups_problem }}</p>{% endif %}
-      {% if st.source == "Verwaltung" %}<p class="mt-1 text-xs text-muted">hier geändert am {{ st.updated_at | dt }}</p>{% endif %}
-    </div>
-    {% endfor %}
-    <div class="flex flex-wrap items-center gap-2 sm:col-span-2">
-      <button type="submit" class="btn btn-primary">Speichern</button>
-      {% if area.testable %}<button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>{% endif %}
-      <button type="submit" class="btn btn-quiet" formaction="/verwaltung/anbindungen/{{ area.key }}/zuruecksetzen" formnovalidate>Werte aus .env</button>
-      {% if area.key == "email" %}<button type="submit" class="btn btn-quiet" formaction="/verwaltung/testmail" formnovalidate title="Legt eine Mitteilung an Sie an; mit eingerichtetem Versand kommt sie auch per E-Mail.">Testmitteilung an mich</button>{% endif %}
-    </div>
-    {% if area.testable %}
-    <ul class="space-y-1 text-sm sm:col-span-2" aria-live="polite" x-show="checks.length" x-cloak>
-      <template x-for="check in checks" :key="check.label">
-        <li><span class="font-medium" x-text="check.label + ': '"></span><span :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></span></li>
-      </template>
-    </ul>
-    {% endif %}
-  </form>
+  </details>
 </section>
-{% endfor %}
+{% endif %}
 
-<section id="protokoll" aria-labelledby="protokoll-titel" class="mt-10 scroll-mt-6">
-  <h2 id="protokoll-titel" class="heading text-2xl">Letzte Änderungen</h2>
-  <div class="card relative mt-4 overflow-x-auto">
-    {% if log %}
-    <table class="data-table">
-      <thead><tr><th>Zeitpunkt</th><th>Wer</th><th>Bereich</th><th>Einstellungen</th></tr></thead>
-      <tbody>
-        {% for row in log %}
-        <tr><td class="whitespace-nowrap">{{ row.changed_at | dt }}</td><td>{{ row.username or "–" }}</td><td>{{ row.area }}</td><td class="font-mono text-xs [overflow-wrap:anywhere]">{{ row["keys"] | join(", ") }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% else %}<p class="p-4 text-muted">Noch keine Änderungen in der Verwaltung; es gelten die Werte aus .env.</p>{% endif %}
+{% for area in areas %}{{ area_section(area) }}{% endfor %}
+
+{% if tab.key == "mitteilungen" %}
+{# --- Teams-Kanäle (C-32) ------------------------------------------------------------------------- #}
+<section id="teams" aria-labelledby="teams-titel" class="mt-8 scroll-mt-6">
+  <h2 id="teams-titel" class="heading text-2xl">Teams-Kanäle</h2>
+  {% for c in channels %}
+  <div class="card mt-4 p-6">
+    <div class="flex flex-wrap items-center gap-3">
+      <h3 class="mr-auto font-semibold">{{ c.name }}</h3>
+      {% if c.last_error %}<span class="text-sm text-danger [overflow-wrap:anywhere]" role="status">{{ c.last_error_at | dt }}: {{ c.last_error }}</span>
+      {% elif c.last_ok_at %}<span class="text-sm text-success">zuletzt angekommen {{ c.last_ok_at | dt }}</span>
+      {% else %}<span class="text-sm text-muted">noch nichts verschickt</span>{% endif %}
+      {% if c.waiting %}<span class="text-sm text-muted">{{ c.waiting }} warten</span>{% endif %}
+      <form method="post" action="/verwaltung/teams/{{ c.id }}/test"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet btn-small">Testnachricht</button></form>
+      <form method="post" action="/verwaltung/teams/{{ c.id }}/loeschen"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet btn-small" data-frage="Kanal „{{ c.name }}“ löschen?" onclick="return confirm(this.dataset.frage)">Löschen</button></form>
+    </div>
+    <details class="mt-3">
+      <summary class="cursor-pointer text-link text-sm">Bearbeiten</summary>
+      <form method="post" action="/verwaltung/teams/{{ c.id }}" class="mt-3 grid gap-4 sm:grid-cols-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div><label class="field-label" for="kanal-name-{{ c.id }}">Name</label><input class="input" id="kanal-name-{{ c.id }}" name="name" value="{{ c.name }}" required></div>
+        <div><label class="field-label" for="kanal-url-{{ c.id }}">Neue Adresse des Webhooks</label><input class="input" id="kanal-url-{{ c.id }}" name="url" type="password" autocomplete="off" placeholder="leer: bleibt"></div>
+        {{ topic_boxes(topics, c.topics, c.restricted) }}
+        <div><button type="submit" class="btn btn-primary">Speichern</button></div>
+      </form>
+    </details>
+    {% if not c.topics %}<p class="mt-2 text-sm text-muted">Kein Thema gewählt: Der Kanal bekommt nichts.</p>{% endif %}
   </div>
+  {% endfor %}
+  <details class="card mt-4 p-6" {{ "open" if not channels }}>
+    <summary class="cursor-pointer font-semibold">Kanal hinzufügen</summary>
+    <form method="post" action="/verwaltung/teams" class="mt-4 grid gap-4 sm:grid-cols-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div><label class="field-label" for="kanal-name">Name</label><input class="input" id="kanal-name" name="name" placeholder="z. B. IT-Störungen" required></div>
+      <div><label class="field-label" for="kanal-url">Adresse des Webhooks</label><input class="input" id="kanal-url" name="url" type="password" autocomplete="off" placeholder="https://…" required {{ "disabled" if not box_enabled }}></div>
+      {{ topic_boxes(topics, ["it"], false) }}
+      <div><button type="submit" class="btn btn-primary" {{ "disabled" if not box_enabled }}>Hinzufügen</button></div>
+    </form>
+  </details>
 </section>
+{% endif %}
 {% endblock %}

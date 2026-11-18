@@ -5,7 +5,7 @@ import logging
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import text
 
-from app import design
+from app import audit, design
 from app.admin_settings import DESIGN_AREA, SettingsError, page_state, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -57,8 +57,7 @@ async def reset_design(request: Request, user: User = ADMIN):
         removed = list((await conn.execute(text("DELETE FROM settings WHERE key = ANY(:k) RETURNING key"),
                                            {"k": DESIGN_AREA.keys})).scalars())
         if removed:
-            await conn.execute(text("INSERT INTO settings_log (changed_by, area, keys) VALUES (:u, 'design', :k)"),
-                               {"u": user.id, "k": removed})
+            await audit.record(conn, "einstellung.geaendert", user, "Design (zurückgesetzt)", felder=removed)
     await reload_settings(request.app)
     log.info("Design zurückgesetzt", extra={"by": user.id})
     return redirect(PAGE, ok="Das Design entspricht wieder der Vorgabe.")
