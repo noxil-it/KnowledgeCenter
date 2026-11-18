@@ -132,13 +132,15 @@ des Diagramms (Klick im Baum, auf einen Suchtreffer, im Pfad oder auf einen Kast
 
 | Gewählt | Das Diagramm zeigt |
 |---|---|
-| nichts („Gesamt“) | den ganzen Aufbau, so viele Ebenen wie unter „Ebenen“ eingestellt |
-| eine Gesellschaft | nur diese Gesellschaft mit dem, was unter ihr steht, so viele Ebenen wie eingestellt |
+| nichts („Gesamt“) | den ganzen Aufbau, zunächst zwei Ebenen |
+| eine Gesellschaft | nur diese Gesellschaft mit dem, was unter ihr steht, zunächst zwei Ebenen |
 | eine Abteilung | nur diese Abteilung und alles darunter, ganz aufgeklappt |
 | eine Stelle oder Position | die Abteilung bzw. Gesellschaft darüber und darunter nur diese Stelle mit ihren Personen |
 
-Der Pfad über dem Diagramm führt nach oben bis „Gesamt“. „Ebenen“ (− / +) zählt ab der Spitze des Ausschnitts;
-was darunter liegt, ist eingeklappt. Neben bzw. unter dem Diagramm stehen die Angaben zum gewählten Knoten
+Der Pfad über dem Diagramm führt nach oben bis „Gesamt“. „Ebenen“ oben rechts nennt, wie viele Ebenen gerade zu
+sehen sind, gezählt ab der Spitze des Ausschnitts (bei einer Abteilung also gleich alle); die Zahl geht mit, wenn
+man im Bild auf- oder zuklappt. „−“ zeigt eine Ebene weniger, „+“ eine mehr, bis nichts Tieferes mehr da ist. Jeder
+neu gewählte Knoten beginnt wieder mit seiner Vorgabe. Neben bzw. unter dem Diagramm stehen die Angaben zum gewählten Knoten
 (Leitung, Stellvertretung, Mitarbeitende, Standort, Gesellschaft, Aufgaben, fachliche Zuständigkeiten, Dokumente
 und Prozesse, dazu „KI fragen“). Beim Bearbeiten bleibt der ganze Aufbau stehen. Dazu die Ansichten **Personen**
 (Position, Abteilung, Standort, Kontakt) und **Standorte** sowie eine Suche nach Person, Abteilung, Position oder
@@ -151,8 +153,7 @@ Gesellschaft mit Treffern zum Anklicken.
   sich der Browser. Der Ausschnitt reicht bis zum unteren Fensterrand.
 - **Auf- und Zuklappen**: Jeder Kasten mit etwas darunter trägt an der Unterkante einen kleinen Knopf. Eingeklappt
   steht dort, was verborgen ist („+ 5 Einheiten · 23 MA“). Was man selbst auf- oder zugeklappt hat, bleibt für
-  die Sitzung so, solange Auswahl und Ebenen gleich bleiben. „Ebenen“ − / + zeigt danach genau so viele Ebenen,
-  auch im ganz aufgeklappten Ausschnitt einer Abteilung.
+  die Sitzung so, solange Auswahl und Ebenen gleich bleiben.
 - **Baum der Organisation**: Er steht nicht auf der Seite, sondern in der Seitenleiste: Auf der Organigramm-Seite
   klappt er unter dem Reiter „Organigramm“ auf, ein Klick auf den Reiter klappt ihn zu und wieder auf (der Browser
   merkt sich das). So hat das Diagramm die ganze Breite. Auf dem Handy, wo die Seitenleiste eine Zeile ist, liegt

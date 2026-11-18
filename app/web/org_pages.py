@@ -278,13 +278,14 @@ STACK_FROM = 4  # ab so vielen Kindern ohne eigene Unterknoten stehen diese unte
 MAX_COLUMNS = 16  # breiter wird ein Baum nicht: tiefere Ebenen hängen dann als eingerückte Liste unter ihrem Knoten
 
 
-def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int] | None, levels: int, link,
+def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int] | None, levels: int | None, link,
            stelle: str = "", editing: bool = False) -> tuple[list[Node], list[tuple[str, str]]]:
     """Kästen für die Anzeige. Was gewählt ist, bestimmt den Ausschnitt:
     nichts – der ganze Aufbau; eine Gesellschaft – nur sie mit dem, was unter ihr steht; eine Abteilung – nur sie mit
     allem darunter, ganz aufgeklappt; eine Stelle oder Position – der Knoten darüber und darunter nur sie mit ihren
-    Personen. Aufgeklappt sind sonst so viele Ebenen wie gewünscht, gezählt ab der Spitze des Ausschnitts; was darunter
-    liegt, ist eingeklappt und lässt sich im Bild aufklappen. Dazu der Pfad von der Spitze bis zum gewählten Knoten.
+    Personen. Aufgeklappt sind so viele Ebenen wie gewünscht (levels), gezählt ab der Spitze des Ausschnitts; ohne
+    Angabe zwei, bei einer Abteilung alle. Was darunter liegt, ist eingeklappt und lässt sich im Bild aufklappen. Dazu
+    der Pfad von der Spitze bis zum gewählten Knoten.
 
     Beim Bearbeiten bleibt der ganze Aufbau stehen und ist aufgeklappt; Stellen zeigt dann nur der gewählte Knoten, damit
     das Bild bei vielen Personen lesbar bleibt. Hat ein Knoten STACK_FROM oder mehr Kinder ohne eigene Unterknoten, stehen diese als
@@ -294,7 +295,8 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
     while current is not None and current not in path:
         path.append(current)
         current = _above(by_id, companies, posts, *current)
-    expand = False  # alles aufgeklappt (Ausschnitt einer Abteilung)
+    expand = False  # alles aufgeklappt (Ausschnitt einer Abteilung, solange keine Zahl der Ebenen gewählt ist)
+    base = levels or 2
 
     def stelle_node(s: Stelle, owner: str, **target) -> Node:
         names = [p["name"] for p in s.people]
@@ -320,7 +322,9 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
         node.children = children
         node.units = sum(1 + c.units for c in (*children, *node.stack) if c.kind != "stelle")
         node.depth = depth
-        node.open = editing or expand or depth < levels
+        for child in (*children, *node.stack):
+            child.depth = child.depth or depth + 1  # Blätter (Stellen, Positionen) kennen ihre Ebene sonst nicht
+        node.open = editing or expand or depth < base
         jobs = sum(1 for c in (*children, *node.stack) if c.kind == "stelle")
         hidden = (f"{node.units} {'Einheit' if node.units == 1 else 'Einheiten'}" if node.units
                   else f"{jobs} {'Stelle' if jobs == 1 else 'Stellen'}")
@@ -350,9 +354,7 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
     def above_with(parent: tuple[str, int], leaf: Node) -> Node:
         """Der Knoten darüber und darunter nur dieser eine Kasten."""
         kind, ident = parent
-        node = company_node(companies[ident], 1, [leaf]) if kind == "c" else unit_node(by_id[ident], 1, [leaf])
-        node.open = True
-        return node
+        return company_node(companies[ident], 1, [leaf]) if kind == "c" else unit_node(by_id[ident], 1, [leaf])
 
     def name_link(kind: str, ident: int) -> tuple[str, str]:
         if kind == "c":
@@ -374,13 +376,19 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
         elif kind == "c":
             root = company_node(owner, 1)
         else:
-            expand = True
+            expand = levels is None
             root = unit_node(owner, 1)
         root.share = ""  # die Quote stünde auf der Verbindung nach oben, die es im Ausschnitt nicht gibt
         forest = [root]
     for root in forest:
         _hang(root)
     return forest, [name_link(k, i) for k, i in reversed(path)]
+
+
+def _levels(nodes: list[Node], visible: bool) -> int:
+    """Wie viele Ebenen das Diagramm hat (visible: wie viele davon aufgeklappt zu sehen sind)."""
+    return max((max(node.depth or 1, 0 if visible and not node.open else _levels([*node.stack, *node.children], visible))
+                for node in nodes), default=0)
 
 
 def _hang(root: Node) -> None:
@@ -416,18 +424,19 @@ def _above(by_id, companies, posts, kind: str, ident: int) -> tuple[str, int] | 
 
 @router.get(PAGE)
 async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", einheit: int | None = None,
-                   gesellschaft: int | None = None, position: int | None = None, stelle: str = "", ebenen: int = 2,
+                   gesellschaft: int | None = None, position: int | None = None, stelle: str = "",
+                   ebenen: int | None = None,
                    bearbeiten: int = 0,
                    art: str = "", user: User = Depends(require("leser")), session: Session = Depends(current_session)):
     ansicht = ansicht if ansicht in ("abteilungen", "personen", "standorte") else "abteilungen"
     q = q.strip()[:100]
-    ebenen = max(1, min(6, ebenen))
+    ebenen = max(1, min(20, ebenen)) if ebenen else None  # ohne Angabe: Vorgabe des Ausschnitts (siehe _chart)
     stelle = " ".join(stelle.split())[:120]
     editing = bool(bearbeiten) and user.can("org.edit")
 
     def link(**target) -> str:
-        values = {**{k: v for k, v in target.items() if v}, **({"ebenen": ebenen} if ebenen != 2 else {}),
-                  **({"bearbeiten": 1} if editing else {})}
+        # die Zahl der Ebenen wandert nicht mit: jeder Ausschnitt beginnt mit seiner Vorgabe
+        values = {**{k: v for k, v in target.items() if v}, **({"bearbeiten": 1} if editing else {})}
         return PAGE + ("?" + urlencode(values) if values else "")
 
     async with request.app.state.engine.connect() as conn:
@@ -510,10 +519,13 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
     target = {"einheit": einheit if detail else None, "gesellschaft": gesellschaft if company_detail else None,
               "position": post.id if post else None, "stelle": stelle if stelle_chosen else ""}
 
-    def url(levels: int, edit: bool) -> str:
-        values = {**{k: v for k, v in target.items() if v}, **({"ebenen": levels} if levels != 2 else {}),
+    def url(levels, edit: bool) -> str:
+        values = {**{k: v for k, v in target.items() if v}, **({"ebenen": levels} if levels else {}),
                   **({"bearbeiten": 1} if edit else {})}
         return PAGE + ("?" + urlencode(values) if values else "")
+
+    depth = _levels(chart, visible=False)  # so viele Ebenen hat der Ausschnitt
+    shown = _levels(chart, visible=True)  # so viele sind aufgeklappt: das zeigt „Ebenen“, von dort geht es − und +
 
     kinds = {"u": (("abteilung", "Abteilung"), ("stelle", "Stelle / Person"), ("position", "Position")),
              "c": (("abteilung", "Abteilung"), ("gesellschaft", "Tochtergesellschaft"), ("leitung", "Geschäftsführung"),
@@ -523,15 +535,16 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         kinds = (("stelle", "Person"),)  # eine Stelle ist gewählt: weitere Person für sie
     art = art if art in dict(kinds) else kinds[0][0]
     return render(request, "org.html", {
-        "fewer_url": url(ebenen - 1, editing) if ebenen > 1 else "", "more_url": url(ebenen + 1, editing) if ebenen < 6 else "",
+        "fewer_url": url(max(1, shown - 1), False), "more_url": url(shown + 1, False), "chart_depth": depth,
         "toggle_url": url(ebenen, not editing), "kinds": kinds, "hints": HINTS, "art": art,
         "stellen_titles": [s.title for s in owner.positions] if owner else [],
         "ansicht": ansicht, "q": q, "roots": roots, "units": sorted(by_id.values(), key=lambda u: u.name.lower()),
         "company_roots": company_roots, "companies": sorted(companies.values(), key=lambda c: c.name.lower()),
-        "chart": chart, "crumbs": crumbs, "hits": hits, "people": people, "ebenen": ebenen, "editing": editing,
+        "chart": chart, "crumbs": crumbs, "hits": hits, "people": people, "ebenen": shown, "editing": editing,
         "focus_key": f"{focus[0]}:{focus[1]}" if focus else "", "opened": opened, "stelle": stelle,
         # focus: welcher Knoten gewählt ist (leer: keiner); mode: Zahl der Ebenen bzw. "edit"
-        "chart_options": {"focus": f"{focus[0]}:{focus[1]}:{stelle}" if focus else "", "mode": "edit" if editing else str(ebenen),
+        "chart_options": {"focus": f"{focus[0]}:{focus[1]}:{stelle}" if focus else "", "mode": "edit" if editing else str(shown),
+                          "depth": depth, "levelUrl": url("EBENEN", False),
                           "detail": bool(detail or company_detail or post)},
         "position": stelle_chosen, "link": link, "post": post, "top_posts": [o for o in posts.values() if o.above is None],
         "anchor_key": f"{anchor[0]}:{anchor[1]}" if anchor else "", "anchor_name": anchor_name,

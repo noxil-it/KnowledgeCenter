@@ -7,7 +7,7 @@
 {# listed: der Knoten steht in einer Liste untereinander; was unter ihm hängt, ist dann eine eingerückte Liste #}
 {% macro node_item(n, listed=false) %}
 {% set below = n.children or n.stack %}
-<li{% if below %} data-key="{{ n.key }}" data-depth="{{ n.depth }}"{% if not n.open %} class="org-closed"{% endif %}{% endif %}>
+<li data-depth="{{ n.depth or 1 }}"{% if below %} data-key="{{ n.key }}"{% if not n.open %} class="org-closed"{% endif %}{% endif %}>
   {% if n.share %}<span class="org-share" title="Beteiligungsquote">{{ n.share }} %</span>{% endif %}
   {% if n.kind == "gesellschaft" %}
   <a href="{{ n.url }}" class="org-company {{ 'org-company-on' if n.on }}">
@@ -240,9 +240,10 @@
       {% if not editing %}
       <span class="ml-auto flex items-center gap-1" role="group" aria-label="Ebenen">
         <span class="text-muted">Ebenen</span>
-        {% if fewer_url %}<a class="btn btn-quiet btn-small" href="{{ fewer_url }}" aria-label="eine Ebene weniger">−</a>{% else %}<span class="btn btn-quiet btn-small opacity-40" aria-hidden="true">−</span>{% endif %}
-        <span class="w-5 text-center font-semibold">{{ ebenen }}</span>
-        {% if more_url %}<a class="btn btn-quiet btn-small" href="{{ more_url }}" aria-label="eine Ebene mehr">+</a>{% else %}<span class="btn btn-quiet btn-small opacity-40" aria-hidden="true">+</span>{% endif %}
+        {# die Zahl nennt, wie viele Ebenen gerade zu sehen sind (auch nach dem Auf- und Zuklappen im Bild); − und + gehen von dort #}
+        <a class="btn btn-quiet btn-small {{ 'pointer-events-none opacity-40' if ebenen <= 1 }}" href="{{ fewer_url }}" :href="levelUrl(levels - 1)" :class="{ 'pointer-events-none opacity-40': levels <= 1 }" :aria-disabled="(levels <= 1).toString()" aria-label="eine Ebene weniger">−</a>
+        <span class="w-5 text-center font-semibold" x-text="levels">{{ ebenen }}</span>
+        <a class="btn btn-quiet btn-small {{ 'pointer-events-none opacity-40' if ebenen >= chart_depth }}" href="{{ more_url }}" :href="levelUrl(levels + 1)" :class="{ 'pointer-events-none opacity-40': levels >= depth }" :aria-disabled="(levels >= depth).toString()" aria-label="eine Ebene mehr">+</a>
       </span>
       {% endif %}
     </div>

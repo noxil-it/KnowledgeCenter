@@ -464,13 +464,14 @@ document.addEventListener("alpine:init", () => {
     let dragged = false; // der letzte Mausklick war ein Ziehen
     let touched = false; // der Benutzer hat den Ausschnitt schon selbst verändert
     let chosen = null; // für diesen Druck gewähltes Papier
-    let strictLevels = false; // „Ebenen“ wurde bei dieser Auswahl geändert: der Weg zum Knoten klappt nicht von selbst auf
 
     return {
       zoom: 1,
       full: false,
       fitted: true, // folgt dem Fenster („Einpassen“), sonst gilt die gewählte Stufe
       best: "a4",
+      levels: Number(options.mode) || 1, // so viele Ebenen sind zu sehen
+      depth: options.depth || 1, // so viele hat der Ausschnitt
 
       init() {
         pane = this.$refs.pane;
@@ -478,13 +479,12 @@ document.addEventListener("alpine:init", () => {
         sizer = this.$refs.sizer;
         if (!chart) return;
         this.restoreOpen();
-        // wer einen Knoten wählt (Baum in der Seitenleiste, Treffer, Pfad, Diagramm), sieht ihn danach so, wie der
-        // Server ihn zeigt: eigene Klappzustände und „strict“ gelten dafür nicht mehr (außer beim Bearbeiten)
+        // wer einen Knoten wählt oder die Ebenen ändert, sieht das Diagramm danach so, wie der Server es zeigt:
+        // eigene Klappzustände gelten dafür nicht mehr (außer beim Bearbeiten)
         document.addEventListener("click", (e) => {
-          const link = e.target.closest('a[href^="/organigramm"]');
-          if (!link || link.closest("[aria-label=Ebenen]") || options.mode === "edit") return;
+          if (!e.target.closest('a[href^="/organigramm"]') || options.mode === "edit") return;
           opened = {};
-          this.saveOpen(false);
+          this.saveOpen();
         });
         this.resize();
         this.measure();
@@ -638,31 +638,30 @@ document.addEventListener("alpine:init", () => {
         if (button) button.setAttribute("aria-expanded", open.toString());
       },
       // Der Klappzustand der Sitzung: was der Benutzer auf- oder zugeklappt hat, gilt weiter, solange Auswahl und
-      // Zahl der Ebenen gleich bleiben (beim Bearbeiten, wo der ganze Aufbau stehen bleibt, auch über die Auswahl
-      // hinweg). Ändert der Benutzer die Ebenen bei gleicher Auswahl, gilt genau diese Zahl (strict), auch wo der
-      // Server mehr aufgeklappt hat, bis er wieder einen Knoten wählt.
-      saveOpen(strict) {
-        strictLevels = strict;
-        write("sessionStorage", "kc-org-open", { mode: options.mode, map: opened, focus: options.focus, strict });
+      // Zahl der Ebenen gleich bleiben (beim Bearbeiten, wo der ganze Aufbau stehen bleibt, auch über die Auswahl hinweg)
+      saveOpen() {
+        write("sessionStorage", "kc-org-open", { mode: options.mode, map: opened, focus: options.focus });
       },
       restoreOpen() {
         const saved = read("sessionStorage", "kc-org-open") || {};
-        const levels = Number(options.mode);
-        const sameFocus = saved.focus === options.focus;
-        const sameMode = saved.mode === options.mode;
-        const relevel = sameFocus && !sameMode && !Number.isNaN(levels) && !Number.isNaN(Number(saved.mode));
-        opened = sameMode && (sameFocus || options.mode === "edit") && saved.map ? saved.map : {};
-        const folds = chart.querySelectorAll("li[data-key]");
-        if (relevel) {
-          for (const li of folds) {
-            if (Number(li.dataset.depth) < levels || li.classList.contains("org-closed")) continue;
-            this.setOpen(li, false);
-            opened[li.dataset.key] = false;
-          }
-          return this.saveOpen(true);
+        const same = saved.mode === options.mode && (saved.focus === options.focus || options.mode === "edit");
+        opened = same && saved.map ? saved.map : {};
+        for (const li of chart.querySelectorAll("li[data-key]")) {
+          if (li.dataset.key in opened) this.setOpen(li, opened[li.dataset.key]);
         }
-        for (const li of folds) if (li.dataset.key in opened) this.setOpen(li, opened[li.dataset.key]);
-        this.saveOpen(Boolean(saved.strict) && sameFocus && sameMode);
+        this.saveOpen();
+        this.countLevels();
+      },
+      // so viele Ebenen sind gerade zu sehen: das zeigt „Ebenen“, und von dort gehen − und +
+      countLevels() {
+        let deepest = 1;
+        for (const li of chart.querySelectorAll("li[data-depth]")) {
+          if (li.offsetParent) deepest = Math.max(deepest, Number(li.dataset.depth));
+        }
+        this.levels = deepest;
+      },
+      levelUrl(levels) {
+        return options.levelUrl.replace("EBENEN", Math.max(1, levels));
       },
       toggle(button) {
         const li = button.closest("li");
@@ -670,7 +669,8 @@ document.addEventListener("alpine:init", () => {
         const open = li.classList.contains("org-closed");
         this.setOpen(li, open);
         opened[li.dataset.key] = open;
-        this.saveOpen(strictLevels);
+        this.saveOpen();
+        this.countLevels();
         touched = true;
         this.measure();
         this.apply();
