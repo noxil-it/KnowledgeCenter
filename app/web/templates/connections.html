@@ -90,6 +90,11 @@
     </div>
     {% endif %}
 
+    {% if area.key == "virenschutz" and virus is defined %}
+    {% set stand = {"ok": ("in Ordnung", "text-success"), "fehler": ("Fehler", "text-danger"), "hinweis": ("Hinweis", "text-warning"), "aus": ("aus", "text-muted")}[virus.state] %}
+    <p class="card mt-4 p-6 text-sm" role="status" aria-label="Stand der Virenprüfung"><span class="font-semibold {{ stand[1] }}">{{ stand[0] }}</span> · <span class="[overflow-wrap:anywhere]">{{ virus.message }}</span></p>
+    {% endif %}
+
     <form method="post" action="/verwaltung/anbindungen/{{ area.key }}" class="card mt-4 p-6" autocomplete="off">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       {% set blocks = area.blocks %}

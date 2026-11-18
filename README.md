@@ -54,7 +54,7 @@ Stand 0.10:
   ([PRODUKTION.md](PRODUKTION.md))
 - **Verwaltung** in der Oberfläche: Übersicht über alle verbundenen Dienste, Benutzer und Rechte (Benutzer,
   Gruppen, Rechte, Module), Anbindungen in Reitern (Quellen, Anmeldung, Organigramm, Telefonliste, Mitteilungen,
-  KI) mit Verbindungstest, Design, Wartung und Protokoll; nichts davon braucht einen Neustart
+  KI, Sicherheit mit der Virenprüfung) mit Verbindungstest, Design, Wartung und Protokoll; nichts davon braucht einen Neustart
 
 ## Aufbau
 

@@ -11,6 +11,7 @@ Bei einem Fund bekommen alle Administratoren eine Mitteilung.
 import asyncio
 import logging
 import re
+import socket
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,6 +23,9 @@ from app.storage import UploadError
 log = logging.getLogger("kc.virus")
 
 CHUNK = 1 << 16
+# Testdatei nach EICAR: harmlos, wird aber von jedem Virenscanner als Fund gemeldet. In zwei Teilen, damit ein
+# Scanner nicht diese Quelldatei selbst meldet. Damit prüft „Verbindung testen“, dass ClamAV wirklich erkennt.
+TEST_FILE = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD" + rb"-ANTIVIRUS-TEST-FILE!$H+H*"
 SIGNATURES_OLD_DAYS = 3  # ältere Signaturen meldet die Übersicht als Hinweis
 
 
@@ -40,7 +44,10 @@ async def _talk(settings: Settings, command: bytes, chunks=None) -> str:
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(settings.clamav_host, settings.clamav_port), timeout=5)
     except (OSError, TimeoutError) as exc:
-        raise ScanError(f"nicht erreichbar ({type(exc).__name__})") from exc
+        reason = ("Server nicht gefunden" if isinstance(exc, socket.gaierror) else
+                  "keine Antwort" if isinstance(exc, TimeoutError) else
+                  "Verbindung abgelehnt" if isinstance(exc, ConnectionRefusedError) else type(exc).__name__)
+        raise ScanError(f"nicht erreichbar ({reason})") from exc
     try:
         async def exchange() -> bytes:
             writer.write(b"z" + command + b"\0")

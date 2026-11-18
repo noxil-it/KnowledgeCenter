@@ -163,23 +163,24 @@ async def _ldap_status(s: Settings) -> Status:
     return Status("Anmeldung", "Active Directory", "ok" if ok else "fehler", result if ok else f"{result}", link)
 
 
-async def _virus_status(s: Settings) -> Status:
+async def virus_status(s: Settings) -> Status:
     from app import virus
 
+    link = connection_url("virenschutz")
     if not s.virus_scan:
-        return Status("Sicherheit", "Virenprüfung", "aus", "ausgeschaltet (VIRUS_SCAN); Uploads werden nicht geprüft")
+        return Status("Sicherheit", "Virenprüfung", "aus", "ausgeschaltet; Uploads werden nicht geprüft", link)
     ok, result = await _timed(virus.version(s))
     if not ok:
-        return Status("Sicherheit", "Virenprüfung", "fehler", f"ClamAV {result}; Uploads werden abgelehnt")
+        return Status("Sicherheit", "Virenprüfung", "fehler", f"ClamAV {result}; Uploads werden abgelehnt", link)
     name, stamp = result
     if stamp is None:
-        return Status("Sicherheit", "Virenprüfung", "ok", name)
+        return Status("Sicherheit", "Virenprüfung", "ok", name, link)
     age = (datetime.now(UTC) - stamp).days
     message = f"{name}, Signaturen vom {stamp:%d.%m.%Y}"
     if age > virus.SIGNATURES_OLD_DAYS:
         return Status("Sicherheit", "Virenprüfung", "hinweis",
-                      f"{message}: seit {age} Tagen nicht aktualisiert (Verbindung von clamav nach außen prüfen)")
-    return Status("Sicherheit", "Virenprüfung", "ok", message)
+                      f"{message}: seit {age} Tagen nicht aktualisiert (Verbindung von clamav nach außen prüfen)", link)
+    return Status("Sicherheit", "Virenprüfung", "ok", message, link)
 
 
 async def _mail_status(app: FastAPI, s: Settings) -> Status:
@@ -210,7 +211,7 @@ async def service_status(app: FastAPI) -> list[Status]:
     results = await asyncio.gather(
         *(_source_status(app, source) for source in sources),
         _m365_files_status(app),
-        _ai_status(app, s), _oidc_status(app, s), _ldap_status(s), _mail_status(app, s), _virus_status(s),
+        _ai_status(app, s), _oidc_status(app, s), _ldap_status(s), _mail_status(app, s), virus_status(s),
     )
     flat: list[Status] = []
     for item in results:

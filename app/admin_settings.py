@@ -149,6 +149,12 @@ AREAS: tuple[Area, ...] = (
           Field("llm_extra_body", "Antwort-KI: zusätzliche Felder (JSON)",
                 placeholder='{"chat_template_kwargs": {"enable_thinking": false}}', advanced=True),
           Field("llm_parallel", "Antwort-KI: Antworten gleichzeitig", "int", advanced=True))),
+    Area("virenschutz", "Virenprüfung der Uploads",
+         (Field("virus_scan", "Uploads auf Schadsoftware prüfen (ClamAV)", "bool",
+                help="Ist ClamAV dann nicht erreichbar, werden Uploads abgelehnt."),
+          Field("clamav_host", "ClamAV: Server", placeholder="clamav", advanced=True),
+          Field("clamav_port", "ClamAV: Port", "int", advanced=True),
+          Field("virus_timeout_s", "Höchstdauer je Datei (Sekunden)", "int", advanced=True))),
 )
 AREAS_BY_KEY = {area.key: area for area in AREAS}
 # Eigene Seite statt Anbindungen: Verwaltung › Telefonliste
@@ -268,8 +274,12 @@ def _check_value(f: Field, value, settings: Settings) -> None:
             raise SettingsError(f"{f.label}: Die Adresse muss mit {' oder '.join(schemes)} beginnen.")
     if f.kind == "select" and value not in {o[0] for o in f.options}:
         raise SettingsError(f"{f.label}: unbekannte Auswahl.")
-    if f.key == "smtp_port" and not 1 <= value <= 65535:
+    if f.key in ("smtp_port", "clamav_port") and not 1 <= value <= 65535:
         raise SettingsError("Port: Bitte eine Zahl von 1 bis 65535.")
+    if f.key == "clamav_host" and (not value or any(c.isspace() or c in "/:@" for c in value) or len(value) > 253):
+        raise SettingsError("ClamAV: Server: Bitte den Namen oder die Adresse des Servers angeben (ohne Port).")
+    if f.key == "virus_timeout_s" and not 5 <= value <= 3600:
+        raise SettingsError("Höchstdauer je Datei: Bitte eine Zahl von 5 bis 3600 Sekunden.")
     if f.key == "m365_max_file_mb" and not 1 <= value <= 1024:
         raise SettingsError("Größte Datei: Bitte eine Zahl von 1 bis 1024.")
     if f.kind == "time" and value and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
@@ -397,7 +407,28 @@ async def check_area(area: Area, s: Settings, http) -> list[Check]:
         return [await _test_m365_files(s, http)]
     if area.key == "organigramm":
         return [await _test_org(s, http)]
+    if area.key == "virenschutz":
+        return await _test_virus(s)
     return []
+
+
+async def _test_virus(s: Settings) -> list[Check]:
+    """ClamAV erreichbar, und erkennt es die Testdatei? Geprüft wird auch, wenn die Prüfung (noch) aus ist."""
+    from app import virus
+
+    try:
+        name, stamp = await virus.version(s)
+    except virus.ScanError as exc:
+        return [Check("ClamAV", False, f"{s.clamav_host}:{s.clamav_port} {exc}")]
+    checks = [Check("ClamAV", True, name + (f", Signaturen vom {stamp:%d.%m.%Y}" if stamp else ""))]
+    try:
+        await virus.scan_bytes(s, virus.TEST_FILE)
+        checks.append(Check("Testdatei", False, "nicht als Schadsoftware erkannt; die Signaturen fehlen oder sind veraltet"))
+    except virus.VirusFound as found:
+        checks.append(Check("Testdatei", True, f"als Schadsoftware erkannt ({found.name})"))
+    except virus.ScanError as exc:
+        checks.append(Check("Testdatei", False, str(exc)))
+    return checks
 
 
 async def _test_oidc(s: Settings, http) -> Check:

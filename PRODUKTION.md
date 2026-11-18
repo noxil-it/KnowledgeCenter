@@ -228,8 +228,15 @@ Start dauert es ein bis zwei Minuten, bis er antwortet; in dieser Zeit werden Up
   drei Tage, steht dort ein Hinweis; dann kommt `clamav` meist nicht ins Internet.
 - Größe: ClamAV nimmt Dateien bis 100 MB an, so viel wie `UPLOAD_MAX_MB` als Vorgabe erlaubt. Wer größere
   Uploads zulässt, muss in einer eigenen `clamd.conf` `StreamMaxLength` erhöhen und sie in den Dienst einhängen.
-- Ausschalten (zum Beispiel bei wenig Arbeitsspeicher): in `.env` `VIRUS_SCAN=false` und `CLAMAV_REPLICAS=0`,
-  dann `docker compose up -d`. Uploads werden dann nicht geprüft.
+- **Ein- und ausschalten in der Oberfläche**: Verwaltung › Anbindungen › Sicherheit. Der Haken „Uploads auf
+  Schadsoftware prüfen“ gilt sofort und statt `VIRUS_SCAN` aus `.env`; unter „Erweitert“ stehen Server, Port und
+  die Höchstdauer je Datei (für ein ClamAV auf einem anderen Rechner). „Verbindung testen“ fragt ClamAV nach Version
+  und Signaturen und schickt eine harmlose Testdatei (EICAR), die als Schadsoftware erkannt werden muss.
+  Einschalten lässt sich die Prüfung nur, wenn ClamAV antwortet; sonst wären sofort alle Uploads abgelehnt.
+- **Den Dienst selbst** startet und stoppt nur `.env`: `CLAMAV_REPLICAS=0` und `docker compose up -d` nimmt den
+  Container weg (spart rund 1,5 GB Arbeitsspeicher), `CLAMAV_REPLICAS=1` bringt ihn zurück. Wer nur in der
+  Oberfläche ausschaltet, prüft nicht mehr, der Container läuft aber weiter. Ohne Container zuerst in der
+  Oberfläche (oder mit `VIRUS_SCAN=false`) ausschalten, sonst werden Uploads abgelehnt.
 
 Dateien aus Freigaben und Microsoft 365 prüft die Anwendung nicht; das übernehmen der Dateiserver bzw. Microsoft.
 

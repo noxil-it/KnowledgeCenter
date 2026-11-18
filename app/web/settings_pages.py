@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app import org, syncjobs, teams
+from app import org, syncjobs, teams, virus
 from app.admin_settings import (
     AREAS_BY_KEY,
     SettingsError,
@@ -25,6 +25,7 @@ from app.auth.oidc import CALLBACK_PATH
 from app.auth.service import Session, User
 from app.connections import ANCHOR_TABS, CONNECTIONS, TABS, TABS_BY_KEY, connection_url
 from app.m365 import M365Error, SetupFlow, cancel_setup, list_groups, secret_days_left, setup_problem, start_setup
+from app.status import virus_status
 from app.web.admin_pages import load_sources, new_share_dirs
 from app.web.common import redirect, render
 
@@ -79,6 +80,8 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
             "groups": await list_groups(request.app),
             "groups_problem": getattr(request.app.state, "m365_groups_problem", None)}
         context["redirect_uri"] = settings.app_base_url.rstrip("/") + CALLBACK_PATH if settings.app_base_url else ""
+    if current.key == "sicherheit" and settings.virus_scan:
+        context["virus"] = await virus_status(settings)  # Version und Stand der Signaturen, oder warum es nicht geht
     values = state["values"]
     return render(
         request, "connections.html",
@@ -88,7 +91,7 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
          "changed": {key: max((values[k]["updated_at"] for k in AREAS_BY_KEY[key].keys if values[k]["updated_at"]),
                               default=None) for key in current.areas},
          "status": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
-                    "email": request.app.state.mailer.enabled},
+                    "email": request.app.state.mailer.enabled, "virenschutz": settings.virus_scan},
          **context},
         session=session, active="admin-connections",
     )
@@ -133,6 +136,15 @@ async def save_settings(request: Request, area_key: str, user: User = ADMIN):
     settings = request.app.state.settings
     try:
         values = read_form(area, await request.form(), settings)
+        if area.key == "virenschutz" and values.get("virus_scan") == "true" and not settings.virus_scan:
+            # Einschalten nur, wenn ClamAV antwortet: Sonst wären ab sofort alle Uploads abgelehnt
+            try:
+                await virus.version(candidate(settings, values))
+            except virus.ScanError as exc:
+                raise SettingsError(
+                    f"Nicht eingeschaltet: ClamAV ist {exc}. Läuft der Dienst clamav? In .env CLAMAV_REPLICAS=1 "
+                    "setzen und „docker compose up -d“ ausführen; nach dem ersten Start lädt er einige Minuten "
+                    "seine Signaturen.") from None
         async with request.app.state.engine.begin() as conn:
             result = await save_area(conn, area, values, settings, request.app.state.box, user.id)
     except SettingsError as exc:
