@@ -49,22 +49,31 @@ async def _items(conn, *, system: str = "", q: str = "", company: int = 0, units
 
 
 def _tree_open(areas: list[dict], current: int | None = None, hits: bool = False) -> set[str]:
-    """Was im Baum der Landkarte von selbst aufgeklappt ist (Schlüssel a:<Bereich>, g:<Gruppe>): der Weg zum
-    gewählten Prozess; bei einer Suche oder einem Filter (hits) alles, worin es Treffer gibt. Der Rest ist zu, bis
-    man ihn öffnet."""
+    """Was im Baum der Landkarte von selbst aufgeklappt ist (Schlüssel a:<Bereich>, g:<Gruppe>, p:<Prozess mit
+    Teilprozessen>): der Weg zum gewählten Prozess und er selbst; bei einer Suche oder einem Filter (hits) alles,
+    worin es Treffer gibt. Der Rest ist zu, bis man ihn öffnet."""
     opened: set[str] = set()
+
+    def items(found: list[dict], path: list[str]) -> None:
+        for item in found:
+            here = [*path, f"p:{item['id']}"]
+            if item["id"] == current:
+                opened.update(here)
+            items(item.get("children") or [], here)
 
     def walk(groups: list, path: list[str]) -> None:
         for g in groups:
             here = [*path, f"g:{g.id}"]
-            if any(item["id"] == current for item in g.items) or (hits and g.count()):
+            if hits and g.count():
                 opened.update(here)
+            items(g.items, here)
             walk(g.children, here)
 
     for area in areas:
         key = f"a:{area['key']}"
-        if any(item["id"] == current for item in area["loose"]) or (hits and area["count"]):
+        if hits and area["count"]:
             opened.add(key)
+        items(area["loose"], [key])
         walk(area["groups"], [key])
     return opened
 
@@ -95,6 +104,7 @@ async def _nav_tree(conn, current: int | None = None) -> dict:
     current: der gewählte Prozess, der Weg dorthin ist offen."""
     area_list = await proc.areas(conn)
     shown = _areas(area_list, proc.group_tree(area_list, await proc.groups(conn), await _items(conn)))
+    proc.nest_items(shown, await proc.step_parents(conn))  # Teilprozesse stehen unter ihrem Hauptprozess
     return {"nav_tree": shown, "tree_current": current, "tree_open": _tree_open(shown, current),
             "tree_url": lambda **choice: PAGE + "?" + urlencode({"karte": "gruppe", **choice})}
 
@@ -132,7 +142,11 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
         area_list = await proc.areas(conn)
         total = (await conn.execute(text(
             "SELECT count(*) AS all, count(*) FILTER (WHERE status = 'freigegeben') AS released FROM processes"))).one()
+        step_parents = await proc.step_parents(conn)
     tree = proc.group_tree(area_list, by_id, items)
+    # der Baum der Seitenleiste: dieselben Prozesse, Teilprozesse aber unter ihrem Hauptprozess
+    nav_areas = _areas(area_list, proc.group_tree(area_list, by_id, [dict(i) for i in items]))
+    proc.nest_items(nav_areas, step_parents)
     shown_areas = _areas(area_list, tree)
     gruppe = gruppe if _group_path(shown_areas, gruppe) else 0
     kategorie = "" if gruppe else (kategorie if kategorie in {a["key"] for a in area_list} else "")
@@ -146,7 +160,7 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
         return PAGE + ("?" + urlencode(values) if values else "")
 
     # Ausschnitt: die gewählte Kategorie oder Gruppe mit allem darin; path ist der Weg dorthin (Name, Adresse)
-    map_areas, opened = shown_areas, _tree_open(shown_areas, hits=bool(q or system))
+    map_areas, opened = shown_areas, _tree_open(nav_areas, hits=bool(q or system))
     path: list[tuple[str, str]] = []
     if gruppe:
         chain = _group_path(shown_areas, gruppe)  # von der obersten Gruppe bis zur gewählten, samt Inhalt
@@ -160,7 +174,7 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
         opened.add(f"a:{kategorie}")
         path = [(a["name"], link()) for a in map_areas]
     return render(request, "processes.html", {
-        "areas": map_areas, "nav_tree": shown_areas, "tree_open": opened,
+        "areas": map_areas, "nav_tree": nav_areas, "tree_open": opened,
         "tree_selected": f"g:{gruppe}" if gruppe else f"a:{kategorie}" if kategorie else "",
         "tree_url": lambda **choice: link(**{"kategorie": "", "gruppe": "", **choice}),
         "path": path, "all_url": link(kategorie="", gruppe=""), "kategorie": kategorie, "gruppe": gruppe,
@@ -459,6 +473,12 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         systems = await proc.systems(conn)
         area_list = await proc.areas(conn)
         nav = await _nav_tree(conn, current["variant_of"] or current["id"])
+        # Pfad über dem Titel: bei einem Teilprozess der Weg des obersten Hauptprozesses, dann die Hauptprozesse
+        chain = proc.ancestors(await proc.step_parents(conn), current["id"])
+        trail = (await conn.execute(text(
+            "SELECT p.id, p.title, p.category, p.group_id, g.name AS group_name FROM processes p "
+            "LEFT JOIN process_groups g ON g.id = p.group_id WHERE p.id = ANY(:ids)"), {"ids": chain})).mappings().all()
+        trail = sorted(trail, key=lambda r: chain.index(r["id"]))
         org_roles = await proc.org_roles(conn)
         interfaces = await proc.interfaces(conn, shown)
     layout = proc.flow_layout(proc.linked_flow(shown))
@@ -478,6 +498,7 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         "systems": {s["key"]: (s["name"], s["color"]) for s in systems},
         "category_label": shown.get("category_label") or next(
             (a["name"] for a in area_list if a["key"] == shown["category"]), ""),
+        "trail": trail, "trail_category": next((a["name"] for a in area_list if trail and a["key"] == trail[0]["category"]), ""),
         **nav,
         "initials": initials, "can_edit": user.can("processes.edit"), "can_release": user.can("processes.release"),
         # Stelle eines Schritts -> Adresse im Organigramm, wenn es dort eine gleichen Namens gibt
@@ -516,6 +537,12 @@ async def edit_page(request: Request, process_id: int, user: User = ADMIN, sessi
         org_roles = sorted({name for name, _ in (await proc.org_roles(conn)).values()}, key=str.lower)
         detail_options = await proc.detail_options(conn, current)
         nav = await _nav_tree(conn, current["variant_of"] or current["id"])
+        # Pfad über dem Titel: bei einem Teilprozess der Weg des obersten Hauptprozesses, dann die Hauptprozesse
+        chain = proc.ancestors(await proc.step_parents(conn), current["id"])
+        trail = (await conn.execute(text(
+            "SELECT p.id, p.title, p.category, p.group_id, g.name AS group_name FROM processes p "
+            "LEFT JOIN process_groups g ON g.id = p.group_id WHERE p.id = ANY(:ids)"), {"ids": chain})).mappings().all()
+        trail = sorted(trail, key=lambda r: chain.index(r["id"]))
     lanes = sorted({f["lane"] for f in current["flow"] if f["lane"]} | {r for s in current["steps"] for r in s["roles"]})
     return render(request, "process_edit.html", {
         "flow_kinds": proc.FLOW_KINDS, "lanes": lanes, "placements": placements,

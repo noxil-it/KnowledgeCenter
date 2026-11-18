@@ -63,7 +63,9 @@
 {%- endmacro %}
 
 {% block content %}
-<nav aria-label="Pfad" class="text-sm text-muted"><a class="text-link" href="/prozesse">Prozesslandkarte</a> › <a class="underline-offset-2 hover:text-link hover:underline" href="{{ tree_url(kategorie=p.category) }}">{{ category_label }}</a>{% if p.group_name %} › <a class="underline-offset-2 hover:text-link hover:underline" href="{{ tree_url(gruppe=p.group_id) }}">{{ p.group_name }}</a>{% endif %}</nav>
+{# Pfad: Kategorie › Gruppe; ein Teilprozess steht unter seinem Hauptprozess (trail), dann gilt dessen Weg #}
+{% set root = trail[0] if trail else p %}
+<nav aria-label="Pfad" class="text-sm text-muted"><a class="text-link" href="/prozesse">Prozesslandkarte</a> › <a class="underline-offset-2 hover:text-link hover:underline" href="{{ tree_url(kategorie=root.category) }}">{{ trail_category if trail else category_label }}</a>{% if root.group_name %} › <a class="underline-offset-2 hover:text-link hover:underline" href="{{ tree_url(gruppe=root.group_id) }}">{{ root.group_name }}</a>{% endif %}{% for t in trail %} › <a class="underline-offset-2 hover:text-link hover:underline" href="/prozesse/{{ t.id }}" title="Hauptprozess">{{ t.title }}</a>{% endfor %}</nav>
 <h1 class="page-title mt-1 [overflow-wrap:anywhere]">{{ p.title }}</h1>
 
 {% if old_version %}

@@ -305,7 +305,9 @@ Prozessen.
   Version und eine Überprüfung hat, ist ein Prozess; was darin geschieht, sind seine Schritte.
 - **Teilprozess mit eigenem Ablauf**: Braucht ein Schritt selbst einen Ablauf, legt man dafür einen eigenen Prozess
   an und wählt ihn beim Bearbeiten des Schritts unter „Eigener Prozess“ aus. Der Name des Schritts führt dann
-  dorthin, und der Einzelprozess zeigt oben „Teil von …“ als Weg zurück. Die Verknüpfung hält beim Umbenennen; wird
+  dorthin, und der Einzelprozess zeigt oben „Teil von …“ als Weg zurück. Im Baum der Seitenleiste hängt er unter
+  seinem Hauptprozess, und der Pfad über seinem Titel nennt den Hauptprozess; eine eigene Gruppe braucht es dafür
+  nicht. Die Verknüpfung hält beim Umbenennen; wird
   der Einzelprozess gelöscht, steht der Schritt wieder für sich. Solange ein eigener Prozess hinterlegt ist, zeigt
   der Schritt **dessen Angaben** statt seiner eigenen, gepflegt wird also nur an einer Stelle: Stellen, Hilfsmittel,
   Risiken und Dokumente aller Schritte des Einzelprozesses (dazu dessen Risiken und Dokumente im Ganzen), als

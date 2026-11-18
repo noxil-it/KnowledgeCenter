@@ -560,7 +560,65 @@ class Group:
     depth: int = 0
 
     def count(self) -> int:
-        return len(self.items) + sum(c.count() for c in self.children)
+        return sum(item_size(i) for i in self.items) + sum(c.count() for c in self.children)
+
+
+def item_size(item: dict) -> int:
+    """Ein Prozess im Baum samt den Teilprozessen, die unter ihm hängen."""
+    return 1 + sum(item_size(c) for c in item.get("children") or ())
+
+
+async def step_parents(conn: AsyncConnection) -> dict[int, int]:
+    """Teilprozess -> Hauptprozess: Ein Prozess, der als eigener Prozess eines Schritts hinterlegt ist (detail_id),
+    gehört zu dem Prozess dieses Schritts. Bei mehreren gilt der erste nach Namen; Varianten zählen nicht als
+    Hauptprozess. Die Reihenfolge folgt den Schritten. Wer im Kreis auf sich selbst zurückführt, bleibt ohne."""
+    rows = await conn.execute(text(
+        "SELECT s.detail_id, s.process_id FROM process_steps s JOIN processes p ON p.id = s.process_id "
+        "WHERE s.detail_id IS NOT NULL AND s.detail_id <> s.process_id AND p.variant_of IS NULL "
+        "ORDER BY lower(p.title), p.id, s.position, s.id"))
+    parents: dict[int, int] = {}
+    for child, parent in rows:
+        parents.setdefault(child, parent)
+    for child in list(parents):
+        seen, current = {child}, parents.get(child)
+        while current is not None and current not in seen:
+            seen.add(current)
+            current = parents.get(current)
+        if current == child:
+            del parents[child]
+    return parents
+
+
+def ancestors(parents: dict[int, int], process_id: int) -> list[int]:
+    """Die Hauptprozesse über einem Teilprozess, der oberste zuerst."""
+    chain: list[int] = []
+    while (process_id := parents.get(process_id)) is not None and process_id not in chain:
+        chain.insert(0, process_id)
+    return chain
+
+
+def nest_items(areas: list[dict], parents: dict[int, int]) -> None:
+    """Hängt im Baum jeden Teilprozess unter seinen Hauptprozess (item["children"]) statt an seine Gruppe; fehlt der
+    Hauptprozess im Baum (Filter), bleibt der Teilprozess, wo er ist. Zählt die Bereiche danach neu."""
+    lists: list[list[dict]] = []
+
+    def collect(groups: list[Group]) -> None:
+        for g in groups:
+            lists.append(g.items)
+            collect(g.children)
+
+    for area in areas:
+        lists.append(area["loose"])
+        collect(area["groups"])
+    by_id = {item["id"]: item for items in lists for item in items}
+    for child, parent in parents.items():
+        if child in by_id and parent in by_id:
+            by_id[parent].setdefault("children", []).append(by_id[child])
+            for items in lists:
+                if by_id[child] in items:
+                    items.remove(by_id[child])
+    for area in areas:
+        area["count"] = sum(item_size(i) for i in area["loose"]) + sum(g.count() for g in area["groups"])
 
 
 async def groups(conn: AsyncConnection) -> dict[int, Group]:

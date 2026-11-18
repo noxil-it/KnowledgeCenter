@@ -1,15 +1,30 @@
 {# Baum der Prozesslandkarte: Bereiche › Gruppen › Prozesse; steht in der Seitenleiste unter dem Reiter „Prozesse“
-   (base.html). Bereiche und Gruppen sind zu, bis man sie öffnet (kcTree merkt sich das im Browser); offen sind
+   (base.html). Ein Teilprozess (eigener Prozess eines Schritts) steht unter seinem Hauptprozess. Bereiche, Gruppen
+   und Prozesse mit Teilprozessen sind zu, bis man sie öffnet (kcTree merkt sich das im Browser); offen sind
    immer der Weg zum gewählten Prozess und, bei einer Suche oder einem Filter nach Managementsystem, alles mit
    Treffern (tree_open, data-tree-fixed). Der Name eines Bereichs oder einer Gruppe führt zur Landkarte mit nur
    diesem Ausschnitt (tree_url: auf der Landkarte, auf der man gerade ist, sonst auf der der ganzen Gruppe;
    tree_selected: was gerade gewählt ist) und klappt ihn auf; der Rest der Zeile klappt nur. #}
+{% macro tree_dot(item) %}<span class="h-1.5 w-1.5 shrink-0 rounded-full {{ {'freigegeben': 'bg-[#22c55e]', 'faellig': 'bg-[#eab308]', 'entwurf': 'bg-[#94a3b8]'}[item.state] }}" aria-hidden="true"></span>{% endmacro %}
+
 {% macro tree_items(items) %}
 {% for item in items %}
-<li><a href="/prozesse/{{ item.id }}" class="tree-link {{ 'tree-link-on' if item.id == tree_current }}" title="{{ item.title }}" {% if item.id == tree_current %}aria-current="page"{% endif %}>
+{% set on = item.id == tree_current %}
+{% if item.children %}
+{# Prozess mit Teilprozessen: Der Name führt zum Prozess, der Pfeil klappt die Teilprozesse auf #}
+{% set key = "p:" ~ item.id %}
+<li>
+  <details {{ tree_fold(key) }}>
+    <summary class="tree-link cursor-pointer list-none {{ 'tree-link-on' if on }}" title="{{ item.title }}" aria-expanded="{{ 'true' if key in (tree_open or ()) else 'false' }}"><span class="tree-caret" aria-hidden="true">›</span>{{ tree_dot(item) }}<a href="/prozesse/{{ item.id }}" class="min-w-0 flex-1 truncate" {% if on %}aria-current="page"{% endif %}>{{ item.title }}</a><span class="text-xs text-muted">{{ item.children | length }}</span></summary>
+    <ul class="ml-3 border-l border-line pl-2">{{ tree_items(item.children) }}</ul>
+  </details>
+</li>
+{% else %}
+<li><a href="/prozesse/{{ item.id }}" class="tree-link {{ 'tree-link-on' if on }}" title="{{ item.title }}" {% if on %}aria-current="page"{% endif %}>
   <span class="w-3 shrink-0"></span>
-  <span class="h-1.5 w-1.5 shrink-0 rounded-full {{ {'freigegeben': 'bg-[#22c55e]', 'faellig': 'bg-[#eab308]', 'entwurf': 'bg-[#94a3b8]'}[item.state] }}" aria-hidden="true"></span>
+  {{ tree_dot(item) }}
   <span class="min-w-0 truncate">{{ item.title }}</span></a></li>
+{% endif %}
 {% endfor %}
 {% endmacro %}
 
