@@ -287,7 +287,8 @@ Ablauf, alle verknüpften Dokumente, die Historie der freigegebenen Versionen (j
 
 Der **Prozessbaum** (Kategorien › Gruppen › Prozesse) steht nicht auf der Seite, sondern in der Seitenleiste: Auf
 allen Seiten der Prozesse klappt er unter dem Reiter „Prozesse“ auf. Der Name des Reiters führt zur Landkarte, der
-Pfeil daneben klappt den Baum ein und aus (der Browser merkt sich das). So haben Landkarte und Steckbrief die ganze
+Pfeil daneben klappt den Baum ein und aus (der Browser merkt sich das). Im Baum führt der Name einer Kategorie oder
+Gruppe zur Landkarte an diese Stelle, ebenso Kategorie und Gruppe im Pfad über dem Titel eines Prozesses. So haben Landkarte und Steckbrief die ganze
 Breite. Auf dem Handy, wo die Seitenleiste eine Zeile ist, gibt es den Baum nicht; dort führt die Landkarte zu den
 Prozessen.
 
@@ -300,8 +301,16 @@ Prozessen.
   umschalten; schmal und im Druck stehen die Schritte immer untereinander. Faustregel: Was einen Eigner, eine
   Version und eine Überprüfung hat, ist ein Prozess; was darin geschieht, sind seine Schritte.
 - **Teilprozess mit eigenem Ablauf**: Braucht ein Schritt selbst einen Ablauf, legt man dafür einen eigenen Prozess
-  mit demselben Namen an. Der Schritt führt dann dorthin, und der Einzelprozess nennt im Rahmen unter
-  „Schnittstellen“, wovon er Teil ist.
+  an und wählt ihn beim Bearbeiten des Schritts unter „Eigener Prozess“ aus. Der Name des Schritts führt dann
+  dorthin, und der Einzelprozess zeigt oben „Teil von …“ als Weg zurück. Die Verknüpfung hält beim Umbenennen; wird
+  der Einzelprozess gelöscht, steht der Schritt wieder für sich. Solange ein eigener Prozess hinterlegt ist, zeigt
+  der Schritt **dessen Angaben** statt seiner eigenen, gepflegt wird also nur an einer Stelle: Stellen, Hilfsmittel,
+  Risiken und Dokumente aller Schritte des Einzelprozesses (dazu dessen Risiken und Dokumente im Ganzen), als
+  Ausgang alle Ausgänge seiner Schritte, als Eingang alle Eingänge, die keiner seiner Schritte selbst liefert, als
+  Beschreibung sein Ziel und Zweck. Es gilt die zuletzt freigegebene Fassung des Einzelprozesses (am Namen steht
+  „v2“); ist noch nichts freigegeben, sein Entwurf („Entwurf“). Eine freigegebene Fassung des Hauptprozesses hält
+  fest, was bei ihrer Freigabe galt. Die eigenen Angaben des Schritts bleiben gespeichert und gelten wieder, wenn die
+  Auswahl entfernt wird; im Risikoregister und im Organigramm zählen sie so lange nicht.
 - **Stellen und Organigramm**: Gibt es im Organigramm eine Position, eine Stelle einer Abteilung oder eine
   Geschäftsführung mit dem Namen einer Stelle eines Schritts, führt die Stelle im Steckbrief dorthin. Beim Bearbeiten
   eines Schritts lassen sich Stellen aus dem Organigramm hinzufügen (Feld unter „Stellen“). Umgekehrt steht im

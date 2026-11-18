@@ -80,7 +80,8 @@ async def _nav_tree(conn, current: int | None = None) -> dict:
     current: der gewählte Prozess, der Weg dorthin ist offen."""
     area_list = await proc.areas(conn)
     shown = _areas(area_list, proc.group_tree(area_list, await proc.groups(conn), await _items(conn)))
-    return {"nav_tree": shown, "tree_current": current, "tree_open": _tree_open(shown, current)}
+    return {"nav_tree": shown, "tree_current": current, "tree_open": _tree_open(shown, current),
+            "tree_base": PAGE + "?karte=gruppe"}
 
 
 @router.get(PAGE)
@@ -126,6 +127,7 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
     shown_areas = _areas(area_list, tree)
     return render(request, "processes.html", {
         "areas": shown_areas, "nav_tree": shown_areas, "tree_open": _tree_open(shown_areas, hits=bool(q or system)),
+        "tree_base": link(),
         "systems": systems, "system_colors": {s["key"]: s["color"] for s in systems},
         "system_names": {s["key"]: s["name"] for s in systems}, "system": system, "q": q,
         "companies": companies, "company": gesellschaft, "units": units, "unit": abteilung,
@@ -402,6 +404,8 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
             if stored is None:
                 raise HTTPException(404, "Diese Fassung gibt es nicht")
             shown = stored
+        else:  # der aktuelle Stand: Schritte mit eigenem Prozess zeigen dessen Angaben
+            shown = await proc.with_details(conn, current)
         versions = (await conn.execute(text(
             "SELECT v.version, v.note, v.released_at, u.display_name AS by FROM process_versions v "
             "LEFT JOIN users u ON u.id = v.released_by WHERE v.process_id = :p ORDER BY v.version DESC"),
@@ -474,6 +478,7 @@ async def edit_page(request: Request, process_id: int, user: User = ADMIN, sessi
         companies = await proc.companies(conn)
         placements = proc.placements(await proc.areas(conn), await proc.groups(conn))
         org_roles = sorted({name for name, _ in (await proc.org_roles(conn)).values()}, key=str.lower)
+        detail_options = await proc.detail_options(conn, current)
         nav = await _nav_tree(conn, current["variant_of"] or current["id"])
     lanes = sorted({f["lane"] for f in current["flow"] if f["lane"]} | {r for s in current["steps"] for r in s["roles"]})
     return render(request, "process_edit.html", {
@@ -482,7 +487,7 @@ async def edit_page(request: Request, process_id: int, user: User = ADMIN, sessi
         "p": current, "units": units, "candidates": candidates, "systems": systems, "companies": companies,
         "scope": {c["id"] for c in current["companies"]}, "scope_units": {u["id"] for u in current["units"]},
         "kpis_text": proc.kpis_text(current["kpis"]), "risks_text": proc.risks_text, "org_roles": org_roles,
-        "can_release": user.can("processes.release"), **nav,
+        "can_release": user.can("processes.release"), "detail_options": detail_options, **nav,
     }, session=session, active="processes")
 
 
@@ -565,16 +570,21 @@ async def add_step(request: Request, process_id: int, title: str = Form(""), use
 @router.post(PAGE + "/{process_id}/schritte/{step_id}", dependencies=[Depends(csrf_protect)])
 async def save_step(request: Request, process_id: int, step_id: int, title: str = Form(""), description: str = Form(""),
                     inputs: str = Form(""), outputs: str = Form(""), roles: str = Form(""), tools: str = Form(""),
-                    risks: str = Form(""), user: User = ADMIN):
+                    risks: str = Form(""), detail_id: str = Form(""), user: User = ADMIN):
     title = " ".join(title.split())[:200]
     if not title:
         return redirect(_url(process_id, f"/bearbeiten#schritt-{step_id}"), error="Der Schritt braucht einen Namen.")
     async with request.app.state.engine.begin() as conn:
+        current = await proc.content(conn, process_id)
+        if current is None:
+            raise HTTPException(404, "Prozess nicht gefunden")
+        allowed = {o["id"] for o in await proc.detail_options(conn, current)}
         done = await conn.execute(text(
             "UPDATE process_steps SET title = :t, description = :d, inputs = :i, outputs = :o, roles = :r, tools = :tl, "
-            "risks = CAST(:rk AS jsonb) WHERE id = :s AND process_id = :p"),
+            "risks = CAST(:rk AS jsonb), detail_id = :det WHERE id = :s AND process_id = :p"),
             {"t": title, "d": description.strip()[:3000], "i": proc.lines(inputs), "o": proc.lines(outputs),
              "r": proc.lines(roles), "tl": proc.lines(tools), "rk": json.dumps(proc.parse_risks(risks)),
+             "det": int(detail_id) if detail_id.isdigit() and int(detail_id) in allowed else None,
              "s": step_id, "p": process_id})
         if not done.rowcount:
             raise HTTPException(404, "Schritt nicht gefunden")

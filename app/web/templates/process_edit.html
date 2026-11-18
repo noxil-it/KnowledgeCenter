@@ -87,6 +87,9 @@
         <input class="input mt-1.5 min-h-9 text-sm" id="s-{{ s.id }}-stelle-org" list="org-stellen" autocomplete="off" placeholder="aus dem Organigramm hinzufügen …" @change="add($el.value.trim()); $el.value = ''" @keydown.enter.prevent="add($el.value.trim()); $el.value = ''">
         {% endif %}
       </div>
+      <div class="sm:col-span-2"><label class="field-label" for="s-{{ s.id }}-prozess">Eigener Prozess</label>
+        <select class="input" id="s-{{ s.id }}-prozess" name="detail_id"><option value="">– keiner –</option>{% for o in detail_options %}<option value="{{ o.id }}" {{ "selected" if o.id == s.detail_id }}>{{ o.title }}</option>{% endfor %}</select>
+        <p class="mt-1 text-xs text-muted">Mit eigenem Prozess zeigt die Sicht dessen Angaben statt der eigenen des Schritts.</p></div>
       <div class="sm:col-span-2"><label class="field-label" for="s-{{ s.id }}-text">Beschreibung</label><textarea class="input min-h-20" id="s-{{ s.id }}-text" name="description" maxlength="3000">{{ s.description }}</textarea></div>
       <div><label class="field-label" for="s-{{ s.id }}-ein">Eingang</label><textarea class="input min-h-20" id="s-{{ s.id }}-ein" name="inputs" placeholder="einer je Zeile; der Name eines anderen Prozesses wird zum Verweis">{{ s.inputs | join("\n") }}</textarea></div>
       <div><label class="field-label" for="s-{{ s.id }}-aus">Ausgang</label><textarea class="input min-h-20" id="s-{{ s.id }}-aus" name="outputs" placeholder="eines je Zeile; der Name eines anderen Prozesses wird zum Verweis">{{ s.outputs | join("\n") }}</textarea></div>

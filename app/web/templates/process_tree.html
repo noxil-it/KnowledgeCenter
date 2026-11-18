@@ -1,7 +1,9 @@
 {# Baum der Prozesslandkarte: Bereiche › Gruppen › Prozesse; steht in der Seitenleiste unter dem Reiter „Prozesse“
    (base.html). Bereiche und Gruppen sind zu, bis man sie öffnet (kcTree merkt sich das im Browser); offen sind
    immer der Weg zum gewählten Prozess und, bei einer Suche oder einem Filter nach Managementsystem, alles mit
-   Treffern (tree_open, data-tree-fixed). #}
+   Treffern (tree_open, data-tree-fixed). Der Name eines Bereichs oder einer Gruppe führt zur Landkarte an diese
+   Stelle (tree_base: die Landkarte, auf der man gerade ist, sonst die der ganzen Gruppe) und klappt ihn auf; der
+   Rest der Zeile klappt nur. #}
 {% macro tree_items(items) %}
 {% for item in items %}
 <li><a href="/prozesse/{{ item.id }}" class="tree-link {{ 'tree-link-on' if item.id == tree_current }}" title="{{ item.title }}" {% if item.id == tree_current %}aria-current="page"{% endif %}>
@@ -18,7 +20,7 @@
 {% set key = "g:" ~ g.id %}
 <li>
   <details {{ tree_fold(key) }}>
-    <summary class="tree-link cursor-pointer list-none" title="{{ g.name }}" aria-expanded="{{ 'true' if key in (tree_open or ()) else 'false' }}"><span class="tree-caret" aria-hidden="true">›</span><span class="min-w-0 truncate font-medium">{{ g.name }}</span><span class="ml-auto text-xs text-muted">{{ g.count() }}</span></summary>
+    <summary class="tree-link cursor-pointer list-none" title="{{ g.name }}" aria-expanded="{{ 'true' if key in (tree_open or ()) else 'false' }}"><span class="tree-caret" aria-hidden="true">›</span><a href="{{ tree_base }}#gruppe-{{ g.id }}" class="min-w-0 flex-1 truncate font-medium" @click="$el.closest('details').open = true">{{ g.name }}</a><span class="text-xs text-muted">{{ g.count() }}</span></summary>
     <ul class="ml-3 border-l border-line pl-2">{{ tree_groups(g.children) }}{{ tree_items(g.items) }}</ul>
   </details>
 </li>
@@ -31,7 +33,7 @@
   {% set key = "a:" ~ a.key %}
   <li>
     <details {{ tree_fold(key) }}>
-      <summary class="tree-link cursor-pointer list-none" title="{{ a.name }}" aria-expanded="{{ 'true' if key in (tree_open or ()) else 'false' }}"><span class="tree-caret" aria-hidden="true">›</span><span class="h-2.5 w-2.5 shrink-0 rounded-sm" style="background: {{ a.color }}" aria-hidden="true"></span><span class="min-w-0 truncate font-semibold">{{ a.name }}</span><span class="ml-auto text-xs text-muted">{{ a.count }}</span></summary>
+      <summary class="tree-link cursor-pointer list-none" title="{{ a.name }}" aria-expanded="{{ 'true' if key in (tree_open or ()) else 'false' }}"><span class="tree-caret" aria-hidden="true">›</span><span class="h-2.5 w-2.5 shrink-0 rounded-sm" style="background: {{ a.color }}" aria-hidden="true"></span><a href="{{ tree_base }}#kategorie-{{ a.key }}" class="min-w-0 flex-1 truncate font-semibold" @click="$el.closest('details').open = true">{{ a.name }}</a><span class="text-xs text-muted">{{ a.count }}</span></summary>
       <ul class="ml-3 border-l border-line pl-2">{{ tree_groups(a.groups) }}{{ tree_items(a.loose) }}</ul>
     </details>
   </li>

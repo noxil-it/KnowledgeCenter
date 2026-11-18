@@ -95,7 +95,7 @@ async def risk_register(conn: AsyncConnection) -> list[dict]:
     """Alle Risiken aller Prozesse im aktuellen Stand, die schwersten zuerst, die ohne Stufe am Ende: die der Schritte
     (Stufe und Maßnahme, soweit angegeben) und die des ganzen Prozesses (ohne beides)."""
     rows = (await conn.execute(text(
-        "SELECT p.id, p.title, p.status, p.risks AS overall, s.title AS step, s.risks, "
+        "SELECT p.id, p.title, p.status, p.risks AS overall, s.title AS step, s.risks, s.detail_id, "
         "row_number() OVER (PARTITION BY p.id ORDER BY s.position, s.id) AS number "
         "FROM processes p LEFT JOIN process_steps s ON s.process_id = p.id ORDER BY lower(p.title), p.id, number"))).mappings().all()
     register, seen = [], set()
@@ -105,7 +105,8 @@ async def risk_register(conn: AsyncConnection) -> list[dict]:
             seen.add(r["id"])
             register += [{**base, "level": "", "text": t, "measure": "", "step": "", "number": 0} for t in r["overall"]]
         register += [{**base, "level": k.get("level", ""), "text": k.get("text", ""), "measure": k.get("measure", ""),
-                      "step": r["step"], "number": r["number"]} for k in (r["risks"] or [])]
+                      "step": r["step"], "number": r["number"]}
+                     for k in (r["risks"] or []) if r["detail_id"] is None]  # sonst gelten die des eigenen Prozesses
     order = {"hoch": 0, "mittel": 1, "niedrig": 2, "": 3}
     return sorted(register, key=lambda k: (order.get(k["level"], 3), k["process"].lower(), k["number"]))
 
@@ -131,8 +132,9 @@ async def content(conn: AsyncConnection, process_id: int) -> dict | None:
         "JOIN documents d ON d.id = pd.document_id WHERE pd.process_id = :id ORDER BY lower(d.filename)"),
         {"id": process_id})).mappings().all()
     steps = (await conn.execute(text(
-        "SELECT id, position, title, description, inputs, outputs, roles, tools, risks FROM process_steps "
-        "WHERE process_id = :id ORDER BY position, id"), {"id": process_id})).mappings().all()
+        "SELECT s.id, s.position, s.title, s.description, s.inputs, s.outputs, s.roles, s.tools, s.risks, "
+        "s.detail_id, d.title AS detail_title FROM process_steps s LEFT JOIN processes d ON d.id = s.detail_id "
+        "WHERE s.process_id = :id ORDER BY s.position, s.id"), {"id": process_id})).mappings().all()
     flow = (await conn.execute(text(
         "SELECT id, kind, lane, label, sublabel, description, next_id, yes_id, no_id, step_id FROM process_flow "
         "WHERE process_id = :id ORDER BY position, id"), {"id": process_id})).mappings().all()
@@ -158,6 +160,72 @@ async def content(conn: AsyncConnection, process_id: int) -> dict | None:
     }
 
 
+def summarize(c: dict) -> dict:
+    """Ein ganzer Prozess als ein Schritt: was ein Schritt eines anderen Prozesses zeigt, wenn dieser Prozess sein
+    eigener Prozess ist. Stellen, Hilfsmittel, Risiken und Dokumente aller Schritte zusammen (Risiken und Dokumente des
+    ganzen Prozesses dazu), jeweils einmal; Ausgang: alle Ausgänge der Schritte; Eingang: alle Eingänge, die nicht
+    einer der Schritte selbst liefert (was innen entsteht, kommt nicht von außen). Beschreibung: Ziel und Zweck."""
+    steps = c.get("steps") or []
+
+    def key(value) -> str:
+        return " ".join(str(value).split()).lower()
+
+    def once(values) -> list:
+        seen, kept = set(), []
+        for value in values:
+            if key(value) and key(value) not in seen:
+                seen.add(key(value))
+                kept.append(value)
+        return kept
+
+    made = {key(v) for s in steps for v in s.get("outputs") or []}
+    risks = [{"level": r.get("level", ""), "text": r.get("text", ""), "measure": r.get("measure", "")}
+             for s in steps for r in s.get("risks") or []]
+    risks += [{"level": "", "text": t, "measure": ""} for t in c.get("risks") or []]
+    known, documents = set(), []
+    for d in [*(c.get("documents") or []), *(d for s in steps for d in s.get("documents") or [])]:
+        if d["id"] not in known:
+            known.add(d["id"])
+            documents.append(d)
+    by_text = {key(r["text"]): r for r in reversed(risks)}  # das erste Vorkommen gilt (das eines Schritts mit Stufe)
+    return {
+        "description": c.get("purpose") or "",
+        "roles": once(v for s in steps for v in s.get("roles") or []),
+        "inputs": once(v for s in steps for v in s.get("inputs") or [] if key(v) not in made),
+        "outputs": once(v for s in steps for v in s.get("outputs") or []),
+        "tools": once(v for s in steps for v in s.get("tools") or []),
+        "risks": [by_text[k] for k in once(key(r["text"]) for r in risks)],
+        "documents": documents,
+    }
+
+
+async def with_details(conn: AsyncConnection, c: dict, seen: frozenset[int] = frozenset()) -> dict:
+    """Der Steckbrief, wie er gelesen wird: Hat ein Schritt einen eigenen Prozess (detail_id), gelten dessen Angaben
+    statt der eigenen des Schritts (summarize), und zwar aus dessen letzter freigegebener Fassung; gibt es noch
+    keine, aus seinem Entwurf. step["detail"] nennt Prozess und Fassung (version 0: Entwurf). Der Name des Schritts
+    bleibt. Verweist ein Einzelprozess im Kreis zurück, bleibt der Schritt, wie er ist."""
+    seen = seen | {c["id"]}
+    steps = []
+    for step in c.get("steps") or []:
+        detail_id = step.get("detail_id")
+        source, version = None, 0
+        if detail_id and detail_id not in seen:
+            released = (await conn.execute(text(
+                "SELECT version, content FROM process_versions WHERE process_id = :d ORDER BY version DESC LIMIT 1"),
+                {"d": detail_id})).one_or_none()
+            if released is not None:
+                source, version = released.content, released.version  # dort ist schon aufgelöst, was darunter hängt
+            else:
+                draft = await content(conn, detail_id)
+                source = await with_details(conn, draft, seen) if draft else None
+        if source is None:
+            steps.append(step)
+        else:
+            steps.append({**step, **summarize(source),
+                          "detail": {"id": detail_id, "title": step.get("detail_title") or "", "version": version}})
+    return {**c, "steps": steps}
+
+
 async def touch(conn: AsyncConnection, process_id: int, user_id: int) -> None:
     """Nach jeder Änderung: wieder Entwurf, bis ein Administrator freigibt."""
     await conn.execute(text("UPDATE processes SET status = 'entwurf', updated_at = now(), updated_by = :u WHERE id = :id"),
@@ -174,7 +242,8 @@ async def release(conn: AsyncConnection, process_id: int, user_id: int, note: st
     if not current["steps"] or not current["purpose"]:
         raise ProcessError("Zum Freigeben braucht der Prozess mindestens Ziel und Zweck und einen Schritt.")
     version = current["version"] + 1
-    snapshot = {**current, "status": "freigegeben", "version": version}
+    # mit den Angaben der eigenen Prozesse der Schritte, wie sie jetzt gelten: Die Fassung bleibt, wie sie freigegeben wurde
+    snapshot = {**(await with_details(conn, current)), "status": "freigegeben", "version": version}
     await conn.execute(text(
         "INSERT INTO process_versions (process_id, version, content, note, released_by) "
         "VALUES (:p, :v, CAST(:c AS jsonb), :n, :u)"),
@@ -381,20 +450,21 @@ async def org_roles(conn: AsyncConnection) -> dict[str, tuple[str, str]]:
 
 
 async def role_processes(conn: AsyncConnection, role: str) -> list[dict]:
-    """Prozesse, in deren Schritten diese Stelle steht (für das Organigramm)."""
+    """Prozesse, in deren Schritten diese Stelle steht (für das Organigramm). Schritte mit eigenem Prozess zählen
+    nicht: Für sie gelten dessen Angaben, und der nennt die Stelle selbst."""
     rows = await conn.execute(text(
         "SELECT DISTINCT p.id, p.title, p.variant_of, lower(p.title) AS sort FROM processes p "
-        "JOIN process_steps s ON s.process_id = p.id WHERE EXISTS (SELECT 1 FROM unnest(s.roles) r "
-        "WHERE lower(r) = lower(:t)) ORDER BY sort, p.id"), {"t": " ".join(role.split())})
+        "JOIN process_steps s ON s.process_id = p.id AND s.detail_id IS NULL WHERE EXISTS (SELECT 1 FROM "
+        "unnest(s.roles) r WHERE lower(r) = lower(:t)) ORDER BY sort, p.id"), {"t": " ".join(role.split())})
     return [dict(r) for r in rows.mappings()]
 
 
 async def interfaces(conn: AsyncConnection, c: dict) -> dict:
     """Schnittstellen zu anderen Prozessen. Nennt ein Eingang oder Ausgang eines Schritts den Namen eines anderen
     Prozesses, ist das ein Verweis dorthin: Der Prozess erhält etwas von ihm (Eingang) bzw. liefert an ihn (Ausgang).
-    Dasselbe gilt umgekehrt, wenn ein anderer Prozess diesen hier nennt. Heißt ein Schritt eines anderen Prozesses
-    wie dieser Prozess, ist dieser dessen Teilprozess im Einzelnen (part_of). Liefert die Adressen je Name (urls) und
-    die Listen (receives, delivers, part_of) mit id und title. Varianten zählen nicht als Ziel."""
+    Dasselbe gilt umgekehrt, wenn ein anderer Prozess diesen hier nennt. Ist dieser Prozess als eigener Prozess eines
+    Schritts hinterlegt (detail_id), ist er Teil jenes Prozesses (part_of). Liefert die Adressen je Name (urls) und die
+    Listen (receives, delivers, part_of) mit id und title. Varianten zählen nicht als Ziel."""
     own = c.get("variant_of") or c["id"]
     others = {r.key: {"id": r.id, "title": r.title} for r in await conn.execute(text(
         "SELECT id, title, lower(title) AS key FROM processes WHERE variant_of IS NULL AND id <> :id ORDER BY id DESC"),
@@ -409,7 +479,7 @@ async def interfaces(conn: AsyncConnection, c: dict) -> dict:
     for r in await conn.execute(text(
             "SELECT DISTINCT p.id, p.title, EXISTS (SELECT 1 FROM unnest(s.outputs) x WHERE lower(x) = lower(:t)) AS gives, "
             "EXISTS (SELECT 1 FROM unnest(s.inputs) x WHERE lower(x) = lower(:t)) AS takes, "
-            "lower(s.title) = lower(:t) AS part FROM processes p "
+            "COALESCE(s.detail_id = :id, false) AS part FROM processes p "
             "JOIN process_steps s ON s.process_id = p.id WHERE p.variant_of IS NULL AND p.id <> :id"),
             {"t": " ".join(c["title"].split()), "id": own}):
         if r.gives:  # der andere nennt diesen Prozess als Ausgang: er liefert hierher
@@ -420,6 +490,15 @@ async def interfaces(conn: AsyncConnection, c: dict) -> dict:
             sides["part_of"][r.id] = {"id": r.id, "title": r.title}
     return {"urls": {key: f"/prozesse/{other['id']}" for key, other in others.items()},
             **{side: sorted(found.values(), key=lambda o: o["title"].lower()) for side, found in sides.items()}}
+
+
+async def detail_options(conn: AsyncConnection, c: dict) -> list[dict]:
+    """Prozesse, die sich als eigener Prozess eines Schritts wählen lassen: alle außer dem Prozess selbst, seinem
+    Ausgangsprozess und Varianten."""
+    rows = await conn.execute(text(
+        "SELECT id, title FROM processes WHERE variant_of IS NULL AND id NOT IN (:id, :base) ORDER BY lower(title), id"),
+        {"id": c["id"], "base": c.get("variant_of") or c["id"]})
+    return [dict(r) for r in rows.mappings()]
 
 
 async def find_ablage_document(conn: AsyncConnection, value: str) -> int | None:
@@ -632,10 +711,11 @@ async def derive_variant(conn: AsyncConnection, base_id: int, company_id: int, u
     for s in (await conn.execute(text("SELECT * FROM process_steps WHERE process_id = :b ORDER BY position, id"),
                                  {"b": base_id})).mappings():
         steps[s["id"]] = (await conn.execute(text(
-            "INSERT INTO process_steps (process_id, position, title, description, inputs, outputs, roles, tools, risks) "
-            "VALUES (:p, :pos, :t, :d, :i, :o, :r, :tl, CAST(:rk AS jsonb)) RETURNING id"),
+            "INSERT INTO process_steps (process_id, position, title, description, inputs, outputs, roles, tools, risks, "
+            "detail_id) VALUES (:p, :pos, :t, :d, :i, :o, :r, :tl, CAST(:rk AS jsonb), :det) RETURNING id"),
             {"p": new_id, "pos": s["position"], "t": s["title"], "d": s["description"], "i": s["inputs"],
-             "o": s["outputs"], "r": s["roles"], "tl": s["tools"], "rk": json.dumps(s["risks"])})).scalar_one()
+             "o": s["outputs"], "r": s["roles"], "tl": s["tools"], "rk": json.dumps(s["risks"]),
+             "det": s["detail_id"]})).scalar_one()
     await conn.execute(text(
         "INSERT INTO process_documents (process_id, step_id, document_id) SELECT :p, NULL, document_id "
         "FROM process_documents WHERE process_id = :b AND step_id IS NULL"), {"p": new_id, "b": base_id})

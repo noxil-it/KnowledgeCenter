@@ -9,7 +9,7 @@
 
 {# Angaben eines Schritts; die Sicht zeigt sie untereinander (Karten) oder nebeneinander (Tabelle) #}
 {% macro step_title(s) -%}
-{% set own = process_url(s.title) %}{% if own %}<a class="text-link underline-offset-2 hover:underline" href="{{ own }}" title="Eigener Prozess: Ablauf im Einzelnen">{{ s.title }}</a>{% else %}{{ s.title }}{% endif %}
+{% if s.detail_id %}<a class="text-link underline-offset-2 hover:underline" href="/prozesse/{{ s.detail_id }}" title="Eigener Prozess: {{ s.detail_title }}">{{ s.title }}</a>{% if s.detail %} <span class="whitespace-nowrap font-sans text-xs font-normal tracking-normal text-muted" title="Die Angaben stammen aus dem eigenen Prozess">{{ "v" ~ s.detail.version if s.detail.version else "Entwurf" }}</span>{% endif %}{% else %}{{ s.title }}{% endif %}
 {%- endmacro %}
 {% macro step_roles(s) -%}
 {% for v in s.roles %}{% set url = role_url(v) %}{% if url %}<a class="rounded-md bg-accent-surface px-2 py-0.5 text-link underline-offset-2 hover:underline" href="{{ url }}" title="Stelle im Organigramm">{{ v }}</a>{% else %}<span class="rounded-md bg-accent-surface px-2 py-0.5 text-link">{{ v }}</span>{% endif %}{% endfor %}
@@ -26,7 +26,7 @@
 {%- endmacro %}
 
 {% block content %}
-<nav aria-label="Pfad" class="text-sm text-muted"><a class="text-link" href="/prozesse">Prozesslandkarte</a> › {{ category_label }}{% if p.group_name %} › {{ p.group_name }}{% endif %}</nav>
+<nav aria-label="Pfad" class="text-sm text-muted"><a class="text-link" href="/prozesse">Prozesslandkarte</a> › <a class="underline-offset-2 hover:text-link hover:underline" href="{{ tree_base }}#kategorie-{{ p.category }}">{{ category_label }}</a>{% if p.group_name %} › <a class="underline-offset-2 hover:text-link hover:underline" href="{{ tree_base }}#gruppe-{{ p.group_id }}">{{ p.group_name }}</a>{% endif %}</nav>
 <h1 class="page-title mt-1 [overflow-wrap:anywhere]">{{ p.title }}</h1>
 
 {% if old_version %}
@@ -49,6 +49,8 @@
   {% elif free_companies or variants %}
   <span class="rounded-full border border-line px-2.5 py-1">Gilt für die ganze Gruppe</span>
   {% endif %}
+  {# dieser Prozess ist als eigener Prozess eines Schritts hinterlegt: von hier zurück zum Hauptprozess #}
+  {% for o in interfaces.part_of %}<span class="rounded-full bg-accent-surface px-2.5 py-1 text-link">Teil von <a class="font-medium underline-offset-2 hover:underline" href="/prozesse/{{ o.id }}">{{ o.title }}</a></span>{% endfor %}
   {% if p.owner_unit or p.owner_label %}
   <span class="flex items-center gap-2 rounded-full border border-line py-0.5 pl-0.5 pr-2.5">
     <span class="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-xs font-semibold text-white" aria-hidden="true">{{ initials(p.owner_lead or p.owner_unit or p.owner_label) }}</span>
@@ -100,7 +102,7 @@
                  ("dokumente", "Dokumente", steps | selectattr("documents") | list),
                  ("hilfsmittel", "Hilfsmittel", steps | selectattr("tools") | list),
                  ("risiken", "Risiken", steps | selectattr("risks") | list)] %}
-{% set frame = p.purpose or p.kpis or p.requirements or p.risks or p.notes or interfaces.receives or interfaces.delivers or interfaces.part_of %}
+{% set frame = p.purpose or p.kpis or p.requirements or p.risks or p.notes or interfaces.receives or interfaces.delivers %}
 {# Schritte: untereinander an einer Linie (ein Ablauf) oder nebeneinander als Tabelle (Teilprozesse); der Prozess gibt
    vor, was zuerst zu sehen ist (p.layout), umschalten lässt es sich auf breiten Bildschirmen. Nebeneinander steht der
    Rahmen unter der Tabelle, damit sie die ganze Breite hat. Schmal und im Druck immer untereinander. #}
@@ -196,9 +198,9 @@
       <ul class="mt-2 space-y-2 text-sm">{% for k in p.kpis %}<li class="flex items-baseline justify-between gap-3"><span class="min-w-0">{{ k.name }}{% if k.frequency %}<span class="block text-xs text-muted">{{ k.frequency }}</span>{% endif %}</span>{% if k.target %}<span class="shrink-0 font-mono font-semibold text-link">{{ k.target }}</span>{% endif %}</li>{% endfor %}</ul></section>{% endif %}
     {% if p.requirements %}<section class="p-4"><h2 class="label-caps">Normen, Gesetze, Vorgaben</h2>
       <p class="mt-2 flex flex-wrap gap-1.5 text-sm">{% for r in p.requirements %}<span class="rounded-md border border-line px-2 py-0.5">{{ r }}</span>{% endfor %}</p></section>{% endif %}
-    {% if interfaces.receives or interfaces.delivers or interfaces.part_of %}<section class="p-4"><h2 class="label-caps">Schnittstellen</h2>
+    {% if interfaces.receives or interfaces.delivers %}<section class="p-4"><h2 class="label-caps">Schnittstellen</h2>
       <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
-        {% for label, items in (("Teil von", interfaces.part_of), ("erhält von", interfaces.receives), ("liefert an", interfaces.delivers)) if items %}
+        {% for label, items in (("erhält von", interfaces.receives), ("liefert an", interfaces.delivers)) if items %}
         <dt class="text-muted">{{ label }}</dt><dd>{% for o in items %}<a class="text-link underline-offset-2 hover:underline" href="/prozesse/{{ o.id }}">{{ o.title }}</a>{{ ", " if not loop.last }}{% endfor %}</dd>
         {% endfor %}
       </dl></section>{% endif %}
