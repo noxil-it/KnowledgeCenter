@@ -351,15 +351,13 @@
   .notice-error {
     @apply border-danger text-danger;
   }
-  /* Organigramm: Diagramm und Steckbrief (rechts ab 96rem, sonst unter dem Diagramm). Der Baum der Organisation
-     steht in der Seitenleiste (.nav-tree, am Ende dieser Datei). */
+  /* Organigramm: Diagramm und darunter der Steckbrief; ab 64rem liegt er als Fenster über dem Diagramm (.org-detail
+     am Ende dieser Datei). Der Baum der Organisation steht in der Seitenleiste (.nav-tree, ebenfalls dort). */
   .org-layout {
-    @apply mt-5 grid grid-cols-1 items-start gap-5;
+    @apply relative mt-5 grid grid-cols-1 items-start gap-5;
   }
-  @media (width >= 96rem) {
-    .org-layout.org-has-detail {
-      grid-template-columns: minmax(0, 1fr) 22rem;
-    }
+  .org-detail-close {
+    @apply hidden;
   }
   /* Organigramm: Ausschnitt mit Zoom und Verschieben (kcOrgChart in app.js). Das Diagramm liegt in natürlicher
      Größe in .org-sizer und wird über --org-t verschoben und skaliert; --org-w/-h geben dem Rollbereich die Größe. */
@@ -725,4 +723,63 @@
   margin-left: 0.75rem;
   padding-left: 0.25rem;
   border-color: rgb(255 255 255 / 0.1);
+}
+
+/* Steckbrief im Organigramm als Fenster über dem Diagramm, oben rechts (nur am Bildschirm, ab 64rem; schmaler steht
+   er als Block unter dem Diagramm, im Druck ebenso). kcOrgChart setzt Lage und Höhe (--org-popup-top/-h) und hält
+   das Diagramm daneben frei, wenn dafür Platz ist. Ohne @layer, damit es vor den Hilfsklassen der Karten gilt. */
+@media screen and (width >= 64rem) {
+  .org-detail {
+    position: absolute;
+    top: var(--org-popup-top, 0);
+    right: 0.75rem;
+    z-index: 5;
+    width: 22rem;
+    max-height: var(--org-popup-h, 70vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid color-mix(in srgb, var(--nkc-accent) 45%, var(--nkc-line));
+    border-radius: 1rem;
+    background: var(--nkc-surface);
+    box-shadow: 0 18px 40px rgb(0 0 0 / 0.28);
+  }
+  .org-detail-off {
+    display: none;
+  }
+  .org-detail > .card {
+    margin: 0;
+    border-width: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .org-detail > .card + .card {
+    border-top: 1px solid var(--nkc-line);
+  }
+  .org-detail-close {
+    position: sticky;
+    top: 0.5rem;
+    z-index: 1;
+    display: flex;
+    float: right;
+    width: 2rem;
+    height: 2rem;
+    margin: 0.5rem 0.5rem -2.5rem 0;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--nkc-line);
+    border-radius: 0.5rem;
+    background: var(--nkc-surface);
+    font-size: 1.1rem;
+    line-height: 1;
+  }
+  .org-detail-close:hover {
+    border-color: var(--nkc-link);
+  }
+  /* im Vollbild über dem Diagramm bleiben */
+  .org-layout-full > .org-detail {
+    position: fixed;
+    top: 4.25rem;
+    z-index: 50;
+    max-height: calc(100dvh - 5rem);
+  }
 }

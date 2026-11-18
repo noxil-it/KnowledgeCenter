@@ -170,7 +170,7 @@
 </div>
 
 {% if ansicht == "abteilungen" %}
-<div class="org-layout print:block {{ 'org-has-detail' if detail or company_detail or post }}">
+<div class="org-layout print:block" :class="{ 'org-layout-full': full }">
   {# der Baum steht in der Seitenleiste unter „Organigramm“; auf dem Handy, wo sie eine Zeile ist, hier zum Aufklappen #}
   <details class="card p-3 print:hidden md:hidden">
     <summary class="label-caps cursor-pointer px-2">Organisation</summary>
@@ -271,7 +271,9 @@
         <button type="button" class="org-tool" @click="zoomBy(1.25)" aria-label="Vergrößern" title="Vergrößern">+</button>
         <button type="button" class="org-tool" @click="fit()">Einpassen</button>
         <button type="button" class="org-tool" @click="actual()">100 %</button>
-        <button type="button" class="org-tool ml-auto" @click="toggleFull()" :aria-pressed="full.toString()" x-text="full ? 'Vollbild beenden' : 'Vollbild'">Vollbild</button>
+        <span class="ml-auto"></span>
+        {% if detail or company_detail or post %}<button type="button" class="org-tool hidden lg:inline-flex" @click="toggleDetails()" :aria-pressed="details.toString()" title="Angaben zum gewählten Knoten ein- oder ausblenden">Steckbrief</button>{% endif %}
+        <button type="button" class="org-tool" @click="toggleFull()" :aria-pressed="full.toString()" x-text="full ? 'Vollbild beenden' : 'Vollbild'">Vollbild</button>
       </div>
       <div class="org-pane" x-ref="pane" tabindex="0" role="region" aria-label="Organigramm">
         <div class="org-sizer" x-ref="sizer"><div class="orgchart" x-ref="chart"><ul>{% for n in chart %}{{ node_item(n) }}{% endfor %}</ul></div></div>
@@ -297,7 +299,9 @@
     {% endif %}
   </div>
 
-  <div class="org-detail min-w-0 space-y-5">
+  {# Steckbrief des gewählten Knotens: ab 64rem ein Fenster über dem Diagramm (oben rechts, zum Schließen), sonst ein Block darunter #}
+  <div class="org-detail min-w-0 space-y-5 {{ 'hidden' if not (detail or company_detail or post) }}" :class="{ 'org-detail-off': !details }">
+  <button type="button" class="org-detail-close" @click="toggleDetails()" title="Steckbrief schließen" aria-label="Steckbrief schließen">×</button>
   {% if position %}
   <section class="card p-6" aria-label="Stelle {{ position.title }}">
     <p class="label-caps">Stelle</p>

@@ -140,9 +140,11 @@ des Diagramms (Klick im Baum, auf einen Suchtreffer, im Pfad oder auf einen Kast
 Der Pfad über dem Diagramm führt nach oben bis „Gesamt“. „Ebenen“ oben rechts nennt, wie viele Ebenen gerade zu
 sehen sind, gezählt ab der Spitze des Ausschnitts (bei einer Abteilung also gleich alle); die Zahl geht mit, wenn
 man im Bild auf- oder zuklappt. „−“ zeigt eine Ebene weniger, „+“ eine mehr, bis nichts Tieferes mehr da ist. Jeder
-neu gewählte Knoten beginnt wieder mit seiner Vorgabe. Neben bzw. unter dem Diagramm stehen die Angaben zum gewählten Knoten
-(Leitung, Stellvertretung, Mitarbeitende, Standort, Gesellschaft, Aufgaben, fachliche Zuständigkeiten, Dokumente
-und Prozesse, dazu „KI fragen“). Beim Bearbeiten bleibt der ganze Aufbau stehen. Dazu die Ansichten **Personen**
+neu gewählte Knoten beginnt wieder mit seiner Vorgabe. Die Angaben zum gewählten Knoten (Leitung, Stellvertretung, Mitarbeitende, Standort, Gesellschaft, Aufgaben,
+fachliche Zuständigkeiten, Dokumente und Prozesse, dazu „KI fragen“ und beim Bearbeiten die Formulare) stehen als
+**Steckbrief** in einem Fenster über dem Diagramm, oben rechts. Es lässt sich mit „×“ schließen und mit
+„Steckbrief“ in der Leiste des Diagramms wieder öffnen; ist Platz, steht das Diagramm daneben statt darunter. Auf
+schmalen Bildschirmen (unter 1024 px) und im Druck steht der Steckbrief als Block unter dem Diagramm. Beim Bearbeiten bleibt der ganze Aufbau stehen. Dazu die Ansichten **Personen**
 (Position, Abteilung, Standort, Kontakt) und **Standorte** sowie eine Suche nach Person, Abteilung, Position oder
 Gesellschaft mit Treffern zum Anklicken.
 

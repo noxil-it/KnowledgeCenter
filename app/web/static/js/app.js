@@ -456,6 +456,7 @@ document.addEventListener("alpine:init", () => {
       }
     };
     let pane, chart, sizer;
+    let detail = null; // Steckbrief des gewählten Knotens, wenn es einen gibt
     const size = { w: 0, h: 0 }; // natürliche Größe des Diagramms
     const offset = { x: PAD, y: PAD }; // wo es im Rollbereich liegt
     let opened = {}; // vom Benutzer auf- oder zugeklappt: Schlüssel -> offen
@@ -470,6 +471,7 @@ document.addEventListener("alpine:init", () => {
       full: false,
       fitted: true, // folgt dem Fenster („Einpassen“), sonst gilt die gewählte Stufe
       best: "a4",
+      details: true, // der Steckbrief des gewählten Knotens ist offen (Fenster über dem Diagramm)
       levels: Number(options.mode) || 1, // so viele Ebenen sind zu sehen
       depth: options.depth || 1, // so viele hat der Ausschnitt
 
@@ -478,6 +480,7 @@ document.addEventListener("alpine:init", () => {
         chart = this.$refs.chart;
         sizer = this.$refs.sizer;
         if (!chart) return;
+        if (options.detail) detail = this.$el.querySelector(".org-detail");
         this.restoreOpen();
         // wer einen Knoten wählt oder die Ebenen ändert, sieht das Diagramm danach so, wie der Server es zeigt:
         // eigene Klappzustände gelten dafür nicht mehr (außer beim Bearbeiten)
@@ -567,13 +570,35 @@ document.addEventListener("alpine:init", () => {
         if (this.full) return;
         const top = pane.getBoundingClientRect().top + window.scrollY;
         let height = window.innerHeight - top - 24;
-        if (options.detail && window.innerWidth < 1536) height = Math.min(height, window.innerHeight * 0.6);
-        pane.style.setProperty("--org-pane-h", Math.max(height, Math.min(360, window.innerHeight * 0.7)) + "px");
+        // schmal steht der Steckbrief unter dem Diagramm und soll in Sicht bleiben
+        if (options.detail && window.innerWidth < 1024) height = Math.min(height, window.innerHeight * 0.6);
+        height = Math.max(height, Math.min(360, window.innerHeight * 0.7));
+        pane.style.setProperty("--org-pane-h", height + "px");
+        if (detail) {
+          // breit liegt er als Fenster über dem Diagramm: oben rechts im Ausschnitt, höchstens so hoch wie dieser
+          const top = pane.getBoundingClientRect().top - detail.parentElement.getBoundingClientRect().top;
+          detail.style.setProperty("--org-popup-top", top + 12 + "px");
+          detail.style.setProperty("--org-popup-h", height - 24 + "px");
+        }
+      },
+      // Breite, die das offene Fenster des Steckbriefs rechts verdeckt; das Diagramm bleibt daneben, wenn Platz ist
+      covered() {
+        if (!detail || !this.details || getComputedStyle(detail).position === "static") return 0;
+        const width = detail.offsetWidth + 24;
+        return pane.clientWidth - width >= 480 ? width : 0;
+      },
+      toggleDetails() {
+        this.details = !this.details;
+        this.$nextTick(() => {
+          if (this.fitted) this.fit();
+          else this.apply();
+        });
       },
       apply() {
         const z = this.zoom;
-        offset.x = Math.max(PAD, (pane.clientWidth - size.w * z) / 2); // passt es hinein, steht es mittig
-        sizer.style.setProperty("--org-w", size.w * z + 2 * PAD + "px");
+        const covered = this.covered();
+        offset.x = Math.max(PAD, (pane.clientWidth - covered - size.w * z) / 2); // passt es hinein, steht es mittig
+        sizer.style.setProperty("--org-w", size.w * z + 2 * PAD + covered + "px");
         sizer.style.setProperty("--org-h", size.h * z + 2 * PAD + "px");
         chart.style.setProperty("--org-t", `translate(${offset.x}px, ${offset.y}px) scale(${z})`);
         chart.style.setProperty("--org-lw", Math.min(3, Math.max(1, 1 / z)) + "px"); // Linien bleiben sichtbar
@@ -602,7 +627,8 @@ document.addEventListener("alpine:init", () => {
       // so groß, dass alles hineinpasst; wäre das zu klein zum Lesen, steht die Spitze oben in der Mitte
       fit() {
         this.measure();
-        const z = Math.min((pane.clientWidth - 2 * PAD) / size.w, (pane.clientHeight - 2 * PAD) / size.h, 1);
+        const width = pane.clientWidth - this.covered() - 2 * PAD;
+        const z = Math.min(width / size.w, (pane.clientHeight - 2 * PAD) / size.h, 1);
         this.zoom = clamp(Math.max(z, READABLE));
         this.fitted = true;
         touched = false;
@@ -618,7 +644,7 @@ document.addEventListener("alpine:init", () => {
       center(el, vertical = true) {
         const box = el.getBoundingClientRect();
         const view = pane.getBoundingClientRect();
-        pane.scrollLeft += box.left + box.width / 2 - view.left - pane.clientWidth / 2;
+        pane.scrollLeft += box.left + box.width / 2 - view.left - (pane.clientWidth - this.covered()) / 2;
         if (vertical) pane.scrollTop += box.top + box.height / 2 - view.top - pane.clientHeight / 2;
       },
       toggleFull() {
