@@ -8,8 +8,8 @@ Daraus entstehen die Abteilungen:
 - Oberabteilung ist die Abteilung des Vorgesetzten dieser Leitung.
 
 Gesellschaft einer Abteilung ist die der meisten ihrer Personen. Die Gesellschaft einer Person ergibt sich aus der
-Domain ihrer E-Mail-Adresse, wenn diese Domain bei einer Gesellschaft eingetragen ist (org_companies.domains, von
-Hand gepflegt), sonst aus dem Verzeichnis (Microsoft 365: companyName, Active Directory: company).
+Domain ihrer E-Mail-Adresse (ohne Postfach: ihres Anmeldenamens), wenn diese Domain bei einer Gesellschaft eingetragen
+ist (org_companies.domains, von Hand gepflegt), sonst aus dem Verzeichnis (Microsoft 365: companyName, Active Directory: company).
 Muttergesellschaft und Beteiligungsquote werden von Hand gepflegt.
 
 Was von Hand festgelegt ist (Leitung, Oberabteilung, Gesellschaft) oder nur hier gepflegt wird (Stellvertretung, Standort,
@@ -40,7 +40,7 @@ log = logging.getLogger("kc.org")
 
 SOURCES = (("", "aus"), ("m365", "Microsoft 365"), ("ldap", "Active Directory"))
 LDAP_FILTER = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
-LDAP_ATTRIBUTES = ["displayName", "cn", "title", "department", "physicalDeliveryOfficeName", "l", "mail",
+LDAP_ATTRIBUTES = ["displayName", "cn", "title", "department", "physicalDeliveryOfficeName", "l", "mail", "userPrincipalName",
                    "telephoneNumber", "manager", "company"]
 
 
@@ -55,6 +55,7 @@ class DirectoryPerson:
     phone: str = ""
     manager_key: str | None = None
     company: str = ""
+    login: str = ""  # Anmeldename (userPrincipalName); seine Domain zählt, wenn es keine E-Mail-Adresse gibt
 
 
 # --- Aus dem Verzeichnis lesen ------------------------------------------------------------------------
@@ -63,7 +64,7 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
     """Alle aktiven Mitglieder des Mandanten mit Vorgesetztem (Gäste nicht)."""
     headers = {"Authorization": f"Bearer {await app_token(app)}"}
     url = (f"{GRAPH}/users?$select=id,displayName,jobTitle,department,officeLocation,mail,businessPhones,"
-           "mobilePhone,accountEnabled,userType,companyName&$expand=manager($select=id)&$top=999")
+           "mobilePhone,accountEnabled,userType,companyName,userPrincipalName&$expand=manager($select=id)&$top=999")
     people = []
     for _ in range(100):
         response = await app.state.http.get(url, headers=headers, timeout=20)
@@ -80,7 +81,7 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
                 u["id"].lower(), u.get("displayName") or u.get("mail") or u["id"], (u.get("jobTitle") or "").strip(),
                 (u.get("department") or "").strip(), (u.get("officeLocation") or "").strip(), u.get("mail") or "",
                 next((p for p in phones if p), ""), ((u.get("manager") or {}).get("id") or "").lower() or None,
-                (u.get("companyName") or "").strip()))
+                (u.get("companyName") or "").strip(), u.get("userPrincipalName") or ""))
         url = data.get("@odata.nextLink")
         if not url:
             break
@@ -108,7 +109,7 @@ def fetch_ldap(authenticator) -> list[DirectoryPerson]:
                 people.append(DirectoryPerson(
                     entry.entry_dn.lower(), first("displayName") or first("cn"), first("title"), first("department"),
                     first("physicalDeliveryOfficeName") or first("l"), first("mail"), first("telephoneNumber"),
-                    first("manager").lower() or None, first("company")))
+                    first("manager").lower() or None, first("company"), first("userPrincipalName")))
             controls = (conn.result or {}).get("controls") or {}
             cookie = ((controls.get("1.2.840.113556.1.4.319") or {}).get("value") or {}).get("cookie")
             if not cookie:
@@ -234,7 +235,9 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
     # Gesellschaft über die E-Mail-Domain: was dort von Hand eingetragen ist, gilt vor der Angabe im Verzeichnis
     domains = {domain: r.name for r in await conn.execute(text(
         "SELECT name, domains FROM org_companies WHERE domains <> '' AND NOT hidden")) for domain in r.domains.split(",")}
-    company_plan = plan_companies([replace(p, company=domains.get(email_domain(p.email), p.company)) for p in derived])
+    # (Konten ohne Postfach, etwa ein Administratorkonto ohne Lizenz, haben keine Adresse: dann zählt der Anmeldename)
+    company_plan = plan_companies([replace(p, company=domains.get(email_domain(p.email) or email_domain(p.login), p.company))
+                                   for p in derived])
     for name in sorted(set(company_plan.values())):
         await conn.execute(text("INSERT INTO org_companies (name, source) VALUES (:n, 'verzeichnis') "
                                 "ON CONFLICT (name) DO NOTHING"), {"n": name})
