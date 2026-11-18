@@ -508,6 +508,7 @@ async def save(request: Request, process_id: int, user: User = ADMIN):
     except ValueError:
         return redirect(_url(process_id, "/bearbeiten"), error="Position und Turnus sind Zahlen.")
     owner = str(form.get("owner_unit_id", ""))
+    step_layout = str(form.get("layout", ""))
     next_review = str(form.get("next_review", "")).strip()
     try:
         next_review_date = date.fromisoformat(next_review) if next_review else None
@@ -521,6 +522,7 @@ async def save(request: Request, process_id: int, user: User = ADMIN):
         "k": json.dumps(proc.parse_kpis(str(form.get("kpis", "")))),
         "r": proc.lines(str(form.get("risks", ""))), "n": str(form.get("notes", "")).strip()[:3000],
         "rm": review_months, "nr": next_review_date,
+        "lay": step_layout if step_layout in proc.LAYOUTS else proc.LAYOUTS[0],
     }
     async with request.app.state.engine.begin() as conn:
         variant_of = (await conn.execute(text("SELECT variant_of FROM processes WHERE id = :id"),
@@ -530,7 +532,7 @@ async def save(request: Request, process_id: int, user: User = ADMIN):
         await conn.execute(text(
             "UPDATE processes SET title = :t, category = :c, group_id = :g, position = :pos, owner_unit_id = :o, "
             "owner_label = :ol, systems = :sys, purpose = :pu, requirements = :req, kpis = CAST(:k AS jsonb), risks = :r, "
-            "notes = :n, review_months = :rm, next_review = :nr WHERE id = :id"), values)
+            "notes = :n, review_months = :rm, next_review = :nr, layout = :lay WHERE id = :id"), values)
         if variant_of[0] is None:  # Geltungsbereich; eine Variante bleibt bei ihrer Gesellschaft
             chosen = {int(c) for c in form.getlist("companies") if str(c).isdigit() and int(c) in company_ids}
             await conn.execute(text("DELETE FROM process_companies WHERE process_id = :id"), {"id": process_id})

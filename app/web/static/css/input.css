@@ -605,6 +605,46 @@
     grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
     @apply mt-3 grid gap-x-6 gap-y-3;
   }
+  /* Dieselben Angaben nebeneinander (Teilprozesse): je Schritt eine Spalte, je Angabe eine Zeile. Zu sehen nur am
+     Bildschirm ab 64rem, wenn der Abschnitt .step-view-cols trägt; sonst gilt die Liste. */
+  .step-matrix {
+    @apply hidden overflow-x-auto;
+  }
+  .step-matrix table {
+    @apply w-full table-fixed border-collapse text-sm;
+  }
+  .step-matrix thead td {
+    @apply w-32;
+  }
+  .step-matrix :is(th, td) {
+    @apply border-line p-3 text-left align-top [overflow-wrap:anywhere];
+  }
+  .step-matrix thead th {
+    @apply bg-accent-surface p-4 font-normal;
+  }
+  .step-matrix tbody :is(th, td) {
+    @apply border-t;
+  }
+  .step-matrix :is(th, td) + :is(th, td) {
+    @apply border-l;
+  }
+  .step-matrix tbody th {
+    @apply text-xs font-semibold uppercase tracking-[0.1em] text-muted [overflow-wrap:normal];
+  }
+  @media screen and (width >= 64rem) {
+    .step-view-cols .step-matrix {
+      display: block;
+    }
+    .step-view-cols .step-list {
+      display: none;
+    }
+  }
+  .view-switch {
+    @apply inline-flex min-h-8 cursor-pointer items-center border border-line px-2.5 text-muted hover:border-link hover:text-fg;
+  }
+  .view-switch-on {
+    @apply relative border-accent/50 bg-accent-surface text-link;
+  }
   .toggle {
     @apply inline-flex min-h-8 cursor-pointer items-center rounded-md border border-line px-2.5 text-muted line-through decoration-1 hover:border-link;
   }
@@ -792,5 +832,26 @@
     right: 1.5rem;
     z-index: 50;
     max-height: var(--org-popup-h, calc(100dvh - 9rem));
+  }
+}
+
+/* Steckbrief, Schritte nebeneinander (.step-view-cols, ab 64rem am Bildschirm): Die Tabelle bekommt die ganze Breite,
+   der Rahmen des Prozesses steht darunter, seine Abschnitte nebeneinander. Ohne @layer, damit es vor den Hilfsklassen
+   des Rasters und der Karte gilt. Die Linien zwischen den Abschnitten liegen links und oben; der Versatz um 1px lässt
+   die äußeren unter dem Rand der Karte verschwinden. */
+@media screen and (width >= 64rem) {
+  .step-view-cols.step-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .step-view-cols > aside {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    overflow: hidden;
+  }
+  .step-view-cols > aside > section {
+    margin: -1px 0 0 -1px;
+    border-width: 1px 0 0 1px;
+    border-style: solid;
+    border-color: var(--color-line);
   }
 }

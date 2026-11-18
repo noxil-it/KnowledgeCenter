@@ -19,6 +19,8 @@
   <div><label class="field-label" for="p-eigner">Prozesseigner (Abteilung)</label>
     <select class="input" id="p-eigner" name="owner_unit_id"><option value="">–</option>{% for u in units %}<option value="{{ u.id }}" {{ "selected" if u.id == p.owner_unit_id }}>{{ u.name }}</option>{% endfor %}</select></div>
   <div><label class="field-label" for="p-eigner-text">Bezeichnung des Prozesseigners</label><input class="input" id="p-eigner-text" name="owner_label" value="{{ p.owner_label }}" maxlength="120" placeholder="z. B. Leitung IT"></div>
+  <div><label class="field-label" for="p-darstellung">Schritte anzeigen</label>
+    <select class="input" id="p-darstellung" name="layout">{% for value, label in (("liste", "untereinander (Ablauf)"), ("spalten", "nebeneinander (Teilprozesse)")) %}<option value="{{ value }}" {{ "selected" if value == p.layout }}>{{ label }}</option>{% endfor %}</select></div>
   <fieldset class="sm:col-span-2"><legend class="field-label">Managementsysteme</legend>
     <div class="mt-1 flex flex-wrap gap-4">{% for s in systems %}<label class="flex items-center gap-2"><input type="checkbox" name="systems" value="{{ s.key }}" {{ "checked" if s.key in p.systems }}><span class="h-2 w-2 rounded-full" style="background: {{ s.color }}"></span>{{ s.name }}</label>{% endfor %}</div>
   </fieldset>
@@ -89,7 +91,7 @@
       <div><label class="field-label" for="s-{{ s.id }}-ein">Eingang</label><textarea class="input min-h-20" id="s-{{ s.id }}-ein" name="inputs" placeholder="einer je Zeile; der Name eines anderen Prozesses wird zum Verweis">{{ s.inputs | join("\n") }}</textarea></div>
       <div><label class="field-label" for="s-{{ s.id }}-aus">Ausgang</label><textarea class="input min-h-20" id="s-{{ s.id }}-aus" name="outputs" placeholder="eines je Zeile; der Name eines anderen Prozesses wird zum Verweis">{{ s.outputs | join("\n") }}</textarea></div>
       <div><label class="field-label" for="s-{{ s.id }}-mittel">Hilfsmittel</label><input class="input" id="s-{{ s.id }}-mittel" name="tools" value="{{ s.tools | join(', ') }}" placeholder="kommagetrennt, z. B. Active Directory"></div>
-      <div><label class="field-label" for="s-{{ s.id }}-risiken">Risiken</label><textarea class="input min-h-20" id="s-{{ s.id }}-risiken" name="risks" placeholder="je Zeile: Stufe: Risiko | Maßnahme, z. B. mittel: Zu weitreichende Rechte | Prüfung halbjährlich">{{ risks_text(s.risks) }}</textarea></div>
+      <div><label class="field-label" for="s-{{ s.id }}-risiken">Risiken</label><textarea class="input min-h-20" id="s-{{ s.id }}-risiken" name="risks" placeholder="je Zeile: Risiko, auf Wunsch mit Stufe und Maßnahme, z. B. mittel: Zu weitreichende Rechte | Prüfung halbjährlich">{{ risks_text(s.risks) }}</textarea></div>
       <div class="sm:col-span-2"><button type="submit" class="btn btn-quiet btn-small">Schritt speichern</button></div>
     </form>
     <div class="mt-4 border-t border-line pt-3">

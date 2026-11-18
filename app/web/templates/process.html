@@ -7,6 +7,24 @@
 </a>
 {%- endmacro %}
 
+{# Angaben eines Schritts; die Sicht zeigt sie untereinander (Karten) oder nebeneinander (Tabelle) #}
+{% macro step_title(s) -%}
+{% set own = process_url(s.title) %}{% if own %}<a class="text-link underline-offset-2 hover:underline" href="{{ own }}" title="Eigener Prozess: Ablauf im Einzelnen">{{ s.title }}</a>{% else %}{{ s.title }}{% endif %}
+{%- endmacro %}
+{% macro step_roles(s) -%}
+{% for v in s.roles %}{% set url = role_url(v) %}{% if url %}<a class="rounded-md bg-accent-surface px-2 py-0.5 text-link underline-offset-2 hover:underline" href="{{ url }}" title="Stelle im Organigramm">{{ v }}</a>{% else %}<span class="rounded-md bg-accent-surface px-2 py-0.5 text-link">{{ v }}</span>{% endif %}{% endfor %}
+{%- endmacro %}
+{% macro step_io(items) -%}
+{% if items %}<ul class="mt-1 space-y-0.5">{% for v in items %}{% set ref = process_url(v) %}<li class="[overflow-wrap:anywhere]">{% if ref %}<a class="text-link underline-offset-2 hover:underline" href="{{ ref }}" title="Schnittstelle: Prozess {{ v }}">{{ v }}</a> <span class="text-xs text-muted">Prozess</span>{% else %}{{ v }}{% endif %}</li>{% endfor %}</ul>{% else %}<p class="mt-1 text-muted">–</p>{% endif %}
+{%- endmacro %}
+{% macro step_tools(s) -%}
+{% for v in s.tools %}<span class="rounded-md border border-line px-2 py-0.5">{{ v }}</span>{% endfor %}
+{%- endmacro %}
+{% macro step_risks(s) -%}
+{% set risk_class = {"hoch": "bg-[#ef4444]/20 text-danger", "mittel": "bg-[#eab308]/20 text-warning", "niedrig": "bg-[#22c55e]/15 text-success"} %}
+<ul class="mt-1.5 space-y-1">{% for r in s.risks %}<li class="flex items-start gap-2">{% if r.level %}<span class="shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold uppercase {{ risk_class[r.level] }}">{{ r.level }}</span>{% else %}<span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#94a3b8]" aria-hidden="true"></span>{% endif %}<span class="min-w-0">{{ r.text }}{% if r.measure %}<span class="block text-muted">Maßnahme: {{ r.measure }}</span>{% endif %}</span></li>{% endfor %}</ul>
+{%- endmacro %}
+
 {% block content %}
 <nav aria-label="Pfad" class="text-sm text-muted"><a class="text-link" href="/prozesse">Prozesslandkarte</a> › {{ category_label }}{% if p.group_name %} › {{ p.group_name }}{% endif %}</nav>
 <h1 class="page-title mt-1 [overflow-wrap:anywhere]">{{ p.title }}</h1>
@@ -77,17 +95,24 @@
 
 {% if tab == "sicht" %}
 {% set steps = p.steps %}
-{% set risk_class = {"hoch": "bg-[#ef4444]/20 text-danger", "mittel": "bg-[#eab308]/20 text-warning", "niedrig": "bg-[#22c55e]/15 text-success"} %}
+{% set cols = p.layout == "spalten" %}
 {% set facets = [("fluss", "Eingang und Ausgang", (steps | selectattr("inputs") | list) or (steps | selectattr("outputs") | list)),
                  ("dokumente", "Dokumente", steps | selectattr("documents") | list),
                  ("hilfsmittel", "Hilfsmittel", steps | selectattr("tools") | list),
                  ("risiken", "Risiken", steps | selectattr("risks") | list)] %}
-{% set frame = p.purpose or p.kpis or p.requirements or p.risks or p.notes or interfaces.receives or interfaces.delivers %}
-<div class="mt-5 grid items-start gap-5 {{ 'xl:grid-cols-[minmax(0,1fr)_20rem]' if frame }}">
-  <section aria-label="Schritte" class="min-w-0" x-data="{ aus: {} }">
+{% set frame = p.purpose or p.kpis or p.requirements or p.risks or p.notes or interfaces.receives or interfaces.delivers or interfaces.part_of %}
+{# Schritte: untereinander an einer Linie (ein Ablauf) oder nebeneinander als Tabelle (Teilprozesse); der Prozess gibt
+   vor, was zuerst zu sehen ist (p.layout), umschalten lässt es sich auf breiten Bildschirmen. Nebeneinander steht der
+   Rahmen unter der Tabelle, damit sie die ganze Breite hat. Schmal und im Druck immer untereinander. #}
+<div class="step-layout mt-5 grid items-start gap-5 {{ 'xl:grid-cols-[minmax(0,1fr)_20rem]' if frame }} {{ 'step-view-cols' if cols }}" x-data="{ aus: {}, spalten: {{ 'true' if cols else 'false' }} }" :class="{ 'step-view-cols': spalten }">
+  <section aria-label="Schritte" class="min-w-0">
     {% if steps %}
     <div class="mb-3 flex flex-wrap items-center gap-2 text-sm print:hidden">
-      <span class="text-muted">{{ steps | length }} {{ "Schritt" if steps | length == 1 else "Schritte" }}</span>
+      <span class="text-muted">{{ steps | length }} {% if cols %}{{ "Teilprozess" if steps | length == 1 else "Teilprozesse" }}{% else %}{{ "Schritt" if steps | length == 1 else "Schritte" }}{% endif %}</span>
+      <span class="hidden items-center lg:inline-flex" role="group" aria-label="Darstellung der Schritte">
+        <button type="button" class="view-switch rounded-l-md {{ 'view-switch-on' if not cols }}" :class="{ 'view-switch-on': !spalten }" @click="spalten = false" :aria-pressed="(!spalten).toString()" aria-pressed="{{ 'false' if cols else 'true' }}">Untereinander</button>
+        <button type="button" class="view-switch -ml-px rounded-r-md {{ 'view-switch-on' if cols }}" :class="{ 'view-switch-on': spalten }" @click="spalten = true" :aria-pressed="spalten.toString()" aria-pressed="{{ 'true' if cols else 'false' }}">Nebeneinander</button>
+      </span>
       {% for key, label, used in facets if used %}
       <button type="button" class="toggle toggle-on {{ 'ml-auto' if loop.first }}" :class="{ 'toggle-on': !aus.{{ key }} }" @click="aus.{{ key }} = !aus.{{ key }}" :aria-pressed="(!aus.{{ key }}).toString()" aria-pressed="true">{{ label }}</button>
       {% endfor %}
@@ -98,8 +123,8 @@
         <span class="step-no" aria-hidden="true">{{ "%02d" | format(loop.index) }}</span>
         <div class="card p-5 print:break-inside-avoid">
           <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-            <h2 class="heading text-lg [overflow-wrap:anywhere]"><span class="sr-only">Schritt {{ loop.index }}: </span>{{ s.title }}</h2>
-            {% if s.roles %}<p class="flex flex-wrap gap-1.5 text-sm" aria-label="Stellen">{% for v in s.roles %}{% set url = role_url(v) %}{% if url %}<a class="rounded-md bg-accent-surface px-2 py-0.5 text-link underline-offset-2 hover:underline" href="{{ url }}" title="Stelle im Organigramm">{{ v }}</a>{% else %}<span class="rounded-md bg-accent-surface px-2 py-0.5 text-link">{{ v }}</span>{% endif %}{% endfor %}</p>{% endif %}
+            <h2 class="heading text-lg [overflow-wrap:anywhere]"><span class="sr-only">Schritt {{ loop.index }}: </span>{{ step_title(s) }}</h2>
+            {% if s.roles %}<p class="flex flex-wrap gap-1.5 text-sm" aria-label="Stellen">{{ step_roles(s) }}</p>{% endif %}
           </div>
           {% if s.description %}<p class="mt-2 whitespace-pre-line text-sm">{{ s.description }}</p>{% endif %}
           {% if s.inputs or s.outputs %}
@@ -107,7 +132,7 @@
             {% for key, label in (("inputs", "Eingang"), ("outputs", "Ausgang")) %}
             <div class="step-io">
               <p class="step-label">{{ label }}</p>
-              {% if s[key] %}<ul class="mt-1 space-y-0.5">{% for v in s[key] %}{% set ref = process_url(v) %}<li class="[overflow-wrap:anywhere]">{% if ref %}<a class="text-link underline-offset-2 hover:underline" href="{{ ref }}" title="Schnittstelle: Prozess {{ v }}">{{ v }}</a> <span class="text-xs text-muted">Prozess</span>{% else %}{{ v }}{% endif %}</li>{% endfor %}</ul>{% else %}<p class="mt-1 text-muted">–</p>{% endif %}
+              {{ step_io(s[key]) }}
             </div>
             {% if loop.first %}<span class="self-center justify-self-center text-lg text-muted max-sm:rotate-90" aria-hidden="true">→</span>{% endif %}
             {% endfor %}
@@ -119,11 +144,11 @@
             <div x-show="!aus.dokumente" class="min-w-0"><p class="step-label">Dokumente</p><div class="mt-1.5 space-y-1.5">{% for d in s.documents %}{{ doc_link(d) }}{% endfor %}</div></div>
             {% endif %}
             {% if s.tools %}
-            <div x-show="!aus.hilfsmittel" class="min-w-0"><p class="step-label">Hilfsmittel</p><p class="mt-1.5 flex flex-wrap gap-1.5">{% for v in s.tools %}<span class="rounded-md border border-line px-2 py-0.5">{{ v }}</span>{% endfor %}</p></div>
+            <div x-show="!aus.hilfsmittel" class="min-w-0"><p class="step-label">Hilfsmittel</p><p class="mt-1.5 flex flex-wrap gap-1.5">{{ step_tools(s) }}</p></div>
             {% endif %}
             {% if s.risks %}
             <div x-show="!aus.risiken" class="min-w-0"><p class="step-label">Risiken</p>
-              <ul class="mt-1.5 space-y-1">{% for r in s.risks %}<li class="flex items-start gap-2"><span class="shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold uppercase {{ risk_class[r.level] }}">{{ r.level }}</span><span class="min-w-0">{{ r.text }}{% if r.measure %}<span class="block text-muted">Maßnahme: {{ r.measure }}</span>{% endif %}</span></li>{% endfor %}</ul></div>
+              {{ step_risks(s) }}</div>
             {% endif %}
           </div>
           {% endif %}
@@ -131,6 +156,36 @@
       </li>
       {% endfor %}
     </ol>
+    {# Dieselben Angaben nebeneinander: je Schritt eine Spalte, je Angabe eine Zeile über alle Schritte #}
+    <div class="step-matrix card" role="region" aria-label="Schritte nebeneinander" tabindex="0">
+      <table style="min-width: calc(8rem + {{ steps | length }} * 13rem)">
+        <thead>
+          <tr><td></td>{% for s in steps %}<th scope="col"><span class="flex items-start gap-2.5"><span class="step-no static shrink-0" aria-hidden="true">{{ "%02d" | format(loop.index) }}</span><span class="heading min-w-0 pt-1 text-base [overflow-wrap:anywhere]">{{ step_title(s) }}</span></span></th>{% endfor %}</tr>
+        </thead>
+        <tbody>
+          {% if steps | selectattr("description") | list %}
+          <tr><th scope="row">Beschreibung</th>{% for s in steps %}<td class="whitespace-pre-line">{{ s.description }}</td>{% endfor %}</tr>
+          {% endif %}
+          {% if steps | selectattr("roles") | list %}
+          <tr><th scope="row">Stellen</th>{% for s in steps %}<td><p class="flex flex-wrap gap-1.5">{{ step_roles(s) }}</p></td>{% endfor %}</tr>
+          {% endif %}
+          {% if facets[0][2] %}
+          {% for key, label in (("inputs", "Eingang"), ("outputs", "Ausgang")) %}
+          <tr x-show="!aus.fluss"><th scope="row">{{ label }}</th>{% for s in steps %}<td class="[&_ul]:mt-0 [&_p]:mt-0">{{ step_io(s[key]) }}</td>{% endfor %}</tr>
+          {% endfor %}
+          {% endif %}
+          {% if facets[1][2] %}
+          <tr x-show="!aus.dokumente"><th scope="row">Dokumente</th>{% for s in steps %}<td><div class="space-y-1.5">{% for d in s.documents %}{{ doc_link(d) }}{% endfor %}</div></td>{% endfor %}</tr>
+          {% endif %}
+          {% if facets[2][2] %}
+          <tr x-show="!aus.hilfsmittel"><th scope="row">Hilfsmittel</th>{% for s in steps %}<td><p class="flex flex-wrap gap-1.5">{{ step_tools(s) }}</p></td>{% endfor %}</tr>
+          {% endif %}
+          {% if facets[3][2] %}
+          <tr x-show="!aus.risiken"><th scope="row">Risiken</th>{% for s in steps %}<td class="[&_ul]:mt-0">{% if s.risks %}{{ step_risks(s) }}{% endif %}</td>{% endfor %}</tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
     {% else %}<p class="card p-6 text-muted">Noch keine Schritte.</p>{% endif %}
   </section>
 
@@ -141,9 +196,9 @@
       <ul class="mt-2 space-y-2 text-sm">{% for k in p.kpis %}<li class="flex items-baseline justify-between gap-3"><span class="min-w-0">{{ k.name }}{% if k.frequency %}<span class="block text-xs text-muted">{{ k.frequency }}</span>{% endif %}</span>{% if k.target %}<span class="shrink-0 font-mono font-semibold text-link">{{ k.target }}</span>{% endif %}</li>{% endfor %}</ul></section>{% endif %}
     {% if p.requirements %}<section class="p-4"><h2 class="label-caps">Normen, Gesetze, Vorgaben</h2>
       <p class="mt-2 flex flex-wrap gap-1.5 text-sm">{% for r in p.requirements %}<span class="rounded-md border border-line px-2 py-0.5">{{ r }}</span>{% endfor %}</p></section>{% endif %}
-    {% if interfaces.receives or interfaces.delivers %}<section class="p-4"><h2 class="label-caps">Schnittstellen</h2>
+    {% if interfaces.receives or interfaces.delivers or interfaces.part_of %}<section class="p-4"><h2 class="label-caps">Schnittstellen</h2>
       <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
-        {% for label, items in (("erhält von", interfaces.receives), ("liefert an", interfaces.delivers)) if items %}
+        {% for label, items in (("Teil von", interfaces.part_of), ("erhält von", interfaces.receives), ("liefert an", interfaces.delivers)) if items %}
         <dt class="text-muted">{{ label }}</dt><dd>{% for o in items %}<a class="text-link underline-offset-2 hover:underline" href="/prozesse/{{ o.id }}">{{ o.title }}</a>{{ ", " if not loop.last }}{% endfor %}</dd>
         {% endfor %}
       </dl></section>{% endif %}

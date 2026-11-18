@@ -291,6 +291,17 @@ Pfeil daneben klappt den Baum ein und aus (der Browser merkt sich das). So haben
 Breite. Auf dem Handy, wo die Seitenleiste eine Zeile ist, gibt es den Baum nicht; dort führt die Landkarte zu den
 Prozessen.
 
+- **Ablauf oder Teilprozesse**: Ein Prozess besteht aus Schritten. Sind sie ein Ablauf (erst dies, dann das),
+  stehen sie in der Sicht untereinander an einer Linie. Besteht ein Prozess aus Teilprozessen, die für sich stehen
+  (z. B. „IT“ aus „Daten sichern“, „Berechtigungen managen“, „Systeme überwachen“), legt man jeden Teilprozess als
+  Schritt an und wählt beim Bearbeiten „Schritte anzeigen: nebeneinander“. Die Sicht zeigt dann je Teilprozess eine
+  Spalte und je Angabe (Stellen, Eingang, Ausgang, Dokumente, Hilfsmittel, Risiken) eine Zeile über alle Spalten;
+  der Rahmen des Prozesses steht darunter. Auf breiten Bildschirmen lässt sich zwischen beiden Darstellungen
+  umschalten; schmal und im Druck stehen die Schritte immer untereinander. Faustregel: Was einen Eigner, eine
+  Version und eine Überprüfung hat, ist ein Prozess; was darin geschieht, sind seine Schritte.
+- **Teilprozess mit eigenem Ablauf**: Braucht ein Schritt selbst einen Ablauf, legt man dafür einen eigenen Prozess
+  mit demselben Namen an. Der Schritt führt dann dorthin, und der Einzelprozess nennt im Rahmen unter
+  „Schnittstellen“, wovon er Teil ist.
 - **Stellen und Organigramm**: Gibt es im Organigramm eine Position, eine Stelle einer Abteilung oder eine
   Geschäftsführung mit dem Namen einer Stelle eines Schritts, führt die Stelle im Steckbrief dorthin. Beim Bearbeiten
   eines Schritts lassen sich Stellen aus dem Organigramm hinzufügen (Feld unter „Stellen“). Umgekehrt steht im
@@ -317,7 +328,8 @@ Prozessen.
   steht beim Ausgangsprozess die Zahl seiner Varianten.
 - **Bearbeiten** dürfen nur Administratoren. Listen werden zeilenweise eingegeben, Kennzahlen als
   `Name | Ziel | gemessen`, Risiken eines Schritts als `mittel: Text | Maßnahme` (Stufe niedrig, mittel oder hoch; nach dem senkrechten
-  Strich die Maßnahme dagegen, sie steht im Steckbrief unter dem Risiko). Jede Änderung macht den Prozess zum
+  Strich die Maßnahme dagegen, sie steht im Steckbrief unter dem Risiko). Stufe und Maßnahme dürfen fehlen: Ein
+  Risiko ohne Stufe gilt als noch nicht bewertet und steht im Risikoregister am Ende. Jede Änderung macht den Prozess zum
   Entwurf.
 - **Freigeben** dürfen Administratoren, sobald Ziel und Zweck und ein Schritt da sind. Die Version steigt, der
   Steckbrief wird als Fassung gespeichert, und der erste Überprüfungstermin entsteht (Turnus, Vorgabe 12 Monate).

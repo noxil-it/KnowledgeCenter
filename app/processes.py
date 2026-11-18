@@ -25,6 +25,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 RISK_LEVELS = ("niedrig", "mittel", "hoch")
+# Darstellung der Schritte in der Sicht: untereinander an einer Linie (ein Ablauf) oder nebeneinander als Spalten
+# mit den Angaben in gemeinsamen Zeilen (die Schritte sind Teilprozesse, die für sich stehen)
+LAYOUTS = ("liste", "spalten")
 FLOW_KINDS = (("start", "Start"), ("schritt", "Schritt"), ("entscheidung", "Entscheidung"), ("ende", "Ende"))
 FLOW_KIND_LABELS = dict(FLOW_KINDS)
 REVIEW_NOTICE_DAYS = 14  # so lange vor dem Termin zeigt die Landkarte „Überprüfung fällig“
@@ -63,7 +66,8 @@ def parse_kpis(value: str) -> list[dict]:
 
 def parse_risks(value: str) -> list[dict]:
     """Je Zeile: „mittel: Zu weitreichende Rechte | Rezertifizierung halbjährlich“, also Stufe, Risiko und nach dem
-    senkrechten Strich die Maßnahme dagegen (ohne Stufe: mittel; ohne Strich: noch keine Maßnahme)."""
+    senkrechten Strich die Maßnahme dagegen. Beides darf fehlen: Ohne Stufe ist das Risiko noch nicht bewertet
+    (level ""), ohne Strich gibt es noch keine Maßnahme."""
     risks = []
     for line in value.splitlines():
         if not line.strip():
@@ -71,7 +75,7 @@ def parse_risks(value: str) -> list[dict]:
         line, _, measure = line.partition("|")
         level, _, rest = line.partition(":")
         if not (rest.strip() and level.strip().lower() in RISK_LEVELS):
-            level, rest = "mittel", line
+            level, rest = "", line
         risks.append({"level": level.strip().lower(), "text": " ".join(rest.split())[:300],
                       "measure": " ".join(measure.split())[:300]})
     return [r for r in risks if r["text"]][:20]
@@ -83,13 +87,13 @@ def kpis_text(kpis: list[dict]) -> str:
 
 
 def risks_text(risks: list[dict]) -> str:
-    return "\n".join(f"{r.get('level', 'mittel')}: {r.get('text', '')}" + (f" | {r['measure']}" if r.get("measure") else "")
-                     for r in risks)
+    return "\n".join((f"{r['level']}: " if r.get("level") else "") + r.get("text", "")
+                     + (f" | {r['measure']}" if r.get("measure") else "") for r in risks)
 
 
 async def risk_register(conn: AsyncConnection) -> list[dict]:
-    """Alle Risiken aller Prozesse im aktuellen Stand, die schwersten zuerst: die der Schritte (mit Stufe und Maßnahme)
-    und die des ganzen Prozesses (ohne beides)."""
+    """Alle Risiken aller Prozesse im aktuellen Stand, die schwersten zuerst, die ohne Stufe am Ende: die der Schritte
+    (Stufe und Maßnahme, soweit angegeben) und die des ganzen Prozesses (ohne beides)."""
     rows = (await conn.execute(text(
         "SELECT p.id, p.title, p.status, p.risks AS overall, s.title AS step, s.risks, "
         "row_number() OVER (PARTITION BY p.id ORDER BY s.position, s.id) AS number "
@@ -100,7 +104,7 @@ async def risk_register(conn: AsyncConnection) -> list[dict]:
         if r["id"] not in seen:
             seen.add(r["id"])
             register += [{**base, "level": "", "text": t, "measure": "", "step": "", "number": 0} for t in r["overall"]]
-        register += [{**base, "level": k.get("level", "mittel"), "text": k.get("text", ""), "measure": k.get("measure", ""),
+        register += [{**base, "level": k.get("level", ""), "text": k.get("text", ""), "measure": k.get("measure", ""),
                       "step": r["step"], "number": r["number"]} for k in (r["risks"] or [])]
     order = {"hoch": 0, "mittel": 1, "niedrig": 2, "": 3}
     return sorted(register, key=lambda k: (order.get(k["level"], 3), k["process"].lower(), k["number"]))
@@ -145,7 +149,7 @@ async def content(conn: AsyncConnection, process_id: int) -> dict | None:
         "owner_label": row["owner_label"], "systems": list(row["systems"]), "status": row["status"],
         "version": row["version"], "purpose": row["purpose"], "requirements": list(row["requirements"]),
         "kpis": list(row["kpis"]), "risks": list(row["risks"]), "notes": row["notes"],
-        "review_months": row["review_months"],
+        "review_months": row["review_months"], "layout": row["layout"],
         "next_review": row["next_review"].isoformat() if row["next_review"] else None,
         "documents": by_step.get(None, []),
         "steps": [{**{k: (list(v) if isinstance(v, list | tuple) else v) for k, v in s.items()},
@@ -388,13 +392,14 @@ async def role_processes(conn: AsyncConnection, role: str) -> list[dict]:
 async def interfaces(conn: AsyncConnection, c: dict) -> dict:
     """Schnittstellen zu anderen Prozessen. Nennt ein Eingang oder Ausgang eines Schritts den Namen eines anderen
     Prozesses, ist das ein Verweis dorthin: Der Prozess erhält etwas von ihm (Eingang) bzw. liefert an ihn (Ausgang).
-    Dasselbe gilt umgekehrt, wenn ein anderer Prozess diesen hier nennt. Liefert die Adressen je Name (urls) und die
-    beiden Listen (receives, delivers) mit id und title. Varianten zählen nicht als Ziel."""
+    Dasselbe gilt umgekehrt, wenn ein anderer Prozess diesen hier nennt. Heißt ein Schritt eines anderen Prozesses
+    wie dieser Prozess, ist dieser dessen Teilprozess im Einzelnen (part_of). Liefert die Adressen je Name (urls) und
+    die Listen (receives, delivers, part_of) mit id und title. Varianten zählen nicht als Ziel."""
     own = c.get("variant_of") or c["id"]
     others = {r.key: {"id": r.id, "title": r.title} for r in await conn.execute(text(
         "SELECT id, title, lower(title) AS key FROM processes WHERE variant_of IS NULL AND id <> :id ORDER BY id DESC"),
         {"id": own})}
-    sides: dict[str, dict[int, dict]] = {"receives": {}, "delivers": {}}
+    sides: dict[str, dict[int, dict]] = {"receives": {}, "delivers": {}, "part_of": {}}
     for step in c.get("steps", []):
         for field_, side in (("inputs", "receives"), ("outputs", "delivers")):
             for name in step.get(field_) or []:
@@ -403,13 +408,16 @@ async def interfaces(conn: AsyncConnection, c: dict) -> dict:
                     sides[side][other["id"]] = other
     for r in await conn.execute(text(
             "SELECT DISTINCT p.id, p.title, EXISTS (SELECT 1 FROM unnest(s.outputs) x WHERE lower(x) = lower(:t)) AS gives, "
-            "EXISTS (SELECT 1 FROM unnest(s.inputs) x WHERE lower(x) = lower(:t)) AS takes FROM processes p "
+            "EXISTS (SELECT 1 FROM unnest(s.inputs) x WHERE lower(x) = lower(:t)) AS takes, "
+            "lower(s.title) = lower(:t) AS part FROM processes p "
             "JOIN process_steps s ON s.process_id = p.id WHERE p.variant_of IS NULL AND p.id <> :id"),
             {"t": " ".join(c["title"].split()), "id": own}):
         if r.gives:  # der andere nennt diesen Prozess als Ausgang: er liefert hierher
             sides["receives"][r.id] = {"id": r.id, "title": r.title}
         if r.takes:
             sides["delivers"][r.id] = {"id": r.id, "title": r.title}
+        if r.part:
+            sides["part_of"][r.id] = {"id": r.id, "title": r.title}
     return {"urls": {key: f"/prozesse/{other['id']}" for key, other in others.items()},
             **{side: sorted(found.values(), key=lambda o: o["title"].lower()) for side, found in sides.items()}}
 
@@ -614,8 +622,9 @@ async def derive_variant(conn: AsyncConnection, base_id: int, company_id: int, u
         raise ProcessError("Für diese Gesellschaft gibt es schon eine Variante.")
     new_id = (await conn.execute(text(
         "INSERT INTO processes (title, category, position, owner_unit_id, owner_label, systems, purpose, requirements, "
-        "kpis, risks, notes, review_months, group_id, variant_of, updated_by) SELECT title, category, position, "
-        "owner_unit_id, owner_label, systems, purpose, requirements, kpis, risks, notes, review_months, group_id, id, :u "
+        "kpis, risks, notes, review_months, layout, group_id, variant_of, updated_by) SELECT title, category, position, "
+        "owner_unit_id, owner_label, systems, purpose, requirements, kpis, risks, notes, review_months, layout, group_id, "
+        "id, :u "
         "FROM processes WHERE id = :b RETURNING id"), {"b": base_id, "u": user_id})).scalar_one()
     await conn.execute(text("INSERT INTO process_companies (process_id, company_id) VALUES (:p, :c)"),
                        {"p": new_id, "c": company_id})
