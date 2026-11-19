@@ -1,8 +1,9 @@
 # Intranet
 
 Die Seitenleiste hat drei Gruppen: **Intranet** (Start, Nachrichten, Bereiche, Formulare, Telefonliste,
-IT-Infrastruktur, Mitteilungen), **Wissen** (Fragen & Suchen, Dokumente, Organigramm, Prozesse, Überprüfungen;
-beschrieben in [WISSEN.md](WISSEN.md)) und **System** (Verwaltung, nur für Administratoren). Die Suche liegt unter `/suchen`, die Startseite unter `/`.
+Dateneigentümer, IT-Infrastruktur, Mitteilungen), **Wissen** (Fragen & Suchen, Dokumente, Organigramm, Prozesse,
+Überprüfungen; beschrieben in [WISSEN.md](WISSEN.md)) und **System** (Verwaltung, nur für Administratoren). Die
+Suche liegt unter `/suchen`, die Startseite unter `/`.
 
 Wo dieses Dokument „Redakteure“ nennt, ist die Vorgabe gemeint: Die Rechte dahinter lassen sich einzeln an
 Gruppen und Benutzer vergeben, und jedes Modul lässt sich ausschalten ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)).
@@ -122,6 +123,47 @@ ist der eigene Eintrag gewählt. „Drucken / PDF“ druckt die Liste ohne Bedie
 
 **Datenschutz**: Mitarbeitende blenden ihre Mobilnummer unter „Mein Konto“ aus (abschaltbar). Das Drucken lässt
 sich abschalten.
+
+## Dateneigentümer
+
+Der Reiter **Dateneigentümer** zeigt in einer Tabelle, wer für welchen Speicherort verantwortlich ist: je Ort
+(Verzeichnis, SharePoint-Seite, Team, Microsoft-365-Gruppe) die Eigentümer mit E-Mail-Adresse und Telefonnummer.
+Die Liste lässt sich durchsuchen (Ort oder Person) und nach Art filtern; „Ohne Dateneigentümer“ zeigt, wo noch
+niemand eingetragen ist. Sehen dürfen sie alle Angemeldeten.
+
+| Ort | Woher die Eigentümer kommen |
+|---|---|
+| Teams und Microsoft-365-Gruppen | Abgleich mit Microsoft 365: die Besitzer der Gruppe |
+| SharePoint-Seiten ohne Gruppe (Kommunikationsseiten, Seiten privater Kanäle) | Die Seite kommt aus dem Abgleich, die Eigentümer trägt man von Hand ein: Microsoft Graph gibt die Besitzer solcher Seiten nicht heraus |
+| Verzeichnisse des Dateiservers | von Hand |
+
+**Abgleich mit Microsoft 365.** Eingeschaltet unter **Verwaltung › Anbindungen › Dateneigentümer**; er läuft
+einmal täglich zur eingestellten Uhrzeit (Vorgabe 03:00) und mit „Jetzt abgleichen“ sofort. Voraussetzung ist die
+eingerichtete Anbindung an Microsoft 365 ([ANMELDUNG.md](ANMELDUNG.md)); die Leserechte dafür (Gruppen, Seiten,
+Benutzer) bringt die Einrichtung mit, sonst trägt „Schlüssel erneuern“ sie nach. Übernommen werden als Eigentümer nur
+Benutzer mit aktivem Konto, mit E-Mail-Adresse, dienstlicher Festnetz- und Mobilnummer. Das OneDrive der Benutzer
+steht nicht in der Liste (es gehört dem jeweiligen Benutzer). Was es in Microsoft 365 nicht mehr gibt, verschwindet
+beim nächsten Abgleich; schlägt er fehl, bleibt alles, wie es war. Wird der Abgleich ausgeschaltet, bleiben die
+Einträge auf dem letzten Stand stehen.
+
+**Von Hand.** Wer „Dateneigentümer eintragen und bearbeiten“ darf (Vorgabe: nur Administratoren), legt mit
+„+ Manueller Eintrag“ einen Ort an (Art, Name, Pfad oder Adresse, Hinweis) und trägt beliebig viele Eigentümer mit
+Name, E-Mail und Telefon ein. Beim Tippen im Namensfeld erscheinen passende Personen der Telefonliste und der Konten;
+wer eine wählt, übernimmt ihre E-Mail und ihr Telefon, auch anstelle der Angaben einer Person davor. Ein freier
+Name bleibt möglich. Bleibt die Telefonnummer leer, zeigt die Liste die aus der Telefonliste (gleiche
+E-Mail-Adresse) und bleibt so aktuell. An einem Ort aus Microsoft 365 lassen sich weitere Eigentümer und ein
+Hinweis ergänzen oder der Ort ausblenden (etwa technische Seiten); das übersteht den Abgleich. Ausgeblendetes sehen
+nur die, die eintragen dürfen, unter „Ausgeblendet“.
+
+**Verzeichnisse.** Windows kennt keine Angabe „Dateneigentümer“: Der NTFS-Besitzer eines Ordners ist, wer ihn
+angelegt hat, in der Regel die Administratoren. Auslesen lässt sich deshalb nichts Verlässliches. Damit kein
+Verzeichnis vergessen wird, stehen die eingebundenen Freigaben (Verwaltung › Anbindungen › Quellen) als
+„Freigabe ohne Eintrag“ in der Liste, bis jemand sie einträgt. Diese Vorschläge sehen nur die, die eintragen
+dürfen; ein eingetragenes Verzeichnis sehen alle, auch wenn die Freigabe selbst nur einer Gruppe offensteht.
+Wird die Freigabe später entfernt, bleibt der Eintrag.
+
+Eine Mobilnummer aus dem Verzeichnis oder der Telefonliste erscheint nicht, wenn die Person sie unter „Mein Konto“
+ausgeblendet hat. Änderungen von Hand stehen im Protokoll der Verwaltung.
 
 ## Zielgruppen
 

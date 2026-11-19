@@ -84,7 +84,7 @@
         <label class="field-label" for="s-{{ s.id }}-stellen">Stellen</label><input class="input" id="s-{{ s.id }}-stellen" name="roles" x-ref="stellen" value="{{ s.roles | join(', ') }}" placeholder="kommagetrennt">
         {% if org_roles %}
         <label class="sr-only" for="s-{{ s.id }}-stelle-org">Stelle aus dem Organigramm hinzufügen</label>
-        <input class="input mt-1.5 min-h-9 text-sm" id="s-{{ s.id }}-stelle-org" list="org-stellen" autocomplete="off" placeholder="aus dem Organigramm hinzufügen …" @change="add($el.value.trim()); $el.value = ''" @keydown.enter.prevent="add($el.value.trim()); $el.value = ''">
+        <input class="input mt-1.5 min-h-9 text-sm" id="s-{{ s.id }}-stelle-org" data-suggest="org-stellen" autocomplete="off" placeholder="aus dem Organigramm hinzufügen …" @change="add($el.value.trim()); $el.value = ''" @keydown.enter.prevent="add($el.value.trim()); $el.value = ''">
         {% endif %}
       </div>
       <div class="sm:col-span-2"><label class="field-label" for="s-{{ s.id }}-prozess">Eigener Prozess</label>
@@ -138,7 +138,7 @@
     <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}" class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" x-data="{ kind: '{{ f.kind }}' }">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div><label class="field-label" for="f-{{ f.id }}-art">Art</label><select class="input" id="f-{{ f.id }}-art" name="kind" x-model="kind">{% for key, label in flow_kinds %}<option value="{{ key }}" {{ "selected" if key == f.kind }}>{{ label }}</option>{% endfor %}</select></div>
-      <div><label class="field-label" for="f-{{ f.id }}-bahn">Bahn (Rolle)</label><input class="input" id="f-{{ f.id }}-bahn" name="lane" value="{{ f.lane }}" list="bahnen" maxlength="80"></div>
+      <div><label class="field-label" for="f-{{ f.id }}-bahn">Bahn (Rolle)</label><input class="input" id="f-{{ f.id }}-bahn" name="lane" value="{{ f.lane }}" data-suggest="bahnen" maxlength="80"></div>
       <div><label class="field-label" for="f-{{ f.id }}-text">Text</label><input class="input" id="f-{{ f.id }}-text" name="label" value="{{ f.label }}" maxlength="120" required></div>
       <div><label class="field-label" for="f-{{ f.id }}-unter">Zusatz</label><input class="input" id="f-{{ f.id }}-unter" name="sublabel" value="{{ f.sublabel }}" maxlength="120" placeholder="z. B. Formular im Intranet"></div>
       <div x-show="kind !== 'entscheidung' && kind !== 'ende'"><label class="field-label" for="f-{{ f.id }}-weiter">Weiter zu</label>
@@ -157,7 +157,7 @@
   <form method="post" action="/prozesse/{{ p.id }}/ablauf" class="card mt-4 grid items-end gap-3 p-6 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto]">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div><label class="field-label" for="neues-element-art">Art</label><select class="input" id="neues-element-art" name="kind">{% for key, label in flow_kinds %}<option value="{{ key }}" {{ "selected" if key == "schritt" }}>{{ label }}</option>{% endfor %}</select></div>
-    <div><label class="field-label" for="neues-element-bahn">Bahn (Rolle)</label><input class="input" id="neues-element-bahn" name="lane" list="bahnen" maxlength="80"></div>
+    <div><label class="field-label" for="neues-element-bahn">Bahn (Rolle)</label><input class="input" id="neues-element-bahn" name="lane" data-suggest="bahnen" maxlength="80"></div>
     <div><label class="field-label" for="neues-element-text">Text</label><input class="input" id="neues-element-text" name="label" maxlength="120" required></div>
     <button type="submit" class="btn btn-primary">Element anlegen</button>
   </form>

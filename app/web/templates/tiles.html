@@ -52,7 +52,7 @@
     <label class="flex items-center gap-2"><input type="checkbox" name="given" x-model="given"> Für andere vorgeben</label>
     <div x-show="given" x-cloak>
       <label class="field-label" for="k-abt">Abteilung (leer: alle)</label>
-      <input class="input" id="k-abt" name="department" type="text" list="k-abteilungen" maxlength="120">
+      <input class="input" id="k-abt" name="department" type="text" data-suggest="k-abteilungen" maxlength="120">
       <datalist id="k-abteilungen">{% for d in departments %}<option value="{{ d }}">{% endfor %}</datalist>
     </div>
     {% endif %}

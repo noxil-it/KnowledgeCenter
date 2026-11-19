@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app import accounts, forms, maintenance, org, phones, syncjobs, teams
+from app import accounts, forms, maintenance, org, owners, phones, syncjobs, teams
 from app.admin_settings import rebuild_services, reload_settings
 from app.api.health import router as health_router
 from app.auth.deps import Forbidden, NotAuthenticated, PasswordChangeRequired
@@ -37,6 +37,7 @@ from app.web.it_pages import router as it_router
 from app.web.maintenance_pages import router as maintenance_router
 from app.web.news_pages import router as news_router
 from app.web.org_pages import router as org_router
+from app.web.owner_pages import router as owner_router
 from app.web.phone_pages import router as phone_router
 from app.web.process_pages import router as process_router
 from app.web.review_pages import router as review_router
@@ -55,7 +56,7 @@ log = logging.getLogger("kc.app")
 ENGINE_ARGS = {"options": "-c jit=off"}
 
 
-SYNC_JOBS = (phones.JOB, org.JOB, accounts.JOB)  # Abgleiche mit den Verzeichnissen, im Hintergrund nach Plan (app/syncjobs.py)
+SYNC_JOBS = (phones.JOB, org.JOB, accounts.JOB, owners.JOB)  # Abgleiche mit den Verzeichnissen, im Hintergrund nach Plan (app/syncjobs.py)
 
 
 async def notifier_loop(app: FastAPI) -> None:
@@ -174,6 +175,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(search_router)
     app.include_router(files_router)
     app.include_router(org_router)
+    app.include_router(owner_router)
     app.include_router(phone_router)
     app.include_router(form_router)
     app.include_router(space_router)

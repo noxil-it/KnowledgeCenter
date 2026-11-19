@@ -16,6 +16,7 @@ einem eigenen Server und kommt ohne KI aus; eine KI lässt sich zuschalten, loka
 | Bereiche | Seiten je Abteilung oder Thema, als Text oder als Datei (PDF, Word, Excel), mit Versionen, Aufgaben und Kommentaren |
 | Formulare | Umfragen und Abfragen mit Baukasten, Frist, Erinnerung und anonymer Auswertung |
 | Telefonliste | aus Microsoft 365 und Active Directory, ergänzt um Einträge von Hand |
+| Dateneigentümer | wer für ein Verzeichnis, eine SharePoint-Seite oder ein Team verantwortlich ist, mit E-Mail und Telefon; Teams und Gruppen aus Microsoft 365, Verzeichnisse von Hand |
 | IT-Infrastruktur | Systeme, Störungen, Wartungen und Verfügbarkeit |
 
 **Wissen**
@@ -130,6 +131,7 @@ Alles Weitere wird in der Oberfläche unter **Verwaltung** eingerichtet:
 | E-Mail-Versand und Teams-Kanäle | Anbindungen › Mitteilungen | [INTRANET.md](INTRANET.md) |
 | KI-Suche | Anbindungen › KI | [KI.md](KI.md) |
 | Organigramm und Telefonliste aus dem Verzeichnis | Anbindungen › Organigramm, Telefonliste | [WISSEN.md](WISSEN.md), [INTRANET.md](INTRANET.md) |
+| Dateneigentümer aus Microsoft 365 | Anbindungen › Dateneigentümer | [INTRANET.md](INTRANET.md) |
 | automatische Sicherung | Wartung | [PRODUKTION.md](PRODUKTION.md) |
 
 Die Übersicht der Verwaltung zeigt den Stand aller verbundenen Dienste.
@@ -154,7 +156,7 @@ Die Datenbank bringt die App beim Start selbst auf den neuen Stand. Vor einem Up
 | [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md) | Gruppen, Rechte, Module, Protokoll; was ein Anwender ohne weiteres Recht darf |
 | [ANMELDUNG.md](ANMELDUNG.md) | Anmeldung über Microsoft 365 und Active Directory |
 | [QUELLEN.md](QUELLEN.md) | Ablage, Freigaben, Dateien aus Microsoft 365, Indexer und wer welche Quelle sieht |
-| [INTRANET.md](INTRANET.md) | Start, Nachrichten, Bereiche, Formulare, Telefonliste, IT-Infrastruktur, Design, Teams-Kanäle |
+| [INTRANET.md](INTRANET.md) | Start, Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur, Design, Teams-Kanäle |
 | [WISSEN.md](WISSEN.md) | Suche, Dokumente, Organigramm, Prozesse, Überprüfungen |
 | [KI.md](KI.md) | KI-Suche: lokal, auf einem eigenen Server oder bei einem Anbieter |
 

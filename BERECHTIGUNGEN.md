@@ -79,6 +79,7 @@ einzelne Benutzer. Es genügt ein Treffer.
 | Formulare | Formulare erstellen und veröffentlichen; Antworten sieht nur, wem das Formular gehört | Redakteure |
 | Telefonliste | Telefonliste bearbeiten (Einträge von Hand) | Redakteure |
 | Telefonliste | Telefonliste drucken und exportieren (Drucken / PDF, vCard) | Leser (alle) |
+| Dateneigentümer | Dateneigentümer eintragen und bearbeiten (Orte von Hand, weitere Eigentümer, Ausblenden) | nur Administratoren |
 | IT-Infrastruktur | IT-Infrastruktur ansehen (der Reiter mit Ausfallzeiten und Verlauf) | nur Administratoren |
 | IT-Infrastruktur | Systeme, Störungen und Wartungen pflegen | nur Administratoren |
 | Dokumente | Dokumente hochladen und bearbeiten (Ordner, Ersetzen, Verschieben, Löschen) | Redakteure |
@@ -108,8 +109,8 @@ Jedes Modul ist **an**, **aus** oder im **Testbetrieb**:
 | Testbetrieb | die eingetragenen Tester (Gruppen, Benutzer) und alle Administratoren |
 | aus | niemand, auch kein Administrator; einschalten lässt es sich jederzeit wieder |
 
-Module: Nachrichten, Bereiche, Formulare, Telefonliste, IT-Infrastruktur, Fragen & Suchen, Dokumente, Organigramm,
-Prozesse, Überprüfungen. Start, Mitteilungen und die Verwaltung sind immer an.
+Module: Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur, Fragen & Suchen,
+Dokumente, Organigramm, Prozesse, Überprüfungen. Start, Mitteilungen und die Verwaltung sind immer an.
 
 Ist ein Modul für eine Person zu, fehlt sein Reiter, seine Seiten antworten mit „Diese Seite gibt es nicht“, und
 seine Felder auf der Startseite entfallen. Seiten der Bereiche und Prozesse erscheinen dann auch nicht in der

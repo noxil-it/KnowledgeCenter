@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app import org, syncjobs, teams, virus
+from app import org, owners, syncjobs, teams, virus
 from app.admin_settings import (
     AREAS_BY_KEY,
     SettingsError,
@@ -69,6 +69,11 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
                 "state": org_state, "source": bool(settings.org_source),
                 "next": org.next_due(settings, org_state, datetime.now(UTC)), "now": datetime.now(UTC),
                 "changes": sum(counts.get(k, 0) for k in ("neu", "geaendert", "entfernt", "abteilungen_entfernt"))}
+        elif current.key == "dateneigentuemer":
+            owner_state = await syncjobs.state(conn, owners.JOB)
+            context["owners_sync"] = {
+                "state": owner_state, "on": settings.owners_m365, "now": datetime.now(UTC),
+                "next": owners.next_due(settings, owner_state, datetime.now(UTC))}
         elif current.key == "mitteilungen":
             context |= {"channels": await teams.channels(conn), "topics": teams.TOPICS}
     if current.key == "anmeldung":
@@ -91,7 +96,8 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
          "changed": {key: max((values[k]["updated_at"] for k in AREAS_BY_KEY[key].keys if values[k]["updated_at"]),
                               default=None) for key in current.areas},
          "status": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
-                    "email": request.app.state.mailer.enabled, "virenschutz": settings.virus_scan},
+                    "email": request.app.state.mailer.enabled, "virenschutz": settings.virus_scan,
+                    "dateneigentuemer": settings.owners_m365},
          **context},
         session=session, active="admin-connections",
     )
@@ -157,6 +163,8 @@ async def save_settings(request: Request, area_key: str, user: User = ADMIN):
             await sync_m365_sources(conn, settings)
     if area.key == "organigramm" and settings.org_source:
         syncjobs.kick(request.app, org.JOB)  # Quelle und Ausnahmen wirken gleich, nicht erst mit dem nächsten Termin
+    if area.key == "dateneigentuemer" and settings.owners_m365:
+        syncjobs.kick(request.app, owners.JOB)  # eingeschaltet: gleich abgleichen, nicht erst zur Uhrzeit
     log.info("Einstellungen geändert", extra={"by": user.id, "bereich": area.key, "keys": result.changed})
     return redirect(connection_url(area.key), ok=f"{area.title}: gespeichert. Die Änderung gilt ab sofort.")
 

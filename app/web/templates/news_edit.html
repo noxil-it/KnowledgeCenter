@@ -57,12 +57,12 @@
       </div>
       <div x-show="aud === 'abteilung'" {% if aud != "abteilung" %}x-cloak{% endif %}>
         <label class="field-label" for="n-abt">Abteilung</label>
-        <input class="input" id="n-abt" name="department" type="text" list="n-abteilungen" value="{{ source.audience_value if source and aud == 'abteilung' }}" maxlength="120">
+        <input class="input" id="n-abt" name="department" type="text" data-suggest="n-abteilungen" value="{{ source.audience_value if source and aud == 'abteilung' }}" maxlength="120">
         <datalist id="n-abteilungen">{% for d in departments %}<option value="{{ d }}">{% endfor %}</datalist>
       </div>
       <div x-show="aud === 'standort'" {% if aud != "standort" %}x-cloak{% endif %}>
         <label class="field-label" for="n-ort">Standort</label>
-        <input class="input" id="n-ort" name="location" type="text" list="n-standorte" value="{{ source.audience_value if source and aud == 'standort' }}" maxlength="120">
+        <input class="input" id="n-ort" name="location" type="text" data-suggest="n-standorte" value="{{ source.audience_value if source and aud == 'standort' }}" maxlength="120">
         <datalist id="n-standorte">{% for l in locations %}<option value="{{ l }}">{% endfor %}</datalist>
       </div>
       <label class="flex items-center gap-2"><input type="checkbox" name="important" {{ "checked" if source and source.important }}> Wichtig (steht oben)</label>

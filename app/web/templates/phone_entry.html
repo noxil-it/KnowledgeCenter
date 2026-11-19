@@ -28,12 +28,12 @@
     </div>
     <div>
       <label class="field-label" for="t-dep">Abteilung</label>
-      <input class="input" id="t-dep" name="department" type="text" value="{{ entry.department if entry }}" list="t-abteilungen" maxlength="120">
+      <input class="input" id="t-dep" name="department" type="text" value="{{ entry.department if entry }}" data-suggest="t-abteilungen" maxlength="120">
       <datalist id="t-abteilungen">{% for d in departments %}<option value="{{ d }}">{% endfor %}</datalist>
     </div>
     <div>
       <label class="field-label" for="t-loc">Standort</label>
-      <input class="input" id="t-loc" name="location" type="text" value="{{ entry.location if entry }}" list="t-standorte" maxlength="120">
+      <input class="input" id="t-loc" name="location" type="text" value="{{ entry.location if entry }}" data-suggest="t-standorte" maxlength="120">
       <datalist id="t-standorte">{% for l in locations %}<option value="{{ l }}">{% endfor %}</datalist>
     </div>
     <div>

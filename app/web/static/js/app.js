@@ -50,6 +50,169 @@ document.addEventListener("DOMContentLoaded", () => {
   if (current) current.scrollIntoView({ block: "nearest" });
 });
 
+// Vorschlagslisten (überall gleich): Ein Feld mit data-suggest="<id einer datalist>" zeigt die passenden Einträge
+// in einer eigenen Liste statt in der des Browsers. Die Einträge stehen als <option value> in der datalist, eine
+// zweite Zeile (z. B. E-Mail) in label; gesucht wird in beidem. Gewählt wird mit der Maus oder mit Pfeiltasten und
+// Enter; ein freier Wert bleibt möglich. Eine Auswahl meldet sich am Feld mit input und change, wie eine Eingabe.
+(() => {
+  const LIMIT = 50;
+  const FIELD = "input[data-suggest]";
+  let field = null; // das Feld, dessen Liste offen ist
+  let items = [];
+  let active = -1;
+  let choosing = false;
+  const box = document.createElement("ul");
+  box.id = "kc-vorschlaege";
+  box.className = "suggest";
+  box.hidden = true;
+  box.setAttribute("role", "listbox");
+  box.setAttribute("aria-label", "Vorschläge");
+
+  function options(input) {
+    const list = document.getElementById(input.dataset.suggest);
+    if (!list) return [];
+    return [...list.options].filter((o) => o.value).map((o) => ({ value: o.value, label: o.getAttribute("label") || "" }));
+  }
+
+  function hide() {
+    box.hidden = true;
+    if (field) {
+      field.setAttribute("aria-expanded", "false");
+      field.removeAttribute("aria-activedescendant");
+    }
+    field = null;
+  }
+
+  function place() {
+    if (!field) return;
+    if (!field.isConnected) return hide();
+    const host = field.closest("dialog") || document.body; // ein offener Dialog liegt über allem anderen
+    if (box.parentNode !== host) host.append(box);
+    const rect = field.getBoundingClientRect();
+    const width = Math.min(Math.max(rect.width, items.some((item) => item.label) ? 384 : 256), window.innerWidth - 16);
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    const up = below < 160 && above > below;
+    box.style.width = width + "px";
+    box.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 8 - width)) + "px";
+    box.style.maxHeight = Math.max(96, Math.min(288, up ? above : below)) + "px";
+    box.style.top = up ? "" : rect.bottom + 4 + "px";
+    box.style.bottom = up ? window.innerHeight - rect.top + 4 + "px" : "";
+  }
+
+  function mark(index) {
+    active = index;
+    box.querySelectorAll('[role="option"]').forEach((row, i) => {
+      row.classList.toggle("suggest-on", i === active);
+      row.setAttribute("aria-selected", (i === active).toString());
+      if (i === active) row.scrollIntoView({ block: "nearest" });
+    });
+    if (active >= 0) field.setAttribute("aria-activedescendant", "kc-vorschlag-" + active);
+    else field.removeAttribute("aria-activedescendant");
+  }
+
+  // all: alle Einträge zeigen, auch wenn schon etwas im Feld steht (Pfeil nach unten)
+  function show(input, all = false) {
+    const words = all ? [] : input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = options(input).filter((item) => {
+      const text = (item.value + " " + item.label).toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+    // nichts zu zeigen: kein Treffer, oder nur der Wert, der schon dasteht
+    if (!found.length || (found.length === 1 && found[0].value === input.value)) return hide();
+    if (field && field !== input) hide();
+    field = input;
+    items = found.slice(0, LIMIT);
+    box.replaceChildren(...items.map((item, index) => {
+      const row = document.createElement("li");
+      row.id = "kc-vorschlag-" + index;
+      row.className = "suggest-option";
+      row.dataset.index = index;
+      row.setAttribute("role", "option");
+      const value = document.createElement("span");
+      value.className = "suggest-value";
+      value.textContent = item.value;
+      row.append(value);
+      if (item.label) {
+        const label = document.createElement("span");
+        label.className = "suggest-label";
+        label.textContent = item.label;
+        row.append(label);
+      }
+      return row;
+    }));
+    if (found.length > LIMIT) {
+      const note = document.createElement("li");
+      note.className = "suggest-note";
+      note.textContent = "Weitere Treffer: bitte genauer eingeben.";
+      box.append(note);
+    }
+    field.setAttribute("role", "combobox");
+    field.setAttribute("aria-autocomplete", "list");
+    field.setAttribute("aria-controls", box.id);
+    field.setAttribute("aria-expanded", "true");
+    box.hidden = false;
+    place();
+    mark(-1);
+  }
+
+  function choose(item) {
+    const input = field;
+    hide();
+    choosing = true;
+    input.value = item.value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    choosing = false;
+  }
+
+  document.addEventListener("focusin", (event) => {
+    if (!event.target.matches(FIELD)) return;
+    event.target.setAttribute("autocomplete", "off"); // sonst legt der Browser frühere Eingaben darüber
+    show(event.target);
+  });
+  document.addEventListener("input", (event) => {
+    if (!choosing && event.target.matches(FIELD)) show(event.target);
+  });
+  document.addEventListener("click", (event) => {
+    if (event.target !== field && event.target.matches(FIELD)) show(event.target); // Klick ins Feld, das schon den Fokus hat
+  });
+  document.addEventListener("focusout", (event) => {
+    if (event.target === field) hide();
+  });
+  // vor den Tasten des Felds selbst: Enter wählt den markierten Vorschlag, statt hinzuzufügen oder zu speichern
+  document.addEventListener("keydown", (event) => {
+    const input = event.target;
+    if (!(input instanceof Element) || !input.matches(FIELD)) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (field !== input) show(input, true);
+      if (field !== input) return;
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      mark(active < 0 ? (step > 0 ? 0 : items.length - 1) : (active + step + items.length) % items.length);
+    } else if (event.key === "Enter" && field === input && active >= 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      choose(items[active]);
+    } else if (event.key === "Escape" && field === input) {
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+    }
+  }, true);
+  box.addEventListener("mousedown", (event) => {
+    event.preventDefault(); // das Feld behält den Fokus
+    const row = event.target.closest('[role="option"]');
+    if (row) choose(items[Number(row.dataset.index)]);
+  });
+  box.addEventListener("mousemove", (event) => {
+    const row = event.target.closest('[role="option"]');
+    if (row && Number(row.dataset.index) !== active) mark(Number(row.dataset.index));
+  });
+  window.addEventListener("scroll", (event) => { if (event.target !== box) place(); }, true);
+  window.addEventListener("resize", place);
+})();
+
 document.addEventListener("alpine:init", () => {
   // Verwaltung: Verbindung mit den eingegebenen Werten prüfen, ohne zu speichern
   // Verwaltung › Übersicht: Stand der verbundenen Dienste nachladen (die Seite wartet nicht auf die Prüfungen);
@@ -283,6 +446,62 @@ document.addEventListener("alpine:init", () => {
     ext(number) {
       const digits = String(number || "").replace(/\D/g, "");
       return digits ? digits.slice(-Math.max(1, Math.min(6, Number(this.n) || 3))) : "–";
+    },
+  }));
+
+  // Dateneigentümer: Suche über die geladenen Orte (je Ort ein Block mit dem Suchtext in data-text)
+  Alpine.data("kcOwners", (q) => ({
+    q,
+    get words() {
+      return this.q
+        .toLowerCase()
+        .split(/\s+/)
+        .map((word) => (/^[\d+()\/-]+$/.test(word) ? word.replace(/\D/g, "") : word))
+        .filter(Boolean);
+    },
+    hit(el) {
+      const text = el.dataset.text || "";
+      return this.words.every((word) => text.includes(word));
+    },
+    get none() {
+      const rows = [...this.$root.querySelectorAll("[data-text]")];
+      return rows.length > 0 && !rows.some((el) => this.hit(el));
+    },
+  }));
+
+  // Dateneigentümer eintragen: Zeilen für die Personen. Das Namensfeld hat die Vorschlagsliste (data-suggest); hier
+  // steht nur, was eine Wahl auslöst.
+  Alpine.data("kcOwnerForm", (owners, kind, max) => ({
+    kind,
+    max,
+    owners: owners.length ? owners : [{ name: "", email: "", phone: "" }],
+    people: {},
+    init() {
+      for (const person of JSON.parse(document.getElementById("owner-people").textContent))
+        this.people[person.name.toLowerCase()] = person;
+      for (const owner of this.owners) owner.person = this.people[owner.name.trim().toLowerCase()] || null;
+    },
+    add() {
+      if (this.owners.length < this.max) this.owners.push({ name: "", email: "", phone: "" });
+    },
+    remove(index) {
+      this.owners.splice(index, 1);
+      if (!this.owners.length) this.add();
+    },
+    // Name gewählt oder geändert. Passt er zu einer Person, bringt sie ihre E-Mail und ihr Telefon mit, auch wenn
+    // dort schon etwas stand. Sonst gehen die Angaben der Person davor nicht auf den neuen Namen über; selbst
+    // Eingetragenes bleibt stehen.
+    pick(owner) {
+      const person = this.people[owner.name.trim().toLowerCase()];
+      if (person) {
+        owner.name = person.name;
+        owner.email = person.email;
+        owner.phone = person.phone;
+      } else if (owner.person) {
+        if (owner.email === owner.person.email) owner.email = "";
+        if (owner.phone === owner.person.phone) owner.phone = "";
+      }
+      owner.person = person || null;
     },
   }));
 

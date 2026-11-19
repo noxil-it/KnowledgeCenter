@@ -38,7 +38,7 @@
         <option value="">Benutzer wählen</option>
         <template x-for="u in choices.benutzer" :key="u.id"><option :value="u.id" x-text="u.name"></option></template>
       </select>
-      <input class="input" type="text" x-model="value" x-show="kind !== 'benutzer'" :disabled="kind === 'alle'" list="werte-{{ level }}" maxlength="200" aria-label="Name" :placeholder="kind === 'alle' ? '' : kind === 'gruppe' ? 'Gruppe aus dem Verzeichnis' : kind === 'standort' ? 'Standort' : 'Abteilung'" @keydown.enter.prevent="add()">
+      <input class="input" type="text" x-model="value" x-show="kind !== 'benutzer'" :disabled="kind === 'alle'" data-suggest="werte-{{ level }}" maxlength="200" aria-label="Name" :placeholder="kind === 'alle' ? '' : kind === 'gruppe' ? 'Gruppe aus dem Verzeichnis' : kind === 'standort' ? 'Standort' : 'Abteilung'" @keydown.enter.prevent="add()">
       <datalist id="werte-{{ level }}"><template x-for="c in (kind === 'benutzer' ? [] : choices[kind] || [])" :key="c"><option :value="c"></option></template></datalist>
       <button type="button" class="btn btn-quiet" @click="add()">Hinzufügen</button>
     </div>

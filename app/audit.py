@@ -43,6 +43,8 @@ EVENTS = {
     "dokument.geloescht": "Dokument gelöscht",
     "dokument.verschoben": "Dokument verschoben",
     "ordner.geloescht": "Ordner gelöscht",
+    "dateneigentuemer.geaendert": "Dateneigentümer geändert",
+    "dateneigentuemer.geloescht": "Dateneigentümer-Eintrag gelöscht",
     "einstellung.geaendert": "Einstellungen geändert",
     "kanal.angelegt": "Teams-Kanal angelegt",
     "kanal.geaendert": "Teams-Kanal geändert",

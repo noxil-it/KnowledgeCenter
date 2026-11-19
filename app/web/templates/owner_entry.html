@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Dateneigentümer eintragen{% endblock %}
+{% set m365 = entry and entry.source == "m365" %}
+{% set kind = entry.kind if entry else "verzeichnis" %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/dateneigentuemer">← Dateneigentümer</a></p>
+<h1 class="page-title mt-2">{{ "Eintrag bearbeiten" if entry and entry.id else "Neuer manueller Eintrag" }}</h1>
+
+<script type="application/json" id="owner-people">{{ people | tojson }}</script>
+<form method="post" action="/dateneigentuemer/eintrag{{ '/' ~ entry.id if entry and entry.id }}{{ '?quelle=' ~ entry.source_id if entry and not entry.id }}" class="card mt-6 grid max-w-5xl content-start gap-4 p-6 sm:grid-cols-2" autocomplete="off"
+      x-data='kcOwnerForm({{ own | tojson }}, {{ kind | tojson }}, {{ max_owners }})'>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if m365 %}
+  <dl class="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm sm:col-span-2">
+    <dt class="text-muted">Art</dt><dd>{{ kind_labels[entry.kind] }} · aus Microsoft 365</dd>
+    <dt class="text-muted">Name</dt><dd class="font-semibold [overflow-wrap:anywhere]">{{ entry.name }}</dd>
+    <dt class="text-muted">Adresse</dt><dd class="[overflow-wrap:anywhere]">{% if entry.path %}<a class="text-link hover:underline" href="{{ entry.path }}" target="_blank" rel="noopener noreferrer">{{ entry.path }}</a>{% else %}–{% endif %}</dd>
+    <dt class="text-muted">Besitzer</dt>
+    <dd>{% for o in synced %}<span class="block">{{ o.name }}{% if o.email %} · {{ o.email }}{% endif %}</span>{% else %}keine{% endfor %}</dd>
+  </dl>
+  <input type="hidden" name="name" value="{{ entry.name }}">
+  {% else %}
+  <fieldset class="sm:col-span-2">
+    <legend class="field-label">Art</legend>
+    <div class="mt-1 flex flex-wrap gap-2">
+      {% for key, label in kinds %}
+      <label class="chip {{ 'chip-on' if kind == key }}" :class="{ 'chip-on': kind === '{{ key }}' }">
+        <input class="sr-only" type="radio" name="kind" value="{{ key }}" x-model="kind" {{ "checked" if kind == key }}> {{ label }}
+      </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <div>
+    <label class="field-label" for="de-name">Name</label>
+    <input class="input" id="de-name" name="name" type="text" value="{{ entry.name if entry }}" maxlength="200" required>
+  </div>
+  <div>
+    <label class="field-label" for="de-pfad" x-text="kind === 'verzeichnis' ? 'Pfad' : 'Adresse'">Pfad</label>
+    <input class="input font-mono" id="de-pfad" name="path" type="text" value="{{ entry.path if entry }}" maxlength="500"
+           placeholder="{{ path_hint }}" :placeholder='kind === "verzeichnis" ? {{ path_hint | tojson }} : "https://…"'>
+  </div>
+  {% endif %}
+  <div class="sm:col-span-2">
+    <label class="field-label" for="de-hinweis">Hinweis (optional)</label>
+    <input class="input" id="de-hinweis" name="note" type="text" value="{{ entry.note if entry }}" maxlength="500">
+  </div>
+
+  <fieldset class="sm:col-span-2">
+    <legend class="field-label">{{ "Weitere Dateneigentümer" if m365 else "Dateneigentümer" }}</legend>
+    <datalist id="de-personen">{% for p in people %}<option value="{{ p.name }}" label="{{ [p.email, p.phone] | select | join(' · ') }}"></option>{% endfor %}</datalist>
+    <div class="mt-1 grid gap-3">
+      <template x-for="(o, i) in owners" :key="i">
+        <div class="grid gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto]">
+          <input class="input" name="owner_name" type="text" x-model="o.name" @change="pick(o)" data-suggest="de-personen" maxlength="120" placeholder="Name" :aria-label="'Name ' + (i + 1)">
+          <input class="input" name="owner_email" type="email" x-model="o.email" maxlength="200" placeholder="E-Mail" :aria-label="'E-Mail ' + (i + 1)">
+          <input class="input font-mono" name="owner_phone" type="tel" x-model="o.phone" maxlength="40" placeholder="Telefon" :aria-label="'Telefon ' + (i + 1)">
+          <button type="button" class="btn btn-quiet btn-small" @click="remove(i)" :aria-label="'Zeile ' + (i + 1) + ' entfernen'">Entfernen</button>
+        </div>
+      </template>
+    </div>
+    <button type="button" class="btn btn-quiet btn-small mt-3" @click="add()" x-show="owners.length < max">+ Person</button>
+  </fieldset>
+
+  {% if m365 %}
+  <label class="flex items-center gap-2 text-sm sm:col-span-2">
+    <input type="checkbox" name="hidden" {{ "checked" if entry.hidden }}> In der Liste ausblenden
+  </label>
+  {% endif %}
+  <div class="flex flex-wrap gap-2 sm:col-span-2">
+    <button type="submit" class="btn btn-primary">Eintrag speichern</button>
+    <a class="btn btn-quiet" href="/dateneigentuemer">Abbrechen</a>
+    {% if entry and entry.id and not m365 %}<button type="submit" class="btn btn-danger ml-auto" formaction="/dateneigentuemer/eintrag/{{ entry.id }}/loeschen" formnovalidate onclick="return confirm('Eintrag löschen?')">Löschen</button>{% endif %}
+  </div>
+</form>
+{% endblock %}

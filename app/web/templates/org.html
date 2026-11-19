@@ -211,7 +211,7 @@
         {% if position %}<input type="hidden" name="stelle" value="{{ position.title }}"><input type="hidden" name="title" value="{{ position.title }}">{% endif %}
         <div class="min-w-[11rem] flex-1" data-art="abteilung gesellschaft leitung position" x-show="art !== 'stelle'" {{ "x-cloak" if art == "stelle" }}>
           <label class="field-label" for="neu-name" x-text="art === 'leitung' ? 'Name der Person' : art === 'position' ? 'Bezeichnung' : 'Name'">Name</label>
-          <input class="input" id="neu-name" name="name" maxlength="120" autocomplete="off" :required="art !== 'stelle'" :list="art === 'leitung' ? 'org-personen' : null">
+          <input class="input" id="neu-name" name="name" maxlength="120" autocomplete="off" :required="art !== 'stelle'" :data-suggest="art === 'leitung' ? 'org-personen' : null">
         </div>
         <div class="w-24" x-show="art === 'gesellschaft'" {{ "x-cloak" if art != "gesellschaft" }}>
           <label class="field-label" for="neu-quote">Quote %</label>
@@ -220,12 +220,12 @@
         {% if not position %}
         <div class="min-w-[11rem] flex-1" data-art="stelle" x-show="art === 'stelle' || art === 'leitung'" {{ "x-cloak" if art not in ("stelle", "leitung") }}>
           <label class="field-label" for="neu-stelle" x-text="art === 'leitung' ? 'Bezeichnung' : 'Stelle'">Stelle</label>
-          <input class="input" id="neu-stelle" name="title" maxlength="120" autocomplete="off" list="org-stellen" :required="art === 'stelle'" :placeholder="art === 'leitung' ? 'Geschäftsführung' : 'z. B. Leitung IT'">
+          <input class="input" id="neu-stelle" name="title" maxlength="120" autocomplete="off" data-suggest="org-stellen" :required="art === 'stelle'" :placeholder="art === 'leitung' ? 'Geschäftsführung' : 'z. B. Leitung IT'">
         </div>
         {% endif %}
         <div class="min-w-[11rem] flex-1" {% if position %}data-art="stelle"{% endif %} x-show="art === 'stelle' || art === 'position'" {{ "x-cloak" if art not in ("stelle", "position") }}>
           <label class="field-label" for="neu-person">Person{{ "" if position else " (leer: unbesetzt)" }}</label>
-          <input class="input" id="neu-person" name="person" maxlength="120" autocomplete="off" list="org-personen" {{ "required" if position }}>
+          <input class="input" id="neu-person" name="person" maxlength="120" autocomplete="off" data-suggest="org-personen" {{ "required" if position }}>
         </div>
         <button type="submit" class="btn btn-primary">Hinzufügen</button>
       </form>
@@ -375,7 +375,7 @@
           <div><label class="field-label" for="p-pos">Reihenfolge</label><input class="input" id="p-pos" name="position" type="number" min="0" max="999" value="{{ post_order }}"></div>
         </div>
         <label class="field-label" for="p-person">Person (leer: unbesetzt)</label>
-        <input class="input" id="p-person" name="person" value="{{ post.person_name }}" maxlength="120" autocomplete="off" list="org-personen-alle">
+        <input class="input" id="p-person" name="person" value="{{ post.person_name }}" maxlength="120" autocomplete="off" data-suggest="org-personen-alle">
         <datalist id="org-personen-alle">{% for p in all_people %}<option value="{{ p.name }}" label="{{ [p.title, p.unit, p.email] | select | join(' · ') }}"></option>{% endfor %}</datalist>
         <label class="field-label" for="p-ober">Gehört zu</label>
         <select class="input" id="p-ober" name="parent">

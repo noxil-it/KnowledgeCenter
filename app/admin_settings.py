@@ -113,6 +113,10 @@ AREAS: tuple[Area, ...] = (
           Field("org_exclude_users", "Nicht aufnehmen: Benutzer", placeholder="admin, m365.",
                 help="Teile von Anmeldename, E-Mail oder Name, kommagetrennt."),
           Field("org_exclude_unlicensed", "Konten ohne Lizenz nicht aufnehmen (Microsoft 365)", "bool"))),
+    Area("dateneigentuemer", "Dateneigentümer",
+         (Field("owners_m365", "Teams, Gruppen und SharePoint-Seiten aus Microsoft 365 abgleichen", "bool"),
+          Field("owners_sync_time", "Täglicher Abgleich um", "time",
+                help="Ortszeit des Servers. Leer: nur auf Knopfdruck."))),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",
          (Field("ldap_url", "Adresse des Servers", "url", placeholder="ldaps://dc01.firma.local:636"),
           Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
@@ -412,6 +416,8 @@ async def check_area(area: Area, s: Settings, http) -> list[Check]:
         return [await _test_org(s, http)]
     if area.key == "virenschutz":
         return await _test_virus(s)
+    if area.key == "dateneigentuemer":
+        return [await _test_owners(s, http)]
     return []
 
 
@@ -501,6 +507,26 @@ async def _test_org(s: Settings, http) -> Check:
     note = "" if departments else " Keine Person hat eine Abteilung eingetragen; das Organigramm bliebe leer."
     skipped = f", {excluded} ausgenommen" if excluded else ""
     return Check(label, bool(departments), f"{len(people)} Personen in {len(departments)} Abteilungen gefunden{skipped}.{note}")
+
+
+async def _test_owners(s: Settings, http) -> Check:
+    """Teams, Gruppen und Seiten mit ihren Besitzern aus Microsoft 365 lesen, ohne etwas zu speichern."""
+    from types import SimpleNamespace
+
+    from app import owners
+
+    label = "Dateneigentümer"
+    if not s.owners_m365:
+        return Check(label, True, "Abgleich aus; Dateneigentümer werden von Hand eingetragen.")
+    app = SimpleNamespace(state=SimpleNamespace(settings=s, http=http))
+    try:
+        places = await owners.fetch_m365(app)
+    except Exception as exc:
+        return Check(label, False, str(exc)[:240] or type(exc).__name__)
+    kinds = {kind: sum(p.kind == kind for p in places) for kind in ("team", "gruppe", "sharepoint")}
+    missing = sum(not p.owners for p in places)
+    return Check(label, bool(places), f"{kinds['team']} Teams, {kinds['gruppe']} Microsoft-365-Gruppen und "
+                                      f"{kinds['sharepoint']} SharePoint-Seiten ohne Gruppe gefunden, {missing} ohne Besitzer.")
 
 
 async def sync_m365_sources(conn: AsyncConnection, settings: Settings) -> bool:

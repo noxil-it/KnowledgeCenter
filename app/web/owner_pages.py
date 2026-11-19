@@ -1,0 +1,154 @@
+"""Dateneigentümer: Tabelle der Orte mit Eigentümern und Kontaktdaten, Einträge von Hand, Abgleich mit Microsoft 365."""
+
+import logging
+import re
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import text
+
+from app import audit, owners, phones, syncjobs
+from app.auth.deps import csrf_protect, current_session, require
+from app.auth.service import Session, User
+from app.connections import connection_url
+from app.web.common import OptInt, redirect, render
+
+router = APIRouter(include_in_schema=False)
+log = logging.getLogger("kc.owners")
+PAGE = "/dateneigentuemer"
+CONNECTION = connection_url("dateneigentuemer")  # dort stehen Abgleich an/aus, Uhrzeit und Stand
+READER = Depends(require("leser"))
+EDITOR = Depends(require("owners.edit"))
+ADMIN = Depends(require("admin"))
+MAX_OWNERS = 20
+MAIL = re.compile(r"[^@\s]+@[^@\s]+")
+
+
+@router.get(PAGE)
+async def owners_page(request: Request, q: str = "", art: str = "", user: User = READER,
+                      session: Session = Depends(current_session)):
+    settings = request.app.state.settings
+    editor = user.can("owners.edit")
+    async with request.app.state.engine.connect() as conn:
+        rows = await owners.list_rows(conn, settings, editor=editor)
+        state = await owners.sync_state(conn)
+    hidden = [r for r in rows if r["hidden"]]
+    visible = [r for r in rows if not r["hidden"]]
+    unowned = [r for r in visible if not r["owners"]]
+    chips = [("", "Alle", len(visible))]
+    chips += [(key, label, n) for key, label in owners.KINDS if (n := sum(r["kind"] == key for r in visible))]
+    if unowned:
+        chips.append(("offen", "Ohne Dateneigentümer", len(unowned)))
+    if editor and hidden:
+        chips.append(("ausgeblendet", "Ausgeblendet", len(hidden)))
+    if art not in {key for key, _label, _n in chips}:
+        art = ""
+    shown = {"": visible, "offen": unowned, "ausgeblendet": hidden}.get(art)
+    if shown is None:
+        shown = [r for r in visible if r["kind"] == art]
+    return render(request, "owners.html", {
+        "rows": shown, "total": len(visible), "unowned": len(unowned), "chips": chips, "art": art, "q": q.strip(),
+        "editor": editor, "is_admin": user.has("admin"), "can_sync": user.has("admin") and settings.owners_m365,
+        "synced_at": state.synced_at, "sync_error": state.error, "sync_tried_at": state.tried_at,
+        "running": syncjobs.running(request.app, owners.JOB), "connection": CONNECTION,
+    }, session=session, active="owners")
+
+
+@router.post(PAGE + "/abgleich", dependencies=[Depends(csrf_protect)])
+async def sync_now(request: Request, user: User = ADMIN):
+    """Sofort abgleichen; läuft gerade ein Abgleich, dessen Ende abwarten statt einen zweiten zu starten."""
+    back = PAGE if (await request.form()).get("zurueck") == "liste" else CONNECTION
+    if not request.app.state.settings.owners_m365:
+        return redirect(back, error="Der Abgleich mit Microsoft 365 ist ausgeschaltet.")
+    done = await syncjobs.run(request.app, owners.JOB)
+    if done.status != "ok":
+        return redirect(back, error=f"Abgleich fehlgeschlagen: {done.error}")
+    counts = done.counts
+    return redirect(back, ok=f"Abgeglichen: {counts['orte']} Orte, {counts['entfernt']} entfernt.")
+
+
+# --- Einträge von Hand --------------------------------------------------------------------------------
+
+@router.get(PAGE + "/eintrag")
+@router.get(PAGE + "/eintrag/{location_id}")
+async def entry_form(request: Request, location_id: int | None = None, quelle: OptInt = None, user: User = EDITOR,
+                     session: Session = Depends(current_session)):
+    settings = request.app.state.settings
+    async with request.app.state.engine.connect() as conn:
+        entry = None
+        if location_id is not None:
+            entry = await owners.load(conn, location_id)
+        elif quelle is not None:
+            entry = await owners.share(conn, quelle)
+        if entry is None and (location_id is not None or quelle is not None):
+            raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
+        people = await owners.suggestions(conn, settings, user.id)
+    own = [{"name": o["name"], "email": o["email"], "phone": o["phone"]}
+           for o in (entry["owners"] if entry else []) if o["source"] == "hand"]
+    return render(request, "owner_entry.html", {
+        "entry": entry, "kinds": owners.KINDS, "kind_labels": owners.KIND_LABELS, "people": people, "own": own,
+        "synced": [o for o in (entry["owners"] if entry else []) if o["source"] == "m365"], "max_owners": MAX_OWNERS,
+        "path_hint": (entry or {}).get("share_path") or r"\\server\freigabe\ordner",
+    }, session=session, active="owners")
+
+
+def _values(form) -> dict:
+    kind = str(form.get("kind", "verzeichnis"))
+    values = {"kind": kind if kind in owners.KIND_LABELS else "verzeichnis",
+              "name": " ".join(str(form.get("name", "")).split())[:200], "path": str(form.get("path", "")).strip()[:500],
+              "note": " ".join(str(form.get("note", "")).split())[:500], "hidden": form.get("hidden") == "on"}
+    if not values["name"]:
+        raise ValueError("Bitte einen Namen für das Verzeichnis oder die Seite angeben.")
+    return values
+
+
+def _owners(form) -> list[dict]:
+    """Die Zeilen des Formulars; ganz leere Zeilen zählen nicht."""
+    found = []
+    rows = zip(form.getlist("owner_name"), form.getlist("owner_email"), form.getlist("owner_phone"), strict=False)
+    for name, email, phone in rows:
+        owner = {"name": " ".join(str(name).split())[:120], "email": str(email).strip()[:200],
+                 "phone": str(phone).strip()[:40]}
+        if not any(owner.values()):
+            continue
+        if not owner["name"]:
+            raise ValueError("Bitte zu jedem Dateneigentümer einen Namen angeben.")
+        if owner["email"] and not MAIL.fullmatch(owner["email"]):
+            raise ValueError(f"{owner['name']}: Die E-Mail-Adresse ist ungültig.")
+        if owner["phone"] and not phones.digits(owner["phone"]):
+            raise ValueError(f"{owner['name']}: Die Telefonnummer enthält keine Ziffern.")
+        found.append(owner)
+    if len(found) > MAX_OWNERS:
+        raise ValueError(f"Höchstens {MAX_OWNERS} Dateneigentümer je Eintrag.")
+    return found
+
+
+@router.post(PAGE + "/eintrag", dependencies=[Depends(csrf_protect)])
+@router.post(PAGE + "/eintrag/{location_id}", dependencies=[Depends(csrf_protect)])
+async def save_entry(request: Request, location_id: int | None = None, quelle: OptInt = None, user: User = EDITOR):
+    form = await request.form()
+    back = f"{PAGE}/eintrag" + (f"/{location_id}" if location_id is not None else f"?quelle={quelle}" if quelle else "")
+    try:
+        values, people = _values(form), _owners(form)
+    except ValueError as exc:
+        return redirect(back, error=str(exc))
+    async with request.app.state.engine.begin() as conn:
+        if location_id is None and quelle is not None and await owners.share(conn, quelle) is None:
+            raise HTTPException(404, "Diese Freigabe gibt es nicht oder sie ist schon eingetragen.")
+        saved = await owners.save(conn, location_id, values, people, user.id, source_id=quelle)
+        if saved is None:
+            raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
+        name = (await conn.execute(text("SELECT name FROM data_locations WHERE id = :l"), {"l": saved})).scalar_one()
+        await audit.record(conn, "dateneigentuemer.geaendert", user, name, eigentuemer=[p["name"] for p in people],
+                           ausgeblendet=values["hidden"] or None)
+    return redirect(PAGE, ok="Eintrag gespeichert.")
+
+
+@router.post(PAGE + "/eintrag/{location_id}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_entry(request: Request, location_id: int, user: User = EDITOR):
+    async with request.app.state.engine.begin() as conn:
+        name = (await conn.execute(text("DELETE FROM data_locations WHERE id = :l AND source = 'hand' RETURNING name"),
+                                   {"l": location_id})).scalar_one_or_none()
+        if name is None:
+            raise HTTPException(404, "Diesen Eintrag gibt es nicht oder er kommt aus Microsoft 365.")
+        await audit.record(conn, "dateneigentuemer.geloescht", user, name)
+    return redirect(PAGE, ok="Eintrag gelöscht.")

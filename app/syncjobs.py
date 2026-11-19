@@ -1,4 +1,5 @@
-"""Abgleiche mit den Verzeichnissen (Telefonliste, Organigramm): im Hintergrund nach Plan, auf Knopfdruck sofort.
+"""Abgleiche mit den Verzeichnissen (Telefonliste, Organigramm, Konten, Dateneigentümer): im Hintergrund nach Plan,
+auf Knopfdruck sofort.
 
 Jeder Abgleich ist ein Job mit einer Sperre: Es läuft nie mehr als einer zugleich. Wer einen Abgleich anstößt,
 während schon einer läuft, wartet auf dessen Ende (Knopf „Jetzt abgleichen“), lässt es bleiben (Plan) oder merkt
@@ -20,7 +21,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -45,7 +46,7 @@ class State:
 
 @dataclass(frozen=True)
 class Job:
-    key: str  # Präfix in meta: phone, org
+    key: str  # Präfix in meta: phone, org, owners
     label: str
     run: Callable[[object], Awaitable[dict]]  # gleicht ab und liefert Zahlen; wirft, wenn es nicht geht
     # wann der nächste Abgleich nach Plan fällig ist; None: kein Abgleich nach Plan (aus oder keine Quelle)
@@ -135,6 +136,22 @@ def kick(app, job: Job) -> None:
     task = asyncio.create_task(run(app, job, wait=False))
     tasks.add(task)  # festhalten, sonst kann die Aufgabe mitten im Lauf eingesammelt werden
     task.add_done_callback(tasks.discard)
+
+
+def daily_due(clock: str, last: State, now: datetime, retry_minutes: int = 60) -> datetime:
+    """Nächster Termin eines Abgleichs, der einmal täglich um `clock` (HH:MM, Ortszeit des Servers) läuft: fällig,
+    wenn seit dem letzten Termin keiner gelungen ist; nach einem Fehlschlag folgt der nächste Versuch nach
+    retry_minutes."""
+    hour, minute = (int(x) for x in clock.split(":"))
+    local = now.astimezone()
+    slot = datetime.combine(local.date(), time(hour, minute)).astimezone()
+    if slot > local:
+        slot -= timedelta(days=1)
+    if last.synced_at and last.synced_at >= slot:
+        return slot + timedelta(days=1)
+    if last.tried_at and last.tried_at >= slot:
+        return last.tried_at + timedelta(minutes=retry_minutes)
+    return slot
 
 
 async def run_due(app, jobs: tuple[Job, ...]) -> None:

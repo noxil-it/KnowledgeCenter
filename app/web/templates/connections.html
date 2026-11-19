@@ -91,6 +91,31 @@
     </div>
     {% endif %}
 
+    {% if area.key == "dateneigentuemer" %}
+    {% set last = owners_sync.state %}
+    <div class="card mt-4 flex flex-wrap items-center gap-x-6 gap-y-4 p-6" aria-label="Stand des Abgleichs">
+      <dl class="grid min-w-0 flex-1 basis-80 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+        <dt class="text-muted">Letzter Abgleich</dt>
+        <dd>{% if last.synced_at %}{{ last.synced_at | dt }}{% if last.counts %} · {{ last.counts.teams }} Teams, {{ last.counts.gruppen }} Gruppen, {{ last.counts.seiten }} SharePoint-Seiten · {{ last.counts.ohne }} ohne Besitzer{% endif %}{% else %}noch keiner{% endif %}</dd>
+        {% if last.error %}
+        <dt class="text-muted">Letzter Versuch</dt>
+        <dd class="text-danger [overflow-wrap:anywhere]" role="status">{{ last.tried_at | dt }} fehlgeschlagen: {{ last.error }}</dd>
+        {% endif %}
+        <dt class="text-muted">Nächster Abgleich</dt>
+        <dd>{% if not owners_sync.on %}ausgeschaltet{% elif not owners_sync.next %}nur auf Knopfdruck{% elif owners_sync.next <= owners_sync.now %}in Kürze{% else %}{{ owners_sync.next | dt }}{% endif %}</dd>
+      </dl>
+      <div class="flex flex-wrap gap-2">
+        {% if owners_sync.on %}
+        <form method="post" action="/dateneigentuemer/abgleich">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-quiet whitespace-nowrap">Jetzt abgleichen</button>
+        </form>
+        {% endif %}
+        <a class="btn btn-quiet whitespace-nowrap" href="/dateneigentuemer">Zur Liste</a>
+      </div>
+    </div>
+    {% endif %}
+
     {% if area.key == "virenschutz" and virus is defined %}
     {% set stand = {"ok": ("in Ordnung", "text-success"), "fehler": ("Fehler", "text-danger"), "hinweis": ("Hinweis", "text-warning"), "aus": ("aus", "text-muted")}[virus.state] %}
     <p class="card mt-4 p-6 text-sm" role="status" aria-label="Stand der Virenprüfung"><span class="font-semibold {{ stand[1] }}">{{ stand[0] }}</span> · <span class="[overflow-wrap:anywhere]">{{ virus.message }}</span></p>

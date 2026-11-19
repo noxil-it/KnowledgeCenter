@@ -22,6 +22,7 @@ RIGHTS = (
     ("forms.create", "formulare", "Formulare erstellen und veröffentlichen"),
     ("phones.edit", "telefonliste", "Telefonliste bearbeiten"),
     ("phones.export", "telefonliste", "Telefonliste drucken und exportieren"),
+    ("owners.edit", "dateneigentuemer", "Dateneigentümer eintragen und bearbeiten"),
     ("it.view", "it", "IT-Infrastruktur ansehen"),
     ("it.manage", "it", "Systeme, Störungen und Wartungen pflegen"),
     ("docs.edit", "dokumente", "Dokumente hochladen und bearbeiten"),
@@ -32,9 +33,9 @@ RIGHTS = (
 )
 RIGHT_KEYS = {key for key, _module, _label in RIGHTS}
 MODULES = (("nachrichten", "Nachrichten"), ("bereiche", "Bereiche"), ("formulare", "Formulare"),
-           ("telefonliste", "Telefonliste"), ("it", "IT-Infrastruktur"), ("suche", "Fragen & Suchen"),
-           ("dokumente", "Dokumente"), ("organigramm", "Organigramm"), ("prozesse", "Prozesse"),
-           ("ueberpruefungen", "Überprüfungen"))
+           ("telefonliste", "Telefonliste"), ("dateneigentuemer", "Dateneigentümer"), ("it", "IT-Infrastruktur"),
+           ("suche", "Fragen & Suchen"), ("dokumente", "Dokumente"), ("organigramm", "Organigramm"),
+           ("prozesse", "Prozesse"), ("ueberpruefungen", "Überprüfungen"))
 MODULE_LABELS = dict(MODULES)
 STATES = (("an", "an"), ("test", "Testbetrieb"), ("aus", "aus"))
 # Standardgruppen: Kennzeichen (zugleich der Wert von users.role), Name und Beschreibung bei der Anlage
@@ -44,7 +45,8 @@ STANDARD_LABELS = {key: name for key, name, _description in STANDARD_GROUPS}
 # Welcher Pfad zu welchem Modul gehört. Einzelne Dokumente (/dokumente/<Nummer>/…) bleiben erreichbar, auch wenn
 # der Reiter Dokumente aus ist: Suche, Bereiche und Prozesse verweisen darauf.
 MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), ("/formulare", "formulare"),
-                   ("/telefonliste", "telefonliste"), ("/it-infrastruktur", "it"), ("/suchen", "suche"),
+                   ("/telefonliste", "telefonliste"), ("/dateneigentuemer", "dateneigentuemer"),
+                   ("/it-infrastruktur", "it"), ("/suchen", "suche"),
                    ("/api/search", "suche"), ("/api/answer", "suche"), ("/api/feedback", "suche"),
                    ("/ablage", "dokumente"), ("/organigramm", "organigramm"), ("/prozesse", "prozesse"),
                    ("/ueberpruefungen", "ueberpruefungen"))

@@ -1,8 +1,8 @@
 # Wissen: Suche, Dokumente, Organigramm, Prozesse, Überprüfungen
 
 Was die Reiter der Gruppe **Wissen** in der Seitenleiste tun. Die Reiter der Gruppe Intranet (Start, Nachrichten,
-Bereiche, Formulare, Telefonliste, IT-Infrastruktur) beschreibt [INTRANET.md](INTRANET.md); wie Quellen angebunden
-werden, [QUELLEN.md](QUELLEN.md); wer was darf, [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md).
+Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur) beschreibt [INTRANET.md](INTRANET.md); wie
+Quellen angebunden werden, [QUELLEN.md](QUELLEN.md); wer was darf, [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md).
 
 ## Fragen & Suchen
 

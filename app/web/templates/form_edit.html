@@ -107,7 +107,7 @@
         </div>
         <div x-show="kind !== 'benutzer' && kind !== 'alle'" x-cloak>
           <label class="sr-only" for="f-wert">Name</label>
-          <input class="input" id="f-wert" type="text" x-model="value" list="f-werte" maxlength="200" :placeholder="kind === 'gruppe' ? 'Gruppe aus dem Verzeichnis' : kind === 'standort' ? 'Standort' : 'Abteilung'" @keydown.enter.prevent="addRecipient()">
+          <input class="input" id="f-wert" type="text" x-model="value" data-suggest="f-werte" maxlength="200" :placeholder="kind === 'gruppe' ? 'Gruppe aus dem Verzeichnis' : kind === 'standort' ? 'Standort' : 'Abteilung'" @keydown.enter.prevent="addRecipient()">
           <datalist id="f-werte"><template x-for="c in (choices[kind] || [])" :key="c"><option :value="c"></option></template></datalist>
         </div>
         <button type="button" class="btn btn-quiet w-full" @click="addRecipient()">Hinzufügen</button>

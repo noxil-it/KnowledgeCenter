@@ -90,6 +90,7 @@ PARTS = (
     Part("formulare", "Formulare", "mit Antworten",
          ("forms", "form_questions", "form_recipients", "form_responses", "form_answers", "form_done")),
     Part("telefonliste", "Telefonliste", "Einträge, Favoriten", ("phone_entries", "phone_favorites")),
+    Part("dateneigentuemer", "Dateneigentümer", "Orte, Eigentümer", ("data_locations", "data_owners")),
     Part("anwendungen", "Anwendungen", "Kacheln der Startseite", ("app_tiles",)),
     Part("it", "IT-Infrastruktur", "Systeme, Störungen, Wartungen", ("it_systems", "it_incidents")),
 )

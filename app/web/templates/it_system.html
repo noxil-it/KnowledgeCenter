@@ -11,7 +11,7 @@
   </div>
   <div>
     <label class="field-label" for="s-kat">Kategorie (optional)</label>
-    <input class="input" id="s-kat" name="category" type="text" value="{{ system.category if system }}" maxlength="60" list="s-kategorien" placeholder="z. B. Anwendung, Netzwerk, Server">
+    <input class="input" id="s-kat" name="category" type="text" value="{{ system.category if system }}" maxlength="60" data-suggest="s-kategorien" placeholder="z. B. Anwendung, Netzwerk, Server">
     <datalist id="s-kategorien">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
   </div>
   <div class="sm:col-span-2">

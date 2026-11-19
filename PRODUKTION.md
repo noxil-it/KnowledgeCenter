@@ -88,7 +88,7 @@ Alles Weitere wird in der Oberfläche eingerichtet. Die **Verwaltung** in der Se
   ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)).
 - **Anbindungen** in Reitern, jeweils mit „Verbindung testen“: Quellen (Freigaben über SMB, Dateien aus
   Microsoft 365; [QUELLEN.md](QUELLEN.md)), Anmeldung (Adresse der Anwendung, Microsoft 365, Active Directory;
-  [ANMELDUNG.md](ANMELDUNG.md)), Organigramm, Telefonliste, Mitteilungen (E-Mail-Versand, Teams-Kanäle), KI
+  [ANMELDUNG.md](ANMELDUNG.md)), Organigramm, Telefonliste, Dateneigentümer, Mitteilungen (E-Mail-Versand, Teams-Kanäle), KI
   ([KI.md](KI.md)), Sicherheit (Virenprüfung). Was dort gespeichert ist, gilt sofort und statt der Werte in `.env`;
   „Werte aus .env“ nimmt es zurück.
 - **Design**: Farben und Schriften.
@@ -108,6 +108,10 @@ bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
 (zuletzt den Dienst `clamav`). Vor einem Update lohnt eine Sicherung (Verwaltung › Wartung).
+
+Von 0.41.x oder früher kommend: Neu ist der Reiter Dateneigentümer (Gruppe Intranet), für alle Angemeldeten sichtbar
+und zunächst leer. Den Abgleich mit Microsoft 365 schaltet man unter Anbindungen › Dateneigentümer ein; wer den
+Reiter nicht will, stellt das Modul unter Benutzer und Rechte › Module auf „aus“.
 
 Von 0.38.x oder früher kommend: Aus den Rollen werden die Standardgruppen Leser, Redakteure und Administratoren.
 Das Update hängt alle Rechte, die an einer Rolle hingen, an die passende Gruppe um; zu tun ist nichts. Der letzte
@@ -187,6 +191,7 @@ niemand wird abgemeldet.
 | Nachrichten | Nachrichten mit Bildern und Vorlagen, Lesemarken |
 | Formulare | Formulare mit Fragen, Empfängern und Antworten |
 | Telefonliste | Einträge und Favoriten |
+| Dateneigentümer | Orte und ihre Eigentümer |
 | Anwendungen | Kacheln der Startseite |
 | IT-Infrastruktur | Systeme, Störungen, Wartungen |
 

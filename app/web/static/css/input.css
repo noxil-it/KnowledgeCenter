@@ -296,6 +296,31 @@
   .file-input:hover::file-selector-button {
     @apply border-link text-link;
   }
+  /* Vorschlagsliste eines Felds (data-suggest, app.js): überall gleich, statt der Liste des Browsers */
+  .suggest {
+    @apply fixed z-50 overflow-y-auto rounded-xl border border-line bg-surface p-1 text-left shadow-lg;
+  }
+  .suggest-option {
+    @apply cursor-pointer rounded-lg px-2.5 py-2 text-sm text-fg;
+  }
+  .suggest-on {
+    @apply bg-accent-surface;
+  }
+  .suggest-value,
+  .suggest-label {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  .suggest-option:has(.suggest-label) .suggest-value {
+    @apply font-medium;
+  }
+  .suggest-label,
+  .suggest-note {
+    @apply text-xs text-muted;
+  }
+  .suggest-note {
+    @apply px-2.5 py-2;
+  }
   .field-label {
     @apply mb-1 block text-sm font-medium;
   }

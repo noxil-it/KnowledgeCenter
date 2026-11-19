@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Dateneigentümer{% endblock %}
+{% set kind_badges = {"verzeichnis": "badge-slide", "sharepoint": "badge-doc", "team": "badge-process", "gruppe": "badge-sheet"} %}
+{% block content %}
+<div x-data='kcOwners({{ q | tojson }})'>
+<h1 class="page-title">Dateneigentümer</h1>
+<p class="mt-3 text-[1.05rem] text-muted">{{ total }} {{ "Ort" if total == 1 else "Orte" }}{% if unowned %} · {{ unowned }} ohne Dateneigentümer{% endif %}{% if synced_at %} · abgeglichen {{ synced_at | dt }}{% endif %}
+  {%- if sync_error and (editor or is_admin) %} · <span class="text-sm text-warning" {% if is_admin %}title="{{ sync_error }}"{% endif %}>letzter Versuch {{ sync_tried_at | dt }} fehlgeschlagen</span>{% endif %}
+  {%- if running %}<span class="text-sm" role="status"> · Abgleich läuft …</span>{% endif %}</p>
+
+{% if can_sync or editor or is_admin %}
+<div class="mt-5 flex flex-wrap gap-2.5 print:hidden">
+  {% if can_sync %}
+  <form method="post" action="/dateneigentuemer/abgleich">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="zurueck" value="liste">
+    <button type="submit" class="btn btn-quiet">Jetzt abgleichen</button>
+  </form>
+  {% endif %}
+  {% if editor %}<a class="btn btn-primary" href="/dateneigentuemer/eintrag">+ Manueller Eintrag</a>{% endif %}
+  {% if is_admin %}<a class="btn btn-quiet" href="{{ connection }}">Einstellungen</a>{% endif %}
+</div>
+{% endif %}
+
+<form method="get" action="/dateneigentuemer" class="mt-5 flex flex-wrap items-center gap-2.5 print:hidden" role="search">
+  <label class="sr-only" for="de-suche">Suchen</label>
+  <input class="input max-w-md flex-1 basis-64" id="de-suche" name="q" type="search" x-model="q" value="{{ q }}" placeholder="Verzeichnis, Seite, Team oder Person" autocomplete="off">
+  {% if art %}<input type="hidden" name="art" value="{{ art }}">{% endif %}
+  {% if chips | length > 2 %}
+  <div class="flex flex-wrap gap-2" role="group" aria-label="Art">
+    {% for key, label, n in chips %}
+    <a class="chip {{ 'chip-on' if art == key }}" href="/dateneigentuemer{% if key %}?art={{ key }}{% endif %}" {% if art == key %}aria-current="true"{% endif %}>{{ label }}<span class="ml-1.5 opacity-70">{{ n }}</span></a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</form>
+
+<section class="card mt-5 overflow-x-auto" aria-label="Dateneigentümer">
+  {% if rows %}
+  {# schmale Fenster: je Ort ein Block statt der Tabelle #}
+  <ul class="divide-y divide-line md:hidden print:hidden">
+    {% for r in rows %}
+    <li class="p-4" data-text="{{ r.text }}" x-show="hit($el)">
+      <div class="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <span class="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">{{ r.name }}</span>
+        <span class="badge {{ kind_badges[r.kind] }}">{{ r.kind_label }}</span>
+      </div>
+      {% if r.link %}<a class="block text-xs text-link hover:underline [overflow-wrap:anywhere]" href="{{ r.link }}" target="_blank" rel="noopener noreferrer">{{ r.link }}</a>
+      {% elif r.path %}<span class="block font-mono text-xs text-muted [overflow-wrap:anywhere]">{{ r.path }}</span>{% endif %}
+      {% if r.note %}<span class="mt-1 block text-xs text-muted [overflow-wrap:anywhere]">{{ r.note }}</span>{% endif %}
+      <ul class="mt-3 grid gap-3 text-sm">
+        {% for o in r.owners %}
+        <li>
+          <span class="block font-medium">{{ o.name }}{% if o.hand and r.source == "m365" %} <span class="text-xs font-normal text-muted">(ergänzt)</span>{% endif %}</span>
+          {% if o.email %}<a class="block text-link hover:underline [overflow-wrap:anywhere]" href="mailto:{{ o.email }}">{{ o.email }}</a>{% endif %}
+          {% if o.phone %}<a class="block font-mono text-xs hover:underline" href="{{ o.tel }}">{{ o.phone }}</a>{% endif %}
+          {% if o.mobile %}<span class="block font-mono text-xs">{{ o.mobile }}</span>{% endif %}
+        </li>
+        {% else %}
+        <li class="text-muted">{{ "Freigabe ohne Eintrag" if r.share else "nicht eingetragen" }}</li>
+        {% endfor %}
+      </ul>
+      {% if editor %}<a class="mt-3 inline-block text-sm text-link hover:underline" href="{{ r.edit }}">{{ "Eintragen" if r.share else "Bearbeiten" }}</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <table class="data-table hidden md:table print:table">
+    <thead><tr><th>Ort</th><th>Art</th><th>Dateneigentümer</th><th>E-Mail</th><th>Telefon</th><th class="print:hidden">Quelle</th>{% if editor %}<th class="print:hidden"><span class="sr-only">Bearbeiten</span></th>{% endif %}</tr></thead>
+    {% for r in rows %}
+    {% set span = [r.owners | length, 1] | max %}
+    <tbody data-text="{{ r.text }}" x-show="hit($el)">
+      {% for o in r.owners or [none] %}
+      <tr>
+        {% if loop.first %}
+        <td rowspan="{{ span }}" class="min-w-48">
+          <span class="block font-semibold [overflow-wrap:anywhere]">{{ r.name }}</span>
+          {% if r.link %}<a class="block text-xs text-link hover:underline [overflow-wrap:anywhere]" href="{{ r.link }}" target="_blank" rel="noopener noreferrer">{{ r.link }}</a>
+          {% elif r.path %}<span class="block font-mono text-xs text-muted [overflow-wrap:anywhere]">{{ r.path }}</span>{% endif %}
+          {% if r.note %}<span class="mt-1 block text-xs text-muted [overflow-wrap:anywhere]">{{ r.note }}</span>{% endif %}
+        </td>
+        <td rowspan="{{ span }}" class="whitespace-nowrap"><span class="badge {{ kind_badges[r.kind] }}">{{ r.kind_label }}</span></td>
+        {% endif %}
+        {% if o %}
+        <td class="min-w-40 font-medium">{{ o.name }}{% if o.hand and r.source == "m365" %} <span class="text-xs font-normal text-muted">(ergänzt)</span>{% endif %}</td>
+        <td class="whitespace-nowrap">{% if o.email %}<a class="text-link hover:underline" href="mailto:{{ o.email }}">{{ o.email }}</a>{% else %}–{% endif %}</td>
+        <td class="whitespace-nowrap font-mono text-xs">
+          {% if o.phone %}<a class="hover:underline" href="{{ o.tel }}">{{ o.phone }}</a>{% endif %}
+          {% if o.mobile %}<span class="block">{{ o.mobile }}</span>{% endif %}
+          {% if not o.phone and not o.mobile %}–{% endif %}
+        </td>
+        {% else %}
+        <td colspan="3" class="text-muted">{{ "Freigabe ohne Eintrag" if r.share else "nicht eingetragen" }}</td>
+        {% endif %}
+        {% if loop.first %}
+        <td rowspan="{{ span }}" class="print:hidden"><span class="badge {{ 'badge-doc' if r.source == 'm365' else 'badge-slide' }}">{{ r.source_label }}</span></td>
+        {% if editor %}<td rowspan="{{ span }}" class="whitespace-nowrap text-right print:hidden"><a class="text-link hover:underline" href="{{ r.edit }}">{{ "Eintragen" if r.share else "Bearbeiten" }}</a></td>{% endif %}
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+  <p class="p-6 text-muted" x-show="none" x-cloak>Kein Eintrag gefunden.</p>
+  {% else %}
+  <p class="p-6 text-muted">Noch keine Einträge.{% if is_admin %} <a class="text-link underline" href="{{ connection }}">Abgleich einrichten</a>{% endif %}</p>
+  {% endif %}
+</section>
+</div>
+{% endblock %}

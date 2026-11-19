@@ -44,12 +44,12 @@
   </div>
   <div x-show="notify === 'abteilung'" x-cloak>
     <label class="field-label" for="i-abt">Abteilung</label>
-    <input class="input" id="i-abt" name="department" type="text" list="i-abteilungen" maxlength="120">
+    <input class="input" id="i-abt" name="department" type="text" data-suggest="i-abteilungen" maxlength="120">
     <datalist id="i-abteilungen">{% for d in departments %}<option value="{{ d }}">{% endfor %}</datalist>
   </div>
   <div x-show="notify === 'standort'" x-cloak>
     <label class="field-label" for="i-ort">Standort</label>
-    <input class="input" id="i-ort" name="location" type="text" list="i-standorte" maxlength="120">
+    <input class="input" id="i-ort" name="location" type="text" data-suggest="i-standorte" maxlength="120">
     <datalist id="i-standorte">{% for l in locations %}<option value="{{ l }}">{% endfor %}</datalist>
   </div>
   <div class="flex flex-wrap gap-2 sm:col-span-2">
