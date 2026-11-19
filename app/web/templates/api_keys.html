@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_tabs.html" import tab_bar %}
+{% block title %}API-Schlüssel – Verwaltung{% endblock %}
+{% block content %}
+<h1 class="page-title">Benutzer und Rechte</h1>
+{{ tab_bar(account_tabs, "api", "Benutzer und Rechte") }}
+
+{% if created %}
+<section class="card mt-4 border-success p-6" aria-label="Neuer Schlüssel" role="status" x-data="kcCopy">
+  <h2 class="label-caps">Schlüssel „{{ created.name }}“</h2>
+  <p class="mt-2 text-sm">Jetzt kopieren: Er wird nur dieses eine Mal angezeigt.</p>
+  <div class="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+    <code class="min-w-0 rounded border border-line bg-bg px-3 py-2 text-sm [overflow-wrap:anywhere]" id="neuer-schluessel" x-ref="value">{{ created.token }}</code>
+    <button type="button" class="btn btn-primary btn-small" @click="copy()" x-text="done ? 'Kopiert' : 'Kopieren'">Kopieren</button>
+  </div>
+</section>
+{% endif %}
+
+<p class="mt-4 text-sm text-muted">Adresse der Schnittstelle: <code class="[overflow-wrap:anywhere]">{{ address }}</code> · Ein Schlüssel darf, was sein Konto darf.</p>
+<div class="mt-3 grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+  <section class="card relative overflow-x-auto" aria-label="API-Schlüssel">
+    {% if keys %}
+    <table class="data-table">
+      <thead><tr><th>Schlüssel</th><th>Konto</th><th>Stand</th><th>Zuletzt benutzt</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+      <tbody>
+        {% for k in keys %}
+        <tr>
+          <td class="min-w-[10rem] font-semibold [overflow-wrap:anywhere]">{{ k.name }}<span class="block font-mono text-xs font-normal text-muted">{{ k.prefix }}…</span></td>
+          <td class="min-w-[11rem] [overflow-wrap:anywhere]">{{ k.display_name }}
+            <span class="block text-xs text-muted">{{ "Dienstkonto" if k.service else k.username }} · {{ role_labels[k.role] }} · <a class="text-link hover:underline" href="/verwaltung/berechtigungen">Rechte</a></span></td>
+          <td>
+            {% if not k.active %}<span class="badge badge-off">gesperrt</span>
+            {% elif not k.user_active %}<span class="badge badge-off">Konto gesperrt</span>
+            {% elif k.expired %}<span class="badge badge-off">abgelaufen</span>
+            {% else %}<span class="badge badge-sheet">aktiv</span>{% endif %}
+            {% if k.read_only %}<span class="badge">nur lesen</span>{% endif %}
+            {% if k.expires_on and not k.expired %}<span class="block text-xs text-muted">bis {{ k.expires_on.strftime("%d.%m.%Y") }}</span>{% endif %}
+          </td>
+          <td class="whitespace-nowrap">{{ k.last_used_at | dt }}{% if k.last_used_ip %}<span class="block text-xs text-muted">{{ k.last_used_ip }}</span>{% endif %}</td>
+          <td>
+            <div class="flex justify-end gap-2">
+              <form method="post" action="/verwaltung/api-schluessel/{{ k.id }}/sperren">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                {% if not k.active %}<input type="hidden" name="active" value="on">{% endif %}
+                <button type="submit" class="btn btn-quiet btn-small">{{ "Sperren" if k.active else "Freigeben" }}</button>
+              </form>
+              <form method="post" action="/verwaltung/api-schluessel/{{ k.id }}/loeschen">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn btn-danger btn-small" data-frage="Schlüssel „{{ k.name }}“ löschen? Programme, die ihn verwenden, verlieren den Zugang." onclick="return confirm(this.dataset.frage)">Löschen</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="p-6 text-muted">Noch keine API-Schlüssel.</p>
+    {% endif %}
+  </section>
+  <form method="post" action="/verwaltung/api-schluessel" class="card space-y-3 p-6" autocomplete="off" x-data="{ account: '' }">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div><label class="field-label" for="k-name">Neuer Schlüssel</label>
+      <input class="input" id="k-name" name="name" type="text" maxlength="80" required placeholder="z. B. Monitoring"></div>
+    <div><label class="field-label" for="k-konto">Handelt als</label>
+      <select class="input" id="k-konto" name="account" x-model="account">
+        <option value="">Neues Dienstkonto</option>
+        {% for p in people %}<option value="{{ p.id }}">{{ p.display_name }} ({{ "Dienstkonto" if p.service else p.username }})</option>{% endfor %}
+      </select></div>
+    <div x-show="account === ''"><label class="field-label" for="k-gruppe">Gruppe des Dienstkontos</label>
+      <select class="input" id="k-gruppe" name="role">
+        {% for role in service_roles %}<option value="{{ role }}">{{ role_labels[role] }}</option>{% endfor %}
+      </select></div>
+    <div><label class="field-label" for="k-ablauf">Gültig bis (optional)</label>
+      <input class="input" id="k-ablauf" name="expires_on" type="date" min="{{ today }}"></div>
+    <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="read_only"> nur lesen</label>
+    <button type="submit" class="btn btn-primary">Schlüssel anlegen</button>
+  </form>
+</div>
+{% endblock %}

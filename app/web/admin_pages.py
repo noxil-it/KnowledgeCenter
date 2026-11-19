@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import accounts, audit, syncjobs
+from app import accounts, apikeys, audit, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import (
     LAST_ADMIN_MESSAGE,
@@ -150,7 +150,7 @@ async def users_page(request: Request, user: User = ADMIN, session: Session = De
     account_sync_on = accounts.next_due(settings, account_sync, datetime.now(UTC)) is not None
     return render(
         request, "users.html",
-        {"users": users, "min_length": settings.password_min_length,
+        {"users": users, "min_length": settings.password_min_length, "service_roles": apikeys.SERVICE_ROLES,
          "signin": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
                     "oidc_label": settings.oidc_label,
                     "m365_import": bool(tenant_of(settings) and settings.oidc_client_id and settings.oidc_client_secret)},
@@ -167,13 +167,14 @@ async def add_user(request: Request, username: str = Form(""), display_name: str
                    role: str = Form("leser"), password: str = Form(""), user: User = ADMIN):
     try:
         async with request.app.state.engine.begin() as conn:
-            await create_user(conn, username=username, display_name=display_name, email=email, role=role,
-                              password=password, must_change_password=True, settings=request.app.state.settings)
+            new_id = await create_user(conn, username=username, display_name=display_name, email=email, role=role,
+                                       password=password, must_change_password=True, settings=request.app.state.settings)
             await audit.record(conn, "benutzer.angelegt", user, username.strip().lower(), gruppe=_group_name(request, role))
     except ValueError as exc:
         return redirect("/verwaltung/benutzer", error=str(exc))
     log.info("Benutzer angelegt", extra={"by": user.id, "role": role})
-    return redirect("/verwaltung/benutzer", ok="Benutzer angelegt. Beim ersten Anmelden muss das Kennwort geändert werden.")
+    return redirect("/verwaltung/benutzer", ok="Benutzer angelegt. Beim ersten Anmelden muss das Kennwort geändert werden.",
+                    new_id=new_id)
 
 
 @router.post("/verwaltung/m365-benutzer", dependencies=[Depends(csrf_protect)])
@@ -219,6 +220,8 @@ async def update_user(request: Request, user_id: int, role: str = Form(""), acti
                                        {"id": user_id})).scalar_one_or_none()
         if provider == "local" and role == "":
             return redirect("/verwaltung/benutzer", error="Lokale Benutzer brauchen eine feste Gruppe.")
+        if provider == apikeys.SERVICE and role not in apikeys.SERVICE_ROLES:
+            return redirect("/verwaltung/benutzer", error="Ein Dienstkonto gehört zu den Lesern oder den Redakteuren.")
         if role != "admin" or not is_active:  # der letzte aktive Administrator bleibt es (C-44)
             last = (await conn.execute(text(f"SELECT 1 FROM users u WHERE u.id = :id AND {LAST_ADMIN_SQL}"),
                                        {"id": user_id})).scalar_one_or_none()

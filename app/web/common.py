@@ -72,7 +72,8 @@ templates.env.globals["status_labels"] = STATUS_LABELS
 templates.env.globals["connection_tabs"] = tuple((tab.key, tab.url, tab.title) for tab in TABS)
 templates.env.globals["account_tabs"] = (
     ("benutzer", "/verwaltung/benutzer", "Benutzer"), ("gruppen", "/verwaltung/berechtigungen?ansicht=gruppen", "Gruppen"),
-    ("rechte", "/verwaltung/berechtigungen", "Rechte"), ("module", "/verwaltung/berechtigungen?ansicht=module", "Module"))
+    ("rechte", "/verwaltung/berechtigungen", "Rechte"), ("module", "/verwaltung/berechtigungen?ansicht=module", "Module"),
+    ("api", "/verwaltung/api-schluessel", "API-Schlüssel"))
 # Unterpunkte der Verwaltung in der Seitenleiste: (Schlüssel, Adresse, Beschriftung, weitere Seiten des Punkts)
 templates.env.globals["admin_nav"] = (
     ("admin", "/verwaltung", "Übersicht", ()),
@@ -144,9 +145,12 @@ def render(request: Request, name: str, context: dict | None = None, *, session:
     return response
 
 
-def redirect(url: str, *, ok: str | None = None, error: str | None = None) -> RedirectResponse:
-    """Nach einem Formular zurück auf eine Seite (POST-Redirect-GET), optional mit einer Meldung."""
+def redirect(url: str, *, ok: str | None = None, error: str | None = None, new_id: int | None = None) -> RedirectResponse:
+    """Nach einem Formular zurück auf eine Seite (POST-Redirect-GET), optional mit einer Meldung. `new_id`: Nummer
+    dessen, was eben angelegt wurde, wenn die Adresse sie nicht nennt; die Schnittstelle (app/api/v1) antwortet damit."""
     response = RedirectResponse(url, status_code=303)
+    response.flash = {"kind": "ok" if ok else "error", "text": ok or error} if ok or error else None
+    response.new_id = new_id
     if ok or error:
         value = quote(json.dumps({"kind": "ok" if ok else "error", "text": ok or error}))
         response.set_cookie(FLASH_COOKIE, value, max_age=60, httponly=True, samesite="lax")

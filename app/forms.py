@@ -94,7 +94,7 @@ async def copy_form(conn: AsyncConnection, form_id: int, owner_id: int, *, templ
 
 async def recipient_ids(conn: AsyncConnection, form_id: int) -> list[int]:
     return list((await conn.execute(text(
-        f"SELECT prof.id FROM ({audience.PROFILES}) prof WHERE EXISTS (SELECT 1 FROM form_recipients r "
+        f"SELECT prof.id FROM ({audience.PROFILES}) prof WHERE prof.human AND EXISTS (SELECT 1 FROM form_recipients r "
         f"WHERE r.form_id = :f AND {audience.matches()})"), {"f": form_id})).scalars())
 
 

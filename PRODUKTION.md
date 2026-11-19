@@ -109,6 +109,10 @@ bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
 (zuletzt den Dienst `clamav`). Vor einem Update lohnt eine Sicherung (Verwaltung › Wartung).
 
+Von 0.42.x oder früher kommend: Neu ist die Schnittstelle für andere Programme unter `/api/v1` ([API.md](API.md)).
+Sie ist erst erreichbar, wenn ein Administrator unter Benutzer und Rechte › API-Schlüssel einen Schlüssel anlegt;
+zu tun ist beim Update nichts.
+
 Von 0.41.x oder früher kommend: Neu ist der Reiter Dateneigentümer (Gruppe Intranet), für alle Angemeldeten sichtbar
 und zunächst leer. Den Abgleich mit Microsoft 365 schaltet man unter Anbindungen › Dateneigentümer ein; wer den
 Reiter nicht will, stellt das Modul unter Benutzer und Rechte › Module auf „aus“.
@@ -311,7 +315,9 @@ wie man sie an ein SIEM weitergibt, steht in `BERECHTIGUNGEN.md` unter „Protok
 - Kennwörter als Argon2id; Sitzungen auf dem Server, im Cookie steht nur ein Zufallswert
 - Bei Anmeldung über das Verzeichnis sieht oder speichert die Anwendung kein Kennwort (OpenID Connect) bzw.
   speichert es nicht (LDAP)
-- CSRF-Schutz für alle schreibenden Anfragen
+- CSRF-Schutz für alle schreibenden Anfragen der Oberfläche
+- Die Schnittstelle `/api/v1` nimmt nur API-Schlüssel an, nie die Sitzung eines Browsers. Schlüssel stehen als
+  SHA-256 in der Datenbank, lassen sich auf Lesen beschränken, befristen und sperren ([API.md](API.md))
 - Kennwörter und Schlüssel aus der Verwaltung (Freigaben, Verzeichnis, Microsoft 365, E-Mail, KI) liegen
   verschlüsselt in der Datenbank und werden nie wieder angezeigt; das Protokoll enthält nur die Namen
   der Einstellungen

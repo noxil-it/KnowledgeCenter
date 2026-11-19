@@ -126,6 +126,7 @@ Alles Weitere wird in der Oberfläche unter **Verwaltung** eingerichtet:
 | Was | Wo | Mehr dazu |
 |---|---|---|
 | Benutzer anlegen, Gruppen und Rechte vergeben | Benutzer und Rechte | [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md) |
+| Zugang für andere Programme (Monitoring, Personalsystem …) | Benutzer und Rechte › API-Schlüssel | [API.md](API.md) |
 | Anmeldung über Microsoft 365 oder Active Directory | Anbindungen › Anmeldung | [ANMELDUNG.md](ANMELDUNG.md) |
 | Freigaben des Dateiservers und Dateien aus Microsoft 365 | Anbindungen › Quellen | [QUELLEN.md](QUELLEN.md) |
 | E-Mail-Versand und Teams-Kanäle | Anbindungen › Mitteilungen | [INTRANET.md](INTRANET.md) |
@@ -159,6 +160,7 @@ Die Datenbank bringt die App beim Start selbst auf den neuen Stand. Vor einem Up
 | [INTRANET.md](INTRANET.md) | Start, Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur, Design, Teams-Kanäle |
 | [WISSEN.md](WISSEN.md) | Suche, Dokumente, Organigramm, Prozesse, Überprüfungen |
 | [KI.md](KI.md) | KI-Suche: lokal, auf einem eigenen Server oder bei einem Anbieter |
+| [API.md](API.md) | Schnittstelle für andere Programme: API-Schlüssel, Endpunkte, Beispiele |
 
 ## Sicherheit in Kürze
 

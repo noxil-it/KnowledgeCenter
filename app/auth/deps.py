@@ -4,6 +4,7 @@ import hmac
 
 from fastapi import Depends, HTTPException, Request
 
+from app import apikeys
 from app.access import module_of, standard_labels
 from app.auth.service import Session, User, load_session
 
@@ -26,18 +27,43 @@ class PasswordChangeRequired(Exception):
     """Der Benutzer muss zuerst sein Kennwort ändern."""
 
 
-async def current_session(request: Request) -> Session:
-    if getattr(request.state, "session", None) is not None:
-        return request.state.session
-    token = request.cookies.get(SESSION_COOKIE)
+def is_api(request: Request) -> bool:
+    """Gehört die Anfrage zur Schnittstelle für andere Programme (/api/v1)?"""
+    return request.url.path == apikeys.API_PREFIX or request.url.path.startswith(apikeys.API_PREFIX + "/")
+
+
+async def _api_session(request: Request) -> Session:
+    """Anmeldung an der Schnittstelle: nur mit API-Schlüssel, nie mit dem Cookie einer Sitzung. So kann keine fremde
+    Webseite über den Browser eines angemeldeten Benutzers schreiben, und die Schnittstelle braucht kein CSRF-Token."""
+    token = apikeys.token_from(request.headers)
     if not token:
         raise NotAuthenticated
     async with request.app.state.engine.begin() as conn:
-        session = await load_session(conn, token, request.app.state.settings.session_hours)
-        if getattr(request.app.state, "group_labels", None) is None:  # Namen der Standardgruppen, bis einer sich ändert
-            request.app.state.group_labels = await standard_labels(conn)
-    if session is None:
+        found = await apikeys.session_for(conn, token)
+    if found is None:
         raise NotAuthenticated
+    session, read_only = found
+    request.state.api_read_only = read_only
+    if read_only and request.method not in ("GET", "HEAD", "OPTIONS"):
+        raise Forbidden("Dieser API-Schlüssel darf nur lesen.")
+    return session
+
+
+async def current_session(request: Request) -> Session:
+    if getattr(request.state, "session", None) is not None:
+        return request.state.session
+    if is_api(request):
+        session = await _api_session(request)
+    else:
+        token = request.cookies.get(SESSION_COOKIE)
+        if not token:
+            raise NotAuthenticated
+        async with request.app.state.engine.begin() as conn:
+            session = await load_session(conn, token, request.app.state.settings.session_hours)
+            if getattr(request.app.state, "group_labels", None) is None:  # Namen der Standardgruppen, bis einer sich ändert
+                request.app.state.group_labels = await standard_labels(conn)
+        if session is None:
+            raise NotAuthenticated
     request.state.session = session
     module = module_of(request.url.path)
     if module and not session.user.sees(module):
@@ -56,6 +82,7 @@ def require(need: str):
             raise Forbidden
         return session.user
 
+    dependency.need = need  # die Schnittstelle liest daran ab, was die Seite der Oberfläche verlangt (app/api/v1)
     return dependency
 
 

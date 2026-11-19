@@ -15,7 +15,7 @@
         <tr>
           <td>
             <span class="font-medium">{{ row.username }}</span>
-            <p class="text-xs text-muted">{{ row.display_name }}{% if row.auth_provider != "local" %} · {{ "Microsoft 365" if row.auth_provider == "oidc" else "Verzeichnis" }}{% endif %}{% if row.waiting %} · noch nicht angemeldet{% endif %}{% if row.must_change_password %} · muss Kennwort ändern{% endif %}</p>
+            <p class="text-xs text-muted">{{ row.display_name }}{% if row.auth_provider == "api" %} · Dienstkonto (API){% elif row.auth_provider != "local" %} · {{ "Microsoft 365" if row.auth_provider == "oidc" else "Verzeichnis" }}{% endif %}{% if row.waiting %} · noch nicht angemeldet{% endif %}{% if row.must_change_password %} · muss Kennwort ändern{% endif %}</p>
             {% if row.dir_locked_at %}<p class="text-xs text-danger" title="Im Verzeichnis gesperrt oder gelöscht; wird wieder frei, sobald das Verzeichnis es freigibt">vom Verzeichnis gesperrt {{ row.dir_locked_at | dt }}</p>{% endif %}
             {% if row.groups %}<p class="text-xs text-muted" title="{{ row.groups | join(', ') }}">{{ row.groups | length }} {{ "Gruppe" if row.groups | length == 1 else "Gruppen" }}</p>{% endif %}
           </td>
@@ -24,8 +24,12 @@
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <label class="sr-only" for="benutzer-rolle-{{ row.id }}">Gruppe</label>
               <select class="input w-auto" id="benutzer-rolle-{{ row.id }}" name="role">
+                {% if row.auth_provider == "api" %}
+                {% for role in service_roles %}<option value="{{ role }}" {{ "selected" if role == row.role }}>{{ role_labels[role] }}</option>{% endfor %}
+                {% else %}
                 {% if row.auth_provider != "local" %}<option value="" {{ "selected" if not row.role_fixed }}>nach Verzeichnis{% if not row.waiting %} (zurzeit {{ role_labels[row.role] }}){% endif %}</option>{% endif %}
                 {% for role in roles %}<option value="{{ role }}" {{ "selected" if role == row.role and (row.role_fixed or row.auth_provider == "local") }}>{{ role_labels[role] }}{% if row.auth_provider != "local" %} (fest){% endif %}</option>{% endfor %}
+                {% endif %}
               </select>
               <label class="sr-only" for="benutzer-email-{{ row.id }}">E-Mail</label>
               <input class="input w-56" id="benutzer-email-{{ row.id }}" name="email" type="email" value="{{ row.email or '' }}" placeholder="E-Mail (optional)">
@@ -35,7 +39,8 @@
           </td>
           <td class="whitespace-nowrap">{{ row.last_login_at | dt }}</td>
           <td>
-            {% if row.auth_provider != "local" %}<span class="text-muted">im Verzeichnis</span>{% else %}
+            {% if row.auth_provider == "api" %}<a class="text-link hover:underline" href="/verwaltung/api-schluessel">API-Schlüssel</a>
+            {% elif row.auth_provider != "local" %}<span class="text-muted">im Verzeichnis</span>{% else %}
             <details>
               <summary class="cursor-pointer text-link">Zurücksetzen</summary>
               <form method="post" action="/verwaltung/benutzer/{{ row.id }}/kennwort" class="mt-2 flex flex-wrap items-end gap-2">

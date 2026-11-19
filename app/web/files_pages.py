@@ -142,7 +142,7 @@ async def upload(request: Request, folder_id: int = Form(...), dateien: list[Upl
                  user: User = EDITOR):
     settings = request.app.state.settings
     base = Path(settings.upload_dir)
-    done, problems = 0, []
+    done, problems, last_id = 0, [], None
     for item in dateien or []:
         if not item.filename:
             continue
@@ -152,8 +152,8 @@ async def upload(request: Request, folder_id: int = Form(...), dateien: list[Upl
                 item, base, settings.upload_max_mb << 20, settings.allowed_exts)
             await virus.guard(request.app, filename=filename, user_id=user.id, path=storage.resolve(base, key))
             async with request.app.state.engine.begin() as conn:
-                await files.add_document(conn, folder_id=folder_id, key=key, filename=filename, size=size,
-                                         sha256=sha256, user_id=user.id)
+                last_id = await files.add_document(conn, folder_id=folder_id, key=key, filename=filename, size=size,
+                                                   sha256=sha256, user_id=user.id)
             done += 1
         except (storage.UploadError, files.FilesError) as exc:
             if key:
@@ -166,7 +166,7 @@ async def upload(request: Request, folder_id: int = Form(...), dateien: list[Upl
     if problems:
         text_ = " ".join(problems[:5]) + (f" (und {len(problems) - 5} weitere)" if len(problems) > 5 else "")
         return redirect(_folder_url(folder_id), error=(f"{ok} Nicht angenommen: " if ok else "") + text_)
-    return redirect(_folder_url(folder_id), ok=ok)
+    return redirect(_folder_url(folder_id), ok=ok, new_id=last_id)
 
 
 @router.post("/ablage/dokument/{document_id}/ersetzen", dependencies=UPLOAD_GUARDS)

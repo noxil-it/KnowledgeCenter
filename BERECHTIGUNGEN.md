@@ -118,6 +118,25 @@ Suche. Einzelne Dokumente lassen sich weiter öffnen, wenn „Dokumente“ aus i
 darauf verweisen. Daten bleiben erhalten; ein laufendes Formular oder eine fällige Überprüfung meldet sich
 weiter per Mitteilung.
 
+## API-Schlüssel
+
+Andere Programme greifen über die Schnittstelle `/api/v1` zu ([API.md](API.md)) und melden sich mit einem
+API-Schlüssel an (Benutzer und Rechte › API-Schlüssel, nur Administratoren). Ein Schlüssel hat keine eigenen
+Rechte: Er handelt als ein Konto und darf, was dieses Konto darf.
+
+- **Dienstkonto**: ein Konto nur für die Schnittstelle, ohne Kennwort und ohne Anmeldung an der Oberfläche. Es
+  steht unter Benutzer („Dienstkonto (API)“), gehört zu den Lesern oder den Redakteuren, lässt sich in Gruppen
+  aufnehmen und bekommt Rechte wie jeder Benutzer. Administrator wird ein Dienstkonto nie. Mitteilungen bekommt
+  es nicht, als Empfänger von Formularen zählt es nicht.
+- **vorhandener Benutzer**: Der Schlüssel handelt mit dessen Rechten; wird der Benutzer gesperrt, gilt auch der
+  Schlüssel nicht mehr.
+- **nur lesen** und **gültig bis** schränken einen Schlüssel zusätzlich ein. Sperren wirkt sofort.
+
+Module gelten auch an der Schnittstelle: Ein ausgeschaltetes Modul antwortet dort mit 404.
+
+Benutzer, Gruppen, Rechte, Module und Einstellungen lassen sich auch über die Schnittstelle verwalten (`/admin`),
+aber nur mit einem Schlüssel, der als Administrator handelt. API-Schlüssel selbst entstehen nur in der Oberfläche.
+
 ## Überprüfungen
 
 Den Reiter „Überprüfungen“ und die Karte auf der Startseite sieht nur, wer damit zu tun hat: wer für ein Dokument
@@ -139,6 +158,7 @@ Seiten der Verwaltung. Festgehalten werden:
 - Benutzer angelegt, geändert (Gruppe, aktiv, E-Mail), Kennwort zurückgesetzt, aus Microsoft 365 übernommen,
   vom Verzeichnis gesperrt oder freigegeben
 - Gruppen angelegt, geändert (mit Mitgliedern) und gelöscht, Rechte vergeben und entzogen, Module umgestellt
+- API-Schlüssel angelegt, gesperrt, freigegeben und gelöscht (nie der Schlüssel selbst)
 - Freigaben aufgenommen, geändert und entfernt
 - Dokumente gelöscht und verschoben, Ordner gelöscht
 - Einstellungen geändert (nur die Namen der Felder, nie die Werte)

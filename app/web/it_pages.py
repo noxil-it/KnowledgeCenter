@@ -102,7 +102,7 @@ async def save_system(request: Request, system_id: int | None = None, name: str 
     except IntegrityError:
         return redirect(back, error="Ein System mit diesem Namen gibt es schon.")
     log.info("IT-System gespeichert", extra={"by": user.id, "system_id": system_id})
-    return redirect(PAGE, ok="System gespeichert.")
+    return redirect(PAGE, ok="System gespeichert.", new_id=system_id)
 
 
 @router.post(PAGE + "/system/{system_id:int}/loeschen", dependencies=[Depends(csrf_protect)])
@@ -205,7 +205,8 @@ async def save_incident(request: Request, incident_id: int | None = None, system
     if posted:
         teams.kick(request.app)
     log.info("Störung gespeichert", extra={"by": user.id, "incident_id": incident_id, "benachrichtigt": sent})
-    return redirect(PAGE, ok="Gespeichert." + (f" {sent} {'Person' if sent == 1 else 'Personen'} benachrichtigt." if sent else ""))
+    return redirect(PAGE, ok="Gespeichert." + (f" {sent} {'Person' if sent == 1 else 'Personen'} benachrichtigt." if sent else ""),
+                    new_id=incident_id)
 
 
 @router.post(PAGE + "/stoerung/{incident_id:int}/behoben", dependencies=[Depends(csrf_protect)])

@@ -69,8 +69,8 @@ UPLOAD_FILES = ("SELECT d.path FROM documents d JOIN sources s ON s.id = d.sourc
 # Jede Tabelle gehört zu genau einem Teil oder steht in FULL_ONLY (Test). Tabellen, die fest aneinander hängen,
 # stehen im selben Teil: Dokumente und Abschnitte teilen sich Ablage, Freigaben und die Suche.
 PARTS = (
-    Part("konten", "Benutzer und Rechte", "Konten, Gruppen, Rechte, Module",
-         ("users", "user_groups", "user_group_members", "right_grants", "modules")),
+    Part("konten", "Benutzer und Rechte", "Konten, Gruppen, Rechte, Module, API-Schlüssel",
+         ("users", "user_groups", "user_group_members", "right_grants", "modules", "api_keys")),
     Part("einstellungen", "Einstellungen", "Anbindungen, Design, Startseite, Zeitplan",
          ("settings", "teams_channels")),
     Part("dokumente", "Dokumente und Suche", "Ablage mit Dateien, Quellen, Suchindex",

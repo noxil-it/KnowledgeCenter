@@ -38,7 +38,7 @@ async def readable_spaces(conn: AsyncConnection, user: User) -> list[dict]:
 
 async def reader_count(conn: AsyncConnection, space_id: int) -> int:
     return (await conn.execute(text(
-        f"SELECT count(*) FROM ({audience.PROFILES}) prof WHERE EXISTS (SELECT 1 FROM space_access r "
+        f"SELECT count(*) FROM ({audience.PROFILES}) prof WHERE prof.human AND EXISTS (SELECT 1 FROM space_access r "
         f"WHERE r.space_id = :s AND {audience.matches()})"), {"s": space_id})).scalar_one()
 
 

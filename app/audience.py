@@ -11,7 +11,7 @@ import json
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.access import GROUP_NAMES_SQL
+from app.access import GROUP_NAMES_SQL, HUMAN
 from app.notify import add_notification
 
 KINDS = (("alle", "Alle"), ("abteilung", "Abteilung"), ("standort", "Standort"), ("gruppe", "Gruppe"),
@@ -27,9 +27,10 @@ def _lookup(column: str) -> str:
             "ORDER BY e.id LIMIT 1), '')")
 
 
-# Aktive Benutzer mit Abteilung (dep), Standort (loc) und Gruppen
+# Aktive Konten mit Abteilung (dep), Standort (loc) und Gruppen. human: kein Dienstkonto der Schnittstelle; nur
+# diese zählen als Empfänger (Mitteilungen, Formulare), Rechte gelten für alle Konten
 PROFILES = (f"SELECT u.id, u.display_name, u.groups || {GROUP_NAMES_SQL} AS groups, {_lookup('department')} AS dep, "
-            f"{_lookup('location')} AS loc FROM users u WHERE u.active")
+            f"{_lookup('location')} AS loc, u.{HUMAN} AS human FROM users u WHERE u.active")
 
 
 def matches(entry: str = "r", profile: str = "prof") -> str:
@@ -89,11 +90,11 @@ async def choices(conn: AsyncConnection) -> dict:
 
 
 async def user_ids(conn: AsyncConnection, entries: list[tuple[str, str]]) -> list[int]:
-    """Aktive Benutzer, auf die mindestens einer der Einträge (Art, Wert) zutrifft."""
+    """Aktive Benutzer (ohne Dienstkonten), auf die mindestens einer der Einträge (Art, Wert) zutrifft."""
     if not entries:
         return []
     return list((await conn.execute(text(
-        f"SELECT prof.id FROM ({PROFILES}) prof WHERE EXISTS (SELECT 1 FROM unnest(CAST(:kinds AS text[]), "
+        f"SELECT prof.id FROM ({PROFILES}) prof WHERE prof.human AND EXISTS (SELECT 1 FROM unnest(CAST(:kinds AS text[]), "
         f"CAST(:vals AS text[])) AS r(kind, value) WHERE {matches()}) ORDER BY prof.id"),
         {"kinds": [k for k, _ in entries], "vals": [v for _, v in entries]})).scalars())
 

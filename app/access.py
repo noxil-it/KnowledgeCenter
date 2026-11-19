@@ -42,6 +42,10 @@ STATES = (("an", "an"), ("test", "Testbetrieb"), ("aus", "aus"))
 STANDARD_GROUPS = (("leser", "Leser", "Alle angemeldeten Benutzer"), ("redakteur", "Redakteure", "Pflegen Inhalte"),
                    ("admin", "Administratoren", "Haben immer alle Rechte und verwalten die Anwendung"))
 STANDARD_LABELS = {key: name for key, name, _description in STANDARD_GROUPS}
+# Dienstkonten der Schnittstelle (app/apikeys.py) stehen in users mit diesem auth_provider. Sie haben Gruppen und
+# Rechte wie Benutzer, sind aber keine Menschen: Mitteilungen und Empfängerzahlen lassen sie aus (HUMAN).
+SERVICE_PROVIDER = "api"
+HUMAN = f"auth_provider <> '{SERVICE_PROVIDER}'"
 # Welcher Pfad zu welchem Modul gehört. Einzelne Dokumente (/dokumente/<Nummer>/…) bleiben erreichbar, auch wenn
 # der Reiter Dokumente aus ist: Suche, Bereiche und Prozesse verweisen darauf.
 MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), ("/formulare", "formulare"),
@@ -49,7 +53,13 @@ MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), (
                    ("/it-infrastruktur", "it"), ("/suchen", "suche"),
                    ("/api/search", "suche"), ("/api/answer", "suche"), ("/api/feedback", "suche"),
                    ("/ablage", "dokumente"), ("/organigramm", "organigramm"), ("/prozesse", "prozesse"),
-                   ("/ueberpruefungen", "ueberpruefungen"))
+                   ("/ueberpruefungen", "ueberpruefungen"),
+                   # Schnittstelle für andere Programme (app/api/v1): dieselben Module
+                   ("/api/v1/news", "nachrichten"), ("/api/v1/spaces", "bereiche"), ("/api/v1/pages", "bereiche"),
+                   ("/api/v1/forms", "formulare"), ("/api/v1/phones", "telefonliste"),
+                   ("/api/v1/owners", "dateneigentuemer"), ("/api/v1/it", "it"), ("/api/v1/search", "suche"),
+                   ("/api/v1/org", "organigramm"), ("/api/v1/processes", "prozesse"),
+                   ("/api/v1/documents", "dokumente"), ("/api/v1/reviews", "ueberpruefungen"))
 # Quellenarten der Suche, die zu einem Modul gehören: Ist es zu, erscheinen ihre Treffer nicht
 SOURCE_MODULES = {"seite": "bereiche", "prozess": "prozesse"}
 

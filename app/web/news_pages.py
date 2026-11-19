@@ -171,8 +171,8 @@ async def save_news(request: Request, news_id: int | None = None, title: str = F
               "expires_on, author_id, is_template) VALUES (:t, :b, :a, :v, :c, :i, :lu, :ll, :x, :u, :tpl) RETURNING id")
     async with request.app.state.engine.begin() as conn:
         if as_template:  # der Stand des Formulars wird als neue Vorlage abgelegt; die Nachricht selbst bleibt, wie sie ist
-            await conn.execute(text(insert), {**values, "x": None, "u": user.id, "tpl": True})
-            return redirect(f"{PAGE}?ansicht=vorlagen", ok="Als Vorlage gespeichert.")
+            template_id = (await conn.execute(text(insert), {**values, "x": None, "u": user.id, "tpl": True})).scalar_one()
+            return redirect(f"{PAGE}?ansicht=vorlagen", ok="Als Vorlage gespeichert.", new_id=template_id)
         template = False
         if news_id is None:
             news_id = (await conn.execute(text(insert), {**values, "u": user.id, "tpl": False})).scalar_one()

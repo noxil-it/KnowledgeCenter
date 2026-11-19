@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app import accounts, forms, maintenance, org, owners, phones, syncjobs, teams
 from app.admin_settings import rebuild_services, reload_settings
 from app.api.health import router as health_router
-from app.auth.deps import Forbidden, NotAuthenticated, PasswordChangeRequired
+from app.api.v1 import routers as api_v1_routers
+from app.auth.deps import Forbidden, NotAuthenticated, PasswordChangeRequired, is_api
 from app.auth.service import LoginThrottle, ensure_first_admin
 from app.config import Settings, get_settings
 from app.logsetup import RequestContextMiddleware, setup_logging
@@ -26,6 +27,7 @@ from app.processes import index_missing
 from app.reviews import create_due_notifications
 from app.web.access_pages import router as access_router
 from app.web.admin_pages import router as admin_router
+from app.web.apikey_pages import router as apikey_router
 from app.web.audit_pages import router as audit_router
 from app.web.auth_pages import router as auth_router
 from app.web.common import STATIC_DIR, render
@@ -129,6 +131,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(NotAuthenticated)
     async def not_authenticated(request: Request, exc: NotAuthenticated):
+        if is_api(request):
+            return JSONResponse({"detail": "API-Schlüssel fehlt, ist ungültig, gesperrt oder abgelaufen."},
+                                status_code=401, headers={"WWW-Authenticate": "Bearer"})
         if _wants_json(request):
             return JSONResponse({"detail": "Nicht angemeldet"}, status_code=401)
         target = request.url.path if request.method == "GET" else "/"
@@ -170,6 +175,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             headers={"Cache-Control": "public, max-age=86400"})
 
     app.include_router(health_router)
+    for api_router in api_v1_routers:  # Schnittstelle für andere Programme
+        app.include_router(api_router)
     app.include_router(auth_router)
     app.include_router(intranet_router)
     app.include_router(search_router)
@@ -187,6 +194,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(settings_router)
     app.include_router(design_router)
     app.include_router(access_router)
+    app.include_router(apikey_router)
     app.include_router(maintenance_router)
     app.include_router(audit_router)
     app.include_router(teams_router)
