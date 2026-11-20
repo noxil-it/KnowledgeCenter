@@ -31,13 +31,19 @@ class EmbedClient:
         self._http, self._api, self._model, self._timeout = http, api, model, timeout
         self._headers = _auth(api_key)
         self._url = f"{openai_base(base_url)}/embeddings" if api == "openai" else f"{base_url.rstrip('/')}/embed"
+        self._lock = asyncio.Lock()
 
     async def embed_query(self, query: str) -> list[float]:
+        """Text Embeddings Inference fasst Anfragen, die zusammen warten, zu einem Stapel zusammen, und bei
+        8-Bit-Modellen hängt der Vektor davon ab, mit welchen anderen Texten er gerechnet wird. Gleichzeitige
+        Suchen gehen deshalb nacheinander an den Dienst; einzeln ist der Vektor wiederholbar (wie beim Reranker)."""
         if self._api == "openai":
-            payload = {"input": [query], "model": self._model}
+            response = await self._http.post(self._url, json={"input": [query], "model": self._model},
+                                             headers=self._headers, timeout=self._timeout)
         else:
-            payload = {"inputs": [query], "normalize": True, "truncate": True}
-        response = await self._http.post(self._url, json=payload, headers=self._headers, timeout=self._timeout)
+            async with self._lock:
+                response = await self._http.post(self._url, json={"inputs": [query], "normalize": True, "truncate": True},
+                                                 headers=self._headers, timeout=self._timeout)
         response.raise_for_status()
         data = response.json()
         return data["data"][0]["embedding"] if self._api == "openai" else data[0]

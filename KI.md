@@ -61,7 +61,7 @@ immer, die Antwort-KI nur mit dem Profil `antwort-ki`.
    Verwaltung;
    bis dahin findet die Bedeutungssuche nur, was schon einen Vektor hat.
 
-Arbeitsspeicher der Dienste: Embedding bis 4 GB, Reranker bis 3 GB, Antwort-KI 6 GB (kleines Modell) oder
+Arbeitsspeicher der Dienste: Embedding rund 3 GB, Reranker bis 3 GB, Antwort-KI 6 GB (kleines Modell) oder
 20 GB (großes Modell). Ohne Grafikkarte rechnet alles auf der CPU.
 
 Anhaltswerte von einem Mini-PC mit 20 Kernen und 32 GB Arbeitsspeicher, rund 39.000 Abschnitte im Index:
@@ -72,6 +72,25 @@ Mit `LLM_EXTRA_ARGS` lassen sich weitere Schalter an llama-server geben, etwa um
 schnellen Kerne eines Prozessors mit zwei Kernarten zu binden (`--cpu-range 0-7 --cpu-strict 1`). Mit
 `EMBED_CPUSET` und `RERANK_CPUSET` lassen sich Embedding und Reranker auf getrennte Kerne legen, damit ein
 langer Indexlauf die Suche nicht bremst.
+
+### Modell der Bedeutungssuche
+
+Vorgabe ist bge-m3 als 8-Bit-Modell (`EMBED_MODEL=bge-m3-int8`, 0,6 GB). Gegen dasselbe Modell in voller
+Genauigkeit gemessen (8 Kerne, 39.000 Abschnitte, 237 Fragen über die ganze Suche): Die Treffer sind gleich gut,
+die Vektoren rund dreimal so schnell gerechnet (5,0 statt 1,6 Abschnitte je Sekunde), der Dienst braucht 2,6 GB
+statt 3,2 GB Arbeitsspeicher. Die Reihenfolge einzelner Treffer kann sich unterscheiden.
+
+Bei 8-Bit-Modellen hängt ein Vektor davon ab, mit welchen anderen Texten er zusammen gerechnet wird. Deshalb
+schickt der Indexer jeden Abschnitt einzeln (`EMBED_BATCH_SIZE=1`, so lassen), und die App stellt gleichzeitige
+Suchen nacheinander. Einzeln ist der Vektor wiederholbar; auf der CPU ist das zugleich der schnellste Weg.
+
+Volle Genauigkeit: `python3 scripts/fetch_models.py embed-full` lädt das Modell (2,1 GB), `EMBED_MODEL=bge-m3`
+schaltet es ein.
+
+`EMBED_MODEL` ist bei der lokalen KI zugleich der Name des Ordners unter `MODELS_DIR/tei` (abweichend:
+`EMBED_MODEL_DIR`). Modell wechseln: laden, `EMBED_MODEL` in `.env` ändern, `docker compose up -d`. Ist das Modell
+auch unter Verwaltung › Anbindungen › KI eingetragen, dort denselben Namen setzen. Der Indexer verwirft dann alle
+Vektoren und rechnet sie neu; bis dahin findet die Bedeutungssuche nur, was schon einen Vektor hat.
 
 ## Antwort-KI auf einem eigenen Server
 
@@ -177,7 +196,9 @@ Rechnen seines Vektors an den Dienst geschickt, dazu jede Suchanfrage. `KI_NETWO
 Indexer die dafür nötige Verbindung nach außen.
 
 Wird `EMBED_MODEL` geändert, verwirft der Indexer alle vorhandenen Vektoren und rechnet sie neu: Vektoren
-verschiedener Modelle sind nicht vergleichbar.
+verschiedener Modelle sind nicht vergleichbar. Ein externer Dienst darf mehrere Abschnitte je Anfrage bekommen
+(`EMBED_BATCH_SIZE=8`). Läuft `compose.ki.yml` für den Reranker weiter, sucht der lokale Embedding-Dienst sein
+Modell unter dem Namen aus `EMBED_MODEL`; `EMBED_MODEL_DIR=bge-m3-int8` lässt ihn wie bisher starten.
 
 Der Reranker spricht nur die Schnittstelle von Text Embeddings Inference.
 

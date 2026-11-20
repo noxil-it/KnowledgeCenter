@@ -936,6 +936,8 @@ def setup_logging(settings: IndexerSettings) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonLogFormatter())
     logging.basicConfig(level=settings.log_level.upper(), handlers=[handler], force=True)
+    # httpx protokolliert sonst jede Anfrage an den Embedding-Dienst: eine Zeile je Abschnitt
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class Stop:

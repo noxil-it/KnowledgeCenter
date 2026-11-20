@@ -146,7 +146,7 @@ class Settings(BaseSettings):
     # KI-Anbindung: drei Dienste, jeder für sich zuschaltbar. Leere Adresse = aus.
     embed_base_url: str = ""  # Bedeutungssuche (Vektoren)
     embed_api: str = "tei"  # tei (Text Embeddings Inference) oder openai (/v1/embeddings)
-    embed_model: str = "bge-m3"  # Modellname; muss Vektoren mit 1024 Werten liefern
+    embed_model: str = "bge-m3-int8"  # Modellname; muss Vektoren mit 1024 Werten liefern
     embed_api_key: str = ""
     rerank_base_url: str = ""  # Reranker (Schnittstelle von Text Embeddings Inference)
     llm_base_url: str = ""  # Antwort-KI, OpenAI-kompatibel (/v1/chat/completions)

@@ -22,7 +22,7 @@ Abschnitte im Index):
 | App | 0,1 bis 0,2 GB | |
 | Datenbank | 0,5 GB, Grenze 2 GB | wächst mit dem Index |
 | Indexer | 0,4 GB im Leerlauf, Grenze 6 GB | die Grenze wird beim Lesen großer PDF mit Texterkennung gebraucht; `INDEXER_MEM_LIMIT`. Je weiterem Leseprozess (`INDEXER_WORKERS`) 1,5 GB bei kleinen PDF, bei großen deutlich mehr: die Grenze um rund 3 GB je Prozess anheben |
-| Embedding | 4 GB | nur mit lokaler KI |
+| Embedding | 2,6 GB, Grenze 4 GB | nur mit lokaler KI; in voller Genauigkeit 3,2 GB |
 | Reranker | 2 bis 3 GB | nur mit lokaler KI; der Prozessor braucht AVX2 |
 | Virenprüfung (ClamAV) | 1 bis 1,5 GB, Grenze 3 GB | beim Nachladen der Signaturen kurz mehr; `CLAMAV_MEM_LIMIT`, abschaltbar |
 | Antwort-KI | 6 GB (kleines Modell) oder 20 GB (großes Modell) | nur mit lokaler KI |
@@ -31,7 +31,8 @@ Platte:
 
 - Images: App 0,4 GB, Indexer 4,4 GB, Datenbank 0,7 GB, Virenprüfung 0,2 GB (dazu rund 0,2 GB Signaturen);
   mit lokaler KI zusätzlich 2,1 GB.
-- Modelle der lokalen KI: Embedding und Reranker 2,4 GB, Antwort-KI 2,5 GB (klein) oder 18,6 GB (groß).
+- Modelle der lokalen KI: Embedding und Reranker 0,7 GB (Embedding in voller Genauigkeit 2,1 GB mehr),
+  Antwort-KI 2,5 GB (klein) oder 18,6 GB (groß).
 - Index in der Datenbank: rund 12 MB je 1.000 Abschnitte mit Vektoren, rund 4 MB ohne. Die 900 Dokumente
   der Messung belegen 450 MB.
 - Dazu die hochgeladenen Dokumente selbst (mit allen Versionen) und Platz für Sicherungen. Eingebundene
@@ -112,6 +113,14 @@ bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
 (zuletzt den Dienst `clamav`). Vor einem Update lohnt eine Sicherung (Verwaltung › Wartung).
+
+Von 0.59.x oder früher kommend: Die Vorgabe für die Bedeutungssuche ist jetzt bge-m3 als 8-Bit-Modell
+(`bge-m3-int8`): gleich gute Treffer, Vektoren rund dreimal so schnell gerechnet ([KI.md](KI.md), „Modell der
+Bedeutungssuche“). Steht in `.env` die Zeile `EMBED_MODEL=bge-m3` (so stand sie in `.env.example`), bleibt alles
+beim bisherigen Modell; zu tun ist nichts. Umstellen: `python3 scripts/fetch_models.py` lädt das neue Modell
+(0,6 GB), dann in `.env` `EMBED_MODEL=bge-m3-int8` und `EMBED_BATCH_SIZE=1` setzen und `docker compose up -d`. Der
+Indexer rechnet danach alle Vektoren neu; so lange findet die Bedeutungssuche nur, was schon einen Vektor hat.
+Fehlt die Zeile `EMBED_MODEL` in `.env`, gilt die neue Vorgabe mit dem Update: dann vorher das Modell laden.
 
 Von 0.44.x oder früher kommend: Freigaben über SMB gelten jetzt mit den Rechten je Datei vom Dateiserver
 ([QUELLEN.md](QUELLEN.md), „Rechte je Datei bei Freigaben“). Das Update stellt alle SMB-Freigaben darauf um und

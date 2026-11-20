@@ -9,6 +9,11 @@
 # Verweisen auf die Modelldateien und einer eigenen sentence_bert_config.json gebaut.
 set -eu
 
+if [ ! -f "$MODEL_DIR/onnx/model.onnx" ]; then
+    echo "Modell fehlt: $MODEL_DIR (scripts/fetch_models.py ausführen, siehe KI.md)" >&2
+    exit 1
+fi
+
 work=/tmp/model
 rm -rf "$work"
 mkdir -p "$work"

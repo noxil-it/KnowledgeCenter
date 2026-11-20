@@ -33,9 +33,9 @@ class IndexerSettings(BaseSettings):
     # Embedding (optional): leer = keine Vektoren, die Suche läuft über Volltext
     embed_base_url: str = ""
     embed_api: str = "tei"  # tei oder openai
-    embed_model: str = "bge-m3"  # auch Kennung des Bestands: ändert sie sich, werden alle Vektoren neu gerechnet
+    embed_model: str = "bge-m3-int8"  # auch Kennung des Bestands: ändert sie sich, werden alle Vektoren neu gerechnet
     embed_api_key: str = ""
-    embed_batch_size: int = 8
+    embed_batch_size: int = 1  # Abschnitte je Anfrage; 8-Bit-Modelle brauchen 1 (sonst hängt der Vektor vom Stapel ab)
     embed_timeout_s: float = 300.0
 
     # Microsoft 365 (Werte aus der Verwaltung, Tabelle settings; hier nur die Vorgaben)

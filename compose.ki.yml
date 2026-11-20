@@ -16,7 +16,9 @@ services:
     entrypoint: ["sh", "/tei-start.sh"]
     environment:
       HF_HUB_OFFLINE: "1"
-      MODEL_DIR: /models/${EMBED_MODEL_DIR:-bge-m3}
+      # Der Ordner des Modells heißt wie EMBED_MODEL: Wer das Modell wechselt, ändert nur diese eine Angabe,
+      # und der Indexer rechnet alle Vektoren neu.
+      MODEL_DIR: /models/${EMBED_MODEL_DIR:-${EMBED_MODEL:-bge-m3-int8}}
       MAX_INPUT_TOKENS: ${EMBED_MAX_TOKENS:-512}
       MAX_BATCH_TOKENS: ${EMBED_MAX_BATCH_TOKENS:-2048}
     volumes:

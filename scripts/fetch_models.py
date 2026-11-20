@@ -2,10 +2,11 @@
 """Lädt die Modelle der lokalen KI von Hugging Face nach MODELS_DIR und prüft jede Datei.
 
 Aufruf:
-    scripts/fetch_models.py                 # Embedding und Reranker (zusammen rund 2,5 GB)
+    scripts/fetch_models.py                 # Embedding und Reranker (zusammen rund 0,7 GB)
     scripts/fetch_models.py llm-4b          # Antwort-KI, klein: 2,5 GB Datei, rund 5 GB Arbeitsspeicher
     scripts/fetch_models.py llm-30b         # Antwort-KI, groß: 18,6 GB Datei, rund 20 GB Arbeitsspeicher
     scripts/fetch_models.py rerank-large    # größerer Reranker, genauer und rund fünfmal langsamer
+    scripts/fetch_models.py embed-full      # Embedding in voller Genauigkeit (2,1 GB), rund dreimal langsamer
 
 MODELS_DIR kommt aus der Umgebung, sonst ./models.
 
@@ -26,6 +27,19 @@ HF = "https://huggingface.co"
 MODELS_DIR = Path(os.environ.get("MODELS_DIR", "models"))
 HEADERS = {"User-Agent": "knowledgecenter-fetch-models"}
 
+# Tokenizer, Pooling und Einstellungen von bge-m3, ohne Gewichte
+BGE_M3_FILES = [
+    "config.json",
+    "config_sentence_transformers.json",
+    "modules.json",
+    "sentence_bert_config.json",
+    "1_Pooling/config.json",
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "special_tokens_map.json",
+    "sentencepiece.bpe.model",
+]
+
 SETS = {
     "llm-4b": {
         "optional": True,
@@ -41,24 +55,26 @@ SETS = {
         "dest": ".",
         "files": ["Qwen3-30B-A3B-Q4_K_M.gguf"],
     },
+    # Embedding: bge-m3 als 8-Bit-ONNX. Tokenizer und Pooling kommen aus dem Repo des Modells, die
+    # 8-Bit-Gewichte aus einem zweiten Repo ("extra"); TEI erwartet sie unter onnx/model.onnx.
     "embed": {
         "repo": "BAAI/bge-m3",
         "rev": "5617a9f61b028005a4858fdac845db406aefb181",
+        "dest": "tei/bge-m3-int8",
+        "files": BGE_M3_FILES,
+        "extra": [{
+            "repo": "Xenova/bge-m3",
+            "rev": "4de13258303883538bd53b696b452bf8099f0858",
+            "files": [("onnx/model_int8.onnx", "onnx/model.onnx")],
+        }],
+    },
+    # Dasselbe Modell in voller Genauigkeit (bis 0.59 die Vorgabe): EMBED_MODEL=bge-m3.
+    "embed-full": {
+        "optional": True,
+        "repo": "BAAI/bge-m3",
+        "rev": "5617a9f61b028005a4858fdac845db406aefb181",
         "dest": "tei/bge-m3",
-        "files": [
-            "config.json",
-            "config_sentence_transformers.json",
-            "modules.json",
-            "sentence_bert_config.json",
-            "1_Pooling/config.json",
-            "tokenizer.json",
-            "tokenizer_config.json",
-            "special_tokens_map.json",
-            "sentencepiece.bpe.model",
-            "onnx/model.onnx",
-            "onnx/model.onnx_data",
-            "onnx/Constant_7_attr__value",
-        ],
+        "files": [*BGE_M3_FILES, "onnx/model.onnx", "onnx/model.onnx_data", "onnx/Constant_7_attr__value"],
     },
     # Reranker: kleines mehrsprachiges Modell als 8-Bit-ONNX.
     # TEI erwartet die ONNX-Datei unter onnx/model.onnx, deshalb wird sie beim Laden umbenannt.
@@ -139,26 +155,27 @@ def download(url: str, dest: Path, size: int) -> None:
 
 def fetch_set(name: str) -> dict[str, str]:
     spec = SETS[name]
-    tree = repo_tree(spec["repo"], spec["rev"])
     sha256_sums = {}
-    for item in spec["files"]:
-        rel, target = item if isinstance(item, tuple) else (item, item)  # (Quelle im Repo, Zielname)
-        entry = tree[rel]
-        kind, expected = expected_digest(entry)
-        dest = MODELS_DIR / spec["dest"] / target
-        label = str(dest.relative_to(MODELS_DIR))
-        present = dest.exists() and dest.stat().st_size == entry["size"] and file_digest(dest, kind) == expected
-        if present:
-            print(f"  ok (vorhanden)  {label}")
-        else:
-            print(f"  lade            {label}  ({entry['size'] / 2**20:.0f} MiB)", flush=True)
-            download(f"{HF}/{spec['repo']}/resolve/{spec['rev']}/{rel}", dest, entry["size"])
-            actual = file_digest(dest, kind)
-            if actual != expected:
-                raise SystemExit(f"PRÜFSUMME FALSCH: {label}\n  erwartet {expected}\n  erhalten {actual}")
-            print(f"  ok (geprüft)    {label}")
-        if kind == "sha256":
-            sha256_sums[label] = expected
+    for part in (spec, *spec.get("extra", [])):  # ein Modellsatz kann Dateien aus mehreren Repos zusammenführen
+        tree = repo_tree(part["repo"], part["rev"])
+        for item in part["files"]:
+            rel, target = item if isinstance(item, tuple) else (item, item)  # (Quelle im Repo, Zielname)
+            entry = tree[rel]
+            kind, expected = expected_digest(entry)
+            dest = MODELS_DIR / spec["dest"] / target
+            label = str(dest.relative_to(MODELS_DIR))
+            present = dest.exists() and dest.stat().st_size == entry["size"] and file_digest(dest, kind) == expected
+            if present:
+                print(f"  ok (vorhanden)  {label}")
+            else:
+                print(f"  lade            {label}  ({entry['size'] / 2**20:.0f} MiB)", flush=True)
+                download(f"{HF}/{part['repo']}/resolve/{part['rev']}/{rel}", dest, entry["size"])
+                actual = file_digest(dest, kind)
+                if actual != expected:
+                    raise SystemExit(f"PRÜFSUMME FALSCH: {label}\n  erwartet {expected}\n  erhalten {actual}")
+                print(f"  ok (geprüft)    {label}")
+            if kind == "sha256":
+                sha256_sums[label] = expected
     return sha256_sums
 
 
@@ -181,7 +198,7 @@ def main() -> None:
         raise SystemExit(f"Unbekannt: {', '.join(unknown)}. Möglich: {', '.join(SETS)}")
     for name in names:
         spec = SETS[name]
-        print(f"{name}: {spec['repo']} @ {spec['rev'][:12]}")
+        print(f"{name}: " + ", ".join(f"{part['repo']} @ {part['rev'][:12]}" for part in (spec, *spec.get("extra", []))))
         update_sums_file(fetch_set(name))
     print(f"Fertig. Prüfsummen: {MODELS_DIR / 'SHA256SUMS'}")
 
