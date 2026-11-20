@@ -53,11 +53,12 @@ def in_scope(path: str, only: tuple[str, ...]) -> bool:
 
 
 def scan(
-    root: Path, excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS, only: tuple[str, ...] = ()
+    root: Path, excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS, only: tuple[str, ...] = (), progress=None
 ) -> tuple[list[FileInfo], int]:
     """Alle unterstützten Dateien unter root und die Anzahl der übersprungenen.
 
     only: relative Ordner, auf die der Lauf beschränkt wird (z. B. ("NOXIL", "IT/Handbücher")).
+    progress(n): bekommt nach jedem Ordner die Zahl der bisher gefundenen Dateien.
     """
     files: list[FileInfo] = []
     skipped = 0
@@ -78,16 +79,18 @@ def scan(
                     mtime=datetime.fromtimestamp(stat.st_mtime, UTC).replace(microsecond=0),
                 )
             )
+        if progress is not None:
+            progress(len(files))
     files.sort(key=lambda f: f.path)
     return files, skipped
 
 
 def scan_smb(target, excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS,
-             only: tuple[str, ...] = ()) -> tuple[list[FileInfo], int]:
+             only: tuple[str, ...] = (), progress=None) -> tuple[list[FileInfo], int]:
     """Wie scan(), aber direkt über SMB (shared.smb)."""
     from shared import smb
 
-    remote, skipped = smb.walk(target, excluded_dirs, only,
+    remote, skipped = smb.walk(target, excluded_dirs, only, progress=progress,
                                accept=lambda name: not _is_ignored(name) and PurePosixPath(name).suffix.lower() in SUPPORTED_EXTS)
     return [FileInfo(f.path, PurePosixPath(f.path), f.size_bytes, f.mtime) for f in remote], skipped
 

@@ -48,6 +48,7 @@ PRIORITY_SCAN = 5
 PRIORITY_UPLOAD = 10  # wie app/files.py: ab hier nimmt die eigene Spur für Uploads den Auftrag
 RESTART_PAUSE_S = 5.0  # ein Leseprozess, der gleich wieder endet, wird nicht im Kreis neu gestartet
 STUCK_CHECK_S = 30.0
+STEP_NOTE_S = 2.0  # so oft schreibt ein laufender Abgleich höchstens seinen Stand
 # Einstellungen, die der Indexer aus der Verwaltung übernimmt (Tabelle settings)
 EMBED_KEYS = frozenset({"embed_base_url", "embed_api", "embed_model", "embed_api_key"})
 M365_KEYS = frozenset({"oidc_issuer", "oidc_client_id", "oidc_client_secret", "m365_tenant_id", "m365_exclude_sites",
@@ -525,6 +526,22 @@ class Indexer:
         return len(rows)
 
     # --- Eine Freigabe ------------------------------------------------------------------------------
+    def _step_notes(self, run_id: int):
+        """Vermerkt für die Übersicht, woran ein laufender Abgleich arbeitet und wie weit er ist: sofort bei einem
+        neuen Schritt, sonst höchstens alle STEP_NOTE_S Sekunden."""
+        last = {"step": None, "at": 0.0}
+
+        def note(step: str, done: int | None = None, total: int | None = None) -> None:
+            now = time.monotonic()
+            if step == last["step"] and now - last["at"] < STEP_NOTE_S:
+                return
+            last.update(step=step, at=now)
+            with self.engine.begin() as conn:
+                conn.execute(text("UPDATE index_runs SET step = :s, step_done = :d, step_total = :t WHERE id = :id"),
+                             {"s": step, "d": done, "t": total, "id": run_id})
+
+        return note
+
     def scan_source(self, source_id: int, allow_mass_delete: bool = False) -> dict:
         with self.engine.begin() as conn:
             source = conn.execute(
@@ -540,24 +557,27 @@ class Indexer:
         summary = {"files_found": 0, "files_skipped": 0, "files_unchanged": 0, "files_queued": 0, "files_deleted": 0,
                    "files_moved": 0}
         status, error = "error", None
+        note = self._step_notes(run_id)
         try:
             if source.kind == "m365":
                 summary.update(self.sync_m365(source))
                 status = "ok"
                 return summary
             excluded = frozenset(n.strip() for n in self.settings.scan_exclude_dirs.split(",") if n.strip())
+            note("ordner", 0)
             if source.access == "smb":
                 target = smb.target_from_stored(source.smb, self.box)
                 try:
-                    files, summary["files_skipped"] = scan_smb(target, excluded)
+                    files, summary["files_skipped"] = scan_smb(target, excluded, progress=lambda n: note("ordner", n))
                 except Exception as exc:
                     raise RuntimeError(smb.describe(exc)) from exc
             else:
                 root = Path(self.settings.shares_dir) / source.root
                 if not root.is_dir():
                     raise RuntimeError("Der Ordner der Freigabe ist nicht erreichbar")
-                files, summary["files_skipped"] = scan(root, excluded)
+                files, summary["files_skipped"] = scan(root, excluded, progress=lambda n: note("ordner", n))
             summary["files_found"] = len(files)
+            note("vergleich")
             with self.engine.connect() as conn:
                 rows = conn.execute(
                     text("SELECT path, size_bytes, mtime, status FROM documents WHERE source_id = :s"),
@@ -621,7 +641,8 @@ class Indexer:
                 if source.access != "smb":
                     raise RuntimeError("Rechte je Datei lassen sich nur lesen, wenn die Freigabe direkt über SMB "
                                        "angebunden ist.")
-                unreadable = self.sync_file_rights(source_id, target, [info.path for info in files])
+                unreadable = self.sync_file_rights(source_id, target, [info.path for info in files],
+                                                   progress=lambda n: note("rechte", n, len(files)))
                 if unreadable:
                     log.warning("Rechte nicht lesbar", extra={"source_id": source_id, "dateien": unreadable})
                 self._refresh_directory_users()
@@ -634,15 +655,15 @@ class Indexer:
                 conn.execute(
                     text("UPDATE index_runs SET finished_at = now(), status = :status, error = :error, "
                          "files_found = :files_found, files_skipped = :files_skipped, files_unchanged = :files_unchanged, "
-                         "files_queued = :files_queued, files_deleted = :files_deleted, files_moved = :files_moved "
-                         "WHERE id = :id"),
+                         "files_queued = :files_queued, files_deleted = :files_deleted, files_moved = :files_moved, "
+                         "step = NULL, step_done = NULL, step_total = NULL WHERE id = :id"),
                     {**summary, "status": status, "error": error, "id": run_id},
                 )
         return summary
 
 
     # --- Rechte je Datei (Freigaben über SMB) -------------------------------------------------------
-    def sync_file_rights(self, source_id: int, target: smb.SmbTarget, paths: list[str]) -> int:
+    def sync_file_rights(self, source_id: int, target: smb.SmbTarget, paths: list[str], progress=None) -> int:
         """Je Datei lesen, wer sie auf dem Server lesen darf, und nach document_access schreiben (s:<SID> darf,
         x:<SID> darf nicht). Rechte ändern sich, ohne dass sich die Datei ändert: Deshalb liest jeder Abgleich sie
         für alle Dateien neu; geschrieben wird nur, was sich geändert hat (documents.acl_key). Eine Datei, deren
@@ -666,7 +687,9 @@ class Indexer:
                              [{"d": doc, "k": key, "u": bad} for doc, key, _, bad in changes])
             changes.clear()
 
-        for path in paths:
+        for position, path in enumerate(paths):
+            if progress is not None:
+                progress(position)
             if path not in known:
                 continue
             document_id, old_key = known[path]

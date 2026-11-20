@@ -128,9 +128,9 @@ class RemoteFile:
 
 
 def walk(target: SmbTarget, excluded_dirs: frozenset[str], only: tuple[str, ...] = (),
-         accept=lambda name: True) -> tuple[list[RemoteFile], int]:
+         accept=lambda name: True, progress=None) -> tuple[list[RemoteFile], int]:
     """Alle Dateien, die accept(name) annimmt, und die Zahl der übrigen. Versteckte Ordner, Verknüpfungen und
-    excluded_dirs werden nicht betreten."""
+    excluded_dirs werden nicht betreten. progress(n) bekommt nach jedem Ordner die Zahl der bisher gefundenen."""
     smb = _client()
     auth = target._auth()
     files: list[RemoteFile] = []
@@ -154,6 +154,8 @@ def walk(target: SmbTarget, excluded_dirs: frozenset[str], only: tuple[str, ...]
             files.append(RemoteFile("/".join([*parts, entry.name]), info.st_size,
                                     datetime.fromtimestamp(info.st_mtime, UTC).replace(microsecond=0)))
         stack.extend(reversed(subdirs))
+        if progress is not None:
+            progress(len(files))
     files.sort(key=lambda f: f.path)
     return files, skipped
 

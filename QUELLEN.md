@@ -133,6 +133,11 @@ bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und
 - Der Abgleich einer Freigabe liest keine Datei: Er vergleicht Größe und Änderungsdatum und merkt vor. Die
   Prüfsumme rechnet der Auftrag beim Lesen; ist der Inhalt gleich geblieben, bleibt der Index, wie er ist. Eine
   geänderte Datei ist bis dahin mit dem alten Stand zu finden.
+- Ein Abgleich läuft in drei Schritten, die die Übersicht der Verwaltung anzeigt: Ordner lesen (mit der Zahl der
+  gefundenen Dateien), vergleichen, bei Rechten je Datei die Rechte lesen (mit dem Stand, etwa „1.200 von 49.308“).
+  Aufträge legt er erst nach dem Vergleich an, und nur für neue und geänderte Dateien: Solange er Ordner liest und
+  wenn sich nichts geändert hat, steht die Warteschlange auf 0. Das Lesen der Rechte fragt jede Datei einzeln
+  beim Dateiserver ab und dauert bei großen Freigaben am längsten.
 - Verschobene und umbenannte Dateien erkennt der Abgleich an Größe und Änderungsdatum: Das Dokument wird
   umgehängt und behält Abschnitte, Vektoren und Verknüpfungen; der Auftrag prüft danach die Prüfsumme. Gelesen wird
   die Datei nur neu, wenn sie nicht passt. Verschobene zählen nicht als gelöscht.
