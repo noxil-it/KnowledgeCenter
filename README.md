@@ -43,9 +43,14 @@ Wiederherstellung (alles oder einzelne Teile); Protokoll der Änderungen.
 | `clamav` | prüft Uploads auf Schadsoftware; abschaltbar |
 
 Nach außen ist nur der Port der App offen (Standard 8000). Die optionalen KI-Dienste laufen in eigenen Containern
-(`compose.ki.yml`) oder auf einem eigenen Server (`compose.llm.yml`), siehe [KI.md](KI.md).
+auf demselben Server (`compose.ki.yml`) oder auf einem eigenen Server (nur die Antwort-KI: `compose.llm.yml`, alle
+KI-Dienste: `compose.ki-server.yml`), siehe [KI.md](KI.md).
 
 ## Installation
+
+Die Schritte unten richten die Anwendung ohne KI ein. Mit KI führt [INSTALLATION.md](INSTALLATION.md) durch die
+drei üblichen Aufbauten: alles auf einem Server, die Antwort-KI auf einem eigenen Server, alle KI-Dienste auf einem
+eigenen Server.
 
 ### Voraussetzungen
 
@@ -130,7 +135,7 @@ Alles Weitere wird in der Oberfläche unter **Verwaltung** eingerichtet:
 | Anmeldung über Microsoft 365 oder Active Directory | Anbindungen › Anmeldung | [ANMELDUNG.md](ANMELDUNG.md) |
 | Freigaben des Dateiservers und Dateien aus Microsoft 365 | Anbindungen › Quellen | [QUELLEN.md](QUELLEN.md) |
 | E-Mail-Versand und Teams-Kanäle | Anbindungen › Mitteilungen | [INTRANET.md](INTRANET.md) |
-| KI-Suche | Anbindungen › KI | [KI.md](KI.md) |
+| KI-Suche | Anbindungen › KI | [INSTALLATION.md](INSTALLATION.md), [KI.md](KI.md) |
 | Organigramm und Telefonliste aus dem Verzeichnis | Anbindungen › Organigramm, Telefonliste | [WISSEN.md](WISSEN.md), [INTRANET.md](INTRANET.md) |
 | Dateneigentümer aus Microsoft 365 | Anbindungen › Dateneigentümer | [INTRANET.md](INTRANET.md) |
 | automatische Sicherung | Wartung | [PRODUKTION.md](PRODUKTION.md) |

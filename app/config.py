@@ -149,6 +149,7 @@ class Settings(BaseSettings):
     embed_model: str = "bge-m3-int8"  # Modellname; muss Vektoren mit 1024 Werten liefern
     embed_api_key: str = ""
     rerank_base_url: str = ""  # Reranker (Schnittstelle von Text Embeddings Inference)
+    rerank_api_key: str = ""  # nur nötig, wenn der Reranker auf einem eigenen Server mit Schlüssel läuft
     llm_base_url: str = ""  # Antwort-KI, OpenAI-kompatibel (/v1/chat/completions)
     llm_model: str = ""
     llm_api_key: str = ""

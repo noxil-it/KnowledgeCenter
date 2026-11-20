@@ -1,0 +1,48 @@
+# Alle KI-Dienste auf einem eigenen Rechner: Embedding, Reranker und auf Wunsch die Antwort-KI.
+# Läuft für sich auf dem KI-Server, nicht zusammen mit compose.yml:
+#
+#   docker compose -f compose.ki-server.yml up -d
+#
+# Braucht in .env auf dem KI-Server die Schlüssel EMBED_API_KEY, RERANK_API_KEY und LLM_API_KEY und die Modelle
+# unter MODELS_DIR (scripts/fetch_models.py), siehe INSTALLATION.md. Die Antwort-KI startet nur mit
+# COMPOSE_PROFILES=antwort-ki. Auf dem Server der Anwendung zeigen EMBED_BASE_URL, RERANK_BASE_URL und LLM_BASE_URL
+# auf diesen Rechner, mit denselben Schlüsseln.
+#
+# Die Ports sind im Netz erreichbar. Ohne Schlüssel starten die Dienste deshalb nicht. Die Verbindung ist
+# unverschlüsselt: nur im eigenen Netz betreiben und die Ports per Firewall auf den Server der Anwendung
+# beschränken. Über das Embedding läuft der Text aller indexierten Dokumente.
+#
+# Die Dienste selbst (Images, Modelle, Grenzen) stehen in compose.ki.yml; hier kommen nur Ports und Schlüssel dazu.
+
+name: knowledgecenter-ki
+
+services:
+  embed:
+    extends:
+      file: compose.ki.yml
+      service: embed
+    environment:
+      API_KEY: ${EMBED_API_KEY:?EMBED_API_KEY fehlt. Einen langen zufälligen Wert in .env eintragen, z. B. aus openssl rand -hex 32}
+    ports:
+      - "${KI_BIND:-0.0.0.0}:${EMBED_PORT:-8081}:80"
+
+  rerank:
+    extends:
+      file: compose.ki.yml
+      service: rerank
+    environment:
+      API_KEY: ${RERANK_API_KEY:?RERANK_API_KEY fehlt. Einen langen zufälligen Wert in .env eintragen, z. B. aus openssl rand -hex 32}
+    ports:
+      - "${KI_BIND:-0.0.0.0}:${RERANK_PORT:-8082}:80"
+
+  llm:
+    extends:
+      file: compose.ki.yml
+      service: llm
+    environment:
+      LLAMA_API_KEY: ${LLM_API_KEY:?LLM_API_KEY fehlt. Einen langen zufälligen Wert in .env eintragen, z. B. aus openssl rand -hex 32}
+    ports:
+      - "${KI_BIND:-0.0.0.0}:${LLM_PORT:-8080}:8080"
+
+networks:
+  ki: {}

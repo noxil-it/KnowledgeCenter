@@ -52,8 +52,9 @@ class EmbedClient:
 class RerankClient:
     """Reranking über Text Embeddings Inference."""
 
-    def __init__(self, http: httpx.AsyncClient, base_url: str, timeout: float):
+    def __init__(self, http: httpx.AsyncClient, base_url: str, timeout: float, api_key: str = ""):
         self._http, self._url, self._timeout = http, f"{base_url.rstrip('/')}/rerank", timeout
+        self._headers = _auth(api_key)
         self._lock = asyncio.Lock()
 
     async def rerank(self, query: str, texts: list[str]) -> list[float]:
@@ -69,7 +70,7 @@ class RerankClient:
             for candidate in texts:
                 response = await self._http.post(
                     self._url, json={"query": query, "texts": [candidate], "truncate": True, "raw_scores": False},
-                    timeout=self._timeout,
+                    headers=self._headers, timeout=self._timeout,
                 )
                 response.raise_for_status()
                 scores.append(response.json()[0]["score"])
@@ -139,6 +140,7 @@ class AiClients:
         return cls(
             embed=EmbedClient(http, settings.embed_base_url, settings.embed_api, settings.embed_model,
                               settings.embed_api_key, settings.ai_timeout_s) if settings.embed_base_url else None,
-            rerank=RerankClient(http, settings.rerank_base_url, settings.ai_timeout_s) if settings.rerank_base_url else None,
+            rerank=RerankClient(http, settings.rerank_base_url, settings.ai_timeout_s,
+                                settings.rerank_api_key) if settings.rerank_base_url else None,
             llm=LlmClient(http, settings) if settings.llm_base_url else None,
         )

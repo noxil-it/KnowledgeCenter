@@ -21,7 +21,11 @@ Suche ohne ihn weiter und sagt das unter der Trefferliste.
 |---|---|---|---|
 | alles auf einem Rechner | `compose.ki.yml` | `compose.ki.yml` mit Profil `antwort-ki` | Lokale KI auf demselben Rechner |
 | Antwort-KI auf einem eigenen Server | `compose.ki.yml` | `compose.llm.yml` auf dem KI-Server | Antwort-KI auf einem eigenen Server |
+| alle KI-Dienste auf einem eigenen Server | `compose.ki-server.yml` auf dem KI-Server | `compose.ki-server.yml` mit Profil `antwort-ki` | Alle KI-Dienste auf einem eigenen Server |
 | Antwort-KI von einem Anbieter | `compose.ki.yml` oder keine | Adresse des Anbieters | Externe Antwort-KI |
+
+Die ersten drei Aufbauten beschreibt [INSTALLATION.md](INSTALLATION.md) Schritt für Schritt vom leeren Server an,
+mit Ausstattung, Netz und Absicherung der Ports. Hier steht, was die Dienste tun und wie sie sich einstellen lassen.
 
 ## Lokale KI auf demselben Rechner
 
@@ -158,6 +162,19 @@ steht.
 
 Ein anderer Dienst mit OpenAI-kompatibler Schnittstelle auf dem KI-Server geht genauso; dann zusätzlich
 `LLM_MODEL` setzen und `LLM_EXTRA_BODY` leer lassen, sofern er die Angabe nicht kennt.
+
+## Alle KI-Dienste auf einem eigenen Server
+
+`compose.ki-server.yml` startet auf einem KI-Server Embedding, Reranker und (mit dem Profil `antwort-ki`) die
+Antwort-KI und veröffentlicht sie auf den Ports 8081, 8082 und 8080. Die Dienste sind dieselben wie in
+`compose.ki.yml`; dazu kommt je Dienst ein Schlüssel (`EMBED_API_KEY`, `RERANK_API_KEY`, `LLM_API_KEY`), ohne den
+er nicht startet und keine Anfrage annimmt. Auf dem Server der Anwendung stehen die drei Adressen und dieselben
+Schlüssel in `.env` oder unter Verwaltung › Anbindungen › KI; dort läuft dann kein KI-Dienst. Schritte, Ausstattung
+und Absicherung: [INSTALLATION.md](INSTALLATION.md), Aufbau 3.
+
+Zu beachten: Über die Verbindung zum Embedding läuft beim Indexieren der Text aller Dokumente, unverschlüsselt.
+Beide Server gehören ins eigene Netz, die Ports per Firewall auf den Server der Anwendung beschränkt.
+`EMBED_MODEL` muss auf beiden Servern gleich sein.
 
 ## Externe Antwort-KI
 

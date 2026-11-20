@@ -147,6 +147,7 @@ AREAS: tuple[Area, ...] = (
                 help="1024 Werte je Vektor; ein Wechsel rechnet alle neu."),
           Field("embed_api_key", "Bedeutungssuche: Schlüssel", "password", group="Bedeutungssuche"),
           Field("rerank_base_url", "Reranker: Adresse", "url", placeholder="http://rerank:80", group="Reranker"),
+          Field("rerank_api_key", "Reranker: Schlüssel", "password", group="Reranker"),
           Field("llm_base_url", "Antwort-KI: Adresse", "url", placeholder="http://ki-server:8080", group="Antwort-KI"),
           Field("llm_model", "Antwort-KI: Modell", group="Antwort-KI"),
           Field("llm_api_key", "Antwort-KI: Schlüssel", "password", group="Antwort-KI"),
@@ -622,7 +623,7 @@ async def _test_ai(s: Settings, http) -> list[Check]:
             checks.append(Check("Bedeutungssuche", ok, f"antwortet, Vektor mit {len(vector)} Werten"
                                 + ("" if ok else " (erwartet: 1024)")))
         except Exception as exc:
-            checks.append(Check("Bedeutungssuche", False, f"nicht erreichbar ({type(exc).__name__})"))
+            checks.append(Check("Bedeutungssuche", False, f"nicht erreichbar ({_ai_reason(exc)})"))
     if clients.rerank is None:
         checks.append(Check("Reranker", True, "aus (keine Adresse)"))
     else:
@@ -630,7 +631,7 @@ async def _test_ai(s: Settings, http) -> list[Check]:
             await clients.rerank.rerank("Prüfung", ["Prüfung der Verbindung"])
             checks.append(Check("Reranker", True, "antwortet"))
         except Exception as exc:
-            checks.append(Check("Reranker", False, f"nicht erreichbar ({type(exc).__name__})"))
+            checks.append(Check("Reranker", False, f"nicht erreichbar ({_ai_reason(exc)})"))
     if clients.llm is None:
         checks.append(Check("Antwort-KI", True, "aus (keine Adresse)"))
     else:
@@ -638,9 +639,12 @@ async def _test_ai(s: Settings, http) -> list[Check]:
             await asyncio.wait_for(_first_token(clients.llm), timeout=60)
             checks.append(Check("Antwort-KI", True, "antwortet"))
         except Exception as exc:
-            reason = "Schlüssel abgelehnt" if "401" in str(exc) or "403" in str(exc) else type(exc).__name__
-            checks.append(Check("Antwort-KI", False, f"nicht erreichbar ({reason})"))
+            checks.append(Check("Antwort-KI", False, f"nicht erreichbar ({_ai_reason(exc)})"))
     return checks
+
+
+def _ai_reason(exc: Exception) -> str:
+    return "Schlüssel abgelehnt" if "401" in str(exc) or "403" in str(exc) else type(exc).__name__
 
 
 async def _first_token(llm) -> None:

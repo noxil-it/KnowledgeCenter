@@ -12,6 +12,7 @@ es nur für x86-64. Eine Grafikkarte wird nicht benutzt; alle Angaben gelten fü
 | **Mit lokaler Antwort-KI, kleines Modell** (Qwen3-4B) | 8 | 24 GB | 35 GB |
 | **Mit lokaler Antwort-KI, großes Modell** (Qwen3-30B) | 8 schnelle Kerne, dazu 4 oder mehr für Embedding und Indexer | 32 GB | 50 GB |
 | **Antwort-KI auf einem eigenen Server oder von einem Anbieter** | wie „Mit Bedeutungssuche und Reranker“ | wie dort | wie dort |
+| **Alle KI-Dienste auf einem eigenen Server** ([INSTALLATION.md](INSTALLATION.md), Aufbau 3) | Anwendung wie „Ohne KI“; KI-Server 8, mit großem Modell dazu 4 oder mehr | KI-Server 8 GB ohne Antwort-KI, 16 GB mit kleinem, 32 GB mit großem Modell (Richtwerte) | KI-Server 10 GB, 15 GB oder 30 GB |
 | **Eigener KI-Server nur für die Antwort-KI** | 4 (kleines Modell), 8 schnelle (großes Modell) | 8 GB oder 24 GB | 10 GB oder 25 GB |
 
 Woraus sich das ergibt (gemessen auf einem Rechner mit 20 Kernen und 32 GB, 900 Dokumente, 39.000
@@ -69,8 +70,9 @@ melden sich dann selbst am Dateiserver an (Port 445), einhängen ist nicht nöti
 ## Erste Installation
 
 Die Schritte stehen in der [README](README.md#installation): Repository holen, `.env` anlegen
-(`POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, `SETTINGS_KEY`), Ordner anlegen, Images laden, starten, anmelden. Hier, was
-dabei zu beachten ist:
+(`POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, `SETTINGS_KEY`), Ordner anlegen, Images laden, starten, anmelden. Mit KI
+auf einem oder zwei Servern führt [INSTALLATION.md](INSTALLATION.md) durch alle Schritte. Hier, was dabei zu
+beachten ist:
 
 - **Registry**: `docker login ghcr.io` mit Benutzername und einem Token, das Pakete nur lesen darf. Wer nicht aus
   der Registry laden will, baut auf dem Server selbst: `docker compose up -d --build`.
@@ -113,6 +115,10 @@ bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
 (zuletzt den Dienst `clamav`). Vor einem Update lohnt eine Sicherung (Verwaltung › Wartung).
+
+Von 0.61.x oder früher kommend: Neu sind `compose.ki-server.yml` (alle KI-Dienste auf einem eigenen Server) und
+dafür ein Schlüssel für den Reranker (`RERANK_API_KEY`, auch unter Anbindungen › KI). Wer die KI-Dienste lässt, wo
+sie sind, muss nichts tun. Die Anleitungen für die drei Aufbauten stehen in [INSTALLATION.md](INSTALLATION.md).
 
 Von 0.59.x oder früher kommend: Die Vorgabe für die Bedeutungssuche ist jetzt bge-m3 als 8-Bit-Modell
 (`bge-m3-int8`): gleich gute Treffer, Vektoren rund dreimal so schnell gerechnet ([KI.md](KI.md), „Modell der

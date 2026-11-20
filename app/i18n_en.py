@@ -971,6 +971,7 @@ TEXTS = {
     'Region (nur S3)': 'Region (S3 only)',
     'Reihenfolge': 'Order',
     'Reranker: Adresse': 'Reranker: address',
+    'Reranker: Schlüssel': 'Reranker: key',
     'Rezertifizierung alle … Monate': 'Recertification every … months',
     'Rezertifizierung der Zugriffe alle … Monate': 'Recertification of access every … months',
     'Risiken': 'Risks',
