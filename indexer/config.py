@@ -15,6 +15,10 @@ class IndexerSettings(BaseSettings):
 
     poll_seconds: float = 2.0
     max_attempts: int = 2  # so oft wird ein Auftrag begonnen, bevor er als fehlgeschlagen gilt
+    # Leseprozesse: So viele Dateien werden gleichzeitig gelesen. Jeder hält eigene Modelle im Speicher.
+    indexer_workers: int = 1
+    # Hängt ein Leseprozess länger an einer Datei, beendet ihn die Aufsicht (parse_timeout_s greift nur zwischen Seiten)
+    job_timeout_s: float = 1800.0
     # Freigaben regelmäßig abgleichen; 0 schaltet den Zeitplan ab (dann nur auf Knopfdruck)
     scan_interval_minutes: int = 60
     # Ordnernamen, die beim Abgleich ausgelassen werden (kommagetrennt), zusätzlich zu versteckten Ordnern

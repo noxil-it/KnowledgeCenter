@@ -7,18 +7,24 @@ Zwei Arten von Aufträgen:
 Aufträge laufen nach Priorität. Hochgeladene Dateien haben außerdem eine eigene Spur (ein zweiter Faden, der nur
 sie abarbeitet): Sie warten nicht, bis ein laufender Abgleich oder eine große Datei aus einer Freigabe fertig ist.
 
+Der Dienst besteht aus einem Leitprozess und INDEXER_WORKERS Leseprozessen:
+- Leitprozess: Zeitplan der Abgleiche, Vektoren rechnen, Aufsicht über die Leseprozesse. Er liest keine Dateien
+  und bleibt deshalb klein und am Leben, auch wenn eine Datei einen Leseprozess abstürzen lässt.
+- Leseprozesse: nehmen sich Aufträge aus der Liste (Abgleiche und Dateien). Jeder hat seinen eigenen Konverter.
+
 Start im Container:  python -m indexer.service
 """
 
 import hashlib
 import json
 import logging
+import multiprocessing
 import signal
 import sys
 import tempfile
 import threading
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -40,6 +46,8 @@ log = logging.getLogger("kc.indexer")
 
 PRIORITY_SCAN = 5
 PRIORITY_UPLOAD = 10  # wie app/files.py: ab hier nimmt die eigene Spur für Uploads den Auftrag
+RESTART_PAUSE_S = 5.0  # ein Leseprozess, der gleich wieder endet, wird nicht im Kreis neu gestartet
+STUCK_CHECK_S = 30.0
 # Einstellungen, die der Indexer aus der Verwaltung übernimmt (Tabelle settings)
 EMBED_KEYS = frozenset({"embed_base_url", "embed_api", "embed_model", "embed_api_key"})
 M365_KEYS = frozenset({"oidc_issuer", "oidc_client_id", "oidc_client_secret", "m365_tenant_id", "m365_exclude_sites",
@@ -123,7 +131,10 @@ class Embedder:
 
 
 class Indexer:
-    def __init__(self, settings: IndexerSettings, engine: Engine, count_tokens, parser=None, embedder=None):
+    def __init__(self, settings: IndexerSettings, engine: Engine, count_tokens, parser=None, embedder=None,
+                 worker: int = 0, vectors: bool = True):
+        self.worker = worker  # Nummer des Leseprozesses; steht an den Aufträgen, die er ausführt
+        self.vectors = vectors  # False: Leseprozess, die Vektoren rechnet der Leitprozess
         self.base_settings = settings  # aus .env
         self.settings = settings  # mit den Einstellungen aus der Verwaltung
         self.box = SecretBox(settings.settings_key)
@@ -139,8 +150,6 @@ class Indexer:
         self._parser = parser  # Tests geben einen eigenen Parser mit; sonst Docling beim ersten Bedarf
         self._docling: DoclingParser | None = None
         self._docling_lock = threading.Lock()  # ein Konverter für beide Spuren, eine Datei zur Zeit
-        self._embed_first: set[int] = set()  # hochgeladene Dokumente: ihre Vektoren rechnet der Faden zuerst
-        self._embed_first_lock = threading.Lock()
         self._last_schedule = 0.0
 
     # --- Einstellungen aus der Verwaltung ----------------------------------------------------------
@@ -159,7 +168,7 @@ class Indexer:
         settings = apply(self.base_settings, decode_rows(rows, self.box, SETTINGS_KEYS))
         changed = [k for k in sorted(EMBED_KEYS) if getattr(settings, k) != getattr(self.settings, k)]
         self.settings = settings
-        if not changed:
+        if not changed or not self.vectors:
             return False
         self.embedder = Embedder(settings) if settings.embed_base_url else None
         log.info("Einstellungen aus der Verwaltung übernommen", extra={"keys": changed, "embedding": bool(self.embedder)})
@@ -167,13 +176,20 @@ class Indexer:
         return True
 
     # --- Auftragsliste ------------------------------------------------------------------------------
-    def recover(self) -> None:
-        """Nach einem Neustart: begonnene Aufträge noch einmal versuchen oder als fehlgeschlagen vermerken."""
+    def recover(self, worker: int | None = None) -> None:
+        """Begonnene Aufträge noch einmal versuchen oder als fehlgeschlagen vermerken: nach einem Neustart des
+        Dienstes alle, nach dem Ende eines Leseprozesses (worker) nur seine."""
+        mine = "" if worker is None else " AND worker = :w"
+        params = {} if worker is None else {"w": worker}
         with self.engine.begin() as conn:
+            scans = "" if worker is None else (" AND source_id IN (SELECT source_id FROM jobs WHERE status = 'running' "
+                                               "AND kind = 'scan' AND worker = :w)")
+            conn.execute(text("UPDATE index_runs SET status = 'error', error = :e, finished_at = now() "
+                              f"WHERE status = 'running'{scans}"), {"e": "Abgleich unterbrochen", **params})
             failed = conn.execute(
                 text("UPDATE jobs SET status = 'error', error = :e, finished_at = now() "
-                     "WHERE status = 'running' AND attempts >= :max RETURNING document_id"),
-                {"e": UNFINISHED, "max": self.settings.max_attempts},
+                     f"WHERE status = 'running' AND attempts >= :max{mine} RETURNING document_id"),
+                {"e": UNFINISHED, "max": self.settings.max_attempts, **params},
             ).all()
             for row in failed:
                 if row.document_id is not None:
@@ -181,19 +197,29 @@ class Indexer:
                         text("UPDATE documents SET status = 'error', error = :e, indexed_at = now() WHERE id = :id"),
                         {"e": UNFINISHED, "id": row.document_id},
                     )
-            conn.execute(text("UPDATE jobs SET status = 'queued' WHERE status = 'running'"))
-            conn.execute(text("UPDATE index_runs SET status = 'error', error = :e, finished_at = now() "
-                              "WHERE status = 'running'"), {"e": "Abgleich unterbrochen"})
+            conn.execute(text(f"UPDATE jobs SET status = 'queued' WHERE status = 'running'{mine}"), params)
+
+    def stuck_workers(self) -> list[int]:
+        """Leseprozesse, die länger als job_timeout_s an einer Datei arbeiten."""
+        with self.engine.connect() as conn:
+            return list(conn.execute(
+                text("SELECT DISTINCT worker FROM jobs WHERE status = 'running' AND kind = 'index' AND worker IS NOT NULL "
+                     "AND started_at < now() - make_interval(secs => :t)"),
+                {"t": self.settings.job_timeout_s}).scalars())
 
     def claim(self, uploads_only: bool = False) -> Job | None:
-        """Den nächsten wartenden Auftrag übernehmen. uploads_only: nur hochgeladene Dateien (eigene Spur)."""
-        only = "AND kind = 'index' AND priority >= :min " if uploads_only else ""
+        """Den nächsten wartenden Auftrag übernehmen. uploads_only: nur hochgeladene Dateien (eigene Spur).
+        Mehrere Prozesse greifen gleichzeitig zu: Jeder Auftrag geht an genau einen (SKIP LOCKED), und an einem
+        Dokument arbeitet immer nur einer."""
+        only = "AND j.kind = 'index' AND j.priority >= :min " if uploads_only else ""
         with self.engine.begin() as conn:
             row = conn.execute(
-                text("UPDATE jobs SET status = 'running', attempts = attempts + 1, started_at = now() "
-                     f"WHERE id = (SELECT id FROM jobs WHERE status = 'queued' {only}ORDER BY priority DESC, id "
-                     "LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, kind, document_id, source_id, attempts"),
-                {"min": PRIORITY_UPLOAD} if uploads_only else {},
+                text("UPDATE jobs SET status = 'running', attempts = attempts + 1, started_at = now(), worker = :w "
+                     f"WHERE id = (SELECT j.id FROM jobs j WHERE j.status = 'queued' {only}"
+                     "AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.status = 'running' AND r.document_id = j.document_id) "
+                     "ORDER BY j.priority DESC, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED) "
+                     "RETURNING id, kind, document_id, source_id, attempts"),
+                {"w": self.worker, **({"min": PRIORITY_UPLOAD} if uploads_only else {})},
             ).one_or_none()
         return Job(*row) if row else None
 
@@ -243,7 +269,8 @@ class Indexer:
             self.finish(job)
             log.info("Auftrag erledigt", extra={"job": job.id, "kind": job.kind, "document_id": job.document_id,
                                                "source_id": job.source_id, "sekunden": round(time.monotonic() - started, 1),
-                                               **({"spur": "uploads"} if uploads_only else {}), **result})
+                                               **({"spur": "uploads"} if uploads_only else {}),
+                                               **({"leser": self.worker} if self.worker else {}), **result})
         except Exception as exc:  # ein Auftrag darf den Dienst nicht beenden
             log.error("Auftrag fehlgeschlagen", extra={"job": job.id, "kind": job.kind}, exc_info=exc)
             self.finish(job, f"{type(exc).__name__}: {exc}"[:2000])
@@ -303,8 +330,11 @@ class Indexer:
             return self._docling.parse(path)
 
     def _store(self, conn: Connection, document_id: int, chunks: list[Chunk], status: str, error: str | None,
-               seen: Seen | None = None) -> None:
-        """Alte Abschnitte löschen, neue schreiben. Die Spalte für den Vektor bleibt leer (backfill_embeddings)."""
+               seen: Seen | None = None) -> bool:
+        """Alte Abschnitte löschen, neue schreiben. Die Spalte für den Vektor bleibt leer (backfill_embeddings).
+        Liefert False, wenn es das Dokument nicht mehr gibt (ein Abgleich hat es inzwischen entfernt)."""
+        if conn.execute(text("SELECT 1 FROM documents WHERE id = :id FOR UPDATE"), {"id": document_id}).first() is None:
+            return False
         conn.execute(text("DELETE FROM chunks WHERE document_id = :id"), {"id": document_id})
         if chunks:
             conn.execute(
@@ -314,6 +344,26 @@ class Indexer:
                   "text": c.text, "token_count": c.token_count} for c in chunks],
             )
         self._mark(conn, document_id, status, error, seen)
+        return True
+
+    @contextmanager
+    def _one_reader(self, sha256: str, filename: str):
+        """Dieselbe Datei an mehreren Orten liest nur ein Prozess: Die anderen warten hier und übernehmen danach
+        ihre Abschnitte (_reuse_twin). Ohne das läsen mehrere Leseprozesse Kopien gleichzeitig, denn gleich große
+        Dateien stehen in der Auftragsliste nebeneinander."""
+        if not sha256 or not self.settings.reuse_identical_files:
+            yield
+            return
+        key = {"k": f"{sha256}/{filename}"}
+        with self.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.execute(text("SELECT pg_advisory_lock(hashtextextended(:k, 0))"), key)
+            try:
+                yield
+            finally:
+                try:
+                    conn.execute(text("SELECT pg_advisory_unlock(hashtextextended(:k, 0))"), key)
+                except Exception:  # Verbindung weg: Die Sperre ist mit ihr gefallen; nicht in den Vorrat zurück
+                    conn.invalidate()
 
     @staticmethod
     def _mark(conn: Connection, document_id: int, status: str, error: str | None, seen: Seen | None) -> None:
@@ -341,6 +391,8 @@ class Indexer:
         ).scalar_one_or_none()
         if twin is None:
             return 0
+        if conn.execute(text("SELECT 1 FROM documents WHERE id = :id FOR UPDATE"), {"id": document_id}).first() is None:
+            return 0  # inzwischen gelöscht
         conn.execute(text("DELETE FROM chunks WHERE document_id = :id"), {"id": document_id})
         copied = conn.execute(
             text("INSERT INTO chunks (document_id, ord, heading_path, page, text, token_count, embedding) "
@@ -379,26 +431,27 @@ class Indexer:
                     local = self._file_path(doc.kind, doc.root, doc.path)
                     if not local.is_file():
                         raise FileNotFoundError("Datei am Speicherort nicht gefunden")
+                sha256 = seen.sha256 if seen else doc.sha256
+                stack.enter_context(self._one_reader(sha256, doc.filename))
                 with self.engine.begin() as conn:
-                    copied = self._reuse_twin(conn, document_id, seen.sha256 if seen else doc.sha256, doc.filename, seen)
+                    copied = self._reuse_twin(conn, document_id, sha256, doc.filename, seen)
                 if copied:
                     return {"status": "ok", "chunks": copied, "uebernommen": True}
                 if doc.kind == "m365":
                     local = self._fetch_m365(stack, doc.path, doc.filename)
                 blocks = self.parse(local)
-            s = self.settings
-            chunks = chunk_blocks(blocks, self.count_tokens, s.chunk_max_tokens, s.chunk_min_tokens,
-                                  s.chunk_overlap_tokens)
-            # Ohne Vektoren speichern: Das Dokument ist sofort über den Volltext zu finden, und das Lesen der
-            # nächsten Datei wartet nicht auf den Embedding-Dienst. Die Vektoren rechnet ein eigener Faden nach.
-            with self.engine.begin() as conn:
-                if chunks:
-                    self._store(conn, document_id, chunks, "ok", None, seen)
-                else:
-                    self._store(conn, document_id, [], "skipped", "kein Text gefunden", seen)
-            if chunks and doc.kind == "upload":
-                with self._embed_first_lock:
-                    self._embed_first.add(document_id)
+                s = self.settings
+                chunks = chunk_blocks(blocks, self.count_tokens, s.chunk_max_tokens, s.chunk_min_tokens,
+                                      s.chunk_overlap_tokens)
+                # Ohne Vektoren speichern: Das Dokument ist sofort über den Volltext zu finden, und das Lesen der
+                # nächsten Datei wartet nicht auf den Embedding-Dienst. Die Vektoren rechnet der Leitprozess.
+                with self.engine.begin() as conn:
+                    if chunks:
+                        stored = self._store(conn, document_id, chunks, "ok", None, seen)
+                    else:
+                        stored = self._store(conn, document_id, [], "skipped", "kein Text gefunden", seen)
+            if not stored:
+                return {"status": "entfällt", "chunks": 0}
             return {"status": "ok" if chunks else "skipped", "chunks": len(chunks)}
         except Exception as exc:
             log.error("Dokument fehlgeschlagen", extra={"document_id": document_id, "error_type": type(exc).__name__},
@@ -427,21 +480,15 @@ class Indexer:
                               "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"m": model})
 
     def _chunks_without_vector(self, limit: int) -> list:
-        """Die nächsten Abschnitte ohne Vektor: zuerst die hochgeladener Dokumente, sonst in der Reihenfolge, in der
-        sie gelesen wurden."""
+        """Die nächsten Abschnitte ohne Vektor: zuerst die gerade hochgeladener Dokumente, sonst in der Reihenfolge,
+        in der sie gelesen wurden."""
         sql = ("SELECT c.id, c.heading_path, c.text, d.filename FROM chunks c JOIN documents d ON d.id = c.document_id "
                "WHERE c.embedding IS NULL AND d.status = 'ok' {only}ORDER BY c.id LIMIT :n")
-        with self._embed_first_lock:
-            first = sorted(self._embed_first)
+        uploads = (f"AND c.document_id IN (SELECT j.document_id FROM jobs j WHERE j.status = 'done' "
+                   f"AND j.priority >= {PRIORITY_UPLOAD} AND j.finished_at > now() - interval '6 hours') ")
         with self.engine.connect() as conn:
-            if first:
-                rows = conn.execute(text(sql.format(only="AND c.document_id = ANY(:docs) ")),
-                                    {"n": limit, "docs": first}).all()
-                if rows:
-                    return rows
-                with self._embed_first_lock:
-                    self._embed_first.difference_update(first)
-            return conn.execute(text(sql.format(only="")), {"n": limit}).all()
+            return (conn.execute(text(sql.format(only=uploads)), {"n": limit}).all()
+                    or conn.execute(text(sql.format(only="")), {"n": limit}).all())
 
     def _vectors_from_twins(self, chunk_ids: list[int]) -> set[int]:
         """Vektoren von derselben Datei an anderem Ort übernehmen (gleiche Prüfsumme, gleicher Name, gleicher
@@ -553,14 +600,17 @@ class Indexer:
                           "size": info.size_bytes, "mtime": info.mtime} for info in plan.new],
                     )
                 # Aufträge für neue und geänderte Dateien und für Dokumente, die noch auf das Lesen warten, aber
-                # keinen Auftrag mehr haben. Geänderte bleiben bis dahin mit dem alten Stand im Index.
+                # keinen Auftrag mehr haben. Geänderte bleiben bis dahin mit dem alten Stand im Index. Läuft für ein
+                # Dokument gerade ein Auftrag (andere Leseprozesse arbeiten während des Abgleichs weiter), kommt
+                # trotzdem einer dazu: Er hat womöglich noch den Stand von vorher gelesen. Der neue wartet, bis der
+                # laufende fertig ist, und rechnet meist nur die Prüfsumme.
                 # Innerhalb einer Stufe die kleinen Dateien zuerst (die Aufträge laufen in der Reihenfolge der Anlage).
                 conn.execute(
                     text(f"INSERT INTO jobs (kind, document_id, priority) SELECT 'index', d.id, {INDEX_PRIORITY_SQL} "
                          "FROM documents d "
                          "WHERE d.source_id = :s AND (d.status = 'pending' OR d.path = ANY(:changed)) AND NOT EXISTS "
-                         "(SELECT 1 FROM jobs j WHERE j.kind = 'index' AND j.document_id = d.id "
-                         " AND j.status IN ('queued', 'running')) ORDER BY d.size_bytes, d.path"),
+                         "(SELECT 1 FROM jobs j WHERE j.kind = 'index' AND j.document_id = d.id AND j.status = 'queued') "
+                         "ORDER BY d.size_bytes, d.path"),
                     {"s": source_id,
                      "changed": [info.path for info in plan.changed] + [info.path for _, info in plan.moved]},
                 )
@@ -871,63 +921,154 @@ def load_token_counter(tokenizer_file: str):
 
 
 def wait_for_schema(engine: Engine) -> None:
-    """Das Schema legt die App beim Start an; bis dahin warten."""
+    """Das Schema legt die App beim Start an; bis dahin warten (auch auf den Stand, den dieser Indexer braucht)."""
     while True:
         try:
             with engine.connect() as conn:
-                conn.execute(text("SELECT 1 FROM jobs LIMIT 1"))
+                conn.execute(text("SELECT worker FROM jobs LIMIT 1"))
             return
         except Exception:
             log.info("Warte auf die Datenbank und das Schema der App")
             time.sleep(5)
 
 
-def main() -> None:
-    settings = IndexerSettings()
+def setup_logging(settings: IndexerSettings) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonLogFormatter())
     logging.basicConfig(level=settings.log_level.upper(), handlers=[handler], force=True)
 
-    stop = False
 
-    def request_stop(signum, frame):
-        nonlocal stop
-        stop = True
+class Stop:
+    """Merkt sich die Bitte, den Prozess zu beenden (docker stop, Strg+C)."""
 
-    signal.signal(signal.SIGTERM, request_stop)
-    signal.signal(signal.SIGINT, request_stop)
+    def __init__(self):
+        self.requested = False
+        signal.signal(signal.SIGTERM, self._request)
+        signal.signal(signal.SIGINT, self._request)
 
+    def _request(self, signum, frame) -> None:
+        self.requested = True
+
+    def wait(self, seconds: float) -> None:
+        """Warten, aber das Beenden nicht aufhalten."""
+        until = time.monotonic() + seconds
+        while not self.requested and time.monotonic() < until:
+            time.sleep(min(1.0, seconds))
+
+
+def reader_main(number: int) -> None:
+    """Ein Leseprozess: arbeitet Aufträge ab, bis er beendet wird. Der erste hat zusätzlich die Spur für Uploads."""
+    settings = IndexerSettings()
+    setup_logging(settings)
+    stop = Stop()
     engine = create_engine(settings.database_url, pool_pre_ping=True)
-    wait_for_schema(engine)
-    embedder = Embedder(settings) if settings.embed_base_url else None
-    indexer = Indexer(settings, engine, load_token_counter(settings.tokenizer_file), embedder=embedder)
-    indexer.recover()
+    indexer = Indexer(settings, engine, load_token_counter(settings.tokenizer_file), worker=number, vectors=False)
     indexer.refresh_settings(force=True)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
-    indexer.check_embedding_model()
-    log.info("Indexer bereit", extra={"ocr": settings.ocr_enabled, "threads": settings.indexer_threads,
-                                      "abgleich_minuten": settings.scan_interval_minutes,
-                                      "embedding": bool(indexer.embedder)})
+
     def upload_lane() -> None:
         """Eigene Spur für hochgeladene Dateien, neben der Schleife unten."""
-        while not stop:
+        while not stop.requested:
             try:
                 if not indexer.run_one(uploads_only=True):
                     time.sleep(min(settings.poll_seconds, 1.0))
             except Exception as exc:  # z. B. Datenbank kurz nicht erreichbar
                 log.error("Fehler in der Spur für Uploads", exc_info=exc)
-                time.sleep(10)
+                stop.wait(10)
+
+    lane = threading.Thread(target=upload_lane, name="uploads", daemon=True) if number == 1 else None
+    if lane:
+        lane.start()
+    while not stop.requested:
+        try:
+            indexer.refresh_settings()
+            if not indexer.run_one():
+                time.sleep(settings.poll_seconds)
+        except Exception as exc:  # z. B. Datenbank kurz nicht erreichbar
+            log.error("Fehler im Leseprozess", extra={"leser": number}, exc_info=exc)
+            stop.wait(10)
+    if lane:
+        lane.join(timeout=5)  # ein begonnener Upload wird sonst beim nächsten Start noch einmal versucht
+
+
+def start_reader(number: int):
+    """Leseprozess als eigenes Programm starten (spawn: kein Abbild des Leitprozesses mit seinen Fäden)."""
+    process = multiprocessing.get_context("spawn").Process(target=reader_main, args=(number,), name=f"leser-{number}")
+    process.start()
+    return process
+
+
+class Readers:
+    """Aufsicht über die Leseprozesse: starten, beendete neu starten, hängende beenden."""
+
+    def __init__(self, indexer: Indexer, count: int, start=start_reader, clock=time.monotonic):
+        self.indexer, self.count, self._start, self._clock = indexer, max(1, count), start, clock
+        self.processes: dict[int, object] = {}
+        self._started: dict[int, float] = {}
+        self._stuck_checked = 0.0
+
+    def start(self) -> None:
+        for number in range(1, self.count + 1):
+            self._launch(number)
+
+    def _launch(self, number: int) -> None:
+        self.processes[number] = self._start(number)
+        self._started[number] = self._clock()
+
+    def check(self) -> None:
+        if self._clock() - self._stuck_checked >= STUCK_CHECK_S:
+            self._stuck_checked = self._clock()
+            for number in self.indexer.stuck_workers():
+                process = self.processes.get(number)
+                if process is not None and process.is_alive():
+                    log.error("Leseprozess hängt an einer Datei und wird beendet",
+                              extra={"leser": number, "grenze_sekunden": self.indexer.settings.job_timeout_s})
+                    process.kill()
+                    process.join(10)
+        for number, process in list(self.processes.items()):
+            if process.is_alive() or self._clock() - self._started[number] < RESTART_PAUSE_S:
+                continue
+            log.warning("Leseprozess beendet, wird neu gestartet", extra={"leser": number, "exitcode": process.exitcode})
+            self.indexer.recover(worker=number)  # seine Aufträge: noch einmal versuchen oder als Fehler vermerken
+            self._launch(number)
+
+    def stop(self) -> None:
+        for process in self.processes.values():
+            if process.is_alive():
+                process.terminate()
+        for process in self.processes.values():
+            process.join(5)
+            if process.is_alive():  # mitten in einer Datei: Der Auftrag wird beim nächsten Start wieder aufgenommen
+                process.kill()
+                process.join(5)
+
+
+def main() -> None:
+    settings = IndexerSettings()
+    setup_logging(settings)
+    stop = Stop()
+    engine = create_engine(settings.database_url, pool_pre_ping=True)
+    wait_for_schema(engine)
+    embedder = Embedder(settings) if settings.embed_base_url else None
+    indexer = Indexer(settings, engine, None, embedder=embedder)  # der Leitprozess liest keine Dateien
+    indexer.recover()
+    indexer.refresh_settings(force=True)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
+    indexer.check_embedding_model()
+    readers = Readers(indexer, settings.indexer_workers)
+    log.info("Indexer bereit", extra={"ocr": settings.ocr_enabled, "threads": settings.indexer_threads,
+                                      "leseprozesse": readers.count, "abgleich_minuten": settings.scan_interval_minutes,
+                                      "embedding": bool(indexer.embedder)})
 
     def vector_lane() -> None:
         """Vektoren rechnen, neben dem Lesen der Dateien: Beides läuft gleichzeitig statt abwechselnd."""
         done, since = 0, 0.0
-        while not stop:
+        while not stop.requested:
             started = time.monotonic()
             try:
                 count = indexer.backfill_embeddings()
             except Exception as exc:  # Embedding-Dienst oder Datenbank nicht erreichbar
                 log.warning("Embedding nicht verfügbar, Nachrechnen pausiert", extra={"error_type": type(exc).__name__})
                 count = 0
-                stop_wait(60)
+                stop.wait(60)
             if count:
                 since = since or started
                 done += count
@@ -937,28 +1078,20 @@ def main() -> None:
                 done, since = 0, 0.0
             time.sleep(settings.poll_seconds)
 
-    def stop_wait(seconds: float) -> None:
-        """Warten, aber das Beenden nicht aufhalten."""
-        until = time.monotonic() + seconds
-        while not stop and time.monotonic() < until:
-            time.sleep(1.0)
-
-    lanes = [threading.Thread(target=upload_lane, name="uploads", daemon=True),
-             threading.Thread(target=vector_lane, name="vektoren", daemon=True)]
-    for lane in lanes:
-        lane.start()
-    while not stop:
-        try:
-            indexer.refresh_settings()
-            indexer.schedule_scans()
-            if indexer.run_one():
-                continue
+    threading.Thread(target=vector_lane, name="vektoren", daemon=True).start()
+    readers.start()
+    try:
+        while not stop.requested:
+            try:
+                indexer.refresh_settings()
+                indexer.schedule_scans()
+                readers.check()
+            except Exception as exc:  # z. B. Datenbank kurz nicht erreichbar
+                log.error("Fehler in der Schleife des Indexers", exc_info=exc)
+                stop.wait(10)
             time.sleep(settings.poll_seconds)
-        except Exception as exc:  # z. B. Datenbank kurz nicht erreichbar
-            log.error("Fehler in der Schleife des Indexers", exc_info=exc)
-            time.sleep(10)
-    for lane in lanes:
-        lane.join(timeout=5)  # ein begonnener Upload wird sonst beim nächsten Start noch einmal versucht
+    finally:
+        readers.stop()
     log.info("Indexer beendet")
 
 

@@ -136,7 +136,15 @@ bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und
 - Verschobene und umbenannte Dateien erkennt der Abgleich an Größe und Änderungsdatum: Das Dokument wird
   umgehängt und behält Abschnitte, Vektoren und Verknüpfungen; der Auftrag prüft danach die Prüfsumme. Gelesen wird
   die Datei nur neu, wenn sie nicht passt. Verschobene zählen nicht als gelöscht.
-- Stürzt der Indexer an einer Datei ab, versucht er sie einmal erneut und vermerkt sie dann als Fehler. Die
-  Liste steht in der Verwaltung, mit Schaltfläche zum erneuten Versuch.
-- Rechenzeit und Speicher lassen sich in `.env` begrenzen (`INDEXER_THREADS`, `INDEXER_CPUSET`,
-  `INDEXER_MEM_LIMIT`, `OCR_ENABLED`).
+- Tabellen werden ohne die Füllzeichen des Exports gespeichert und zeilenweise mit wiederholtem Kopf geteilt; eine
+  Zeile mit sehr langer Zelle wird als „Spalte: Wert“ geschrieben und geteilt. Kein Abschnitt ist länger, als das
+  Embedding lesen kann.
+- Der Indexer besteht aus einem Leitprozess (Zeitplan, Vektoren, Aufsicht) und `INDEXER_WORKERS` Leseprozessen
+  (Vorgabe 1), die sich die Aufträge teilen. Mehr Leseprozesse lesen mehr Dateien gleichzeitig; während ein
+  Abgleich läuft, lesen die anderen weiter. Jeder Leseprozess braucht eigenen Arbeitsspeicher und
+  `INDEXER_THREADS` Kerne (siehe `PRODUKTION.md`). Dieselbe Datei an mehreren Orten liest nur einer.
+- Stürzt ein Leseprozess an einer Datei ab oder hängt er länger als `JOB_TIMEOUT_S` (Vorgabe 30 Minuten) an
+  ihr, startet die Aufsicht ihn neu; die anderen arbeiten weiter. Die Datei wird einmal erneut versucht und dann
+  als Fehler vermerkt. Die Liste steht in der Verwaltung, mit Schaltfläche zum erneuten Versuch.
+- Rechenzeit und Speicher lassen sich in `.env` begrenzen (`INDEXER_WORKERS`, `INDEXER_THREADS`,
+  `INDEXER_CPUSET`, `INDEXER_MEM_LIMIT`, `OCR_ENABLED`).

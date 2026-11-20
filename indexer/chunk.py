@@ -13,6 +13,7 @@ TokenCounter = Callable[[str], int]
 
 _SENTENCE_END = re.compile(r"(?<=[.!?…:;])\s+")
 _TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{2,}")
+_CELL_BORDER = re.compile(r"(?<!\\)\|")
 
 
 @dataclass(frozen=True)
@@ -43,12 +44,30 @@ class _Piece:
     carried: bool = False  # Überlappung aus dem vorigen Abschnitt
 
 
+def _split_chars(word: str, limit: int, count: TokenCounter) -> list[str]:
+    """Zeichenkette ohne Leerzeichen, die allein zu lang ist (Schlüssel, kodierte Blöcke, Füllzeichen): in Stücke
+    schneiden, die passen."""
+    parts, rest = [], word
+    while rest and count(rest) > limit:
+        size = max(1, len(rest) * limit // count(rest))
+        while size > 1 and count(rest[:size]) > limit:
+            size = max(1, size * 3 // 4)
+        parts.append(rest[:size])
+        rest = rest[size:]
+    if rest:
+        parts.append(rest)
+    return parts
+
+
 def _split_words(text: str, limit: int, count: TokenCounter) -> list[str]:
     parts, current = [], []
     for word in text.split():
         if current and count(" ".join([*current, word])) > limit:
             parts.append(" ".join(current))
             current = []
+        if not current and count(word) > limit:
+            *full, word = _split_chars(word, limit, count)
+            parts.extend(full)
         current.append(word)
     if current:
         parts.append(" ".join(current))
@@ -78,21 +97,75 @@ def _split_text(text: str, limit: int, count: TokenCounter) -> list[str]:
     return parts
 
 
+def _cells(line: str) -> list[str]:
+    """Zellen einer Tabellenzeile in Markdown, ohne Füllzeichen."""
+    inner = line.strip()
+    inner = inner[1:] if inner.startswith("|") else inner
+    inner = inner[:-1] if inner.endswith("|") and not inner.endswith("\\|") else inner
+    return [" ".join(cell.replace("\\|", "|").split()) for cell in _CELL_BORDER.split(inner)]
+
+
+def _row(cells: list[str]) -> str:
+    return "| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |"
+
+
+def _compact_table(text: str) -> tuple[list[str], list[str]]:
+    """Tabelle ohne Füllzeichen: Kopfzellen (leer, wenn sie keinen Kopf hat) und die Zeilen.
+
+    Exportierte Tabellen füllen jede Spalte mit Leerzeichen und Strichen auf die Breite der längsten Zelle auf.
+    Eine einzige lange Zelle bläht dann jede Zeile auf Tausende Zeichen auf, die nichts sagen.
+    """
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(lines) > 1 and _TABLE_SEPARATOR.match(lines[1]):
+        return _cells(lines[0]), [_row(_cells(line)) for line in lines[2:]]
+    return [], [_row(_cells(line)) for line in lines]
+
+
+def _split_row(header: list[str], row: str, limit: int, count: TokenCounter) -> list[str]:
+    """Zeile, die schon allein nicht passt (lange Zelle): je Zelle „Spalte: Wert“, die lange an Wortgrenzen geteilt."""
+    cells = _cells(row)
+    names = header if len(header) == len(cells) else [""] * len(cells)
+    parts, current = [], []
+    for pair in (f"{name}: {cell}" if name else cell for name, cell in zip(names, cells, strict=True) if cell):
+        if count(pair) > limit or (current and count("\n".join([*current, pair])) > limit):
+            if current:
+                parts.append("\n".join(current))
+            current = []
+        if count(pair) > limit:
+            parts.extend(_split_words(pair, limit, count))
+        else:
+            current.append(pair)
+    if current:
+        parts.append("\n".join(current))
+    return parts
+
+
 def _split_table(text: str, limit: int, count: TokenCounter) -> list[str]:
     """Tabelle möglichst ganz lassen; ist sie zu groß, zeilenweise teilen und den Kopf wiederholen."""
-    if count(text) <= limit:
-        return [text]
-    lines = text.splitlines()
-    header = lines[:2] if len(lines) > 2 and _TABLE_SEPARATOR.match(lines[1]) else []
-    rows = lines[len(header):]
-    parts, current = [], list(header)
-    for row in rows:
-        if len(current) > len(header) and count("\n".join([*current, row])) > limit:
+    header, rows = _compact_table(text)
+    head = [_row(header), "|" + "---|" * len(header)] if header else []
+    whole = "\n".join([*head, *rows])
+    if count(whole) <= limit:
+        return [whole] if whole else []
+    parts, current = [], list(head)
+
+    def close() -> None:
+        nonlocal current
+        if len(current) > len(head):
             parts.append("\n".join(current))
-            current = list(header)
+        current = list(head)
+
+    for row in rows:
+        if count("\n".join([*head, row])) > limit:
+            close()
+            parts.extend(_split_row(header, row, limit, count))
+            continue
+        if len(current) > len(head) and count("\n".join([*current, row])) > limit:
+            close()
         current.append(row)
-    if len(current) > len(header):
-        parts.append("\n".join(current))
+    close()
+    if not parts and head:  # nur ein Kopf, und der passt nicht
+        parts = _split_text(" | ".join(cell for cell in header if cell), limit, count)
     return parts
 
 

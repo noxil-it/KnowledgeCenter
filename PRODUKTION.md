@@ -21,7 +21,7 @@ Abschnitte im Index):
 |---|---|---|
 | App | 0,1 bis 0,2 GB | |
 | Datenbank | 0,5 GB, Grenze 2 GB | wächst mit dem Index |
-| Indexer | 0,4 GB im Leerlauf, Grenze 6 GB | die Grenze wird beim Lesen großer PDF mit Texterkennung gebraucht; `INDEXER_MEM_LIMIT` |
+| Indexer | 0,4 GB im Leerlauf, Grenze 6 GB | die Grenze wird beim Lesen großer PDF mit Texterkennung gebraucht; `INDEXER_MEM_LIMIT`. Je weiterem Leseprozess (`INDEXER_WORKERS`) 1,5 GB bei kleinen PDF, bei großen deutlich mehr: die Grenze um rund 3 GB je Prozess anheben |
 | Embedding | 4 GB | nur mit lokaler KI |
 | Reranker | 2 bis 3 GB | nur mit lokaler KI; der Prozessor braucht AVX2 |
 | Virenprüfung (ClamAV) | 1 bis 1,5 GB, Grenze 3 GB | beim Nachladen der Signaturen kurz mehr; `CLAMAV_MEM_LIMIT`, abschaltbar |
@@ -49,6 +49,9 @@ Geschwindigkeit auf dem Messrechner, als Anhalt:
   2 Abschnitten je Sekunde. Ein großer Bestand braucht beim ersten Mal Stunden bis Tage; gesucht werden kann
   währenddessen. Lesen und Vektoren laufen gleichzeitig: Am schnellsten geht es, wenn Indexer und Embedding
   eigene Kerne haben (`INDEXER_CPUSET`, `EMBED_CPUSET`).
+- Mehrere Leseprozesse (`INDEXER_WORKERS`) lohnen sich, wenn Kerne und Arbeitsspeicher frei sind: je Prozess
+  `INDEXER_THREADS` Kerne. Gemessen auf einem Rechner mit 8 Kernen, auf dem auch das Embedding läuft: 18 kleine
+  PDF in 39,5 s mit einem und in 27,6 s mit zwei Leseprozessen (je 4 Threads).
 
 Netz: Nach außen offen ist nur der Port der App (Standard 8000). Hinaus muss der Server zur Registry
 `ghcr.io` (Images), je nach Ausbau zu `huggingface.co` (einmalig für die Modelle), zum Mailserver, zum
