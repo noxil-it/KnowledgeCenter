@@ -41,7 +41,7 @@
           <tr>
             <td>{{ run.source_name }}</td>
             <td class="whitespace-nowrap">{{ run.started_at | dt }}</td>
-            <td>{% if run.status == "error" %}<span class="text-danger">{{ run.error or "Fehler" }}</span>{% elif run.status == "running" %}läuft{% else %}{{ run.files_found | thousands }} Dateien · {{ run.files_queued | thousands }} neu oder geändert · {{ run.files_deleted | thousands }} entfernt{% endif %}</td>
+            <td>{% if run.status == "error" %}<span class="text-danger">{{ run.error or "Fehler" }}</span>{% elif run.status == "running" %}läuft{% else %}{{ run.files_found | thousands }} Dateien · {{ run.files_queued | thousands }} neu oder geändert{% if run.files_moved %} · {{ run.files_moved | thousands }} verschoben{% endif %} · {{ run.files_deleted | thousands }} entfernt{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>

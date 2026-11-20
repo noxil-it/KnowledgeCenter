@@ -122,9 +122,20 @@ bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und
 ## Indexer
 
 - Ein Upload wird sofort vorgemerkt und kommt vor dem Abgleich großer Freigaben dran.
+- Dateien aus Freigaben und Microsoft 365 liest der Indexer in dieser Reihenfolge: Textdateien, Office-Dateien,
+  dann PDF nach Größe. So ist früh viel zu finden; große Scans kommen zuletzt.
+- Gelesene Dokumente sind sofort über den Volltext zu finden. Die Vektoren für die Bedeutungssuche rechnet der
+  Indexer daneben in einem eigenen Faden, hochgeladene Dokumente zuerst; den Stand zeigt die Übersicht der
+  Verwaltung.
 - Freigaben werden alle `SCAN_INTERVAL_MINUTES` Minuten, Microsoft 365 nach der Einstellung „Abgleich alle …
   Minuten“ (Standard 60) und beides auf Knopfdruck in der Verwaltung abgeglichen; neu gelesen wird nur, was
   sich geändert hat.
+- Der Abgleich einer Freigabe liest keine Datei: Er vergleicht Größe und Änderungsdatum und merkt vor. Die
+  Prüfsumme rechnet der Auftrag beim Lesen; ist der Inhalt gleich geblieben, bleibt der Index, wie er ist. Eine
+  geänderte Datei ist bis dahin mit dem alten Stand zu finden.
+- Verschobene und umbenannte Dateien erkennt der Abgleich an Größe und Änderungsdatum: Das Dokument wird
+  umgehängt und behält Abschnitte, Vektoren und Verknüpfungen; der Auftrag prüft danach die Prüfsumme. Gelesen wird
+  die Datei nur neu, wenn sie nicht passt. Verschobene zählen nicht als gelöscht.
 - Stürzt der Indexer an einer Datei ab, versucht er sie einmal erneut und vermerkt sie dann als Fehler. Die
   Liste steht in der Verwaltung, mit Schaltfläche zum erneuten Versuch.
 - Rechenzeit und Speicher lassen sich in `.env` begrenzen (`INDEXER_THREADS`, `INDEXER_CPUSET`,

@@ -1152,6 +1152,7 @@ TEXTS = {
     'verschiedene': 'distinct',
     'Verschlüsselung mit STARTTLS (meist Port 587)': 'Encryption with STARTTLS (usually port 587)',
     'Verschlüsselung von Anfang an (SSL/TLS, meist Port 465)': 'Encryption from the start (SSL/TLS, usually port 465)',
+    'verschoben': 'moved',
     'Versionen': 'Versions',
     'Verwaiste Einträge': 'Orphaned entries',
     'Verwaltung': 'Administration',

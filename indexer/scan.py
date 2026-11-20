@@ -2,7 +2,6 @@
 
 import hashlib
 import os
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePath, PurePosixPath
@@ -28,14 +27,17 @@ class FileInfo:
 class KnownDocument:
     size_bytes: int
     mtime: datetime
-    sha256: str
     status: str
 
 
 @dataclass
 class Plan:
-    to_index: list[tuple[FileInfo, str]] = field(default_factory=list)  # (Datei, sha256)
-    touched: list[tuple[FileInfo, str]] = field(default_factory=list)  # Inhalt gleich, nur Metadaten neu
+    """Ergebnis des Vergleichs. Gelesen wird beim Abgleich keine Datei: Ob sich der Inhalt wirklich geändert hat,
+    stellt erst der Auftrag fest, der die Datei ohnehin liest (Prüfsumme)."""
+
+    new: list[FileInfo] = field(default_factory=list)
+    changed: list[FileInfo] = field(default_factory=list)  # Größe oder Änderungsdatum anders als beim letzten Lesen
+    moved: list[tuple[str, FileInfo]] = field(default_factory=list)  # (bisheriger Pfad, Datei am neuen Ort)
     unchanged: int = 0
     deleted: list[str] = field(default_factory=list)
 
@@ -90,13 +92,6 @@ def scan_smb(target, excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS,
     return [FileInfo(f.path, PurePosixPath(f.path), f.size_bytes, f.mtime) for f in remote], skipped
 
 
-def sha256_stream(handle) -> str:
-    digest = hashlib.sha256()
-    while chunk := handle.read(1 << 20):
-        digest.update(chunk)
-    return digest.hexdigest()
-
-
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -105,14 +100,9 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def make_plan(
-    files: list[FileInfo],
-    known: dict[str, KnownDocument],
-    hasher: Callable[[Path], str] = sha256_file,
-    retry_errors: bool = False,
-    only: tuple[str, ...] = (),
-) -> Plan:
-    """Größe und Änderungsdatum vergleichen; nur bei Abweichung die SHA-256 berechnen.
+def make_plan(files: list[FileInfo], known: dict[str, KnownDocument], retry_errors: bool = False,
+              only: tuple[str, ...] = ()) -> Plan:
+    """Größe und Änderungsdatum mit dem Stand beim letzten Lesen vergleichen.
 
     Ist der Lauf auf Teilbereiche beschränkt (only), gelten nur dort fehlende Dateien als gelöscht.
     """
@@ -122,19 +112,64 @@ def make_plan(
         seen.add(info.path)
         doc = known.get(info.path)
         if doc is None:
-            plan.to_index.append((info, hasher(info.abs_path)))
-            continue
-        same_stat = doc.size_bytes == info.size_bytes and doc.mtime == info.mtime
-        if same_stat and not (retry_errors and doc.status == "error"):
+            plan.new.append(info)
+        elif doc.size_bytes == info.size_bytes and doc.mtime == info.mtime \
+                and not (retry_errors and doc.status == "error"):
             plan.unchanged += 1
-            continue
-        sha256 = doc.sha256 if same_stat else hasher(info.abs_path)
-        if sha256 == doc.sha256 and doc.status != "error":
-            plan.touched.append((info, sha256))
         else:
-            plan.to_index.append((info, sha256))
-    plan.deleted = sorted(path for path in set(known) - seen if in_scope(path, only))
+            plan.changed.append(info)
+    gone = {path: known[path] for path in set(known) - seen if in_scope(path, only)}
+    plan.moved = match_moves(plan.new, gone)
+    arrived = {info.path for _, info in plan.moved}
+    plan.new = [info for info in plan.new if info.path not in arrived]
+    plan.deleted = sorted(set(gone) - {old for old, _ in plan.moved})
     return plan
+
+
+def _closeness(old: str, new: str) -> tuple[int, int]:
+    """Wie viele Ordner zwei Pfade am Ende und am Anfang gemeinsam haben."""
+    a, b = PurePosixPath(old).parts[:-1], PurePosixPath(new).parts[:-1]
+
+    def common(left, right) -> int:
+        count = 0
+        for x, y in zip(left, right, strict=False):
+            if x != y:
+                break
+            count += 1
+        return count
+
+    return common(reversed(a), reversed(b)), common(a, b)
+
+
+def match_moves(new: list[FileInfo], gone: dict[str, KnownDocument]) -> list[tuple[str, FileInfo]]:
+    """Verschobene und umbenannte Dateien erkennen: Ein bekanntes Dokument fehlt, und an anderer Stelle liegt eine
+    neue Datei mit gleicher Größe und gleichem Änderungsdatum. Bei gleichem Namen gilt sie als verschoben (bei
+    mehreren Möglichkeiten die mit dem ähnlichsten Pfad), bei anderem Namen nur, wenn die Zuordnung eindeutig ist.
+
+    Das ist eine Vermutung, die nichts kaputt machen kann: Der Auftrag rechnet die Prüfsumme der Datei am neuen Ort
+    und liest sie neu, wenn sie nicht zum Stand im Index passt.
+    """
+    waiting: dict[tuple[int, datetime], list[str]] = {}
+    for path in sorted(gone):
+        doc = gone[path]
+        if doc.status in ("ok", "skipped") and doc.size_bytes > 0:
+            waiting.setdefault((doc.size_bytes, doc.mtime), []).append(path)
+    moved: list[tuple[str, FileInfo]] = []
+    other_name: dict[tuple[int, datetime], list[FileInfo]] = {}
+    for info in new:
+        key = (info.size_bytes, info.mtime)
+        name = PurePosixPath(info.path).name.lower()
+        same_name = [path for path in waiting.get(key, ()) if PurePosixPath(path).name.lower() == name]
+        if same_name:
+            old = max(same_name, key=lambda path: _closeness(path, info.path))
+            waiting[key].remove(old)
+            moved.append((old, info))
+        elif key in waiting:
+            other_name.setdefault(key, []).append(info)
+    for key, infos in other_name.items():
+        if len(infos) == 1 and len(waiting[key]) == 1:  # umbenannt
+            moved.append((waiting[key].pop(), infos[0]))
+    return sorted(moved, key=lambda pair: pair[1].path)
 
 
 def mass_delete_blocked(deleted: int, known: int, min_files: int = 20, max_share: float = 0.2) -> bool:

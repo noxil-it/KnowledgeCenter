@@ -202,6 +202,22 @@ def is_file(target: SmbTarget, relative: str) -> bool:
         raise
 
 
+def stat_file(target: SmbTarget, relative: str) -> tuple[int, datetime] | None:
+    """Größe und Änderungsdatum der Datei, wie walk() sie liefert; None, wenn es sie nicht gibt."""
+    import errno
+    import stat
+
+    try:
+        info = _client().stat(target.unc(relative), **target._auth())
+    except OSError as exc:
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+            return None
+        raise
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    return info.st_size, datetime.fromtimestamp(info.st_mtime, UTC).replace(microsecond=0)
+
+
 def iter_chunks(target: SmbTarget, relative: str, size: int = 1 << 20) -> Iterator[bytes]:
     with open_read(target, relative) as handle:
         while chunk := handle.read(size):

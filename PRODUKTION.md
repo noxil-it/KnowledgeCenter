@@ -47,7 +47,8 @@ Geschwindigkeit auf dem Messrechner, als Anhalt:
   Das kleine Modell ist auf diesem Rechner im Produkt nicht gemessen.
 - Indexieren: eine gescannte Seite mit Texterkennung 8 s; Vektoren rechnet das Embedding mit etwa
   2 Abschnitten je Sekunde. Ein großer Bestand braucht beim ersten Mal Stunden bis Tage; gesucht werden kann
-  währenddessen.
+  währenddessen. Lesen und Vektoren laufen gleichzeitig: Am schnellsten geht es, wenn Indexer und Embedding
+  eigene Kerne haben (`INDEXER_CPUSET`, `EMBED_CPUSET`).
 
 Netz: Nach außen offen ist nur der Port der App (Standard 8000). Hinaus muss der Server zur Registry
 `ghcr.io` (Images), je nach Ausbau zu `huggingface.co` (einmalig für die Modelle), zum Mailserver, zum

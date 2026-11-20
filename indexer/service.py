@@ -13,13 +13,14 @@ Start im Container:  python -m indexer.service
 import hashlib
 import json
 import logging
-import shutil
 import signal
 import sys
 import tempfile
 import threading
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
@@ -30,14 +31,13 @@ from indexer import m365
 from indexer.chunk import Chunk, chunk_blocks
 from indexer.config import IndexerSettings
 from indexer.parse import PLAIN_TEXT_EXTS, DoclingParser, markdown_to_blocks, read_text_file
-from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, scan, scan_smb, sha256_file, sha256_stream
+from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, scan, scan_smb, sha256_file
 from shared import ntacl, smb
 from shared.overrides import apply, decode_rows
 from shared.secretbox import SecretBox
 
 log = logging.getLogger("kc.indexer")
 
-PRIORITY_SHARE_INDEX = 0
 PRIORITY_SCAN = 5
 PRIORITY_UPLOAD = 10  # wie app/files.py: ab hier nimmt die eigene Spur für Uploads den Auftrag
 # Einstellungen, die der Indexer aus der Verwaltung übernimmt (Tabelle settings)
@@ -45,7 +45,10 @@ EMBED_KEYS = frozenset({"embed_base_url", "embed_api", "embed_model", "embed_api
 M365_KEYS = frozenset({"oidc_issuer", "oidc_client_id", "oidc_client_secret", "m365_tenant_id", "m365_exclude_sites",
                        "m365_exclude_users", "m365_max_file_mb", "m365_sync_minutes"})
 SETTINGS_KEYS = EMBED_KEYS | M365_KEYS
-PRIORITY_M365_INDEX = 0
+# Dateien aus Freigaben und Microsoft 365: Schnelles zuerst, damit früh viel zu finden ist. Textdateien vor
+# Office-Dateien vor PDF (Seitenaufbau, Tabellen, Texterkennung), PDF nach Größe. Bleibt unter PRIORITY_SCAN.
+INDEX_PRIORITY_SQL = ("CASE WHEN d.ext IN ('txt', 'md', 'html', 'htm') THEN 4 WHEN d.ext IN ('docx', 'pptx', 'xlsx') THEN 3 "
+                      "WHEN d.size_bytes <= 1048576 THEN 2 WHEN d.size_bytes <= 10485760 THEN 1 ELSE 0 END")
 UNFINISHED = "Verarbeitung nicht abgeschlossen (der Indexer ist an dieser Datei abgestürzt oder wurde beendet)"
 
 
@@ -69,11 +72,19 @@ class Job:
     attempts: int
 
 
-def embedding_input(filename: str, chunk: Chunk) -> str:
+@dataclass(frozen=True)
+class Seen:
+    """Stand einer Datei aus einer Freigabe, wie der Auftrag sie gelesen hat."""
+    sha256: str
+    size_bytes: int
+    mtime: datetime
+
+
+def embedding_input(filename: str, heading_path: str | None, chunk_text: str) -> str:
     """Dateiname und Überschriftenpfad stehen vor dem Text: Gescannte Formulare und Schreiben nennen im
     Text oft nicht, was sie sind."""
-    head = filename if not chunk.heading_path else f"{filename}\n{chunk.heading_path}"
-    return f"{head}\n\n{chunk.text}"
+    head = filename if not heading_path else f"{filename}\n{heading_path}"
+    return f"{head}\n\n{chunk_text}"
 
 
 def vector_literal(vector: list[float]) -> str:
@@ -128,6 +139,8 @@ class Indexer:
         self._parser = parser  # Tests geben einen eigenen Parser mit; sonst Docling beim ersten Bedarf
         self._docling: DoclingParser | None = None
         self._docling_lock = threading.Lock()  # ein Konverter für beide Spuren, eine Datei zur Zeit
+        self._embed_first: set[int] = set()  # hochgeladene Dokumente: ihre Vektoren rechnet der Faden zuerst
+        self._embed_first_lock = threading.Lock()
         self._last_schedule = 0.0
 
     # --- Einstellungen aus der Verwaltung ----------------------------------------------------------
@@ -244,25 +257,36 @@ class Indexer:
             raise ValueError("Pfad führt aus der Quelle heraus")
         return target
 
-    def _parse_m365(self, path: str):
+    def _fetch_m365(self, stack: ExitStack, path: str, filename: str) -> Path:
+        """Datei aus Microsoft 365 in einen temporären Ordner laden; mit dem Verlassen von stack wird sie gelöscht."""
         drive_id, item_id = path.split("/", 1)
-        with tempfile.TemporaryDirectory(prefix="kc-m365-") as folder:
-            local = Path(folder) / ("datei" + PurePosixPath(self._m365_name(path)).suffix.lower())
-            self.graph().download(drive_id, item_id, local)
-            return self.parse(local)
+        folder = stack.enter_context(tempfile.TemporaryDirectory(prefix="kc-m365-"))
+        local = Path(folder) / ("datei" + PurePosixPath(filename).suffix.lower())
+        self.graph().download(drive_id, item_id, local)
+        return local
 
-    def _m365_name(self, path: str) -> str:
-        with self.engine.connect() as conn:
-            return conn.execute(text("SELECT d.filename FROM documents d JOIN sources s ON s.id = d.source_id "
-                                     "WHERE s.kind = 'm365' AND d.path = :p LIMIT 1"), {"p": path}).scalar_one()
-
-    def _parse_remote(self, target: smb.SmbTarget, relative: str):
-        """Datei vom Dateiserver in einen temporären Ordner holen und dort lesen; danach wird sie gelöscht."""
-        with tempfile.TemporaryDirectory(prefix="kc-smb-") as folder:
-            local = Path(folder) / ("datei" + Path(relative).suffix.lower())
-            with smb.open_read(target, relative) as source, local.open("wb") as copy:
-                shutil.copyfileobj(source, copy, 1 << 20)
-            return self.parse(local)
+    def _fetch_share(self, stack: ExitStack, doc) -> tuple[Path, Seen]:
+        """Datei einer Freigabe bereitstellen und dabei die Prüfsumme rechnen. Über SMB wird sie dafür einmal in
+        einen temporären Ordner geholt (mit dem Verlassen von stack gelöscht), sonst an ihrem Ort gelesen."""
+        if doc.access == "smb":
+            target = smb.target_from_stored(doc.smb, self.box)
+            stat = smb.stat_file(target, doc.path)
+            if stat is None:
+                raise FileNotFoundError("Datei auf dem Dateiserver nicht gefunden")
+            folder = stack.enter_context(tempfile.TemporaryDirectory(prefix="kc-smb-"))
+            local = Path(folder) / ("datei" + Path(doc.path).suffix.lower())
+            digest = hashlib.sha256()
+            with smb.open_read(target, doc.path) as source, local.open("wb") as copy:
+                while block := source.read(1 << 20):
+                    digest.update(block)
+                    copy.write(block)
+            return local, Seen(digest.hexdigest(), *stat)
+        local = self._file_path(doc.kind, doc.root, doc.path)
+        if not local.is_file():
+            raise FileNotFoundError("Datei am Speicherort nicht gefunden")
+        stat = local.stat()
+        mtime = datetime.fromtimestamp(stat.st_mtime, UTC).replace(microsecond=0)
+        return local, Seen(sha256_file(local), stat.st_size, mtime)
 
     def parse(self, path: Path):
         if self._parser is not None:
@@ -279,24 +303,32 @@ class Indexer:
             return self._docling.parse(path)
 
     def _store(self, conn: Connection, document_id: int, chunks: list[Chunk], status: str, error: str | None,
-               vectors: list[list[float]] | None = None) -> None:
-        """Alte Abschnitte löschen, neue schreiben. Ohne Vektoren bleibt die Spalte leer; sie werden
-        nachgerechnet, sobald ein Embedding-Dienst verbunden ist."""
+               seen: Seen | None = None) -> None:
+        """Alte Abschnitte löschen, neue schreiben. Die Spalte für den Vektor bleibt leer (backfill_embeddings)."""
         conn.execute(text("DELETE FROM chunks WHERE document_id = :id"), {"id": document_id})
         if chunks:
             conn.execute(
-                text("INSERT INTO chunks (document_id, ord, heading_path, page, text, token_count, embedding) "
-                     "VALUES (:document_id, :ord, :heading_path, :page, :text, :token_count, CAST(:embedding AS vector))"),
+                text("INSERT INTO chunks (document_id, ord, heading_path, page, text, token_count) "
+                     "VALUES (:document_id, :ord, :heading_path, :page, :text, :token_count)"),
                 [{"document_id": document_id, "ord": c.ord, "heading_path": c.heading_path, "page": c.page,
-                  "text": c.text, "token_count": c.token_count,
-                  "embedding": vector_literal(vectors[i]) if vectors else None} for i, c in enumerate(chunks)],
+                  "text": c.text, "token_count": c.token_count} for c in chunks],
             )
+        self._mark(conn, document_id, status, error, seen)
+
+    @staticmethod
+    def _mark(conn: Connection, document_id: int, status: str, error: str | None, seen: Seen | None) -> None:
+        """Ergebnis am Dokument vermerken, in derselben Transaktion wie die Abschnitte. seen: der Stand der Datei,
+        zu dem sie gehören; der nächste Abgleich vergleicht damit."""
         conn.execute(
-            text("UPDATE documents SET status = :s, error = :e, indexed_at = now() WHERE id = :id"),
-            {"s": status, "e": error, "id": document_id},
+            text("UPDATE documents SET status = :s, error = :e, indexed_at = now(), sha256 = COALESCE(:sha, sha256), "
+                 "size_bytes = COALESCE(:size, size_bytes), mtime = COALESCE(CAST(:mtime AS timestamptz), mtime) "
+                 "WHERE id = :id"),
+            {"s": status, "e": error, "id": document_id, "sha": seen.sha256 if seen else None,
+             "size": seen.size_bytes if seen else None, "mtime": seen.mtime if seen else None},
         )
 
-    def _reuse_twin(self, conn: Connection, document_id: int, sha256: str, filename: str) -> int:
+    def _reuse_twin(self, conn: Connection, document_id: int, sha256: str, filename: str,
+                    seen: Seen | None = None) -> int:
         """Liegt dieselbe Datei schon fertig im Index (gleiche Prüfsumme, gleicher Name), deren Abschnitte
         übernehmen. Liefert die Zahl der Abschnitte; 0 heißt: selbst lesen. Rechte hängen an der Quelle
         und am Dokument und werden nicht mitkopiert."""
@@ -316,64 +348,64 @@ class Indexer:
                  "WHERE document_id = :twin ORDER BY ord"),
             {"id": document_id, "twin": twin},
         ).rowcount
-        conn.execute(text("UPDATE documents SET status = 'ok', error = NULL, indexed_at = now() WHERE id = :id"),
-                     {"id": document_id})
+        self._mark(conn, document_id, "ok", None, seen)
         return copied
 
     def index_document(self, document_id: int) -> dict:
         """Fehler an der Datei bleiben auf das Dokument begrenzt und stehen danach in documents.error."""
         with self.engine.connect() as conn:
             doc = conn.execute(
-                text("SELECT d.path, d.filename, d.sha256, s.kind, s.root, s.enabled, s.access, s.smb FROM documents d "
-                     "JOIN sources s ON s.id = d.source_id WHERE d.id = :id"),
+                text("SELECT d.path, d.filename, d.sha256, d.status, s.kind, s.root, s.enabled, s.access, s.smb "
+                     "FROM documents d JOIN sources s ON s.id = d.source_id WHERE d.id = :id"),
                 {"id": document_id},
             ).one_or_none()
         if doc is None:  # inzwischen gelöscht
             return {"status": "entfällt", "chunks": 0}
         if not doc.enabled:
             return {"status": "quelle aus", "chunks": 0}
+        seen: Seen | None = None
         try:
-            remote = smb.target_from_stored(doc.smb, self.box) if doc.kind == "share" and doc.access == "smb" else None
-            if doc.kind == "m365":
-                pass  # wird unten direkt aus Microsoft 365 geladen; gelöschte Dateien meldet der Abgleich
-            elif remote is not None:
-                if not smb.is_file(remote, doc.path):
-                    raise FileNotFoundError("Datei auf dem Dateiserver nicht gefunden")
-            else:
-                path = self._file_path(doc.kind, doc.root, doc.path)
-                if not path.is_file():
-                    raise FileNotFoundError("Datei am Speicherort nicht gefunden")
-            with self.engine.begin() as conn:
-                copied = self._reuse_twin(conn, document_id, doc.sha256, doc.filename)
-            if copied:
-                return {"status": "ok", "chunks": copied, "uebernommen": True}
+            with ExitStack() as stack:
+                local = None
+                if doc.kind == "share":
+                    # Die Prüfsumme rechnet erst dieser Auftrag, beim einzigen Lesen der Datei, nicht der Abgleich.
+                    local, seen = self._fetch_share(stack, doc)
+                    if seen.sha256 == doc.sha256 and doc.status in ("ok", "skipped"):
+                        with self.engine.begin() as conn:  # nur das Änderungsdatum war neu
+                            self._mark(conn, document_id, doc.status,
+                                       "kein Text gefunden" if doc.status == "skipped" else None, seen)
+                        return {"status": "unverändert", "chunks": 0}
+                elif doc.kind != "m365":  # Microsoft 365 wird unten geladen; gelöschte Dateien meldet der Abgleich
+                    local = self._file_path(doc.kind, doc.root, doc.path)
+                    if not local.is_file():
+                        raise FileNotFoundError("Datei am Speicherort nicht gefunden")
+                with self.engine.begin() as conn:
+                    copied = self._reuse_twin(conn, document_id, seen.sha256 if seen else doc.sha256, doc.filename, seen)
+                if copied:
+                    return {"status": "ok", "chunks": copied, "uebernommen": True}
+                if doc.kind == "m365":
+                    local = self._fetch_m365(stack, doc.path, doc.filename)
+                blocks = self.parse(local)
             s = self.settings
-            if doc.kind == "m365":
-                blocks = self._parse_m365(doc.path)
-            elif remote is not None:
-                blocks = self._parse_remote(remote, doc.path)
-            else:
-                blocks = self.parse(path)
             chunks = chunk_blocks(blocks, self.count_tokens, s.chunk_max_tokens, s.chunk_min_tokens,
                                   s.chunk_overlap_tokens)
-            vectors = None
-            if chunks and self.embedder is not None:
-                try:
-                    vectors = self.embedder.embed([embedding_input(doc.filename, c) for c in chunks])
-                except Exception as exc:  # das Dokument soll trotzdem durchsuchbar werden; Vektoren kommen später
-                    log.warning("Embedding nicht verfügbar, Dokument vorerst ohne Vektoren",
-                                extra={"document_id": document_id, "error_type": type(exc).__name__})
+            # Ohne Vektoren speichern: Das Dokument ist sofort über den Volltext zu finden, und das Lesen der
+            # nächsten Datei wartet nicht auf den Embedding-Dienst. Die Vektoren rechnet ein eigener Faden nach.
             with self.engine.begin() as conn:
                 if chunks:
-                    self._store(conn, document_id, chunks, "ok", None, vectors)
+                    self._store(conn, document_id, chunks, "ok", None, seen)
                 else:
-                    self._store(conn, document_id, [], "skipped", "kein Text gefunden")
-            return {"status": "ok" if chunks else "skipped", "chunks": len(chunks), "vektoren": bool(vectors)}
+                    self._store(conn, document_id, [], "skipped", "kein Text gefunden", seen)
+            if chunks and doc.kind == "upload":
+                with self._embed_first_lock:
+                    self._embed_first.add(document_id)
+            return {"status": "ok" if chunks else "skipped", "chunks": len(chunks)}
         except Exception as exc:
             log.error("Dokument fehlgeschlagen", extra={"document_id": document_id, "error_type": type(exc).__name__},
                       exc_info=exc)
             with self.engine.begin() as conn:
-                self._store(conn, document_id, [], "error", f"{type(exc).__name__}: {exc}"[:2000])
+                # seen: Eine Datei, die sich nicht lesen lässt, versucht der Abgleich erst wieder, wenn sie sich ändert
+                self._store(conn, document_id, [], "error", f"{type(exc).__name__}: {exc}"[:2000], seen)
             return {"status": "error", "chunks": 0}
 
     # --- Vektoren nachrechnen -----------------------------------------------------------------------
@@ -394,26 +426,55 @@ class Indexer:
             conn.execute(text("INSERT INTO meta (key, value) VALUES ('embed_model', :m) "
                               "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"m": model})
 
+    def _chunks_without_vector(self, limit: int) -> list:
+        """Die nächsten Abschnitte ohne Vektor: zuerst die hochgeladener Dokumente, sonst in der Reihenfolge, in der
+        sie gelesen wurden."""
+        sql = ("SELECT c.id, c.heading_path, c.text, d.filename FROM chunks c JOIN documents d ON d.id = c.document_id "
+               "WHERE c.embedding IS NULL AND d.status = 'ok' {only}ORDER BY c.id LIMIT :n")
+        with self._embed_first_lock:
+            first = sorted(self._embed_first)
+        with self.engine.connect() as conn:
+            if first:
+                rows = conn.execute(text(sql.format(only="AND c.document_id = ANY(:docs) ")),
+                                    {"n": limit, "docs": first}).all()
+                if rows:
+                    return rows
+                with self._embed_first_lock:
+                    self._embed_first.difference_update(first)
+            return conn.execute(text(sql.format(only="")), {"n": limit}).all()
+
+    def _vectors_from_twins(self, chunk_ids: list[int]) -> set[int]:
+        """Vektoren von derselben Datei an anderem Ort übernehmen (gleiche Prüfsumme, gleicher Name, gleicher
+        Abschnitt), statt sie noch einmal zu rechnen. Liefert die Abschnitte, die damit erledigt sind."""
+        if not self.settings.reuse_identical_files:
+            return set()
+        with self.engine.begin() as conn:
+            return set(conn.execute(
+                text("UPDATE chunks c SET embedding = t.embedding FROM documents d, documents td, chunks t "
+                     "WHERE c.id = ANY(:ids) AND c.embedding IS NULL AND d.id = c.document_id AND d.sha256 <> '' "
+                     "AND td.sha256 = d.sha256 AND td.filename = d.filename AND td.id <> d.id "
+                     "AND t.document_id = td.id AND t.ord = c.ord AND t.text = c.text "
+                     "AND t.heading_path IS NOT DISTINCT FROM c.heading_path AND t.embedding IS NOT NULL "
+                     "RETURNING c.id"),
+                {"ids": chunk_ids}).scalars().all())
+
     def backfill_embeddings(self, limit: int = 32) -> int:
         """Für Abschnitte ohne Vektor einen rechnen. Liefert die Zahl; 0 heißt: nichts zu tun."""
-        if self.embedder is None:
+        embedder = self.embedder  # der Faden der Aufträge kann ihn austauschen (refresh_settings)
+        if embedder is None:
             return 0
-        with self.engine.connect() as conn:
-            rows = conn.execute(
-                text("SELECT c.id, c.heading_path, c.text, d.filename FROM chunks c JOIN documents d ON d.id = c.document_id "
-                     "WHERE c.embedding IS NULL AND d.status = 'ok' ORDER BY c.id LIMIT :n"),
-                {"n": limit},
-            ).all()
+        rows = self._chunks_without_vector(limit)
         if not rows:
             return 0
-        inputs = [f"{r.filename}\n{r.heading_path}\n\n{r.text}" if r.heading_path else f"{r.filename}\n\n{r.text}"
-                  for r in rows]
-        vectors = self.embedder.embed(inputs)
-        with self.engine.begin() as conn:
-            conn.execute(
-                text("UPDATE chunks SET embedding = CAST(:v AS vector) WHERE id = :id AND embedding IS NULL"),
-                [{"v": vector_literal(v), "id": r.id} for r, v in zip(rows, vectors, strict=True)],
-            )
+        taken = self._vectors_from_twins([r.id for r in rows])
+        todo = [r for r in rows if r.id not in taken]
+        if todo:
+            vectors = embedder.embed([embedding_input(r.filename, r.heading_path, r.text) for r in todo])
+            with self.engine.begin() as conn:
+                conn.execute(
+                    text("UPDATE chunks SET embedding = CAST(:v AS vector) WHERE id = :id AND embedding IS NULL"),
+                    [{"v": vector_literal(v), "id": r.id} for r, v in zip(todo, vectors, strict=True)],
+                )
         return len(rows)
 
     # --- Eine Freigabe ------------------------------------------------------------------------------
@@ -429,7 +490,8 @@ class Indexer:
             run_id = conn.execute(
                 text("INSERT INTO index_runs (source_id) VALUES (:s) RETURNING id"), {"s": source_id}
             ).scalar_one()
-        summary = {"files_found": 0, "files_skipped": 0, "files_unchanged": 0, "files_queued": 0, "files_deleted": 0}
+        summary = {"files_found": 0, "files_skipped": 0, "files_unchanged": 0, "files_queued": 0, "files_deleted": 0,
+                   "files_moved": 0}
         status, error = "error", None
         try:
             if source.kind == "m365":
@@ -443,64 +505,68 @@ class Indexer:
                     files, summary["files_skipped"] = scan_smb(target, excluded)
                 except Exception as exc:
                     raise RuntimeError(smb.describe(exc)) from exc
-
-                def hasher(relative):
-                    with smb.open_read(target, str(relative)) as handle:
-                        return sha256_stream(handle)
             else:
                 root = Path(self.settings.shares_dir) / source.root
                 if not root.is_dir():
                     raise RuntimeError("Der Ordner der Freigabe ist nicht erreichbar")
                 files, summary["files_skipped"] = scan(root, excluded)
-                hasher = sha256_file
             summary["files_found"] = len(files)
             with self.engine.connect() as conn:
                 rows = conn.execute(
-                    text("SELECT path, size_bytes, mtime, sha256, status FROM documents WHERE source_id = :s"),
+                    text("SELECT path, size_bytes, mtime, status FROM documents WHERE source_id = :s"),
                     {"s": source_id},
                 ).all()
-            known = {r.path: KnownDocument(r.size_bytes, r.mtime, r.sha256, r.status) for r in rows}
-            plan = make_plan(files, known, hasher=hasher)
+            known = {r.path: KnownDocument(r.size_bytes, r.mtime, r.status) for r in rows}
+            # Der Abgleich liest keine Datei: Er vergleicht Größe und Änderungsdatum und merkt vor. Die Prüfsumme
+            # rechnet der Auftrag, der die Datei ohnehin liest. So stehen die Aufträge nach dem Durchlaufen der
+            # Ordner bereit, und jede Datei geht nur einmal über das Netz.
+            plan = make_plan(files, known)
             if mass_delete_blocked(len(plan.deleted), len(known)) and not allow_mass_delete:
                 raise RuntimeError(f"{len(plan.deleted)} von {len(known)} bekannten Dateien fehlen. Ist die Freigabe "
                                    "eingehängt? Es wurde nichts gelöscht.")
-            summary["files_unchanged"] = plan.unchanged + len(plan.touched)
+            summary["files_unchanged"] = plan.unchanged
             with self.engine.begin() as conn:
                 if plan.deleted:
                     conn.execute(text("DELETE FROM documents WHERE source_id = :s AND path = ANY(:paths)"),
                                  {"s": source_id, "paths": plan.deleted})
-                for info, _ in plan.touched:
+                if plan.moved:
+                    # Verschoben oder umbenannt: Das Dokument behält Kennung, Abschnitte und Verknüpfungen, nur der
+                    # Ort ändert sich. Der Auftrag unten prüft die Vermutung an der Prüfsumme.
                     conn.execute(
-                        text("UPDATE documents SET size_bytes = :size, mtime = :mtime WHERE source_id = :s AND path = :path"),
-                        {"size": info.size_bytes, "mtime": info.mtime, "s": source_id, "path": info.path},
+                        text("UPDATE documents SET path = :new, filename = :name, ext = :ext "
+                             "WHERE source_id = :s AND path = :old"),
+                        [{"s": source_id, "old": old, "new": info.path, "name": info.abs_path.name,
+                          "ext": info.ext.lstrip(".")} for old, info in plan.moved],
                     )
-                for info, sha256 in plan.to_index:
-                    document_id = conn.execute(
-                        text(
-                            "INSERT INTO documents (source_id, path, filename, ext, size_bytes, mtime, sha256, status) "
-                            "VALUES (:s, :path, :name, :ext, :size, :mtime, :sha, 'pending') "
-                            "ON CONFLICT (source_id, path) DO UPDATE SET filename = EXCLUDED.filename, ext = EXCLUDED.ext, "
-                            "size_bytes = EXCLUDED.size_bytes, mtime = EXCLUDED.mtime, sha256 = EXCLUDED.sha256, "
-                            "status = 'pending', error = NULL RETURNING id"
-                        ),
-                        {"s": source_id, "path": info.path, "name": info.abs_path.name, "ext": info.ext.lstrip("."),
-                         "size": info.size_bytes, "mtime": info.mtime, "sha": sha256},
-                    ).scalar_one()
+                    renamed = [info.path for old, info in plan.moved if PurePosixPath(old).name != info.abs_path.name]
+                    if renamed:  # der Dateiname steht im Vektor: neu rechnen, aber nicht neu lesen
+                        conn.execute(
+                            text("UPDATE chunks SET embedding = NULL WHERE document_id IN "
+                                 "(SELECT id FROM documents WHERE source_id = :s AND path = ANY(:paths))"),
+                            {"s": source_id, "paths": renamed})
+                if plan.new:  # Prüfsumme leer: noch nicht gelesen
                     conn.execute(
-                        text("INSERT INTO jobs (kind, document_id, priority) SELECT 'index', :d, :p WHERE NOT EXISTS "
-                             "(SELECT 1 FROM jobs WHERE kind = 'index' AND document_id = :d AND status = 'queued')"),
-                        {"d": document_id, "p": PRIORITY_SHARE_INDEX},
+                        text("INSERT INTO documents (source_id, path, filename, ext, size_bytes, mtime, sha256, status) "
+                             "VALUES (:s, :path, :name, :ext, :size, :mtime, '', 'pending') "
+                             "ON CONFLICT (source_id, path) DO NOTHING"),
+                        [{"s": source_id, "path": info.path, "name": info.abs_path.name, "ext": info.ext.lstrip("."),
+                          "size": info.size_bytes, "mtime": info.mtime} for info in plan.new],
                     )
-                # Dokumente, die noch auf das Indexieren warten, aber keinen Auftrag mehr haben
+                # Aufträge für neue und geänderte Dateien und für Dokumente, die noch auf das Lesen warten, aber
+                # keinen Auftrag mehr haben. Geänderte bleiben bis dahin mit dem alten Stand im Index.
+                # Innerhalb einer Stufe die kleinen Dateien zuerst (die Aufträge laufen in der Reihenfolge der Anlage).
                 conn.execute(
-                    text("INSERT INTO jobs (kind, document_id, priority) SELECT 'index', d.id, :p FROM documents d "
-                         "WHERE d.source_id = :s AND d.status = 'pending' AND NOT EXISTS "
+                    text(f"INSERT INTO jobs (kind, document_id, priority) SELECT 'index', d.id, {INDEX_PRIORITY_SQL} "
+                         "FROM documents d "
+                         "WHERE d.source_id = :s AND (d.status = 'pending' OR d.path = ANY(:changed)) AND NOT EXISTS "
                          "(SELECT 1 FROM jobs j WHERE j.kind = 'index' AND j.document_id = d.id "
-                         " AND j.status IN ('queued', 'running'))"),
-                    {"s": source_id, "p": PRIORITY_SHARE_INDEX},
+                         " AND j.status IN ('queued', 'running')) ORDER BY d.size_bytes, d.path"),
+                    {"s": source_id,
+                     "changed": [info.path for info in plan.changed] + [info.path for _, info in plan.moved]},
                 )
-            summary["files_queued"] = len(plan.to_index)
+            summary["files_queued"] = len(plan.new) + len(plan.changed)
             summary["files_deleted"] = len(plan.deleted)
+            summary["files_moved"] = len(plan.moved)
             if source.acl == "datei":
                 if source.access != "smb":
                     raise RuntimeError("Rechte je Datei lassen sich nur lesen, wenn die Freigabe direkt über SMB "
@@ -518,7 +584,8 @@ class Indexer:
                 conn.execute(
                     text("UPDATE index_runs SET finished_at = now(), status = :status, error = :error, "
                          "files_found = :files_found, files_skipped = :files_skipped, files_unchanged = :files_unchanged, "
-                         "files_queued = :files_queued, files_deleted = :files_deleted WHERE id = :id"),
+                         "files_queued = :files_queued, files_deleted = :files_deleted, files_moved = :files_moved "
+                         "WHERE id = :id"),
                     {**summary, "status": status, "error": error, "id": run_id},
                 )
         return summary
@@ -750,9 +817,10 @@ class Indexer:
                              {"u": unresolved, "d": document_id})
             if changed:
                 conn.execute(
-                    text("INSERT INTO jobs (kind, document_id, priority) SELECT 'index', :d, :p WHERE NOT EXISTS "
+                    text(f"INSERT INTO jobs (kind, document_id, priority) SELECT 'index', d.id, {INDEX_PRIORITY_SQL} "
+                         "FROM documents d WHERE d.id = :d AND NOT EXISTS "
                          "(SELECT 1 FROM jobs WHERE kind = 'index' AND document_id = :d AND status = 'queued')"),
-                    {"d": document_id, "p": PRIORITY_M365_INDEX})
+                    {"d": document_id})
         return changed
 
     def refresh_m365_principals(self, fresh_minutes: int = 10) -> int:
@@ -849,29 +917,48 @@ def main() -> None:
                 log.error("Fehler in der Spur für Uploads", exc_info=exc)
                 time.sleep(10)
 
-    lane = threading.Thread(target=upload_lane, name="uploads", daemon=True)
-    lane.start()
-    backfill_pause_until = 0.0
+    def vector_lane() -> None:
+        """Vektoren rechnen, neben dem Lesen der Dateien: Beides läuft gleichzeitig statt abwechselnd."""
+        done, since = 0, 0.0
+        while not stop:
+            started = time.monotonic()
+            try:
+                count = indexer.backfill_embeddings()
+            except Exception as exc:  # Embedding-Dienst oder Datenbank nicht erreichbar
+                log.warning("Embedding nicht verfügbar, Nachrechnen pausiert", extra={"error_type": type(exc).__name__})
+                count = 0
+                stop_wait(60)
+            if count:
+                since = since or started
+                done += count
+                continue
+            if done:
+                log.info("Vektoren gerechnet", extra={"abschnitte": done, "sekunden": round(time.monotonic() - since, 1)})
+                done, since = 0, 0.0
+            time.sleep(settings.poll_seconds)
+
+    def stop_wait(seconds: float) -> None:
+        """Warten, aber das Beenden nicht aufhalten."""
+        until = time.monotonic() + seconds
+        while not stop and time.monotonic() < until:
+            time.sleep(1.0)
+
+    lanes = [threading.Thread(target=upload_lane, name="uploads", daemon=True),
+             threading.Thread(target=vector_lane, name="vektoren", daemon=True)]
+    for lane in lanes:
+        lane.start()
     while not stop:
         try:
             indexer.refresh_settings()
             indexer.schedule_scans()
             if indexer.run_one():
                 continue
-            # keine Aufträge: fehlende Vektoren nachrechnen
-            if time.monotonic() >= backfill_pause_until:
-                try:
-                    if indexer.backfill_embeddings():
-                        continue
-                except Exception as exc:
-                    log.warning("Embedding nicht verfügbar, Nachrechnen pausiert",
-                                extra={"error_type": type(exc).__name__})
-                    backfill_pause_until = time.monotonic() + 60
             time.sleep(settings.poll_seconds)
         except Exception as exc:  # z. B. Datenbank kurz nicht erreichbar
             log.error("Fehler in der Schleife des Indexers", exc_info=exc)
             time.sleep(10)
-    lane.join(timeout=5)  # ein begonnener Upload wird sonst beim nächsten Start noch einmal versucht
+    for lane in lanes:
+        lane.join(timeout=5)  # ein begonnener Upload wird sonst beim nächsten Start noch einmal versucht
     log.info("Indexer beendet")
 
 

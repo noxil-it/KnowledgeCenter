@@ -104,7 +104,7 @@ async def admin_page(request: Request, user: User = ADMIN, session: Session = De
         ))).mappings().all()
         runs = (await conn.execute(text(
             "SELECT r.started_at, r.finished_at, r.status, r.error, r.files_found, r.files_unchanged, r.files_queued, "
-            "r.files_deleted, s.name AS source_name FROM index_runs r JOIN sources s ON s.id = r.source_id "
+            "r.files_deleted, r.files_moved, s.name AS source_name FROM index_runs r JOIN sources s ON s.id = r.source_id "
             "ORDER BY r.id DESC LIMIT 10"))).mappings().all()
         vectors = (await conn.execute(text(
             "SELECT count(*) AS chunks, count(embedding) AS embedded FROM chunks"))).mappings().one()
