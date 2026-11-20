@@ -14,12 +14,59 @@
 {% if can_write %}
 <div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Ansicht">
   {% for key, label in (("fuermich", "Für mich · " ~ (waiting | length)), ("meine", "Meine"), ("vorlagen", "Vorlagen")) %}
-  <a class="chip {{ 'chip-on' if view == key }}" href="/formulare?ansicht={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label }}</a>
+  <a class="chip {{ 'chip-on' if view == key }}" href="/formulare?ansicht={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label | t }}</a>
   {% endfor %}
 </div>
 {% endif %}
 
 {% if view == "fuermich" %}
+{% if to_decide %}
+<h2 class="label-caps mt-8">Zu genehmigen</h2>
+<section class="card relative mt-2 overflow-x-auto" aria-label="Zu genehmigen">
+  <ul class="divide-y divide-line">
+    {% for r in to_decide %}
+    <li class="flex flex-wrap items-center gap-3 px-5 py-4">
+      <a class="min-w-0 flex-1 font-semibold hover:text-link [overflow-wrap:anywhere]" href="/formulare/antrag/{{ r.id }}">{{ r.title }}</a>
+      <span class="text-sm text-muted">{{ r.requester or "–" }} · {{ r.created_at | dt }}</span>
+      <a class="btn btn-primary btn-small" href="/formulare/antrag/{{ r.id }}">Entscheiden</a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if applications %}
+<h2 class="label-caps mt-8">Anträge</h2>
+<section class="card relative mt-2 overflow-x-auto" aria-label="Anträge">
+  <ul class="divide-y divide-line">
+    {% for f in applications %}
+    <li class="flex flex-wrap items-center gap-3 px-5 py-4">
+      <a class="min-w-0 flex-1 font-semibold hover:text-link [overflow-wrap:anywhere]" href="/formulare/{{ f.id }}">{{ f.title }}</a>
+      <a class="btn btn-quiet btn-small" href="/formulare/{{ f.id }}">Antrag stellen</a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if requests %}
+<h2 class="label-caps mt-8">Meine Anträge</h2>
+<section class="card relative mt-2 overflow-x-auto" aria-label="Meine Anträge">
+  <table class="data-table">
+    <thead><tr><th>Antrag</th><th>Gestellt</th><th>Liegt bei</th><th>Stand</th></tr></thead>
+    <tbody>
+      {% for r in requests %}
+      <tr>
+        <td class="font-semibold [overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/antrag/{{ r.id }}">{{ r.title }}</a></td>
+        <td class="whitespace-nowrap">{{ r.created_at | dt }}</td>
+        <td>{{ (r.decider if r.approval != "offen" else r.approver) or "–" }}</td>
+        <td><span class="badge {{ 'badge-sheet' if r.approval == 'genehmigt' else 'badge-pdf' if r.approval == 'abgelehnt' else 'badge-slide' }}">{{ r.approval }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% if waiting or not (to_decide or applications or requests) %}
+{% if to_decide or applications or requests %}<h2 class="label-caps mt-8">Formulare</h2>{% endif %}
 <section class="card relative mt-6 overflow-x-auto" aria-label="Offene Formulare">
   <ul class="divide-y divide-line">
     {% for f in waiting %}
@@ -34,6 +81,7 @@
     {% endfor %}
   </ul>
 </section>
+{% endif %}
 {% if answered %}
 <h2 class="label-caps mt-8">Beantwortet</h2>
 <ul class="mt-2 space-y-1 text-sm text-muted">{% for f in answered %}<li>✓ {{ f.title }}</li>{% endfor %}</ul>
@@ -57,7 +105,7 @@
           </form>
         </td>
         {% else %}
-        <td><span class="badge {{ 'badge-sheet' if f.status == 'laeuft' else 'badge-slide' if f.status == 'entwurf' else '' }}">{{ status_labels[f.status] }}</span></td>
+        <td><span class="badge {{ 'badge-sheet' if f.status == 'laeuft' else 'badge-slide' if f.status == 'entwurf' else '' }}">{{ status_labels[f.status] | t }}</span></td>
         <td class="whitespace-nowrap">{% if f.status == "entwurf" %}–{% else %}{{ f.done }} von {{ f.total }}{% endif %}</td>
         <td class="whitespace-nowrap">{{ f.deadline.strftime("%d.%m.%Y") if f.deadline else "–" }}</td>
         <td class="text-right">{% if f.status != "entwurf" %}<a class="btn btn-quiet btn-small" href="/formulare/{{ f.id }}/antworten">Antworten</a>{% endif %}</td>

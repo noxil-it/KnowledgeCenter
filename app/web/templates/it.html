@@ -5,13 +5,36 @@
 {% block content %}
 <div class="flex flex-wrap items-center justify-between gap-3">
   <h1 class="page-title">IT-Infrastruktur</h1>
-  {% if is_admin %}
   <div class="flex flex-wrap gap-2 print:hidden">
+    {% if is_admin %}
     <a class="btn btn-primary" href="/it-infrastruktur/stoerung">+ Störung oder Wartung</a>
     <a class="btn btn-quiet" href="/it-infrastruktur/system">+ System</a>
+    {% endif %}
+    <a class="btn btn-quiet" href="/it-infrastruktur/melden">Störung melden</a>
   </div>
-  {% endif %}
 </div>
+{% if reports %}
+<section id="meldungen" class="card relative mt-6 overflow-x-auto print:hidden" aria-label="Gemeldete Störungen">
+  <table class="data-table">
+    <thead><tr><th>Gemeldet</th><th>System</th><th>Von</th><th>Wann</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+    <tbody>
+      {% for r in reports %}
+      <tr>
+        <td class="[overflow-wrap:anywhere]"><span class="font-medium">{{ r.title }}</span>{% if r.description %}<p class="whitespace-pre-line text-xs text-muted">{{ r.description }}</p>{% endif %}</td>
+        <td>{{ r.system or "–" }}</td><td>{{ r.reporter or "–" }}</td><td class="whitespace-nowrap">{{ r.created_at | dt }}</td>
+        <td class="whitespace-nowrap text-right">
+          <form method="post" action="/it-infrastruktur/meldung/{{ r.id }}" class="inline-flex flex-wrap justify-end gap-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            {% if r.system_id %}<button type="submit" name="aktion" value="uebernehmen" class="btn btn-primary btn-small">Als Störung übernehmen</button>{% endif %}
+            <button type="submit" name="aktion" value="schliessen" class="btn btn-quiet btn-small">Schließen</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 
 <section class="mt-6 space-y-3" aria-label="Aktuell">
   {% if current.ok %}
@@ -19,7 +42,7 @@
   {% endif %}
   {% for i in current.running + current.maintenance %}
   <article class="card flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4 {{ 'border-danger' if i.kind == 'ausfall' }}">
-    <span class="badge {{ state_badges[i.kind] }}">{{ i.kind_label }}</span>
+    <span class="badge {{ state_badges[i.kind] }}">{{ i.kind_label | t }}</span>
     <div class="min-w-0 flex-1 basis-64">
       <p class="font-semibold [overflow-wrap:anywhere]">{{ i.system }} – {{ i.title }}</p>
       <p class="text-sm text-muted [overflow-wrap:anywhere]">{{ "ab" if i.planned else "seit" }} {{ i.started_at | dt }}{% if i.ended_at %} bis {{ i.ended_at | dt }}{% endif %}{% if i.description %} · {{ i.description }}{% endif %}</p>
@@ -48,7 +71,7 @@
   <button type="submit" class="btn btn-quiet">Anzeigen</button>
   <div class="flex flex-wrap gap-2" role="group" aria-label="Zeitraum">
     {% for label, a, b in presets %}
-    <a class="chip {{ 'chip-on' if a == von and b == bis }}" href="/it-infrastruktur?von={{ a }}&amp;bis={{ b }}{% if chosen %}&amp;system={{ chosen.id }}{% endif %}">{{ label }}</a>
+    <a class="chip {{ 'chip-on' if a == von and b == bis }}" href="/it-infrastruktur?von={{ a }}&amp;bis={{ b }}{% if chosen %}&amp;system={{ chosen.id }}{% endif %}">{{ label | t }}</a>
     {% endfor %}
   </div>
 </form>
@@ -62,7 +85,7 @@
       {% for s in stats %}
       <tr class="{{ 'row-on' if chosen and chosen.id == s.id }} {{ 'text-muted' if not s.active }}">
         <td><a class="font-semibold hover:text-link" href="/it-infrastruktur?von={{ von }}&amp;bis={{ bis }}{% if not (chosen and chosen.id == s.id) %}&amp;system={{ s.id }}{% endif %}" {% if chosen and chosen.id == s.id %}aria-current="true"{% endif %}>{{ s.name }}</a>{% if s.category %}<span class="block text-xs text-muted">{{ s.category }}</span>{% endif %}</td>
-        <td>{% if s.active %}<span class="badge {{ state_badges[s.state] }}">{{ state_labels[s.state] }}</span>{% else %}außer Betrieb{% endif %}</td>
+        <td>{% if s.active %}<span class="badge {{ state_badges[s.state] }}">{{ state_labels[s.state] | t }}</span>{% else %}außer Betrieb{% endif %}</td>
         <td class="text-right font-mono">{{ s.incidents }}</td>
         <td class="whitespace-nowrap text-right font-mono">{{ s.downtime_text }}</td>
         <td class="whitespace-nowrap text-right font-mono">{{ s.maintenance_text }}</td>
@@ -97,7 +120,7 @@
         <td class="whitespace-nowrap">{{ i.ended_at | dt if i.ended_at else ("läuft" if i.open else "offen") }}</td>
         <td class="whitespace-nowrap font-mono">{{ i.duration }}</td>
         <td>{{ i.system }}</td>
-        <td><span class="badge {{ state_badges[i.kind] }}">{{ i.kind_label }}</span></td>
+        <td><span class="badge {{ state_badges[i.kind] }}">{{ i.kind_label | t }}</span></td>
         <td class="[overflow-wrap:anywhere]"><span class="font-semibold">{{ i.title }}</span>{% if i.description %}<span class="block text-xs text-muted">{{ i.description }}</span>{% endif %}</td>
         {% if is_admin %}<td class="text-right print:hidden"><a class="text-link hover:underline" href="/it-infrastruktur/stoerung/{{ i.id }}">Bearbeiten</a></td>{% endif %}
       </tr>

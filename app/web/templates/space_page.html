@@ -4,7 +4,7 @@
 {% macro post(action, label, cls="btn btn-quiet btn-small") %}
 <form method="post" action="{{ action }}" class="inline">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <button type="submit" class="{{ cls }}">{{ label }}</button>
+  <button type="submit" class="{{ cls }}">{{ label | t }}</button>
 </form>
 {% endmacro %}
 {% block content %}

@@ -25,18 +25,22 @@ RIGHTS = (
     ("owners.edit", "dateneigentuemer", "Dateneigentümer eintragen und bearbeiten"),
     ("it.view", "it", "IT-Infrastruktur ansehen"),
     ("it.manage", "it", "Systeme, Störungen und Wartungen pflegen"),
+    ("search.stats", "suche", "Auswertung der Suche ansehen"),
     ("docs.edit", "dokumente", "Dokumente hochladen und bearbeiten"),
     ("docs.responsible", "dokumente", "Überprüfungen einrichten und Verantwortliche ändern"),
     ("org.edit", "organigramm", "Organigramm bearbeiten"),
     ("processes.edit", "prozesse", "Prozesse erstellen und bearbeiten"),
     ("processes.release", "prozesse", "Prozesse freigeben"),
+    ("ack.manage", "kenntnisnahme", "Kenntnisnahme verlangen und auswerten"),
+    ("actions.manage", "massnahmen", "Maßnahmen anlegen, zuweisen und alle sehen"),
 )
 RIGHT_KEYS = {key for key, _module, _label in RIGHTS}
 MODULES = (("nachrichten", "Nachrichten"), ("bereiche", "Bereiche"), ("formulare", "Formulare"),
            ("telefonliste", "Telefonliste"), ("dateneigentuemer", "Dateneigentümer"), ("it", "IT-Infrastruktur"),
            ("suche", "Fragen & Suchen"), ("dokumente", "Dokumente"), ("organigramm", "Organigramm"),
-           ("prozesse", "Prozesse"), ("ueberpruefungen", "Überprüfungen"))
+           ("prozesse", "Prozesse"), ("ueberpruefungen", "Überprüfungen"), ("kenntnisnahme", "Kenntnisnahme"), ("massnahmen", "Maßnahmen"))
 MODULE_LABELS = dict(MODULES)
+DEFAULT_OFF = frozenset({"kenntnisnahme"})  # zuschaltbare Module: aus, bis die Verwaltung sie einschaltet
 STATES = (("an", "an"), ("test", "Testbetrieb"), ("aus", "aus"))
 # Standardgruppen: Kennzeichen (zugleich der Wert von users.role), Name und Beschreibung bei der Anlage
 STANDARD_GROUPS = (("leser", "Leser", "Alle angemeldeten Benutzer"), ("redakteur", "Redakteure", "Pflegen Inhalte"),
@@ -53,7 +57,8 @@ MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), (
                    ("/it-infrastruktur", "it"), ("/suchen", "suche"),
                    ("/api/search", "suche"), ("/api/answer", "suche"), ("/api/feedback", "suche"),
                    ("/ablage", "dokumente"), ("/organigramm", "organigramm"), ("/prozesse", "prozesse"),
-                   ("/ueberpruefungen", "ueberpruefungen"),
+                   ("/ueberpruefungen", "ueberpruefungen"), ("/kenntnisnahme", "kenntnisnahme"),
+                   ("/massnahmen", "massnahmen"),
                    # Schnittstelle für andere Programme (app/api/v1): dieselben Module
                    ("/api/v1/news", "nachrichten"), ("/api/v1/spaces", "bereiche"), ("/api/v1/pages", "bereiche"),
                    ("/api/v1/forms", "formulare"), ("/api/v1/phones", "telefonliste"),
@@ -89,7 +94,10 @@ def module_of(path: str) -> str | None:
 
 
 async def module_states(conn: AsyncConnection) -> dict[str, str]:
-    return {r.key: r.state for r in await conn.execute(text("SELECT key, state FROM modules"))}
+    """Stand jedes Moduls. Ohne Eintrag gilt „an“, bei zuschaltbaren Modulen (DEFAULT_OFF) „aus“."""
+    states = {key: "aus" if key in DEFAULT_OFF else "an" for key, _label in MODULES}
+    states.update({r.key: r.state for r in await conn.execute(text("SELECT key, state FROM modules"))})
+    return states
 
 
 def closed_modules(states: dict[str, str], is_admin: bool, rights: frozenset[str]) -> frozenset[str]:

@@ -21,7 +21,7 @@
       {% for g, items in groups.items() %}
       <optgroup label="{{ g | capitalize }}">
         {% if items | length > 1 %}<option value="{{ g }}" {{ "selected" if f.event == g }}>{{ g | capitalize }}: alle</option>{% endif %}
-        {% for key, label in items %}<option value="{{ key }}" {{ "selected" if f.event == key }}>{{ label }}</option>{% endfor %}
+        {% for key, label in items %}<option value="{{ key }}" {{ "selected" if f.event == key }}>{{ label | t }}</option>{% endfor %}
       </optgroup>
       {% endfor %}
     </select></div>

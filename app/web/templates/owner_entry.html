@@ -12,7 +12,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   {% if m365 %}
   <dl class="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm sm:col-span-2">
-    <dt class="text-muted">Art</dt><dd>{{ kind_labels[entry.kind] }} · aus Microsoft 365</dd>
+    <dt class="text-muted">Art</dt><dd>{{ kind_labels[entry.kind] | t }} · aus Microsoft 365</dd>
     <dt class="text-muted">Name</dt><dd class="font-semibold [overflow-wrap:anywhere]">{{ entry.name }}</dd>
     <dt class="text-muted">Adresse</dt><dd class="[overflow-wrap:anywhere]">{% if entry.path %}<a class="text-link hover:underline" href="{{ entry.path }}" target="_blank" rel="noopener noreferrer">{{ entry.path }}</a>{% else %}–{% endif %}</dd>
     <dt class="text-muted">Besitzer</dt>
@@ -25,7 +25,7 @@
     <div class="mt-1 flex flex-wrap gap-2">
       {% for key, label in kinds %}
       <label class="chip {{ 'chip-on' if kind == key }}" :class="{ 'chip-on': kind === '{{ key }}' }">
-        <input class="sr-only" type="radio" name="kind" value="{{ key }}" x-model="kind" {{ "checked" if kind == key }}> {{ label }}
+        <input class="sr-only" type="radio" name="kind" value="{{ key }}" x-model="kind" {{ "checked" if kind == key }}> {{ label | t }}
       </label>
       {% endfor %}
     </div>
@@ -44,6 +44,17 @@
     <label class="field-label" for="de-hinweis">Hinweis (optional)</label>
     <input class="input" id="de-hinweis" name="note" type="text" value="{{ entry.note if entry }}" maxlength="500">
   </div>
+  <div>
+    <label class="field-label" for="de-turnus">Rezertifizierung alle … Monate</label>
+    <input class="input" id="de-turnus" name="recert_months" type="number" min="0" max="120" value="{{ recert_own if recert_own is not none }}" placeholder="Vorgabe: {{ recert_default if recert_default else 'aus' }}">
+    <p class="mt-1 text-xs text-muted">Leer: Vorgabe · 0: nie</p>
+  </div>
+  {% if recert_history %}
+  <div class="text-sm">
+    <p class="field-label">Bestätigungen</p>
+    <ul class="space-y-0.5 text-muted">{% for h in recert_history %}<li>{{ h.confirmed_at | dt }} · {{ h.name }}{% if h.note %} · {{ h.note }}{% endif %}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
 
   <fieldset class="sm:col-span-2">
     <legend class="field-label">{{ "Weitere Dateneigentümer" if m365 else "Dateneigentümer" }}</legend>

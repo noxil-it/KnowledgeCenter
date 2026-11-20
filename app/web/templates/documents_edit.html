@@ -63,7 +63,7 @@
             </td>
             <td class="whitespace-nowrap">{{ doc.size_bytes | filesize }}</td>
             <td class="whitespace-nowrap">{{ doc.mtime | dt }}</td>
-            <td class="{{ 'text-danger' if doc.status == 'error' else 'text-muted' }}" {% if doc.error %}title="{{ doc.error }}"{% endif %}>{{ status_labels[doc.status] }}</td>
+            <td class="{{ 'text-danger' if doc.status == 'error' else 'text-muted' }}" {% if doc.error %}title="{{ doc.error }}"{% endif %}>{{ status_labels[doc.status] | t }}</td>
             {% if can_edit or can_review %}
             <td class="min-w-[11rem]">
               <details>

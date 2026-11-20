@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import audience, it, teams
+from app import audience, it, itcheck, teams
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.web.common import OptInt, redirect, render
@@ -54,11 +54,12 @@ async def it_page(request: Request, von: str = "", bis: str = "", system: OptInt
         chosen = next((s for s in stats if s.id == system), None)
         history = await it.incidents(conn, start, end, chosen.id if chosen else None)
         now_state = await it.current(conn)
+        reports = await itcheck.open_reports(conn) if user.can("it.manage") else []
     presets = [(label, (today - timedelta(days=days - 1)).isoformat(), today.isoformat()) for _key, label, days in PRESETS]
     presets.append((str(today.year), date(today.year, 1, 1).isoformat(), today.isoformat()))
     return render(request, "it.html", {
         "stats": stats, "total": total, "history": history, "chosen": chosen, "current": now_state,
-        "von": first.isoformat(), "bis": last.isoformat(), "presets": presets, "is_admin": user.can("it.manage"),
+        "von": first.isoformat(), "bis": last.isoformat(), "presets": presets, "is_admin": user.can("it.manage"), "reports": reports,
     }, session=session, active="it")
 
 
@@ -77,26 +78,100 @@ async def system_form(request: Request, system_id: int | None = None, user: User
                 raise HTTPException(404, "Dieses System gibt es nicht.")
         categories = (await conn.execute(text(
             "SELECT DISTINCT category FROM it_systems WHERE category <> '' ORDER BY 1"))).scalars().all()
-    return render(request, "it_system.html", {"system": system, "categories": categories}, session=session, active="it")
+    return render(request, "it_system.html", {"system": system, "categories": categories,
+                                              "check_kinds": itcheck.KINDS}, session=session, active="it")
+
+
+@router.post(PAGE + "/system/{system_id:int}/pruefen", dependencies=[Depends(csrf_protect)])
+async def check_now(request: Request, system_id: int, user: User = ADMIN):
+    """Die Prüfung dieses Systems sofort einmal ausführen und das Ergebnis zeigen (ändert den Stand nicht)."""
+    async with request.app.state.engine.connect() as conn:
+        system = (await conn.execute(text("SELECT check_kind, check_target FROM it_systems WHERE id = :s"),
+                                     {"s": system_id})).one_or_none()
+    if system is None or not system.check_kind:
+        return redirect(f"{PAGE}/system/{system_id}", error="Für dieses System ist keine Prüfung eingerichtet.")
+    error = await itcheck.probe(system.check_kind, system.check_target)
+    if error:
+        return redirect(f"{PAGE}/system/{system_id}", error=f"{system.check_target}: {error}.")
+    return redirect(f"{PAGE}/system/{system_id}", ok=f"{system.check_target} antwortet.")
+
+
+# --- Störung melden (alle Angemeldeten) ---------------------------------------------------------------
+
+@router.get(PAGE + "/melden")
+async def report_form(request: Request, user: User = Depends(require("leser")),
+                      session: Session = Depends(current_session)):
+    async with request.app.state.engine.connect() as conn:
+        systems = (await conn.execute(text("SELECT id, name FROM it_systems WHERE active ORDER BY lower(name)"))).mappings().all()
+        own = (await conn.execute(text(
+            "SELECT r.title, r.created_at, r.status, s.name AS system FROM it_reports r LEFT JOIN it_systems s "
+            "ON s.id = r.system_id WHERE r.reporter_id = :u ORDER BY r.id DESC LIMIT 10"), {"u": user.id})).mappings().all()
+    return render(request, "it_report.html", {"systems": systems, "own": own, "states": itcheck.REPORT_STATES},
+                  session=session, active="it" if user.can("it.view") else "start")
+
+
+@router.post(PAGE + "/melden", dependencies=[Depends(csrf_protect)])
+async def send_report(request: Request, system_id: str = Form(""), title: str = Form(""), description: str = Form(""),
+                      user: User = Depends(require("leser"))):
+    async with request.app.state.engine.begin() as conn:
+        try:
+            report_id = await itcheck.report(conn, user, int(system_id) if system_id.isdigit() else None, title,
+                                             description)
+        except itcheck.CheckError as exc:
+            return redirect(f"{PAGE}/melden", error=str(exc))
+    log.info("Störung gemeldet", extra={"by": user.id, "report_id": report_id})
+    return redirect(f"{PAGE}/melden", ok="Danke, die Meldung ist bei der IT.", new_id=report_id)
+
+
+@router.post(PAGE + "/meldung/{report_id:int}", dependencies=[Depends(csrf_protect)])
+async def handle_report(request: Request, report_id: int, aktion: str = Form(""), user: User = ADMIN):
+    """Meldung als Störung übernehmen (legt einen Ausfall ab dem Zeitpunkt der Meldung an) oder ohne Störung
+    schließen."""
+    async with request.app.state.engine.begin() as conn:
+        row = (await conn.execute(text("SELECT system_id, title, description, created_at FROM it_reports "
+                                       "WHERE id = :r AND status = 'neu'"), {"r": report_id})).one_or_none()
+        if row is None:
+            return redirect(PAGE, error="Diese Meldung ist schon bearbeitet.")
+        incident = None
+        if aktion == "uebernehmen":
+            if row.system_id is None:
+                return redirect(PAGE + "#meldungen", error="Die Meldung nennt kein System. Bitte die Störung von Hand "
+                                                           "eintragen und die Meldung danach schließen.")
+            incident = (await conn.execute(text(
+                "INSERT INTO it_incidents (system_id, kind, title, description, started_at, created_by) VALUES "
+                "(:s, 'ausfall', :t, :d, :at, :u) RETURNING id"),
+                {"s": row.system_id, "t": row.title, "d": row.description, "at": row.created_at, "u": user.id})).scalar_one()
+        await itcheck.close_report(conn, report_id, user, incident)
+    if incident:
+        return redirect(f"{PAGE}/stoerung/{incident}", ok="Als Störung übernommen. Art, Beginn und Text lassen sich hier anpassen.")
+    return redirect(PAGE, ok="Meldung geschlossen.")
 
 
 @router.post(PAGE + "/system", dependencies=[Depends(csrf_protect)])
 @router.post(PAGE + "/system/{system_id:int}", dependencies=[Depends(csrf_protect)])
 async def save_system(request: Request, system_id: int | None = None, name: str = Form(""), category: str = Form(""),
-                      description: str = Form(""), active: str = Form(""), user: User = ADMIN):
+                      description: str = Form(""), active: str = Form(""), check_kind: str = Form(""),
+                      check_target: str = Form(""), user: User = ADMIN):
     back = f"{PAGE}/system" + (f"/{system_id}" if system_id is not None else "")
     values = {"n": " ".join(name.split())[:80], "c": " ".join(category.split())[:60], "d": description.strip()[:500],
               "a": active == "on" or system_id is None}
     if not values["n"]:
         return redirect(back, error="Bitte einen Namen angeben.")
     try:
+        values["ck"], values["ct"] = itcheck.clean_target(check_kind, check_target)
+    except itcheck.CheckError as exc:
+        return redirect(back, error=str(exc))
+    try:
         async with request.app.state.engine.begin() as conn:
             if system_id is None:
                 system_id = (await conn.execute(text(
-                    "INSERT INTO it_systems (name, category, description, active) VALUES (:n, :c, :d, :a) RETURNING id"),
+                    "INSERT INTO it_systems (name, category, description, active, check_kind, check_target) "
+                    "VALUES (:n, :c, :d, :a, :ck, :ct) RETURNING id"),
                     values)).scalar_one()
             elif not (await conn.execute(text(
-                    "UPDATE it_systems SET name = :n, category = :c, description = :d, active = :a WHERE id = :s"),
+                    "UPDATE it_systems SET name = :n, category = :c, description = :d, active = :a, check_kind = :ck, "
+                    "check_failures = CASE WHEN check_target = :ct THEN check_failures ELSE 0 END, check_target = :ct "
+                    "WHERE id = :s"),
                     {**values, "s": system_id})).rowcount:
                 raise HTTPException(404, "Dieses System gibt es nicht.")
     except IntegrityError:

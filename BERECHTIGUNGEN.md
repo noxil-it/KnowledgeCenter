@@ -30,15 +30,18 @@ Warnung im Log). Zusätzlich sichert es die Datenbank selbst ab.
 Ein Konto, das nur zur Gruppe Leser gehört und kein weiteres Recht hat, kann lesen, was für es freigegeben ist, und ändert nur,
 was es selbst betrifft:
 
-- **eigenes Konto**: Kennwort (lokale Konten), E-Mail-Adresse für Mitteilungen, Farbmodus, die eigene
+- **eigenes Konto**: Kennwort und Zwei-Faktor-Anmeldung (lokale Konten), E-Mail-Adresse für Mitteilungen, Farbmodus, die eigene
   Mobilnummer in der Telefonliste ausblenden (wenn die Verwaltung das erlaubt). Über die Adresse hängen Abteilung,
   Standort und der eigene Eintrag der Telefonliste am Konto. Deshalb lässt sich selbst nur eine Adresse eintragen,
   die zu keinem anderen Konto und zu keiner Person in Organigramm oder Telefonliste gehört; solche Adressen kommen
   aus dem Verzeichnis oder von der Verwaltung (Benutzer und Rechte).
 - **eigene Ansicht**: eigene Kacheln unter „Ihre Anwendungen“, Favoriten der Telefonliste, Mitteilungen und
   Nachrichten als gelesen vermerken, Rückmeldung zur eigenen Suchanfrage.
-- **was an sie gerichtet ist**: Formulare ausfüllen, deren Zielgruppe sie angehört; Nachrichten und Seiten mit
-  Lesebestätigung bestätigen; die eigene Überprüfung erledigen und als eingetragener Prüfer „geprüft“ melden;
+- **was an sie gerichtet ist**: Formulare ausfüllen und Anträge stellen, deren Zielgruppe sie angehört; Anträge
+  entscheiden, die bei ihr zur Genehmigung liegen; Nachrichten und Seiten mit
+  Lesebestätigung bestätigen; eine an sie gerichtete Kenntnisnahme bestätigen; den Stand
+  einer Maßnahme melden, für die sie verantwortlich ist; als eingetragener Dateneigentümer die Zugriffe auf den
+  eigenen Ort bestätigen; der IT eine Störung melden; die eigene Überprüfung erledigen und als eingetragener Prüfer „geprüft“ melden;
   eine zugewiesene Aufgabe abhaken.
 - **in Bereichen, die sie lesen darf**: Seiten beobachten, kommentieren und eigene Kommentare löschen. Seiten
   anlegen, ändern und löschen nur dort, wo der Bereich ihr „Bearbeiten“ gibt; eine Nachricht zur Seite legt auch
@@ -82,11 +85,14 @@ einzelne Benutzer. Es genügt ein Treffer.
 | Dateneigentümer | Dateneigentümer eintragen und bearbeiten (Orte von Hand, weitere Eigentümer, Ausblenden) | nur Administratoren |
 | IT-Infrastruktur | IT-Infrastruktur ansehen (der Reiter mit Ausfallzeiten und Verlauf) | nur Administratoren |
 | IT-Infrastruktur | Systeme, Störungen und Wartungen pflegen | nur Administratoren |
+| Fragen & Suchen | Auswertung der Suche ansehen (häufigste Suchen, Suchen ohne Treffer; ohne Namen) | nur Administratoren |
 | Dokumente | Dokumente hochladen und bearbeiten (Ordner, Ersetzen, Verschieben, Löschen) | Redakteure |
 | Dokumente | Überprüfungen einrichten und Verantwortliche ändern; alle Überprüfungen sehen und erledigen | Redakteure |
 | Organigramm | Organigramm bearbeiten | Redakteure |
 | Prozesse | Prozesse erstellen und bearbeiten, Kategorien und Managementsysteme pflegen | nur Administratoren |
 | Prozesse | Prozesse freigeben | nur Administratoren |
+| Kenntnisnahme | Kenntnisnahme verlangen und auswerten (wer bestätigt hat, wer fehlt) | Redakteure |
+| Maßnahmen | Maßnahmen anlegen, zuweisen und alle sehen | Redakteure |
 
 Eine Nachricht auf der Startseite entsteht nur mit dem Recht „Nachrichten erstellen“, auch über den Haken „Als
 Nachricht auf der Startseite“ an einem Formular oder an der Seite eines Bereichs.
@@ -110,7 +116,8 @@ Jedes Modul ist **an**, **aus** oder im **Testbetrieb**:
 | aus | niemand, auch kein Administrator; einschalten lässt es sich jederzeit wieder |
 
 Module: Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur, Fragen & Suchen,
-Dokumente, Organigramm, Prozesse, Überprüfungen. Start, Mitteilungen und die Verwaltung sind immer an.
+Dokumente, Organigramm, Prozesse, Überprüfungen, Kenntnisnahme, Maßnahmen. Start, Mitteilungen und die Verwaltung sind immer
+an. Kenntnisnahme ist zuschaltbar und nach der Installation aus.
 
 Ist ein Modul für eine Person zu, fehlt sein Reiter, seine Seiten antworten mit „Diese Seite gibt es nicht“, und
 seine Felder auf der Startseite entfallen. Seiten der Bereiche und Prozesse erscheinen dann auch nicht in der

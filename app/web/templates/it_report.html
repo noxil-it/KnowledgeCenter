@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Störung melden{% endblock %}
+{% block content %}
+<h1 class="page-title">Störung melden</h1>
+<form method="post" action="/it-infrastruktur/melden" class="card mt-6 grid max-w-3xl gap-4 p-6" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div>
+    <label class="field-label" for="m-titel">Was geht nicht?</label>
+    <input class="input" id="m-titel" name="title" maxlength="200" required autofocus placeholder="z. B. Drucker im 2. OG druckt nicht">
+  </div>
+  {% if systems %}
+  <div>
+    <label class="field-label" for="m-system">System (optional)</label>
+    <select class="input" id="m-system" name="system_id"><option value="">– weiß ich nicht –</option>{% for s in systems %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
+  </div>
+  {% endif %}
+  <div>
+    <label class="field-label" for="m-text">Beschreibung (optional)</label>
+    <textarea class="input min-h-24 py-2" id="m-text" name="description" maxlength="2000"></textarea>
+  </div>
+  <div><button type="submit" class="btn btn-primary">Melden</button></div>
+</form>
+{% if own %}
+<h2 class="label-caps mt-8">Meine Meldungen</h2>
+<div class="card relative mt-2 max-w-3xl overflow-x-auto">
+  <table class="data-table">
+    <thead><tr><th>Meldung</th><th>System</th><th>Wann</th><th>Stand</th></tr></thead>
+    <tbody>{% for r in own %}<tr><td class="[overflow-wrap:anywhere]">{{ r.title }}</td><td>{{ r.system or "–" }}</td><td class="whitespace-nowrap">{{ r.created_at | dt }}</td><td><span class="badge">{{ states[r.status] | t }}</span></td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

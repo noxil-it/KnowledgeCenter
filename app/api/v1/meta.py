@@ -17,8 +17,9 @@ DESCRIPTION = (
     "Schnittstelle des KnowledgeCenters für andere Programme. Anmeldung mit einem API-Schlüssel aus Verwaltung › "
     "Benutzer und Rechte › API-Schlüssel: `Authorization: Bearer <Schlüssel>`. Ein Schlüssel darf, was sein Konto "
     "darf (Gruppen, Rechte, Module). Fehler kommen als `{\"detail\": \"…\"}` mit 400 (Angaben abgelehnt), 401 (kein "
-    "gültiger Schlüssel), 403 (Recht fehlt), 404 (gibt es nicht oder nicht für dieses Konto), 409 (Konflikt) oder "
-    "422 (Anfrage passt nicht zum Schema).")
+    "gültiger Schlüssel), 403 (Recht fehlt), 404 (gibt es nicht oder nicht für dieses Konto), 409 (Konflikt), 422 "
+    "(Anfrage passt nicht zum Schema) oder 429 (zu viele Anfragen; `Retry-After` nennt die Sekunden bis zur "
+    "nächsten).")
 
 
 @router.get("", tags=["Allgemein"], summary="Wer bin ich, was darf ich")
@@ -29,7 +30,11 @@ async def whoami(request: Request, user: User = READER):
     return {"name": "KnowledgeCenter", "version": request.app.state.version, "api": "v1",
             "account": {"id": user.id, "username": user.username, "display_name": user.display_name,
                         "group": labels.get(user.role, user.role), "service_account": user.auth_provider == "api"},
-            "read_only": bool(getattr(request.state, "api_read_only", False)), "rights": rights,
+            "read_only": bool(getattr(request.state, "api_read_only", False)),
+            # Anfragen je Minute für diesen Schlüssel; 0: unbegrenzt
+            "limits": dict(zip(("requests_per_minute", "search_per_minute"),
+                               getattr(request.state, "api_limits", (0, 0)), strict=True)),
+            "rights": rights,
             "modules": [key for key, _label in access.MODULES if user.sees(key)]}
 
 

@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app import accounts, forms, maintenance, org, owners, phones, syncjobs, teams
+from app import accounts, acks, actions, forms, itcheck, maintenance, org, owners, phones, recert, syncjobs, teams
 from app.admin_settings import rebuild_services, reload_settings
 from app.api.health import router as health_router
 from app.api.v1 import routers as api_v1_routers
@@ -22,10 +22,15 @@ from app.auth.service import LoginThrottle, ensure_first_admin
 from app.config import Settings, get_settings
 from app.logsetup import RequestContextMiddleware, setup_logging
 from app.m365 import remind_secret_expiry
+from app.mailcode import MailCodes
 from app.notify import deliver_pending_mails
+from app.passkeys import Challenges
 from app.processes import index_missing
+from app.ratelimit import ApiLimiter, TooManyRequests
 from app.reviews import create_due_notifications
 from app.web.access_pages import router as access_router
+from app.web.ack_pages import router as ack_router
+from app.web.action_pages import router as action_router
 from app.web.admin_pages import router as admin_router
 from app.web.apikey_pages import router as apikey_router
 from app.web.audit_pages import router as audit_router
@@ -73,9 +78,13 @@ async def notifier_loop(app: FastAPI) -> None:
                     repeat_days=settings.review_overdue_repeat_days)
                 created += await remind_secret_expiry(conn, settings, date.today())
                 created += await forms.send_due_reminders(conn, date.today())
+                created += await acks.send_due_reminders(conn, date.today())
+                created += await actions.send_due_reminders(conn, date.today())
+                created += await recert.send_due_reminders(conn, settings.owners_recert_months, date.today())
             mails = await deliver_pending_mails(app.state.engine, app.state.mailer, settings)
             await teams.deliver_pending(app)  # auch Wiederholungen und Karten der fälligen Überprüfungen
             await maintenance.run_if_due(app)
+            await itcheck.run_checks(app.state.engine)
             if created or mails["sent"] or mails["failed"]:
                 log.info("Mitteilungen", extra={"neu": created, **mails})
         except Exception as exc:  # die Schleife darf nicht enden
@@ -125,6 +134,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = None
     app.state.has_users = True
     app.state.throttle = LoginThrottle(settings.login_max_failures, settings.login_lock_minutes)
+    app.state.api_limiter = ApiLimiter()
+    app.state.challenges = Challenges()  # Aufgaben an Passkeys und Sicherheitsschlüssel (app/passkeys.py)
+    app.state.mail_codes = MailCodes()  # Codes per E-Mail beim zweiten Schritt der Anmeldung (app/mailcode.py)
+    app.state.passkeys_exist = None  # ob die Anmeldeseite „Mit Passkey anmelden“ zeigt; None: noch nicht nachgesehen
+    app.state.fresh_codes = {}  # Ersatzcodes nach dem ersten Schlüssel, bis die Seite sie einmal gezeigt hat
     app.state.http = httpx.AsyncClient()
     rebuild_services(app, settings)  # Mailer, KI, Anmeldung; nach dem Start mit den Werten aus der Datenbank
     app.add_middleware(RequestContextMiddleware)
@@ -138,6 +152,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return JSONResponse({"detail": "Nicht angemeldet"}, status_code=401)
         target = request.url.path if request.method == "GET" else "/"
         return RedirectResponse(f"/anmelden?weiter={quote(target)}", status_code=303)
+
+    @app.exception_handler(TooManyRequests)
+    async def too_many_requests(request: Request, exc: TooManyRequests):
+        log.warning("Schnittstelle gebremst", extra={"grund": exc.message, "warten_s": exc.retry_after})
+        return JSONResponse({"detail": exc.message}, status_code=429, headers={"Retry-After": str(exc.retry_after)})
 
     @app.exception_handler(PasswordChangeRequired)
     async def password_change_required(request: Request, exc: PasswordChangeRequired):
@@ -190,6 +209,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(news_router)
     app.include_router(process_router)
     app.include_router(review_router)
+    app.include_router(ack_router)
+    app.include_router(action_router)
     app.include_router(admin_router)
     app.include_router(settings_router)
     app.include_router(design_router)

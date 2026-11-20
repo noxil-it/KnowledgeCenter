@@ -9,7 +9,7 @@
     <form method="post" action="/verwaltung/berechtigungen/recht/entfernen" class="flex items-center gap-1.5 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-sm">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="right_key" value="{{ key }}">
       <input type="hidden" name="kind" value="{{ g.kind }}"><input type="hidden" name="value" value="{{ g.value }}">
-      <span>{{ g.label }}</span>
+      <span>{{ g.label | t }}</span>
       <button type="submit" class="text-muted hover:text-danger" aria-label="{{ g.label }} entfernen">×</button>
     </form>
   </li>
@@ -41,7 +41,7 @@
       {% for r in rights %}
       <tr id="{{ r.key }}" class="scroll-mt-6">
         <td class="whitespace-nowrap text-muted">{{ r.module }}</td>
-        <td class="min-w-[14rem] font-semibold">{{ r.label }}</td>
+        <td class="min-w-[14rem] font-semibold">{{ r.label | t }}</td>
         <td class="min-w-[18rem]">{{ grant_list(r.key) }}</td>
       </tr>
       {% endfor %}
@@ -101,13 +101,13 @@
     <tbody>
       {% for m in modules %}
       <tr id="{{ m.key }}" class="scroll-mt-6">
-        <td class="whitespace-nowrap font-semibold">{{ m.label }}</td>
+        <td class="whitespace-nowrap font-semibold">{{ m.label | t }}</td>
         <td>
           <form method="post" action="/verwaltung/berechtigungen/modul/{{ m.key }}" class="flex flex-wrap items-center gap-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <label class="sr-only" for="stand-{{ m.key }}">Stand von {{ m.label }}</label>
             <select class="input w-auto min-h-9" id="stand-{{ m.key }}" name="state">
-              {% for value, label in states %}<option value="{{ value }}" {{ "selected" if value == m.state }}>{{ label }}</option>{% endfor %}
+              {% for value, label in states %}<option value="{{ value }}" {{ "selected" if value == m.state }}>{{ label | t }}</option>{% endfor %}
             </select>
             <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
             <span class="badge {{ 'badge-sheet' if m.state == 'an' else 'badge-slide' if m.state == 'test' else 'badge-pdf' }}">{{ dict(states)[m.state] }}</span>

@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from app import access, apikeys, audit
 from app.admin_settings import (
+    API_AREA,
     AREAS,
     AREAS_BY_KEY,
     AUDIT_AREA,
@@ -24,7 +25,16 @@ from app.admin_settings import (
 from app.api.v1.common import PREFIX, Body, FormRequest, call_page, changed, items, on
 from app.auth.deps import require
 from app.auth.service import User
-from app.web import access_pages, admin_pages, audit_pages, design_pages, maintenance_pages, phone_pages, settings_pages
+from app.web import (
+    access_pages,
+    admin_pages,
+    apikey_pages,
+    audit_pages,
+    design_pages,
+    maintenance_pages,
+    phone_pages,
+    settings_pages,
+)
 
 router = APIRouter(prefix=f"{PREFIX}/admin", tags=["Verwaltung"])
 ADMIN = Depends(require("admin"))
@@ -32,7 +42,8 @@ Group = Literal["leser", "redakteur", "admin"]
 # Bereiche mit eigener Seite in der Verwaltung: (Bereich, Funktion der Seite, die speichert)
 OWN_PAGES = {area.key: (area, saver) for area, saver in (
     (PHONE_AREA, phone_pages.save_admin), (DESIGN_AREA, design_pages.save_design),
-    (MAINTENANCE_AREA, maintenance_pages.save_schedule), (AUDIT_AREA, audit_pages.save_retention))}
+    (MAINTENANCE_AREA, maintenance_pages.save_schedule), (AUDIT_AREA, audit_pages.save_retention),
+    (API_AREA, apikey_pages.save_limits))}
 
 
 class UserIn(Body):
@@ -84,6 +95,8 @@ async def _users(request: Request, user_id: int | None = None) -> list[dict]:
         rows = (await conn.execute(text(
             "SELECT u.id, u.username, u.display_name, u.email, u.role, u.role_fixed, u.active, u.must_change_password, "
             "u.auth_provider, u.groups, u.last_login_at, u.dir_locked_at, "
+            "u.totp_enabled_at IS NOT NULL AS app, "
+            "(SELECT count(*) FROM webauthn_credentials w WHERE w.user_id = u.id) AS security_keys, "
             "ARRAY(SELECT m.group_id FROM user_group_members m WHERE m.user_id = u.id ORDER BY 1) AS member_of "
             "FROM users u WHERE CAST(:u AS integer) IS NULL OR u.id = :u ORDER BY lower(u.username)"),
             {"u": user_id})).mappings().all()
@@ -94,6 +107,8 @@ async def _users(request: Request, user_id: int | None = None) -> list[dict]:
         "group_from_directory": r["auth_provider"] in ("oidc", "ldap") and not r["role_fixed"],
         "active": r["active"], "provider": r["auth_provider"], "service_account": r["auth_provider"] == apikeys.SERVICE,
         "must_change_password": r["must_change_password"], "directory_groups": list(r["groups"] or []),
+        # zweiter Faktor lokaler Konten: Authenticator-App und Zahl der Passkeys und Sicherheitsschlüssel
+        "two_factor": {"app": r["app"], "keys": r["security_keys"]},
         "member_of": list(r["member_of"]), "last_login_at": r["last_login_at"],
         "locked_by_directory": r["dir_locked_at"] is not None} for r in rows]
 
@@ -145,6 +160,16 @@ async def set_password(request: Request, user_id: int, body: Password, user: Use
     if (await _user(request, user_id))["provider"] != "local":
         raise HTTPException(400, "Ein Kennwort haben nur lokale Benutzer.")
     await call_page(admin_pages.reset_password, request, user, {"password": body.password}, user_id=user_id)
+
+
+@router.post("/users/{user_id}/two-factor/reset", status_code=204,
+             summary="Zwei-Faktor-Anmeldung eines Benutzers zurücksetzen")
+async def reset_two_factor(request: Request, user_id: int, user: User = ADMIN):
+    """Entfernt Authenticator-App, Passkeys, Sicherheitsschlüssel und Ersatzcodes (Telefon oder Schlüssel verloren);
+    die Sitzungen des Benutzers enden. Danach meldet das Kennwort allein an, bis ein neuer zweiter Faktor eingerichtet
+    ist."""
+    await _user(request, user_id)
+    await call_page(admin_pages.reset_two_factor, request, user, user_id=user_id)
 
 
 # --- Gruppen ------------------------------------------------------------------------------------------

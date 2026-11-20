@@ -6,10 +6,19 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
-from app import audit, backup, maintenance
-from app.admin_settings import MAINTENANCE_AREA, SettingsError, page_state, read_form, reload_settings, save_area
+from app import audit, backup, maintenance, offsite
+from app.admin_settings import (
+    MAINTENANCE_AREA,
+    OFFSITE_AREA,
+    SettingsError,
+    candidate,
+    page_state,
+    read_form,
+    reload_settings,
+    save_area,
+)
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.web.common import format_filesize, redirect, render
@@ -59,7 +68,8 @@ async def maintenance_page(request: Request, user: User = ADMIN, session: Sessio
     return render(request, "maintenance.html", {
         "busy": _busy(request.app), "result": getattr(request.app.state, "maintenance_result", None),
         "backups": backups, "kinds": backup.KIND_LABELS, "state": current, "values": values["values"],
-        "fields": {f.key: f for f in MAINTENANCE_AREA.fields}, "folder": str(backup.directory(settings)),
+        "fields": {f.key: f for f in (*MAINTENANCE_AREA.fields, *OFFSITE_AREA.fields)},
+        "folder": str(backup.directory(settings)), "target": OFFSITE_AREA,
     }, session=session, active="admin-maintenance")
 
 
@@ -77,20 +87,95 @@ async def save_schedule(request: Request, user: User = ADMIN):
     return redirect(PAGE, ok="Gespeichert." if result.changed else "Nichts geändert.")
 
 
+def _backed_up(m: dict) -> str:
+    text = f"Sicherung {m['name']} angelegt ({format_filesize(m['size'])})."
+    sent = m.get("offsite")
+    if sent is None:
+        return text
+    if sent["error"]:
+        return f"{text} Nicht ans externe Ziel übertragen: {sent['error']}"
+    return f"{text} Ans externe Ziel übertragen{' (verschlüsselt)' if sent['encrypted'] else ''}."
+
+
+async def _target_settings(request: Request):
+    """Formular der Karte „Externes Ziel“ lesen. Ein SFTP-Ziel ohne Fingerabdruck fragt den Server danach: So
+    wird er beim ersten Speichern gemerkt und später verglichen. Liefert (Werte, Einstellungen damit, gemerkt)."""
+    settings = request.app.state.settings
+    values = read_form(OFFSITE_AREA, await request.form(), settings)
+    trial = candidate(settings, values)
+    learned = ""
+    if trial.backup_target == "sftp" and trial.backup_target_location and not trial.backup_target_hostkey:
+        target = offsite.Target.of(trial)
+        learned = await asyncio.to_thread(lambda: offsite.SftpStore(target).probe())
+        values["backup_target_hostkey"] = learned
+        trial = candidate(settings, values)
+    if trial.backup_target and not trial.backup_target_location:
+        raise SettingsError("Adresse: Bitte angeben, wohin die Sicherung gehen soll.")
+    return values, trial, learned
+
+
+@router.post(PAGE + "/ziel", dependencies=[Depends(csrf_protect)])
+async def save_target(request: Request, user: User = ADMIN):
+    settings = request.app.state.settings
+    try:
+        values, _, learned = await _target_settings(request)
+        async with request.app.state.engine.begin() as conn:
+            result = await save_area(conn, OFFSITE_AREA, values, settings, request.app.state.box, user.id)
+    except (SettingsError, offsite.OffsiteError) as exc:
+        return redirect(PAGE, error=str(exc))
+    if result.changed:
+        await reload_settings(request.app)
+    note = f" Fingerabdruck des SFTP-Servers gemerkt: {learned}" if learned else ""
+    return redirect(PAGE, ok=("Gespeichert." if result.changed else "Nichts geändert.") + note)
+
+
+@router.post(PAGE + "/ziel/test", dependencies=[Depends(csrf_protect)])
+async def test_target(request: Request, user: User = ADMIN):
+    try:
+        _, trial, learned = await _target_settings(request)
+        message = await asyncio.to_thread(offsite.check, trial)
+        if learned:
+            message += f" Fingerabdruck des Servers: {learned}"
+        ok = True
+    except (SettingsError, offsite.OffsiteError) as exc:
+        ok, message = False, str(exc)
+    return JSONResponse({"checks": [{"label": "Externes Ziel", "ok": ok, "message": message}]})
+
+
+@router.post(PAGE + "/sicherung/{name}/uebertragen", dependencies=[Depends(csrf_protect)])
+async def send_backup(request: Request, name: str, user: User = ADMIN):
+    """Eine vorhandene Sicherung (noch einmal) ans externe Ziel übertragen."""
+    if blocked := _blocked(request):
+        return blocked
+    _path(request, name)
+    app = request.app
+
+    def done(sent: dict | None) -> str:
+        if sent is None:
+            raise backup.BackupError("Es ist kein externes Ziel eingestellt.")
+        if sent["error"]:
+            raise backup.BackupError(f"Nicht übertragen: {sent['error']}")
+        return f"{name} ans externe Ziel übertragen{' (verschlüsselt)' if sent['encrypted'] else ''}."
+
+    _start(app, "Übertragung", lambda: maintenance.send_offsite(app, name, user), done)
+    return redirect(PAGE)
+
+
 @router.post(PAGE + "/sicherung", dependencies=[Depends(csrf_protect)])
 async def create_backup(request: Request, user: User = ADMIN):
     if blocked := _blocked(request):
         return blocked
     app = request.app
-    _start(app, "Sicherung", lambda: maintenance.make_backup(app, user=user),
-           lambda m: f"Sicherung {m['name']} angelegt ({format_filesize(m['size'])}).")
+    _start(app, "Sicherung", lambda: maintenance.make_backup(app, user=user), _backed_up)
     log.info("Sicherung gestartet", extra={"by": user.id})
     return redirect(PAGE)
 
 
 @router.post(PAGE + "/hochladen", dependencies=[Depends(csrf_protect)])
-async def upload_backup(request: Request, datei: UploadFile | None = File(None), user: User = ADMIN):
-    """Eine Sicherung von einem anderen Server in die Liste legen; wiederhergestellt wird sie erst von dort."""
+async def upload_backup(request: Request, datei: UploadFile | None = File(None), kennwort: str = Form(""),
+                        user: User = ADMIN):
+    """Eine Sicherung von einem anderen Server oder vom externen Ziel in die Liste legen; wiederhergestellt wird
+    sie erst von dort. Eine verschlüsselte wird mit dem angegebenen, sonst mit dem eingestellten Kennwort geöffnet."""
     folder = backup.directory(request.app.state.settings)
     if datei is None or not datei.filename:
         return redirect(PAGE, error="Bitte eine Sicherungsdatei wählen.")
@@ -101,6 +186,16 @@ async def upload_backup(request: Request, datei: UploadFile | None = File(None),
         with part.open("wb") as out:
             while chunk := await datei.read(1 << 20):
                 await asyncio.to_thread(out.write, chunk)
+        if await asyncio.to_thread(offsite.is_encrypted, part):
+            passphrase = kennwort or request.app.state.settings.backup_passphrase
+            if not passphrase:
+                raise backup.BackupError("Die Sicherung ist verschlüsselt. Bitte das Kennwort angeben.")
+            plain = folder / f".{name}.offen"
+            try:
+                await asyncio.to_thread(offsite.decrypt_file, part, plain, passphrase)
+            except offsite.OffsiteError as exc:
+                raise backup.BackupError(str(exc)) from None
+            plain.replace(part)
         await asyncio.to_thread(backup.read_manifest, part)
         part.rename(folder / name)
     except backup.BackupError as exc:

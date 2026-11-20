@@ -15,7 +15,7 @@
         <tr>
           <td>
             <span class="font-medium">{{ row.username }}</span>
-            <p class="text-xs text-muted">{{ row.display_name }}{% if row.auth_provider == "api" %} · Dienstkonto (API){% elif row.auth_provider != "local" %} · {{ "Microsoft 365" if row.auth_provider == "oidc" else "Verzeichnis" }}{% endif %}{% if row.waiting %} · noch nicht angemeldet{% endif %}{% if row.must_change_password %} · muss Kennwort ändern{% endif %}</p>
+            <p class="text-xs text-muted">{{ row.display_name }}{% if row.auth_provider == "api" %} · Dienstkonto (API){% elif row.auth_provider != "local" %} · {{ "Microsoft 365" if row.auth_provider == "oidc" else "Verzeichnis" }}{% endif %}{% if row.waiting %} · noch nicht angemeldet{% endif %}{% if row.must_change_password %} · muss Kennwort ändern{% endif %}{% if row.totp %} · Zwei-Faktor{% endif %}</p>
             {% if row.dir_locked_at %}<p class="text-xs text-danger" title="Im Verzeichnis gesperrt oder gelöscht; wird wieder frei, sobald das Verzeichnis es freigibt">vom Verzeichnis gesperrt {{ row.dir_locked_at | dt }}</p>{% endif %}
             {% if row.groups %}<p class="text-xs text-muted" title="{{ row.groups | join(', ') }}">{{ row.groups | length }} {{ "Gruppe" if row.groups | length == 1 else "Gruppen" }}</p>{% endif %}
           </td>
@@ -25,10 +25,10 @@
               <label class="sr-only" for="benutzer-rolle-{{ row.id }}">Gruppe</label>
               <select class="input w-auto" id="benutzer-rolle-{{ row.id }}" name="role">
                 {% if row.auth_provider == "api" %}
-                {% for role in service_roles %}<option value="{{ role }}" {{ "selected" if role == row.role }}>{{ role_labels[role] }}</option>{% endfor %}
+                {% for role in service_roles %}<option value="{{ role }}" {{ "selected" if role == row.role }}>{{ role_labels[role] | t }}</option>{% endfor %}
                 {% else %}
                 {% if row.auth_provider != "local" %}<option value="" {{ "selected" if not row.role_fixed }}>nach Verzeichnis{% if not row.waiting %} (zurzeit {{ role_labels[row.role] }}){% endif %}</option>{% endif %}
-                {% for role in roles %}<option value="{{ role }}" {{ "selected" if role == row.role and (row.role_fixed or row.auth_provider == "local") }}>{{ role_labels[role] }}{% if row.auth_provider != "local" %} (fest){% endif %}</option>{% endfor %}
+                {% for role in roles %}<option value="{{ role }}" {{ "selected" if role == row.role and (row.role_fixed or row.auth_provider == "local") }}>{{ role_labels[role] | t }}{% if row.auth_provider != "local" %} (fest){% endif %}</option>{% endfor %}
                 {% endif %}
               </select>
               <label class="sr-only" for="benutzer-email-{{ row.id }}">E-Mail</label>
@@ -51,6 +51,12 @@
                 </div>
                 <button type="submit" class="btn btn-quiet btn-small">Setzen</button>
               </form>
+              {% if row.totp %}
+              <form method="post" action="/verwaltung/benutzer/{{ row.id }}/zweifaktor" class="mt-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn btn-quiet btn-small" data-frage="Zwei-Faktor-Anmeldung von {{ row.username }} zurücksetzen?" onclick="return confirm(this.dataset.frage)">Zwei-Faktor zurücksetzen</button>
+              </form>
+              {% endif %}
             </details>
             {% endif %}
           </td>
@@ -65,7 +71,7 @@
     <div><label class="field-label" for="neu-name">Anzeigename</label><input class="input" id="neu-name" name="display_name" autocomplete="off"></div>
     <div><label class="field-label" for="neu-email">E-Mail (optional)</label><input class="input" id="neu-email" name="email" type="email" autocomplete="off"></div>
     <div><label class="field-label" for="neu-rolle">Gruppe</label>
-      <select class="input" id="neu-rolle" name="role">{% for role in roles %}<option value="{{ role }}">{{ role_labels[role] }}</option>{% endfor %}</select></div>
+      <select class="input" id="neu-rolle" name="role">{% for role in roles %}<option value="{{ role }}">{{ role_labels[role] | t }}</option>{% endfor %}</select></div>
     <div><label class="field-label" for="neu-kennwort">Startkennwort</label><input class="input" id="neu-kennwort" name="password" type="password" autocomplete="new-password" minlength="{{ min_length }}" required></div>
     <button type="submit" class="btn btn-primary">Benutzer anlegen</button>
   </form>

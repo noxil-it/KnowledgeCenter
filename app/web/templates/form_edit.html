@@ -39,7 +39,7 @@
           <div class="w-full sm:w-52">
             <label class="sr-only" :for="'q-kind-' + q.key">Typ</label>
             <select class="input" :id="'q-kind-' + q.key" x-model="q.kind" @change="setKind(q)">
-              {% for key, label in kinds %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+              {% for key, label in kinds %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
             </select>
           </div>
         </div>
@@ -66,7 +66,7 @@
     </template>
     <section class="card flex flex-wrap items-center gap-2 border-dashed p-6" aria-label="Frage hinzufügen">
       <span class="label-caps mr-1 text-xs">+ Frage</span>
-      {% for key, label in kinds %}<button type="button" class="btn btn-quiet btn-small" @click="add('{{ key }}')">{{ label }}</button>{% endfor %}
+      {% for key, label in kinds %}<button type="button" class="btn btn-quiet btn-small" @click="add('{{ key }}')">{{ label | t }}</button>{% endfor %}
     </section>
     {% else %}
     <section class="card p-6">
@@ -96,7 +96,7 @@
       <div class="space-y-2">
         <label class="sr-only" for="f-art">Art des Empfängers</label>
         <select class="input" id="f-art" x-model="kind" @change="value = ''">
-          {% for key, label in audience_kinds %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+          {% for key, label in audience_kinds %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
         </select>
         <div x-show="kind === 'benutzer'" x-cloak>
           <label class="sr-only" for="f-benutzer">Benutzer</label>
@@ -125,11 +125,12 @@
         <label class="field-label" for="f-erinnern">Erinnerung</label>
         <select class="input" id="f-erinnern" name="remind_days">
           {% for days, label in ((0, "keine"), (1, "1 Tag vorher"), (2, "2 Tage vorher"), (3, "3 Tage vorher"), (7, "1 Woche vorher")) %}
-          <option value="{{ days }}" {{ "selected" if form.remind_days == days }}>{{ label }}</option>
+          <option value="{{ days }}" {{ "selected" if form.remind_days == days }}>{{ label | t }}</option>
           {% endfor %}
         </select>
       </div>
       <label class="flex items-center gap-2"><input type="checkbox" name="anonymous" {{ "checked" if form.anonymous }} {{ "disabled" if not draft }}> Anonym auswerten</label>
+      <label class="flex items-center gap-2" title="Antrag: geht an die vorgesetzte Person mit Genehmigungsrecht und lässt sich beliebig oft stellen."><input type="checkbox" name="approval" {{ "checked" if form.approval }} {{ "disabled" if not draft }}> Genehmigung durch Vorgesetzte</label>
       {% if can_news %}<label class="flex items-center gap-2"><input type="checkbox" name="as_news" {{ "checked" if form.as_news }} {{ "disabled" if not draft }}> Als Nachricht auf der Startseite</label>{% endif %}
     </section>
     {% endif %}

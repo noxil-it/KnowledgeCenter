@@ -33,11 +33,12 @@ class AccessScope:
     m365: tuple[str, ...] = ()  # Kennungen aus Microsoft 365 (u:…, g:…, org); leer: keine Dokumente aus M365
     user_id: int = 0  # für Seiten der Bereiche: Leserecht je Bereich; 0: keine Seiten
     off: tuple[str, ...] = ()  # Quellenarten, deren Modul für die Person zu ist (seite, prozess)
+    sids: tuple[str, ...] = ()  # Windows-Kennungen (SID) für Freigaben mit Rechten je Datei; leer: dort nichts
 
     @classmethod
     def of(cls, user: User) -> "AccessScope":
         off = tuple(sorted(kind for kind, module in SOURCE_MODULES.items() if not user.sees(module)))
-        return cls(user.roles, user.groups, user.m365_principals, user.id, off)
+        return cls(user.roles, user.groups, user.m365_principals, user.id, off, user.sids)
 
 
 def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[str, dict]:
@@ -46,17 +47,25 @@ def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[
 
     Dokumente aus Microsoft 365 brauchen zusätzlich ein Recht je Dokument (document_access), das zu einer
     Kennung des Benutzers passt. Die Rolle hebt das nicht auf: Auch Administratoren sehen nur, was sie in
-    Microsoft 365 öffnen dürften."""
+    Microsoft 365 öffnen dürften.
+
+    Dasselbe gilt für Freigaben mit Rechten je Datei (sources.acl = 'datei'): Es braucht ein Leserecht auf dem
+    Server für eine Windows-Kennung des Benutzers (s:<SID>), und keine seiner Kennungen darf ein Verbot haben
+    (x:<SID>). Ohne Kennungen sieht er aus diesen Freigaben nichts."""
     clauses = ["s.enabled",
                "(s.min_role = ANY(CAST(:scope_roles AS text[])) OR s.allowed_groups && CAST(:scope_groups AS text[]))",
                "(s.kind <> 'm365' OR EXISTS (SELECT 1 FROM document_access da WHERE da.document_id = d.id "
                "AND da.principal = ANY(CAST(:scope_m365 AS text[]))))",
+               "(s.acl <> 'datei' OR (EXISTS (SELECT 1 FROM document_access da WHERE da.document_id = d.id "
+               "AND da.principal = ANY(CAST(:scope_sids AS text[]))) AND NOT EXISTS (SELECT 1 FROM document_access da "
+               "WHERE da.document_id = d.id AND da.principal = ANY(CAST(:scope_denied AS text[])))))",
                # Seiten der Bereiche: nur mit Leserecht im Bereich (Administratoren sehen alle)
                "(s.kind <> 'seite' OR 'admin' = ANY(CAST(:scope_roles AS text[])) OR EXISTS (SELECT 1 FROM pages pg "
                f"JOIN space_access r ON r.space_id = pg.space_id, ({PROFILES}) prof WHERE prof.id = :scope_user "
                f"AND CAST(pg.id AS text) = d.path AND {matches()}))"]
     params: dict = {"scope_roles": list(scope.roles), "scope_groups": list(scope.groups), "scope_m365": list(scope.m365),
-                    "scope_user": scope.user_id}
+                    "scope_user": scope.user_id, "scope_sids": [f"s:{sid}" for sid in scope.sids],
+                    "scope_denied": [f"x:{sid}" for sid in scope.sids]}
     if scope.off:
         clauses.append("NOT (s.kind = ANY(CAST(:scope_off AS text[])))")
         params["scope_off"] = list(scope.off)

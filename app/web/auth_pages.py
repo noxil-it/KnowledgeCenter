@@ -5,13 +5,14 @@ import hmac
 import json
 import logging
 import secrets
+import time
 from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import text
 
-from app import audit
+from app import audit, i18n, mailcode, passkeys, totp
 from app.auth.deps import SESSION_COOKIE, csrf_protect, current_session
 from app.auth.external import ExternalIdentity, LoginRefused, map_role, provision
 from app.auth.oidc import LoginAttempt, OidcError
@@ -22,6 +23,7 @@ from app.auth.service import (
     delete_session,
     delete_user_sessions,
     load_session,
+    load_user,
     password_problem,
     set_password,
     verify_password,
@@ -37,6 +39,12 @@ OIDC_COOKIE = "kc_oidc"
 # von selbst dorthin weiter, bis sich der Benutzer wieder angemeldet hat.
 NO_SSO_COOKIE = "kc_no_sso"
 NO_SSO_HOURS = 8
+# Zwischen Kennwort und Code der Zwei-Faktor-Anmeldung: Das Kennwort war richtig, eine Sitzung gibt es noch nicht.
+# Gemerkt im Arbeitsspeicher des App-Prozesses (wie die Sperre nach Fehlversuchen), gültig wenige Minuten.
+CODE_COOKIE = "kc_code"
+CODE_SECONDS = 300
+# Aufgabe an einen Passkey oder Sicherheitsschlüssel, bis der Browser dessen Antwort schickt (app/passkeys.py)
+KEY_COOKIE = "kc_schluessel"
 
 
 def _safe_target(target: str | None) -> str:
@@ -52,13 +60,19 @@ def _login_page(request: Request, *, target: str, error: str | None = None, user
         request, "login.html",
         {"login_token": token, "target": target, "error": error, "username": username,
          "has_users": request.app.state.has_users, "oidc_enabled": request.app.state.oidc.enabled,
-         "oidc_label": request.app.state.settings.oidc_label, "ldap_enabled": request.app.state.ldap.enabled},
+         "oidc_label": request.app.state.settings.oidc_label, "ldap_enabled": request.app.state.ldap.enabled,
+         # „Mit Passkey anmelden“ nur, wenn es Schlüssel gibt und die Adresse sie zulässt
+         "passkeys": bool(request.app.state.passkeys_exist) and _party(request).usable},
         status_code=status_code,
     )
     settings = request.app.state.settings
     response.set_cookie(LOGIN_CSRF_COOKIE, token, max_age=3600, httponly=True, samesite="strict",
                         secure=settings.cookie_secure)
     return response
+
+
+def _party(request: Request) -> passkeys.Party:
+    return passkeys.party(request.app.state.settings.app_base_url, str(request.url))
 
 
 def _no_sso(request: Request, response):
@@ -75,10 +89,11 @@ async def login_page(request: Request, weiter: str = "/", lokal: str = "", local
     Benutzername und Kennwort, falls der Anmeldedienst ausfällt), nach dem Abmelden und nach einem Fehlschlag."""
     token = request.cookies.get(SESSION_COOKIE)
     target = _safe_target(weiter)
-    if token:
-        async with request.app.state.engine.begin() as conn:
-            if await load_session(conn, token, request.app.state.settings.session_hours):
-                return RedirectResponse(target, status_code=303)
+    async with request.app.state.engine.begin() as conn:
+        if token and await load_session(conn, token, request.app.state.settings.session_hours):
+            return RedirectResponse(target, status_code=303)
+        if request.app.state.passkeys_exist is None:  # gemerkt, bis ein Schlüssel dazukommt oder entfernt wird
+            request.app.state.passkeys_exist = await passkeys.any_exist(conn)
     if request.app.state.oidc.enabled and not (lokal or local) and not request.cookies.get(NO_SSO_COOKIE):
         return RedirectResponse(f"/anmelden/oidc?weiter={quote(target, safe='')}", status_code=303)
     return _login_page(request, target=target)
@@ -124,9 +139,206 @@ async def login(request: Request, username: str = Form(""), password: str = Form
         return _login_page(request, target=target, username=username, status_code=401,
                            error="Benutzername oder Kennwort stimmt nicht.")
     state.throttle.succeeded(name)
+    if user.auth_provider == "local" and user.second_factor:
+        return _ask_code(request, user.id, target)
     response = await _signed_in(request, user, "/konto" if user.must_change_password else target,
                                 "lokal" if user.auth_provider == "local" else "Active Directory")
     response.delete_cookie(LOGIN_CSRF_COOKIE)
+    return response
+
+
+def _pending(request: Request) -> dict:
+    found = getattr(request.app.state, "pending_codes", None)
+    if found is None:
+        found = request.app.state.pending_codes = {}
+    now = time.monotonic()
+    for key in [k for k, (_, _, until) in found.items() if until < now]:
+        del found[key]
+    return found
+
+
+def _ask_code(request: Request, user_id: int, target: str) -> RedirectResponse:
+    key = secrets.token_urlsafe(32)
+    _pending(request)[key] = (user_id, target, time.monotonic() + CODE_SECONDS)
+    response = RedirectResponse("/anmelden/code", status_code=303)
+    response.set_cookie(CODE_COOKIE, key, max_age=CODE_SECONDS, httponly=True, samesite="strict",
+                        secure=request.app.state.settings.cookie_secure)
+    return response
+
+
+async def _code_page(request: Request, user_id: int, error: str | None = None, status_code: int = 200,
+                     notice: str | None = None):
+    """Zweiter Schritt nach dem Kennwort: Code der App, Schlüssel, Ersatzcode oder Code per E-Mail, je nachdem,
+    was das Konto hat."""
+    user, email = await _code_user(request, user_id)
+    token = request.cookies.get(LOGIN_CSRF_COOKIE) or secrets.token_urlsafe(24)
+    response = render(request, "login_code.html", {
+        "login_token": token, "error": error, "notice": notice, "has_app": user is None or user.totp,
+        "has_keys": user is not None and user.keys and _party(request).usable,
+        "has_mail": user is not None and _mail_possible(request, email)}, status_code=status_code)
+    response.set_cookie(LOGIN_CSRF_COOKIE, token, max_age=3600, httponly=True, samesite="strict",
+                        secure=request.app.state.settings.cookie_secure)
+    return response
+
+
+async def _code_user(request: Request, user_id: int):
+    """Das Konto, das gerade auf den zweiten Schritt wartet, mit seiner E-Mail-Adresse."""
+    async with request.app.state.engine.connect() as conn:
+        user = await load_user(conn, user_id)
+        email = (await conn.execute(text("SELECT email FROM users WHERE id = :id"), {"id": user_id})).scalar_one_or_none()
+    return user, email or ""
+
+
+def _mail_possible(request: Request, email: str) -> bool:
+    """Code per E-Mail als Ersatz: erlaubt, Versand eingerichtet und am Konto steht eine Adresse."""
+    state = request.app.state
+    return state.settings.totp_mail_fallback and state.mailer.enabled and mailcode.usable(email)
+
+
+@router.get("/anmelden/code")
+async def code_page(request: Request):
+    waiting = _pending(request).get(request.cookies.get(CODE_COOKIE, ""))
+    if waiting is None:
+        return RedirectResponse("/anmelden?lokal=1", status_code=303)
+    return await _code_page(request, waiting[0])
+
+
+@router.post("/anmelden/code")
+async def check_code(request: Request, code: str = Form(""), login_token: str = Form("")):
+    state = request.app.state
+    cookie_token = request.cookies.get(LOGIN_CSRF_COOKIE, "")
+    key = request.cookies.get(CODE_COOKIE, "")
+    waiting = _pending(request).get(key)
+    if waiting is None or not cookie_token or not hmac.compare_digest(cookie_token, login_token):
+        return RedirectResponse("/anmelden?lokal=1", status_code=303)
+    user_id, target, _ = waiting
+    throttle_key = f"code:{user_id}"
+    if state.throttle.locked(throttle_key):
+        return await _code_page(request, user_id, "Zu viele Fehlversuche. Bitte warten Sie einige Minuten.", 429)
+    async with state.engine.begin() as conn:
+        user = await load_user(conn, user_id)
+        how = await totp.verify(conn, user_id, code, state.box) if user is not None else None
+    if how is None and user is not None and state.mail_codes.check(key, code):
+        how = "mail"
+    if user is None or how is None:
+        state.throttle.failed(throttle_key)
+        await _refused(request, user.username if user else "", "lokal", "Code der Zwei-Faktor-Anmeldung falsch")
+        return await _code_page(request, user_id, "Der Code stimmt nicht oder ist abgelaufen.", 401)
+    state.throttle.succeeded(throttle_key)
+    del _pending(request)[key]
+    ways = {"code": "lokal mit Code", "ersatzcode": "lokal mit Ersatzcode", "mail": "lokal mit Code per E-Mail"}
+    response = await _signed_in(request, user, "/konto" if user.must_change_password else target, ways[how])
+    response.delete_cookie(LOGIN_CSRF_COOKIE)
+    response.delete_cookie(CODE_COOKIE)
+    return response
+
+
+@router.post("/anmelden/code/mail")
+async def mail_code(request: Request, login_token: str = Form("")):
+    """Ersatz, wenn Telefon und Schlüssel fehlen: einen Code an die E-Mail-Adresse des Kontos schicken."""
+    state = request.app.state
+    cookie_token = request.cookies.get(LOGIN_CSRF_COOKIE, "")
+    key = request.cookies.get(CODE_COOKIE, "")
+    waiting = _pending(request).get(key)
+    if waiting is None or not cookie_token or not hmac.compare_digest(cookie_token, login_token):
+        return RedirectResponse("/anmelden?lokal=1", status_code=303)
+    user_id = waiting[0]
+    user, email = await _code_user(request, user_id)
+    if user is None or not _mail_possible(request, email):
+        return RedirectResponse("/anmelden/code", status_code=303)
+    if state.throttle.locked(f"code:{user_id}"):
+        return await _code_page(request, user_id, "Zu viele Fehlversuche. Bitte warten Sie einige Minuten.", 429)
+    if not state.mail_codes.may_send(user_id):
+        return await _code_page(request, user_id, "Es sind schon mehrere Codes unterwegs. Bitte warten Sie einige "
+                                                  "Minuten.", 429)
+    subject, body = mailcode.mail_text(state.mail_codes.issue(key, user_id))
+    try:
+        await asyncio.to_thread(state.mailer.send, email, subject, body)
+    except Exception as exc:  # der Grund ins Log, nicht auf die Seite vor der Anmeldung
+        state.mail_codes.drop(key)
+        log.warning("Code per E-Mail nicht gesendet", extra={"user_id": user_id, "error_type": type(exc).__name__})
+        return await _code_page(request, user_id, "Die E-Mail ließ sich nicht senden. Bitte einen anderen Weg "
+                                                  "verwenden oder die Verwaltung fragen.", 502)
+    await audit.record_now(state.engine, "zweifaktor.mailcode", user, user.username)
+    return await _code_page(request, user_id, notice=f"Code an {mailcode.masked(email)} gesendet. Er gilt "
+                                                     f"{mailcode.CODE_SECONDS // 60} Minuten.")
+
+
+def _json(data: dict, status_code: int = 200) -> JSONResponse:
+    return JSONResponse(data, status_code=status_code, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/anmelden/schluessel/optionen")
+async def key_login_options(request: Request):
+    """Aufgabe für den Schlüssel bei der Anmeldung. `schritt: "zweiter"`: nach dem Kennwort, nur die Schlüssel dieses
+    Kontos. Sonst Anmeldung mit Passkey: Der Schlüssel nennt das Konto und prüft den Benutzer."""
+    state = request.app.state
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    cookie_token = request.cookies.get(LOGIN_CSRF_COOKIE, "")
+    if (not isinstance(body, dict) or not cookie_token
+            or not hmac.compare_digest(cookie_token, str(body.get("login_token", "")))):
+        return _json({"detail": "Die Anmeldeseite war abgelaufen. Bitte laden Sie die Seite neu."}, 400)
+    where = _party(request)
+    if not where.usable:
+        return _json({"detail": "Unter dieser Adresse sind Passkeys nicht möglich."}, 400)
+    if body.get("schritt") == "zweiter":
+        code_key = request.cookies.get(CODE_COOKIE, "")
+        waiting = _pending(request).get(code_key)
+        if waiting is None:
+            return _json({"detail": "Die Anmeldung ist abgelaufen. Bitte beginnen Sie noch einmal."}, 400)
+        async with state.engine.connect() as conn:
+            rows = await passkeys.credentials(conn, waiting[0])
+        if not rows:
+            return _json({"detail": "Für dieses Konto ist kein Schlüssel hinterlegt."}, 400)
+        options, challenge = passkeys.authentication_options(where, rows)
+        task = {"challenge": challenge, "user_id": waiting[0], "code_key": code_key}
+    else:
+        options, challenge = passkeys.authentication_options(where, None)
+        task = {"challenge": challenge, "user_id": None, "code_key": ""}
+    key = passkeys.new_key()
+    state.challenges.put(key, **task)
+    response = _json(options)
+    response.set_cookie(KEY_COOKIE, key, max_age=passkeys.CHALLENGE_SECONDS, httponly=True, samesite="strict",
+                        secure=state.settings.cookie_secure)
+    return response
+
+
+@router.post("/anmelden/schluessel")
+async def key_login(request: Request, credential: str = Form(""), login_token: str = Form(""), weiter: str = Form("/")):
+    """Antwort des Schlüssels: als zweiter Faktor nach dem Kennwort oder als Anmeldung mit Passkey."""
+    state = request.app.state
+    cookie_token = request.cookies.get(LOGIN_CSRF_COOKIE, "")
+    task = state.challenges.pop(request.cookies.get(KEY_COOKIE, ""))
+    if task is None or not cookie_token or not hmac.compare_digest(cookie_token, login_token):
+        return RedirectResponse("/anmelden?lokal=1", status_code=303)
+    second = task["user_id"] is not None
+    target = _safe_target(weiter)
+    if second:
+        waiting = _pending(request).get(task["code_key"])
+        if waiting is None or waiting[0] != task["user_id"]:
+            return RedirectResponse("/anmelden?lokal=1", status_code=303)
+        target = waiting[1]
+    async with state.engine.begin() as conn:
+        found = await passkeys.authenticate(conn, _party(request), task["challenge"], credential,
+                                            user_id=task["user_id"])
+        user = await load_user(conn, found[0]) if found else None
+        asked = await load_user(conn, task["user_id"]) if second and user is None else user
+    if user is None or user.auth_provider != "local":
+        await _refused(request, asked.username if asked else "", "lokal",
+                       "Sicherheitsschlüssel nicht anerkannt" if second else "Passkey nicht anerkannt")
+        message = "Der Schlüssel wurde nicht anerkannt."
+        if second:
+            return await _code_page(request, task["user_id"], message, 401)
+        return _login_page(request, target=target, error=message, status_code=401)
+    if second:
+        del _pending(request)[task["code_key"]]
+    response = await _signed_in(request, user, "/konto" if user.must_change_password else target,
+                                "lokal mit Sicherheitsschlüssel" if second else "Passkey")
+    for cookie in (LOGIN_CSRF_COOKIE, CODE_COOKIE, KEY_COOKIE):
+        response.delete_cookie(cookie)
     return response
 
 
@@ -224,17 +436,179 @@ async def logout(request: Request, session: Session = Depends(current_session)):
     return _no_sso(request, response)  # sonst wäre man über den Anmeldedienst sofort wieder angemeldet
 
 
+async def _account(request: Request, session: Session, recovery_codes: list[str] | None = None,
+                   error: str | None = None):
+    """Seite „Mein Konto“. recovery_codes: frisch erzeugte Ersatzcodes, die genau jetzt einmal gezeigt werden."""
+    state = request.app.state
+    async with state.engine.connect() as conn:
+        row = (await conn.execute(text(
+            "SELECT email, hide_mobile, totp_enabled_at, totp_secret IS NOT NULL AS totp_begun, "
+            "cardinality(totp_recovery) AS recovery_left FROM users WHERE id = :id"), {"id": session.user.id})).one()
+        secret = await totp.pending_secret(conn, session.user.id, state.box) if row.totp_begun else None
+        keys = await passkeys.credentials(conn, session.user.id)
+    # nach dem ersten Schlüssel ohne App: die Ersatzcodes genau einmal, auf der Seite nach dem Speichern
+    recovery_codes = recovery_codes or state.fresh_codes.pop(session.token_hash, None)
+    two_factor = {"enabled_at": row.totp_enabled_at, "required": state.settings.totp_required,
+                  "recovery_left": row.recovery_left, "secret": secret, "codes": recovery_codes,
+                  "qr": totp.qr_svg(secret, session.user.username) if secret else "",
+                  "keys": keys, "keys_usable": _party(request).usable, "max_keys": passkeys.MAX_PER_USER}
+    context = {"min_length": state.settings.password_min_length, "email": row.email or "",
+               "hide_mobile": row.hide_mobile, "may_hide_mobile": state.settings.phone_hide_mobile,
+               "mail_enabled": state.mailer.enabled, "is_local": session.user.auth_provider == "local",
+               "two_factor": two_factor}
+    if error:
+        context["error"] = error
+    response = render(request, "account.html", context, session=session, active="account",
+                      status_code=400 if error else 200)
+    if recovery_codes:
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @router.get("/konto")
 async def account_page(request: Request, session: Session = Depends(current_session)):
-    async with request.app.state.engine.connect() as conn:
-        row = (await conn.execute(text("SELECT email, hide_mobile FROM users WHERE id = :id"),
-                                  {"id": session.user.id})).one()
-    email = row.email
-    return render(request, "account.html",
-                  {"min_length": request.app.state.settings.password_min_length, "email": email or "",
-                   "hide_mobile": row.hide_mobile, "may_hide_mobile": request.app.state.settings.phone_hide_mobile,
-                   "mail_enabled": request.app.state.mailer.enabled, "is_local": session.user.auth_provider == "local"},
-                  session=session, active="account")
+    return await _account(request, session)
+
+
+TWO_FACTOR = "/konto#zweifaktor"
+
+
+@router.post("/konto/zweifaktor/einrichten", dependencies=[Depends(csrf_protect)])
+async def totp_begin(request: Request, session: Session = Depends(current_session)):
+    if session.user.auth_provider != "local":
+        return redirect("/konto", error="Ihre Anmeldung schützt der Anmeldedienst Ihres Unternehmens.")
+    async with request.app.state.engine.begin() as conn:
+        await totp.begin(conn, session.user.id, request.app.state.box)
+    return redirect(TWO_FACTOR)
+
+
+@router.post("/konto/zweifaktor/abbrechen", dependencies=[Depends(csrf_protect)])
+async def totp_cancel(request: Request, session: Session = Depends(current_session)):
+    async with request.app.state.engine.begin() as conn:
+        await conn.execute(text("UPDATE users SET totp_secret = NULL WHERE id = :id AND totp_enabled_at IS NULL"),
+                           {"id": session.user.id})
+    return redirect(TWO_FACTOR)
+
+
+@router.post("/konto/zweifaktor/bestaetigen", dependencies=[Depends(csrf_protect)])
+async def totp_confirm(request: Request, session: Session = Depends(current_session), code: str = Form("")):
+    async with request.app.state.engine.begin() as conn:
+        codes = await totp.confirm(conn, session.user.id, code, request.app.state.box)
+        if codes is not None:
+            # andere Sitzungen dieses Benutzers enden: sie sind ohne zweiten Faktor entstanden
+            await delete_user_sessions(conn, session.user.id, keep=session.token_hash)
+            await audit.record(conn, "zweifaktor.eingerichtet", session.user, session.user.username)
+    if codes is None:
+        return await _account(request, session, error="Der Code stimmt nicht. Bitte den aktuellen Code der App eingeben.")
+    return await _account(request, session, recovery_codes=codes)
+
+
+@router.post("/konto/zweifaktor/ersatzcodes", dependencies=[Depends(csrf_protect)])
+async def totp_recovery(request: Request, session: Session = Depends(current_session), code: str = Form(""),
+                        current: str = Form("")):
+    """Neue Ersatzcodes: mit dem Code der App, ohne App (nur Schlüssel hinterlegt) mit dem Kennwort."""
+    user = session.user
+    async with request.app.state.engine.begin() as conn:
+        if user.totp:
+            proven = await totp.verify(conn, user.id, code, request.app.state.box) is not None
+        else:
+            stored = (await conn.execute(text("SELECT password_hash FROM users WHERE id = :id"),
+                                         {"id": user.id})).scalar_one()
+            proven = user.keys and verify_password(stored, current)
+        codes = None
+        if proven:
+            codes = await totp.renew_recovery(conn, user.id)
+            await audit.record(conn, "zweifaktor.ersatzcodes", user, user.username)
+    if codes is None:
+        return await _account(request, session, error="Der Code stimmt nicht oder ist abgelaufen." if user.totp
+                              else "Das Kennwort stimmt nicht.")
+    return await _account(request, session, recovery_codes=codes)
+
+
+@router.post("/konto/zweifaktor/abschalten", dependencies=[Depends(csrf_protect)])
+async def totp_disable(request: Request, session: Session = Depends(current_session), current: str = Form(""),
+                       code: str = Form("")):
+    if request.app.state.settings.totp_required and not session.user.keys:
+        return redirect(TWO_FACTOR, error="Die Zwei-Faktor-Anmeldung ist für lokale Konten Pflicht.")
+    async with request.app.state.engine.begin() as conn:
+        stored = (await conn.execute(text("SELECT password_hash FROM users WHERE id = :id"),
+                                     {"id": session.user.id})).scalar_one()
+        if not verify_password(stored, current):
+            return redirect(TWO_FACTOR, error="Das Kennwort stimmt nicht.")
+        if await totp.verify(conn, session.user.id, code, request.app.state.box) is None:
+            return redirect(TWO_FACTOR, error="Der Code stimmt nicht oder ist abgelaufen.")
+        await totp.disable(conn, session.user.id)
+        await audit.record(conn, "zweifaktor.abgeschaltet", session.user, session.user.username)
+    return redirect(TWO_FACTOR, ok="Die Authenticator-App ist abgeschaltet.")
+
+
+# --- Passkeys und Sicherheitsschlüssel am eigenen Konto (app/passkeys.py) ------------------------------------
+
+def _key_task(session: Session) -> str:
+    return "konto:" + session.token_hash
+
+
+@router.post("/konto/schluessel/optionen", dependencies=[Depends(csrf_protect)])
+async def key_options(request: Request, session: Session = Depends(current_session)):
+    """Aufgabe für einen neuen Schlüssel; die Seite reicht sie an den Browser weiter."""
+    user, state = session.user, request.app.state
+    if user.auth_provider != "local" or user.must_change_password:
+        return _json({"detail": "Ihre Anmeldung schützt der Anmeldedienst Ihres Unternehmens."}, 403)
+    where = _party(request)
+    if not where.usable:
+        return _json({"detail": "Unter dieser Adresse sind Passkeys nicht möglich."}, 400)
+    async with state.engine.connect() as conn:
+        rows = await passkeys.credentials(conn, user.id)
+    options, challenge = passkeys.registration_options(where, user.id, user.username, user.display_name, rows)
+    state.challenges.put(_key_task(session), challenge=challenge)
+    return _json(options)
+
+
+@router.post("/konto/schluessel", dependencies=[Depends(csrf_protect)])
+async def key_add(request: Request, session: Session = Depends(current_session), credential: str = Form(""),
+                  name: str = Form("")):
+    user, state = session.user, request.app.state
+    task = state.challenges.pop(_key_task(session))
+    if user.auth_provider != "local" or user.must_change_password:
+        return redirect("/konto", error="Ihre Anmeldung schützt der Anmeldedienst Ihres Unternehmens.")
+    if task is None:
+        return redirect(TWO_FACTOR, error="Das hat zu lange gedauert. Bitte noch einmal versuchen.")
+    try:
+        async with state.engine.begin() as conn:
+            key_id = await passkeys.register(conn, _party(request), user.id, task["challenge"], credential, name)
+            label = next(row.name for row in await passkeys.credentials(conn, user.id) if row.id == key_id)
+            codes = await totp.first_recovery(conn, user.id)
+            if not user.second_factor:
+                # andere Sitzungen dieses Benutzers enden: sie sind ohne zweiten Faktor entstanden
+                await delete_user_sessions(conn, user.id, keep=session.token_hash)
+            await audit.record(conn, "zweifaktor.schluessel", user, user.username, schluessel=label)
+    except passkeys.PasskeyError as exc:
+        return redirect(TWO_FACTOR, error=str(exc))
+    state.passkeys_exist = True
+    if codes:
+        state.fresh_codes[session.token_hash] = codes
+    return redirect(TWO_FACTOR, ok="Schlüssel hinterlegt.")
+
+
+@router.post("/konto/schluessel/{key_id}/entfernen", dependencies=[Depends(csrf_protect)])
+async def key_remove(request: Request, key_id: int, session: Session = Depends(current_session),
+                     current: str = Form("")):
+    user, state = session.user, request.app.state
+    async with state.engine.begin() as conn:
+        stored = (await conn.execute(text("SELECT password_hash FROM users WHERE id = :id"),
+                                     {"id": user.id})).scalar_one()
+        if not verify_password(stored, current):
+            return redirect(TWO_FACTOR, error="Das Kennwort stimmt nicht.")
+        if state.settings.totp_required and not user.totp and len(await passkeys.credentials(conn, user.id)) <= 1:
+            return redirect(TWO_FACTOR, error="Die Zwei-Faktor-Anmeldung ist Pflicht: Der letzte Schlüssel bleibt, "
+                                              "bis ein anderer oder die Authenticator-App eingerichtet ist.")
+        name = await passkeys.remove(conn, user.id, key_id)
+        if name is None:
+            return redirect(TWO_FACTOR, error="Diesen Schlüssel gibt es nicht mehr.")
+        await totp.drop_unused_recovery(conn, user.id)
+        await audit.record(conn, "zweifaktor.schluessel_entfernt", user, user.username, schluessel=name)
+    state.passkeys_exist = None
+    return redirect(TWO_FACTOR, ok="Schlüssel entfernt.")
 
 
 @router.post("/konto/email", dependencies=[Depends(csrf_protect)])
@@ -263,6 +637,22 @@ async def change_email(request: Request, session: Session = Depends(current_sess
         await conn.execute(text("UPDATE users SET email = NULLIF(:e, '') WHERE id = :id"),
                            {"e": email, "id": session.user.id})
     return redirect("/konto", ok="E-Mail-Adresse gespeichert." if email else "E-Mail-Adresse entfernt.")
+
+
+@router.post("/konto/sprache", dependencies=[Depends(csrf_protect)])
+async def change_language(request: Request, session: Session = Depends(current_session), lang: str = Form("")):
+    """Sprache der Oberfläche am Konto merken; leer: die des Browsers. Der Cookie gilt auch für die Anmeldeseite."""
+    if lang not in ("", *i18n.LANG_KEYS):
+        raise HTTPException(400, "Unbekannte Sprache.")
+    async with request.app.state.engine.begin() as conn:
+        await conn.execute(text("UPDATE users SET lang = :l WHERE id = :id"), {"l": lang, "id": session.user.id})
+    response = redirect("/konto", ok="Sprache gespeichert.")
+    if lang:
+        response.set_cookie(i18n.COOKIE, lang, max_age=365 * 86400, httponly=True, samesite="lax",
+                            secure=request.app.state.settings.cookie_secure)
+    else:
+        response.delete_cookie(i18n.COOKIE)
+    return response
 
 
 @router.post("/konto/farbmodus", dependencies=[Depends(csrf_protect)])

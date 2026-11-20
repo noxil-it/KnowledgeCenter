@@ -26,8 +26,10 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app import audit, backup, processes, spaces
+from app import audit, backup, offsite, processes, spaces
+from app.access import HUMAN
 from app.config import Settings
+from app.notify import add_notification
 
 log = logging.getLogger("kc.maintenance")
 MIN_FILE_AGE_S = 3600  # jüngere Dateien ohne Dokument sind vielleicht ein laufender Upload
@@ -44,7 +46,7 @@ async def state(engine: AsyncEngine) -> dict:
     async with engine.connect() as conn:
         meta = {r.key: r.value for r in await conn.execute(text(
             "SELECT key, value FROM meta WHERE key IN ('optimize_at', 'optimize_result', 'orphans_at', 'orphans_result', "
-            "'backup_at')"))}
+            "'backup_at', 'offsite_at', 'offsite_error', 'backup_error', 'backup_error_at')"))}
         size = (await conn.execute(text("SELECT pg_database_size(current_database())"))).scalar_one()
         tables = (await conn.execute(text(
             "SELECT c.relname AS name, pg_total_relation_size(c.oid) AS bytes, s.n_live_tup AS rows, s.n_dead_tup AS dead "
@@ -55,7 +57,9 @@ async def state(engine: AsyncEngine) -> dict:
         return datetime.fromisoformat(meta[key]) if meta.get(key) else None
 
     return {"size": size, "tables": tables, "optimize_at": moment("optimize_at"), "orphans_at": moment("orphans_at"),
-            "backup_at": moment("backup_at"), "optimize": json.loads(meta.get("optimize_result") or "{}"),
+            "backup_at": moment("backup_at"), "offsite_at": moment("offsite_at"),
+            "offsite_error": meta.get("offsite_error") or "", "backup_error": meta.get("backup_error") or "",
+            "backup_error_at": moment("backup_error_at"), "optimize": json.loads(meta.get("optimize_result") or "{}"),
             "orphans": json.loads(meta.get("orphans_result") or "{}")}
 
 
@@ -146,8 +150,44 @@ async def make_backup(app, kind: str = "hand", user=None) -> dict:
         await asyncio.to_thread(backup.prune, settings, settings.backup_keep)
     async with app.state.engine.begin() as conn:
         await _set_meta(conn, "backup_at", datetime.now(UTC).isoformat())
+        await _set_meta(conn, "backup_error", "")
         await audit.record(conn, "sicherung.erstellt", user, manifest["name"], art=kind)
+    manifest["offsite"] = await send_offsite(app, manifest["name"], user, notify=kind == "auto")
     return manifest
+
+
+async def send_offsite(app, name: str, user=None, notify: bool = False) -> dict | None:
+    """Kopie der Sicherung an das externe Ziel (im Thread). None: kein Ziel eingestellt. Ein Fehlschlag bricht
+    nichts ab: Die Sicherung selbst liegt vor; er steht im Stand der Seite und geht, bei automatischen Sicherungen,
+    als Mitteilung an die Administratoren."""
+    settings: Settings = app.state.settings
+    if offsite.Target.of(settings) is None:
+        return None
+    try:
+        sent = await asyncio.to_thread(offsite.transfer, settings, backup.path_of(settings, name))
+        error = ""
+    except offsite.OffsiteError as exc:
+        sent, error = {}, str(exc)
+    except Exception as exc:
+        log.error("Übertragung der Sicherung fehlgeschlagen", exc_info=exc)
+        sent, error = {}, f"Übertragung fehlgeschlagen ({type(exc).__name__})."
+    async with app.state.engine.begin() as conn:
+        await _set_meta(conn, "offsite_error", error)
+        if not error:
+            await _set_meta(conn, "offsite_at", datetime.now(UTC).isoformat())
+            await audit.record(conn, "sicherung.uebertragen", user, sent["name"],
+                               verschluesselt=sent["encrypted"], am_ziel_geloescht=sent["removed"])
+        elif notify:
+            await tell_admins(conn, "Sicherung nicht ans externe Ziel übertragen",
+                              f"{name}: {error} Die Sicherung selbst liegt auf dem Server.")
+    return {**sent, "error": error}
+
+
+async def tell_admins(conn, title: str, body: str) -> None:
+    admins = (await conn.execute(text(f"SELECT u.id FROM users u WHERE u.role = 'admin' AND u.active AND {HUMAN}")
+                                 )).scalars().all()
+    for admin in admins:
+        await add_notification(conn, admin, "sicherung", title, body, "/verwaltung/wartung")
 
 
 INDEXED = {"dokumente", "prozesse", "bereiche"}  # Teile, an denen die Suche hängt
@@ -186,8 +226,19 @@ async def run_if_due(app) -> None:
         return hours > 0 and (last is None or last <= now - timedelta(hours=hours))
 
     try:
-        if due(current["backup_at"], settings.backup_hours):
-            await make_backup(app, "auto")
+        # nach einem Fehlschlag frühestens in einer Stunde wieder, damit die Schleife nicht dauernd anläuft
+        retry = current["backup_error_at"] is None or current["backup_error_at"] <= now - timedelta(hours=1)
+        if due(current["backup_at"], settings.backup_hours) and retry:
+            try:
+                await make_backup(app, "auto")
+            except Exception as exc:
+                reason = str(exc) if isinstance(exc, backup.BackupError) else f"Fehler ({type(exc).__name__})."
+                async with app.state.engine.begin() as conn:
+                    await _set_meta(conn, "backup_error_at", now.isoformat())
+                    if not current["backup_error"]:  # eine Mitteilung je Störung, nicht je Versuch
+                        await tell_admins(conn, "Automatische Sicherung fehlgeschlagen", reason)
+                    await _set_meta(conn, "backup_error", reason[:300])
+                raise
         if due(current["optimize_at"], settings.maintenance_hours):
             await remove_orphans(app.state.engine, settings)
             await optimize(app.state.engine, settings.audit_retention_days)

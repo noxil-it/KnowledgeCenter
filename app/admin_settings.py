@@ -116,7 +116,8 @@ AREAS: tuple[Area, ...] = (
     Area("dateneigentuemer", "Dateneigentümer",
          (Field("owners_m365", "Teams, Gruppen und SharePoint-Seiten aus Microsoft 365 abgleichen", "bool"),
           Field("owners_sync_time", "Täglicher Abgleich um", "time",
-                help="Ortszeit des Servers. Leer: nur auf Knopfdruck."))),
+                help="Ortszeit des Servers. Leer: nur auf Knopfdruck."),
+          Field("owners_recert_months", "Rezertifizierung der Zugriffe alle … Monate", "int", help="0: aus."))),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",
          (Field("ldap_url", "Adresse des Servers", "url", placeholder="ldaps://dc01.firma.local:636"),
           Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
@@ -161,6 +162,11 @@ AREAS: tuple[Area, ...] = (
           Field("clamav_host", "ClamAV: Server", placeholder="clamav", advanced=True),
           Field("clamav_port", "ClamAV: Port", "int", advanced=True),
           Field("virus_timeout_s", "Höchstdauer je Datei (Sekunden)", "int", advanced=True))),
+    Area("zweifaktor", "Zwei-Faktor-Anmeldung",
+         (Field("totp_required", "Pflicht für lokale Konten", "bool",
+                help="Konten aus dem Verzeichnis schützt der Anmeldedienst."),
+          Field("totp_mail_fallback", "Code per E-Mail als Ersatz erlauben", "bool",
+                help="Wenn Telefon oder Schlüssel fehlen; braucht den E-Mail-Versand.")), testable=False),
 )
 AREAS_BY_KEY = {area.key: area for area in AREAS}
 # Eigene Seite statt Anbindungen: Verwaltung › Telefonliste
@@ -196,11 +202,32 @@ MAINTENANCE_AREA = Area("wartung", "Sicherung und Wartung", (
     Field("backup_keep", "Automatische Sicherungen aufbewahren", "int"),
     Field("maintenance_hours", "Datenbank optimieren alle … Stunden", "int", help="0: aus."),
 ), testable=False)
+# Eigene Seite: Verwaltung › Wartung, Karte „Externes Ziel“ (app/offsite.py)
+OFFSITE_AREA = Area("sicherungsziel", "Externes Ziel der Sicherung", (
+    Field("backup_target", "Art", "select", options=(("", "aus"), ("smb", "SMB-Freigabe"), ("sftp", "SFTP-Server"),
+                                                      ("s3", "S3-Speicher"))),
+    Field("backup_target_location", "Adresse",
+          placeholder=r"\\server\freigabe\ordner · sftp://server/ordner · https://endpunkt/bucket/ordner"),
+    Field("backup_target_user", "Benutzer", help="S3: Zugriffsschlüssel."),
+    Field("backup_target_password", "Kennwort", "password", help="S3: geheimer Schlüssel."),
+    Field("backup_passphrase", "Kennwort der Verschlüsselung", "password", help="Leer: unverschlüsselt."),
+    Field("backup_target_keep", "Automatische Sicherungen am Ziel aufbewahren", "int", help="0: nie löschen."),
+    Field("backup_target_region", "Region (nur S3)", placeholder="us-east-1", advanced=True),
+    Field("backup_target_hostkey", "Fingerabdruck des SFTP-Servers", placeholder="SHA256:…", advanced=True),
+), testable=False)
 # Eigene Seite: Verwaltung › Protokoll (gelöscht wird beim Optimieren der Wartung)
 AUDIT_AREA = Area("protokoll", "Protokoll", (
     Field("audit_retention_days", "Aufbewahren … Tage", "int", help="0: unbegrenzt."),
 ), testable=False)
-FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA, START_AREA, MAINTENANCE_AREA, AUDIT_AREA)
+# Eigene Seite: Verwaltung › Benutzer und Rechte › API-Schlüssel (app/ratelimit.py)
+API_AREA = Area("schnittstelle", "Grenzen der Schnittstelle", (
+    Field("api_limit_per_minute", "Anfragen je Minute und Schlüssel", "int", help="0: unbegrenzt."),
+    Field("api_limit_search_per_minute", "Suchanfragen je Minute und Schlüssel", "int", help="0: unbegrenzt."),
+    Field("api_auth_failures", "Ungültige Schlüssel je Minute und Adresse", "int", help="0: nicht zählen."),
+    Field("api_auth_lock_minutes", "Danach Pause in Minuten", "int"),
+), testable=False)
+FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA, START_AREA, MAINTENANCE_AREA, OFFSITE_AREA,
+                                AUDIT_AREA, API_AREA)
           for f in area.fields}
 EDITABLE_KEYS = set(FIELDS)
 # Von der Einrichtung über Microsoft gespeichert; werden mit geladen, aber nicht im Formular geändert
@@ -295,6 +322,18 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 720.")
     if f.key == "audit_retention_days" and not 0 <= value <= 3650:
         raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 3650.")
+    if f.key == "owners_recert_months" and not 0 <= value <= 120:
+        raise SettingsError("Rezertifizierung: Bitte eine Zahl von 0 bis 120 Monaten.")
+    if f.key in ("api_limit_per_minute", "api_limit_search_per_minute") and not 0 <= value <= 100_000:
+        raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 100000.")
+    if f.key == "api_auth_failures" and not 0 <= value <= 1000:
+        raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 1000.")
+    if f.key == "api_auth_lock_minutes" and not 1 <= value <= 1440:
+        raise SettingsError("Pause: Bitte eine Zahl von 1 bis 1440 Minuten.")
+    if f.key == "backup_target_keep" and not 0 <= value <= 365:
+        raise SettingsError("Am Ziel aufbewahren: Bitte eine Zahl von 0 bis 365.")
+    if f.key == "backup_target_hostkey" and value and not re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", value):
+        raise SettingsError("Fingerabdruck: Erwartet wird die Schreibweise SHA256:… (43 Zeichen).")
     if f.key == "backup_keep" and not 1 <= value <= 365:
         raise SettingsError("Aufbewahren: Bitte eine Zahl von 1 bis 365.")
     if f.key == "phone_sync_minutes" and not 0 <= value <= 1440:
@@ -328,6 +367,8 @@ def read_form(area: Area, form, settings: Settings) -> dict[str, str]:
             elif form.get(f.key):
                 values[f.key] = str(form.get(f.key))
             continue
+        if f.kind == "int" and f.key not in form:
+            continue  # das Formular kennt das Feld nicht (ältere Seite, Schnittstelle): unverändert lassen
         if f.kind == "bool":
             raw = "true" if form.get(f.key) == "on" else "false"
         elif f.key in GROUP_PICKER_KEYS and form.get(f"{f.key}__liste"):

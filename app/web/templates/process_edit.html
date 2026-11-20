@@ -13,14 +13,14 @@
   <div><label class="field-label" for="p-titel">Name</label><input class="input" id="p-titel" name="title" value="{{ p.title }}" maxlength="200" required></div>
   <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
     <div><label class="field-label" for="p-gruppe">Einordnung</label>
-      <select class="input" id="p-gruppe" name="placement">{% for value, label in placements %}<option value="{{ value }}" {{ "selected" if value == placement }}>{{ label }}</option>{% endfor %}</select></div>
+      <select class="input" id="p-gruppe" name="placement">{% for value, label in placements %}<option value="{{ value }}" {{ "selected" if value == placement }}>{{ label | t }}</option>{% endfor %}</select></div>
     <div><label class="field-label" for="p-pos">Position</label><input class="input" id="p-pos" name="position" type="number" min="0" max="999" value="{{ p.position }}"></div>
   </div>
   <div><label class="field-label" for="p-eigner">Prozesseigner (Abteilung)</label>
     <select class="input" id="p-eigner" name="owner_unit_id"><option value="">–</option>{% for u in units %}<option value="{{ u.id }}" {{ "selected" if u.id == p.owner_unit_id }}>{{ u.name }}</option>{% endfor %}</select></div>
   <div><label class="field-label" for="p-eigner-text">Bezeichnung des Prozesseigners</label><input class="input" id="p-eigner-text" name="owner_label" value="{{ p.owner_label }}" maxlength="120" placeholder="z. B. Leitung IT"></div>
   <div><label class="field-label" for="p-darstellung">Schritte anzeigen</label>
-    <select class="input" id="p-darstellung" name="layout">{% for value, label in (("liste", "untereinander (Ablauf)"), ("spalten", "nebeneinander (Teilprozesse)")) %}<option value="{{ value }}" {{ "selected" if value == p.layout }}>{{ label }}</option>{% endfor %}</select></div>
+    <select class="input" id="p-darstellung" name="layout">{% for value, label in (("liste", "untereinander (Ablauf)"), ("spalten", "nebeneinander (Teilprozesse)")) %}<option value="{{ value }}" {{ "selected" if value == p.layout }}>{{ label | t }}</option>{% endfor %}</select></div>
   <fieldset class="sm:col-span-2"><legend class="field-label">Managementsysteme</legend>
     <div class="mt-1 flex flex-wrap gap-4">{% for s in systems %}<label class="flex items-center gap-2"><input type="checkbox" name="systems" value="{{ s.key }}" {{ "checked" if s.key in p.systems }}><span class="h-2 w-2 rounded-full" style="background: {{ s.color }}"></span>{{ s.name }}</label>{% endfor %}</div>
   </fieldset>
@@ -72,7 +72,7 @@
       <h3 class="font-semibold"><span class="font-mono text-link">{{ "%02d" | format(loop.index) }}</span> {{ s.title }}</h3>
       <div class="flex gap-1">
         {% for richtung, label, disabled in (("hoch", "↑ nach oben", loop.first), ("runter", "↓ nach unten", loop.last)) %}
-        <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}/verschieben"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="richtung" value="{{ richtung }}"><button type="submit" class="btn btn-quiet btn-small" {{ "disabled" if disabled }}>{{ label }}</button></form>
+        <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}/verschieben"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="richtung" value="{{ richtung }}"><button type="submit" class="btn btn-quiet btn-small" {{ "disabled" if disabled }}>{{ label | t }}</button></form>
         {% endfor %}
         <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}/loeschen" x-data data-confirm="Schritt „{{ s.title }}“ löschen?" @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button></form>
       </div>
@@ -127,17 +127,17 @@
   {% for f in p.flow %}
   <div id="element-{{ f.id }}" class="card mt-4 scroll-mt-6 p-6">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="font-semibold"><span class="font-mono text-link">{{ "%02d" | format(loop.index) }}</span> {{ f.label }} <span class="text-sm font-normal text-muted">· {{ dict(flow_kinds)[f.kind] }}{% if f.lane %} · {{ f.lane }}{% endif %}</span></h3>
+      <h3 class="font-semibold"><span class="font-mono text-link">{{ "%02d" | format(loop.index) }}</span> {{ f.label | t }} <span class="text-sm font-normal text-muted">· {{ dict(flow_kinds)[f.kind] }}{% if f.lane %} · {{ f.lane }}{% endif %}</span></h3>
       <div class="flex gap-1">
         {% for richtung, label, disabled in (("hoch", "↑", loop.first), ("runter", "↓", loop.last)) %}
-        <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}/verschieben"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="richtung" value="{{ richtung }}"><button type="submit" class="btn btn-quiet btn-small" aria-label="{{ 'nach oben' if richtung == 'hoch' else 'nach unten' }}" {{ "disabled" if disabled }}>{{ label }}</button></form>
+        <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}/verschieben"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="richtung" value="{{ richtung }}"><button type="submit" class="btn btn-quiet btn-small" aria-label="{{ 'nach oben' if richtung == 'hoch' else 'nach unten' }}" {{ "disabled" if disabled }}>{{ label | t }}</button></form>
         {% endfor %}
         <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}/loeschen"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button></form>
       </div>
     </div>
     <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}" class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" x-data="{ kind: '{{ f.kind }}' }">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <div><label class="field-label" for="f-{{ f.id }}-art">Art</label><select class="input" id="f-{{ f.id }}-art" name="kind" x-model="kind">{% for key, label in flow_kinds %}<option value="{{ key }}" {{ "selected" if key == f.kind }}>{{ label }}</option>{% endfor %}</select></div>
+      <div><label class="field-label" for="f-{{ f.id }}-art">Art</label><select class="input" id="f-{{ f.id }}-art" name="kind" x-model="kind">{% for key, label in flow_kinds %}<option value="{{ key }}" {{ "selected" if key == f.kind }}>{{ label | t }}</option>{% endfor %}</select></div>
       <div><label class="field-label" for="f-{{ f.id }}-bahn">Bahn (Rolle)</label><input class="input" id="f-{{ f.id }}-bahn" name="lane" value="{{ f.lane }}" data-suggest="bahnen" maxlength="80"></div>
       <div><label class="field-label" for="f-{{ f.id }}-text">Text</label><input class="input" id="f-{{ f.id }}-text" name="label" value="{{ f.label }}" maxlength="120" required></div>
       <div><label class="field-label" for="f-{{ f.id }}-unter">Zusatz</label><input class="input" id="f-{{ f.id }}-unter" name="sublabel" value="{{ f.sublabel }}" maxlength="120" placeholder="z. B. Formular im Intranet"></div>
@@ -156,7 +156,7 @@
   {% endfor %}
   <form method="post" action="/prozesse/{{ p.id }}/ablauf" class="card mt-4 grid items-end gap-3 p-6 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto]">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div><label class="field-label" for="neues-element-art">Art</label><select class="input" id="neues-element-art" name="kind">{% for key, label in flow_kinds %}<option value="{{ key }}" {{ "selected" if key == "schritt" }}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label class="field-label" for="neues-element-art">Art</label><select class="input" id="neues-element-art" name="kind">{% for key, label in flow_kinds %}<option value="{{ key }}" {{ "selected" if key == "schritt" }}>{{ label | t }}</option>{% endfor %}</select></div>
     <div><label class="field-label" for="neues-element-bahn">Bahn (Rolle)</label><input class="input" id="neues-element-bahn" name="lane" data-suggest="bahnen" maxlength="80"></div>
     <div><label class="field-label" for="neues-element-text">Text</label><input class="input" id="neues-element-text" name="label" maxlength="120" required></div>
     <button type="submit" class="btn btn-primary">Element anlegen</button>

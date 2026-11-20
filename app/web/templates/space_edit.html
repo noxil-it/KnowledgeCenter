@@ -19,7 +19,7 @@
 
   {% for level, label in levels %}
   <section class="card space-y-3 p-6" aria-labelledby="r-{{ level }}" x-data='kcAudience({{ access[level] | tojson }}, {{ choices | tojson }}, {{ dict(audience_kinds) | tojson }})'>
-    <h2 id="r-{{ level }}" class="heading text-lg">{{ label }}</h2>
+    <h2 id="r-{{ level }}" class="heading text-lg">{{ label | t }}</h2>
     <input type="hidden" name="{{ level }}" :value="json">
     <ul class="space-y-2">
       <template x-for="(e, i) in entries" :key="e.kind + e.value">

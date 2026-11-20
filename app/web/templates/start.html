@@ -28,7 +28,7 @@
       {% for i in status.running %}<li class="[overflow-wrap:anywhere]">{{ i.system }}: {{ i.title }} <span class="text-muted">· seit {{ i.started_at.astimezone().strftime("%d.%m. %H:%M") }}</span></li>{% endfor %}
       {% for i in status.maintenance %}<li class="text-muted [overflow-wrap:anywhere]">Wartung {{ i.system }}: {{ i.started_at.astimezone().strftime("%d.%m. %H:%M") }}{% if i.ended_at %}–{{ i.ended_at.astimezone().strftime("%H:%M") }}{% endif %} Uhr</li>{% endfor %}
     </ul>
-    {% if can_it %}<a class="mt-3 inline-block text-sm text-link hover:underline" href="/it-infrastruktur">IT-Infrastruktur →</a>{% endif %}
+    <p class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">{% if can_it %}<a class="text-link hover:underline" href="/it-infrastruktur">IT-Infrastruktur →</a>{% endif %}<a class="text-link hover:underline" href="/it-infrastruktur/melden">Störung melden</a></p>
   </div>
 {% elif key == "bereiche" %}
   <div class="card p-5">
@@ -95,8 +95,8 @@
       <ul class="mt-4 grid grid-cols-1 gap-2.5 @[18.5rem]:grid-cols-2 @[44rem]:grid-cols-4">
         {% for t in tiles %}
         <li><a class="flex h-full items-center gap-3 rounded-xl border border-line bg-bg p-3 hover:border-link" href="{{ t.url }}" target="_blank" rel="noopener noreferrer">
-          <span class="badge {{ t.color }} flex h-9 w-9 items-center justify-center px-0" aria-hidden="true">{{ t.short }}</span>
-          <span class="min-w-0 hyphens-auto break-words"><span class="block text-sm font-semibold">{{ t.name }}</span>{% if t.hint %}<span class="block text-xs text-muted">{{ t.hint }}</span>{% endif %}</span>
+          <span class="badge {{ t.color }} flex h-9 w-9 items-center justify-center px-0" aria-hidden="true">{{ t.short | t }}</span>
+          <span class="min-w-0 hyphens-auto break-words"><span class="block text-sm font-semibold">{{ t.name }}</span>{% if t.hint %}<span class="block text-xs text-muted">{{ t.hint | t }}</span>{% endif %}</span>
         </a></li>
         {% else %}
         <li class="col-span-full text-sm text-muted">Noch keine Kacheln.</li>
@@ -148,14 +148,14 @@
   {% if can_edit %}
   <div class="start-bar" hidden :hidden="!edit">
     <span class="text-muted" aria-hidden="true">⠿</span>
-    <span class="min-w-0 flex-1 truncate font-medium">{{ label }}</span>
+    <span class="min-w-0 flex-1 truncate font-medium">{{ label | t }}</span>
     <button type="button" class="start-btn" aria-label="{{ label }} nach vorn" :disabled="!canStep('{{ key }}', -1)" @click="step('{{ key }}', -1, $event)" x-text="arrow('{{ key }}', -1)">↑</button>
     <button type="button" class="start-btn" aria-label="{{ label }} nach hinten" :disabled="!canStep('{{ key }}', 1)" @click="step('{{ key }}', 1, $event)" x-text="arrow('{{ key }}', 1)">↓</button>
     <button type="button" class="start-btn text-danger" aria-label="{{ label }} entfernen" @click="remove('{{ key }}')">×</button>
   </div>
   {% endif %}
   <div class="start-body" {% if can_edit %}:inert="edit ? 'true' : false"{% endif %}>
-    {% if body | trim %}{{ body }}{% else %}<div class="card p-6 text-sm text-muted">{{ label }}: zurzeit nichts anzuzeigen.</div>{% endif %}
+    {% if body | trim %}{{ body }}{% else %}<div class="card p-6 text-sm text-muted">{{ label | t }}: zurzeit nichts anzuzeigen.</div>{% endif %}
   </div>
 </div>
 {% endif %}
@@ -181,7 +181,7 @@
      @dragstart="dragStart($event)" @dragover="dragOver($event)" @drop.prevent @dragend="dragEnd()"{% endif %}>
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <h1 class="page-title">{{ greeting }}</h1>
+    <h1 class="page-title">{{ greeting | t }}</h1>
     <p class="mt-2 text-[1.05rem] text-muted">{{ today }}{% if profile.department %} · {{ profile.department }}{% endif %}{% if profile.location %} · {{ profile.location }}{% endif %}</p>
   </div>
   {% if can_search or can_edit %}

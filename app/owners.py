@@ -235,10 +235,14 @@ async def list_rows(conn: AsyncConnection, settings: Settings, *, editor: bool) 
         people.setdefault(o["location_id"], []).append(_contact(o, settings))
     rows = []
     for r in (await conn.execute(text(
-            "SELECT l.id, l.source, l.kind, l.name, l.path, l.note, l.hidden, l.source_id, l.updated_at, s.smb "
+            "SELECT l.id, l.source, l.kind, l.name, l.path, l.note, l.hidden, l.source_id, l.updated_at, s.smb, "
+            "l.recert_months, l.recert_at, l.recert_by, l.created_at "
             "FROM data_locations l LEFT JOIN sources s ON s.id = l.source_id"))).mappings():
         rows.append(_row(r["id"], r["source"], r["kind"], r["name"], r["path"] or unc_of_stored(r["smb"], "") or "",
                          r["note"], r["hidden"], people.get(r["id"], [])))
+        # für die Rezertifizierung (app.recert.annotate)
+        rows[-1].update(recert_months=r["recert_months"], recert_at=r["recert_at"], recert_by=r["recert_by"],
+                        created_at=r["created_at"])
     if editor:
         for s in (await conn.execute(text(
                 "SELECT s.id, s.name, s.smb FROM sources s WHERE s.kind = 'share' "

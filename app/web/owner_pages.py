@@ -2,11 +2,12 @@
 
 import logging
 import re
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import text
 
-from app import audit, owners, phones, syncjobs
+from app import audit, owners, phones, recert, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.connections import connection_url
@@ -31,6 +32,9 @@ async def owners_page(request: Request, q: str = "", art: str = "", user: User =
     async with request.app.state.engine.connect() as conn:
         rows = await owners.list_rows(conn, settings, editor=editor)
         state = await owners.sync_state(conn)
+        email = (await conn.execute(text("SELECT coalesce(email, '') FROM users WHERE id = :u"), {"u": user.id})).scalar_one()
+    for r in rows:
+        recert.annotate(r, settings.owners_recert_months, date.today(), email, editor)
     hidden = [r for r in rows if r["hidden"]]
     visible = [r for r in rows if not r["hidden"]]
     unowned = [r for r in visible if not r["owners"]]
@@ -38,11 +42,14 @@ async def owners_page(request: Request, q: str = "", art: str = "", user: User =
     chips += [(key, label, n) for key, label in owners.KINDS if (n := sum(r["kind"] == key for r in visible))]
     if unowned:
         chips.append(("offen", "Ohne Dateneigentümer", len(unowned)))
+    due = [r for r in visible if r["recert"]["due"] and (editor or r["recert"]["may"])]
+    if due:
+        chips.append(("faellig", "Rezertifizierung fällig", len(due)))
     if editor and hidden:
         chips.append(("ausgeblendet", "Ausgeblendet", len(hidden)))
     if art not in {key for key, _label, _n in chips}:
         art = ""
-    shown = {"": visible, "offen": unowned, "ausgeblendet": hidden}.get(art)
+    shown = {"": visible, "offen": unowned, "ausgeblendet": hidden, "faellig": due}.get(art)
     if shown is None:
         shown = [r for r in visible if r["kind"] == art]
     return render(request, "owners.html", {
@@ -66,6 +73,18 @@ async def sync_now(request: Request, user: User = ADMIN):
     return redirect(back, ok=f"Abgeglichen: {counts['orte']} Orte, {counts['entfernt']} entfernt.")
 
 
+@router.post(PAGE + "/{location_id:int}/bestaetigen", dependencies=[Depends(csrf_protect)])
+async def confirm_access(request: Request, location_id: int, user: User = READER):
+    """Rezertifizierung: Der Eigentümer (oder wer Dateneigentümer bearbeiten darf) bestätigt die Zugriffe (C-62)."""
+    note = str((await request.form()).get("note", ""))
+    async with request.app.state.engine.begin() as conn:
+        name = await recert.confirm(conn, location_id, user, note)
+        if name is None:
+            raise HTTPException(404, "Diesen Eintrag gibt es nicht, oder Sie sind dort nicht als Dateneigentümer eingetragen.")
+        await audit.record(conn, "dateneigentuemer.bestaetigt", user, name, bemerkung=note.strip()[:200] or None)
+    return redirect(PAGE, ok=f"Zugriffe auf „{name}“ bestätigt.")
+
+
 # --- Einträge von Hand --------------------------------------------------------------------------------
 
 @router.get(PAGE + "/eintrag")
@@ -84,7 +103,14 @@ async def entry_form(request: Request, location_id: int | None = None, quelle: O
         people = await owners.suggestions(conn, settings, user.id)
     own = [{"name": o["name"], "email": o["email"], "phone": o["phone"]}
            for o in (entry["owners"] if entry else []) if o["source"] == "hand"]
+    recert_own, recert_history = None, []
+    if location_id is not None:
+        async with request.app.state.engine.connect() as conn:
+            recert_own = (await conn.execute(text("SELECT recert_months FROM data_locations WHERE id = :l"),
+                                             {"l": location_id})).scalar_one_or_none()
+            recert_history = await recert.history(conn, location_id)
     return render(request, "owner_entry.html", {
+        "recert_own": recert_own, "recert_history": recert_history, "recert_default": settings.owners_recert_months,
         "entry": entry, "kinds": owners.KINDS, "kind_labels": owners.KIND_LABELS, "people": people, "own": own,
         "synced": [o for o in (entry["owners"] if entry else []) if o["source"] == "m365"], "max_owners": MAX_OWNERS,
         "path_hint": (entry or {}).get("share_path") or r"\\server\freigabe\ordner",
@@ -131,12 +157,18 @@ async def save_entry(request: Request, location_id: int | None = None, quelle: O
         values, people = _values(form), _owners(form)
     except ValueError as exc:
         return redirect(back, error=str(exc))
+    raw = str(form.get("recert_months", "")).strip()
+    if raw and not (raw.isdigit() and int(raw) <= 120):
+        return redirect(back, error="Rezertifizierung: Bitte eine Zahl von 0 bis 120 Monaten (leer: Vorgabe).")
+    turnus = int(raw) if raw else None  # leer: Vorgabe aus den Einstellungen
     async with request.app.state.engine.begin() as conn:
         if location_id is None and quelle is not None and await owners.share(conn, quelle) is None:
             raise HTTPException(404, "Diese Freigabe gibt es nicht oder sie ist schon eingetragen.")
         saved = await owners.save(conn, location_id, values, people, user.id, source_id=quelle)
         if saved is None:
             raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
+        await conn.execute(text("UPDATE data_locations SET recert_months = :m WHERE id = :l"),
+                           {"m": turnus, "l": saved})
         name = (await conn.execute(text("SELECT name FROM data_locations WHERE id = :l"), {"l": saved})).scalar_one()
         await audit.record(conn, "dateneigentuemer.geaendert", user, name, eigentuemer=[p["name"] for p in people],
                            ausgeblendet=values["hidden"] or None)

@@ -163,6 +163,32 @@ def open_read(target: SmbTarget, relative: str):
     return _client().open_file(target.unc(relative), mode="rb", share_access=SHARE_ACCESS, **target._auth())
 
 
+def _raw_security(unc: str, auth: dict) -> bytes:
+    """Sicherheitsbeschreiber (nur die Zugriffsliste) einer Datei, wie der Server ihn liefert."""
+    from smbprotocol.file_info import InfoType
+    from smbprotocol.open import FilePipePrinterAccessMask, SMB2QueryInfoRequest, SMB2QueryInfoResponse
+
+    with _client().open_file(unc, mode="rb", buffering=0, share_access=SHARE_ACCESS,
+                             desired_access=FilePipePrinterAccessMask.READ_CONTROL, **auth) as handle:
+        fd = handle.fd
+        request = SMB2QueryInfoRequest()
+        request["info_type"] = InfoType.SMB2_0_INFO_SECURITY
+        request["output_buffer_length"] = 65535
+        request["additional_information"] = 0x00000004  # DACL_SECURITY_INFORMATION
+        request["file_id"] = fd.file_id
+        sent = fd.connection.send(request, sid=fd.tree_connect.session.session_id,
+                                  tid=fd.tree_connect.tree_connect_id)
+        reply = SMB2QueryInfoResponse()
+        reply.unpack(fd.connection.receive(sent)["data"].get_value())
+        return reply["buffer"].get_value()
+
+
+def read_security(target: SmbTarget, relative: str) -> bytes:
+    """Rechte einer Datei auf dem Server (für shared.ntacl.readers). Das Konto braucht „Berechtigungen lesen“,
+    das im gewöhnlichen Leserecht enthalten ist."""
+    return _raw_security(target.unc(relative), target._auth())
+
+
 def is_file(target: SmbTarget, relative: str) -> bool:
     """Gibt es die Datei? Nur „nicht gefunden“ heißt nein; Verbindungs- und Anmeldefehler gehen an den Aufrufer."""
     import errno

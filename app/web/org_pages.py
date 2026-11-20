@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from sqlalchemy import text
 
-from app import org, syncjobs, virus
+from app import audit, org, syncjobs, virus
 from app import processes as proc
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -462,7 +462,8 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 "LEFT JOIN org_units pu ON pu.id = u.parent_id LEFT JOIN org_companies c ON c.id = u.company_id "
                 "WHERE u.id = :id"), {"id": einheit})).mappings().one()
             members = (await conn.execute(text(
-                "SELECT id, name, title, source, vacant, placed FROM org_people WHERE unit_id = :u ORDER BY lower(name)"),
+                "SELECT id, name, title, source, vacant, placed, can_approve FROM org_people WHERE unit_id = :u "
+                "ORDER BY lower(name)"),
                 {"u": einheit})).mappings().all()
             where, params = scope_sql(AccessScope.of(user))  # nur verknüpfte Dokumente, die er auch finden darf
             links = (await conn.execute(text(
@@ -1148,6 +1149,19 @@ async def add_person(request: Request, name: str = Form(""), title: str = Form("
         await conn.execute(text("INSERT INTO org_people (source, name, title, unit_id) VALUES ('hand', :n, :t, :u)"),
                            {"n": name, "t": " ".join(title.split())[:120], "u": unit})
     return _redirect(request, _unit_url(unit) if unit else f"{PAGE}?ansicht=personen", ok="Position angelegt.")
+
+
+@router.post(PAGE + "/personen/{person_id}/genehmigung", dependencies=[Depends(csrf_protect)])
+async def toggle_approver(request: Request, person_id: int, unit_id: str = Form(""), user: User = EDITOR):
+    """Genehmigungsrecht einer Person umschalten: Sie entscheidet dann die Anträge der ihr Unterstellten (C-59)."""
+    async with request.app.state.engine.begin() as conn:
+        row = (await conn.execute(text("UPDATE org_people SET can_approve = NOT can_approve WHERE id = :id AND NOT vacant "
+                                       "RETURNING name, can_approve"), {"id": person_id})).one_or_none()
+        if row is None:
+            raise HTTPException(404, "Diese Person gibt es nicht.")
+        await audit.record(conn, "organigramm.genehmigung", user, row.name, darf_genehmigen=row.can_approve)
+    back = _unit_url(int(unit_id)) if unit_id.isdigit() else PAGE
+    return _redirect(request, back, ok=f"{row.name} darf Anträge {'genehmigen' if row.can_approve else 'nicht mehr genehmigen'}.")
 
 
 @router.post(PAGE + "/personen/{person_id}/loeschen", dependencies=[Depends(csrf_protect)])

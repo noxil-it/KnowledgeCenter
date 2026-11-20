@@ -31,7 +31,7 @@
     <div>
       <label class="field-label" for="d-{{ key }}">{{ fields[key].label }}</label>
       <select class="input" id="d-{{ key }}" name="{{ key }}">
-        {% for value, label in fields[key].options %}<option value="{{ value }}" {{ "selected" if value == state[key].value }}>{{ label }}</option>{% endfor %}
+        {% for value, label in fields[key].options %}<option value="{{ value }}" {{ "selected" if value == state[key].value }}>{{ label | t }}</option>{% endfor %}
       </select>
     </div>
     {% endfor %}

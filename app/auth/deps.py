@@ -1,12 +1,14 @@
 """Abhängigkeiten für Routen: angemeldeter Benutzer, Rolle, CSRF-Schutz."""
 
 import hmac
+from dataclasses import replace
 
 from fastapi import Depends, HTTPException, Request
 
 from app import apikeys
 from app.access import module_of, standard_labels
 from app.auth.service import Session, User, load_session
+from app.logsetup import client_ip_var
 
 SESSION_COOKIE = "kc_session"
 
@@ -34,19 +36,31 @@ def is_api(request: Request) -> bool:
 
 async def _api_session(request: Request) -> Session:
     """Anmeldung an der Schnittstelle: nur mit API-Schlüssel, nie mit dem Cookie einer Sitzung. So kann keine fremde
-    Webseite über den Browser eines angemeldeten Benutzers schreiben, und die Schnittstelle braucht kein CSRF-Token."""
+    Webseite über den Browser eines angemeldeten Benutzers schreiben, und die Schnittstelle braucht kein CSRF-Token.
+    Gezählt wird hier auch (app/ratelimit.py): ungültige Schlüssel je Adresse, Anfragen je Schlüssel."""
     token = apikeys.token_from(request.headers)
     if not token:
         raise NotAuthenticated
+    settings, limiter = request.app.state.settings, request.app.state.api_limiter
+    address, hashed = client_ip_var.get(), apikeys.hash_token(token)
+    limiter.check_address(address, hashed)
     async with request.app.state.engine.begin() as conn:
         found = await apikeys.session_for(conn, token)
     if found is None:
+        limiter.failed(address, settings.api_auth_failures, settings.api_auth_lock_minutes)
         raise NotAuthenticated
-    session, read_only = found
-    request.state.api_read_only = read_only
-    if read_only and request.method not in ("GET", "HEAD", "OPTIONS"):
+    limiter.succeeded(hashed)
+    search = request.url.path == apikeys.API_PREFIX + "/search"
+    own = found.search_limit if search else found.rate_limit
+    default = settings.api_limit_search_per_minute if search else settings.api_limit_per_minute
+    limiter.take(found.key_id, "suche" if search else "alles", default if own is None else own)
+    request.state.api_read_only = found.read_only
+    request.state.api_limits = (settings.api_limit_per_minute if found.rate_limit is None else found.rate_limit,
+                                settings.api_limit_search_per_minute if found.search_limit is None
+                                else found.search_limit)
+    if found.read_only and request.method not in ("GET", "HEAD", "OPTIONS"):
         raise Forbidden("Dieser API-Schlüssel darf nur lesen.")
-    return session
+    return found.session
 
 
 async def current_session(request: Request) -> Session:
@@ -64,6 +78,9 @@ async def current_session(request: Request) -> Session:
                 request.app.state.group_labels = await standard_labels(conn)
         if session is None:
             raise NotAuthenticated
+        user = session.user
+        if request.app.state.settings.totp_required and user.auth_provider == "local" and not user.second_factor:
+            session = replace(session, user=replace(user, totp_due=True))
     request.state.session = session
     module = module_of(request.url.path)
     if module and not session.user.sees(module):
@@ -76,7 +93,7 @@ def require(need: str):
     (Schlüssel mit Punkt, siehe app.access.RIGHTS), dessen Kennwort nicht mehr geändert werden muss."""
 
     async def dependency(session: Session = Depends(current_session)) -> User:
-        if session.user.must_change_password:
+        if session.user.must_change_password or session.user.totp_due:
             raise PasswordChangeRequired
         if not (session.user.can(need) if "." in need else session.user.has(need)):
             raise Forbidden

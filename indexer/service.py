@@ -10,6 +10,7 @@ sie abarbeitet): Sie warten nicht, bis ein laufender Abgleich oder eine große D
 Start im Container:  python -m indexer.service
 """
 
+import hashlib
 import json
 import logging
 import shutil
@@ -30,7 +31,7 @@ from indexer.chunk import Chunk, chunk_blocks
 from indexer.config import IndexerSettings
 from indexer.parse import PLAIN_TEXT_EXTS, DoclingParser, markdown_to_blocks, read_text_file
 from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, scan, scan_smb, sha256_file, sha256_stream
-from shared import smb
+from shared import ntacl, smb
 from shared.overrides import apply, decode_rows
 from shared.secretbox import SecretBox
 
@@ -419,7 +420,8 @@ class Indexer:
     def scan_source(self, source_id: int, allow_mass_delete: bool = False) -> dict:
         with self.engine.begin() as conn:
             source = conn.execute(
-                text("SELECT id, kind, root, enabled, access, smb FROM sources WHERE id = :id AND kind IN ('share', 'm365')"),
+                text("SELECT id, kind, root, enabled, access, smb, acl FROM sources "
+                     "WHERE id = :id AND kind IN ('share', 'm365')"),
                 {"id": source_id}
             ).one_or_none()
             if source is None or not source.enabled:
@@ -499,6 +501,14 @@ class Indexer:
                 )
             summary["files_queued"] = len(plan.to_index)
             summary["files_deleted"] = len(plan.deleted)
+            if source.acl == "datei":
+                if source.access != "smb":
+                    raise RuntimeError("Rechte je Datei lassen sich nur lesen, wenn die Freigabe direkt über SMB "
+                                       "angebunden ist.")
+                unreadable = self.sync_file_rights(source_id, target, [info.path for info in files])
+                if unreadable:
+                    log.warning("Rechte nicht lesbar", extra={"source_id": source_id, "dateien": unreadable})
+                self._refresh_directory_users()
             status = "ok"
         except Exception as exc:
             error = f"{exc}"[:500]
@@ -513,6 +523,62 @@ class Indexer:
                 )
         return summary
 
+
+    # --- Rechte je Datei (Freigaben über SMB) -------------------------------------------------------
+    def sync_file_rights(self, source_id: int, target: smb.SmbTarget, paths: list[str]) -> int:
+        """Je Datei lesen, wer sie auf dem Server lesen darf, und nach document_access schreiben (s:<SID> darf,
+        x:<SID> darf nicht). Rechte ändern sich, ohne dass sich die Datei ändert: Deshalb liest jeder Abgleich sie
+        für alle Dateien neu; geschrieben wird nur, was sich geändert hat (documents.acl_key). Eine Datei, deren
+        Rechte nicht lesbar sind, sieht niemand. Liefert deren Zahl."""
+        with self.engine.connect() as conn:
+            known = {r.path: (r.id, r.acl_key) for r in conn.execute(
+                text("SELECT id, path, acl_key FROM documents WHERE source_id = :s"), {"s": source_id})}
+        unreadable = 0
+        changes: list[tuple[int, str, list[str], int]] = []
+
+        def flush() -> None:
+            if not changes:
+                return
+            with self.engine.begin() as conn:
+                conn.execute(text("DELETE FROM document_access WHERE document_id = ANY(:ids)"),
+                             {"ids": [c[0] for c in changes]})
+                rows = [{"d": doc, "p": principal} for doc, _, principals, _ in changes for principal in principals]
+                if rows:
+                    conn.execute(text("INSERT INTO document_access (document_id, principal) VALUES (:d, :p)"), rows)
+                conn.execute(text("UPDATE documents SET acl_key = :k, access_unresolved = :u WHERE id = :d"),
+                             [{"d": doc, "k": key, "u": bad} for doc, key, _, bad in changes])
+            changes.clear()
+
+        for path in paths:
+            if path not in known:
+                continue
+            document_id, old_key = known[path]
+            try:
+                principals = ntacl.readers(smb.read_security(target, path)).principals()
+                bad = 0
+            except Exception as exc:
+                log.debug("Rechte einer Datei nicht lesbar", extra={"error_type": type(exc).__name__})
+                principals, bad = [], 1
+                unreadable += 1
+            key = "unlesbar" if bad else hashlib.sha1("\n".join(principals).encode(), usedforsecurity=False).hexdigest()
+            if key != old_key:
+                changes.append((document_id, key, principals, bad))
+                if len(changes) >= 500:
+                    flush()
+        flush()
+        return unreadable
+
+    def _refresh_directory_users(self) -> None:
+        """Nach dem Lesen der Rechte: Kennungen der Benutzer aus Microsoft 365 auffrischen, falls eingerichtet
+        (Gruppen ändern sich ohne Anmeldung). Konten aus dem Active Directory bringen sie bei der Anmeldung mit."""
+        try:
+            self.graph()
+        except RuntimeError:
+            return
+        try:
+            self.refresh_m365_principals(fresh_minutes=60)
+        except Exception as exc:
+            log.warning("Kennungen der Benutzer nicht aufgefrischt", extra={"error_type": type(exc).__name__})
 
     # --- Microsoft 365 ------------------------------------------------------------------------------
     def graph(self) -> m365.GraphClient:
@@ -700,12 +766,16 @@ class Indexer:
         updated = 0
         for user in users:
             try:
-                member = graph.get(f"/users/{quote(user.m365_oid)}?$select=id,userType").get("userType") != "Guest"
-                groups = {g["id"].lower() for g in graph.items(
-                    f"/users/{quote(user.m365_oid)}/transitiveMemberOf/microsoft.graph.group?$select=id&$top=999")}
+                me = graph.get(f"/users/{quote(user.m365_oid)}?$select=id,userType,onPremisesSecurityIdentifier")
+                member = me.get("userType") != "Guest"
+                found = list(graph.items(f"/users/{quote(user.m365_oid)}/transitiveMemberOf/microsoft.graph.group"
+                                         "?$select=id,onPremisesSecurityIdentifier&$top=999"))
+                groups = {g["id"].lower() for g in found}
+                sids = list(ntacl.account_sids(me.get("onPremisesSecurityIdentifier"),
+                                               [g.get("onPremisesSecurityIdentifier") or "" for g in found]))
             except m365.GraphError as exc:
                 if exc.status == 404:  # im Mandanten gelöscht: sieht nichts mehr aus Microsoft 365
-                    groups, principals = set(), []
+                    groups, principals, sids = set(), [], []
                 else:
                     log.warning("Gruppen eines Benutzers nicht abrufbar", extra={"user_id": user.id, "status": exc.status})
                     continue
@@ -714,8 +784,8 @@ class Indexer:
                 principals = sorted({*(["org"] if member else []), f"u:{user.m365_oid.lower()}",
                                      *(f"g:{g}" for g in groups)})
             with self.engine.begin() as conn:
-                conn.execute(text("UPDATE users SET m365_principals = :p, m365_principals_at = now() WHERE id = :id"),
-                             {"p": principals, "id": user.id})
+                conn.execute(text("UPDATE users SET m365_principals = :p, m365_principals_at = now(), sids = :s "
+                                  "WHERE id = :id"), {"p": principals, "s": sids, "id": user.id})
             updated += 1
         return updated
 

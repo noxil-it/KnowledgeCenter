@@ -23,8 +23,8 @@
       <label class="flex items-start gap-3 rounded-lg border border-line p-3 {{ 'opacity-60' if not part.included }}">
         <input class="mt-1" type="checkbox" name="teil" value="{{ part.key }}" x-model="gewaehlt" {% if part.included %}:disabled='umfang !== "teile"'{% else %}disabled{% endif %}>
         <span class="min-w-0">
-          <span class="block font-medium">{{ part.label }}</span>
-          <span class="block text-xs text-muted">{{ part.hint }}</span>
+          <span class="block font-medium">{{ part.label | t }}</span>
+          <span class="block text-xs text-muted">{{ part.hint | t }}</span>
         </span>
         <span class="ml-auto whitespace-nowrap text-right font-mono text-xs text-muted">{% if part.included %}{{ part.rows | thousands }} Zeilen{% else %}nicht enthalten{% endif %}</span>
       </label>

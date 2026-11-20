@@ -125,7 +125,7 @@
 {% macro remove_form(action, what, name, by_hand, classes, label) %}
 <form method="post" action="{{ action }}" class="{{ classes }}" x-data data-confirm="{% if by_hand %}{{ what }} „{{ name }}“ löschen?{% else %}{{ what }} „{{ name }}“ ausblenden? Sie kommt aus dem Verzeichnis und lässt sich beim Bearbeiten unter „Ausgeblendet“ wieder anzeigen.{% endif %}" @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <button type="submit" class="btn btn-danger btn-small">{{ label }} {{ "löschen" if by_hand else "ausblenden" }}</button>
+  <button type="submit" class="btn btn-danger btn-small">{{ label | t }} {{ "löschen" if by_hand else "ausblenden" }}</button>
 </form>
 {% endmacro %}
 
@@ -155,7 +155,7 @@
     <button type="button" class="btn btn-quiet" aria-haspopup="true" :aria-expanded="open.toString()" @click="open = !open; if (open) best = bestPaper()">Als PDF exportieren</button>
     <div class="org-menu" role="menu" x-show="open" x-cloak>
       {% for key, label in (("a4", "A4 quer"), ("a3", "A3 quer")) %}
-      <button type="button" role="menuitem" class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-accent-surface" @click="open = false; exportPdf('{{ key }}')">{{ label }}<span class="ml-auto text-xs text-muted" x-show="best === '{{ key }}'">empfohlen</span></button>
+      <button type="button" role="menuitem" class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-accent-surface" @click="open = false; exportPdf('{{ key }}')">{{ label | t }}<span class="ml-auto text-xs text-muted" x-show="best === '{{ key }}'">empfohlen</span></button>
       {% endfor %}
     </div>
   </div>
@@ -168,7 +168,7 @@
 <div class="mt-5 flex flex-wrap items-center gap-3 print:hidden">
   <nav aria-label="Ansicht" class="flex flex-wrap gap-1">
     {% for key, label in (("abteilungen", "Organigramm"), ("personen", "Personen"), ("standorte", "Standorte")) %}
-    <a href="/organigramm?ansicht={{ key }}{% if q %}&amp;q={{ q | urlencode }}{% endif %}" class="chip {{ 'chip-on' if ansicht == key }}" {% if ansicht == key %}aria-current="page"{% endif %}>{{ label }}</a>
+    <a href="/organigramm?ansicht={{ key }}{% if q %}&amp;q={{ q | urlencode }}{% endif %}" class="chip {{ 'chip-on' if ansicht == key }}" {% if ansicht == key %}aria-current="page"{% endif %}>{{ label | t }}</a>
     {% endfor %}
   </nav>
   <form method="get" action="/organigramm" class="flex min-w-0 flex-1 gap-2 sm:max-w-sm">
@@ -195,7 +195,7 @@
         <p class="text-sm">{% if target_name %}<span class="text-muted">Hinzufügen {{ "zur Stelle" if position else "unter" }}</span> <strong class="[overflow-wrap:anywhere]">{{ target_name }}</strong>{% else %}<strong>Hinzufügen auf oberster Ebene</strong>{% endif %}</p>
         {% if kinds | length > 1 %}
         <span class="flex flex-wrap gap-1" role="group" aria-label="Was hinzufügen">
-          {% for key, label in kinds %}<button type="button" class="chip {{ 'chip-on' if key == art }}" :class="{ 'chip-on': art === '{{ key }}' }" :aria-pressed="(art === '{{ key }}').toString()" @click="art = '{{ key }}'; $nextTick(() => { const feld = $root.querySelector(`[data-art~=${art}] input`); if (feld) feld.focus() })">{{ label }}</button>{% endfor %}
+          {% for key, label in kinds %}<button type="button" class="chip {{ 'chip-on' if key == art }}" :class="{ 'chip-on': art === '{{ key }}' }" :aria-pressed="(art === '{{ key }}').toString()" @click="art = '{{ key }}'; $nextTick(() => { const feld = $root.querySelector(`[data-art~=${art}] input`); if (feld) feld.focus() })">{{ label | t }}</button>{% endfor %}
         </span>
         {% endif %}
         {% if detail and not position %}
@@ -381,7 +381,7 @@
         <select class="input" id="p-ober" name="parent">
           <option value="" {{ "selected" if not anchor_key }}>oberste Ebene</option>
           {% if companies %}<optgroup label="Gesellschaften">{% for c in companies %}<option value="c:{{ c.id }}" {{ "selected" if anchor_key == "c:" ~ c.id }}>{{ c.name }}</option>{% endfor %}</optgroup>{% endif %}
-          {% if units %}<optgroup label="Abteilungen">{% for o in units %}<option value="u:{{ o.id }}" {{ "selected" if anchor_key == "u:" ~ o.id }}>{{ o.label }}</option>{% endfor %}</optgroup>{% endif %}
+          {% if units %}<optgroup label="Abteilungen">{% for o in units %}<option value="u:{{ o.id }}" {{ "selected" if anchor_key == "u:" ~ o.id }}>{{ o.label | t }}</option>{% endfor %}</optgroup>{% endif %}
         </select>
         <button type="submit" class="btn btn-primary btn-small">Speichern</button>
       </form>
@@ -444,10 +444,16 @@
       <summary class="cursor-pointer text-sm text-link">{{ detail.members | length }} {{ "Person" if detail.members | length == 1 else "Personen" }} direkt in der Abteilung</summary>
       <ul class="mt-2 space-y-1 text-sm">
         {% for m in detail.members %}
-        <li class="flex items-center gap-2"><span class="min-w-0 {{ 'text-muted' if m.vacant }}">{{ m.name }}{% if m.title %} <span class="text-muted">· {{ m.title }}</span>{% endif %}</span>
+        <li class="flex items-center gap-2"><span class="min-w-0 {{ 'text-muted' if m.vacant }}">{{ m.name }}{% if m.title %} <span class="text-muted">· {{ m.title }}</span>{% endif %}{% if m.can_approve %} <span class="badge" title="Entscheidet Anträge der unterstellten Personen">genehmigt</span>{% endif %}</span>
+          {% if can_edit and not m.vacant %}
+          <form method="post" action="/organigramm/personen/{{ m.id }}/genehmigung" class="ml-auto print:hidden">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="unit_id" value="{{ u.id }}">
+            <button type="submit" class="text-xs text-muted hover:text-link" aria-label="Genehmigungsrecht von {{ m.name }} {{ 'entziehen' if m.can_approve else 'vergeben' }}">{{ "Genehmigung entziehen" if m.can_approve else "darf genehmigen" }}</button>
+          </form>
+          {% endif %}
           {% if can_edit %}
           {% set verb = "entfernen" if m.source == "hand" or m.placed else "ausblenden" %}
-          <form method="post" action="/organigramm/personen/{{ m.id }}/loeschen" class="ml-auto print:hidden">
+          <form method="post" action="/organigramm/personen/{{ m.id }}/loeschen" class="{{ 'ml-auto' if m.vacant }} print:hidden">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="unit_id" value="{{ u.id }}">
             <button type="submit" class="text-xs text-muted hover:text-danger" aria-label="{{ m.name }} {{ verb }}" {% if verb == "ausblenden" %}title="Kommt aus dem Verzeichnis: wird im Organigramm ausgeblendet"{% endif %}>{{ verb }}</button>
           </form>
@@ -483,7 +489,7 @@
         <select class="input" id="e-ober" name="parent_id">
           {% if auto %}<option value="auto" {{ "selected" if not u.parent_fixed }}>aus dem Verzeichnis</option>{% endif %}
           <option value="" {{ "selected" if (u.parent_fixed or not auto) and not u.parent_id }}>keine Oberabteilung</option>
-          {% for o in units if o.id != u.id %}<option value="{{ o.id }}" {{ "selected" if (u.parent_fixed or not auto) and o.id == u.parent_id }}>{{ o.label }}</option>{% endfor %}
+          {% for o in units if o.id != u.id %}<option value="{{ o.id }}" {{ "selected" if (u.parent_fixed or not auto) and o.id == u.parent_id }}>{{ o.label | t }}</option>{% endfor %}
         </select>
         {% if companies %}
         <label class="field-label" for="e-gesellschaft">Gesellschaft</label>
@@ -505,7 +511,7 @@
         <select class="input" id="e-matrix" name="target" required>
           <option value="">–</option>
           {% if companies %}<optgroup label="Gesellschaften">{% for c in companies %}<option value="c:{{ c.id }}">{{ c.name }}</option>{% endfor %}</optgroup>{% endif %}
-          <optgroup label="Abteilungen">{% for o in units if o.id != u.id %}<option value="u:{{ o.id }}">{{ o.label }}</option>{% endfor %}</optgroup>
+          <optgroup label="Abteilungen">{% for o in units if o.id != u.id %}<option value="u:{{ o.id }}">{{ o.label | t }}</option>{% endfor %}</optgroup>
         </select>
         <label class="sr-only" for="e-matrix-text">Wofür</label>
         <input class="input" id="e-matrix-text" name="label" maxlength="120" placeholder="wofür, z. B. IT-Sicherheit (optional)">

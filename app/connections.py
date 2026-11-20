@@ -31,7 +31,7 @@ TABS: tuple[Tab, ...] = (
     Tab("dateneigentuemer", "Dateneigentümer", ("dateneigentuemer",)),
     Tab("mitteilungen", "Mitteilungen", ("email",), ("teams",)),
     Tab("ki", "KI", ("ki",)),
-    Tab("sicherheit", "Sicherheit", ("virenschutz",)),
+    Tab("sicherheit", "Sicherheit", ("virenschutz", "zweifaktor")),
 )
 TABS_BY_KEY = {tab.key: tab for tab in TABS}
 # Sprungmarke -> Reiter, auf dem sie steht

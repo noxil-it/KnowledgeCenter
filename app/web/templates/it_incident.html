@@ -17,7 +17,7 @@
   <div>
     <label class="field-label" for="i-art">Art</label>
     <select class="input" id="i-art" name="kind">
-      {% for key, label in kinds %}<option value="{{ key }}" {{ "selected" if incident and incident.kind == key }}>{{ label }}</option>{% endfor %}
+      {% for key, label in kinds %}<option value="{{ key }}" {{ "selected" if incident and incident.kind == key }}>{{ label | t }}</option>{% endfor %}
     </select>
   </div>
   <div class="sm:col-span-2">
@@ -39,7 +39,7 @@
   <div>
     <label class="field-label" for="i-wer">Benachrichtigen</label>
     <select class="input" id="i-wer" name="notify" x-model="notify">
-      {% for key, label in notify_kinds %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      {% for key, label in notify_kinds %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
     </select>
   </div>
   <div x-show="notify === 'abteilung'" x-cloak>
@@ -55,6 +55,7 @@
   <div class="flex flex-wrap gap-2 sm:col-span-2">
     <button type="submit" class="btn btn-primary">Speichern</button>
     <a class="btn btn-quiet" href="/it-infrastruktur">Abbrechen</a>
+    {% if incident and user.sees('massnahmen') and user.can('actions.manage') %}<a class="btn btn-quiet" href="/massnahmen?quelle=stoerung&amp;ref={{ incident.id }}#neu">+ Maßnahme</a>{% endif %}
     {% if incident %}<button type="submit" class="btn btn-danger ml-auto" formaction="/it-infrastruktur/stoerung/{{ incident.id }}/loeschen" formnovalidate onclick="return confirm('Eintrag löschen?')">Löschen</button>{% endif %}
   </div>
 </form>

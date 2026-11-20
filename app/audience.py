@@ -62,6 +62,26 @@ def clean(raw: str, limit: int = 50) -> list[tuple[str, str]]:
     return list(found)
 
 
+async def from_form(conn: AsyncConnection, form) -> list[tuple[str, str]]:
+    """Zielgruppe aus den Feldern des Bausteins _audience.html: aud_kind und der Wert zur gewählten Art. Ein
+    Benutzer wird über seinen Namen gewählt; ist der Name nicht eindeutig oder unbekannt: ValueError."""
+    kind = str(form.get("aud_kind", "alle"))
+    if kind not in KIND_LABELS:
+        raise ValueError("Unbekannte Zielgruppe.")
+    if kind == "alle":
+        return [("alle", "")]
+    value = " ".join(str(form.get(f"aud_{kind}", "")).split())[:200]
+    if not value:
+        raise ValueError(f"{KIND_LABELS[kind]}: Bitte einen Wert angeben.")
+    if kind == "benutzer":
+        ids = (await conn.execute(text("SELECT id FROM users WHERE active AND lower(display_name) = lower(:n)"),
+                                  {"n": value})).scalars().all()
+        if len(ids) != 1:
+            raise ValueError(f"Benutzer „{value}“ gibt es nicht oder nicht eindeutig.")
+        value = str(ids[0])
+    return [(kind, value)]
+
+
 async def describe(conn: AsyncConnection, entries: list) -> list[dict]:
     """Einträge (kind, value) mit Beschriftung für die Oberfläche; Benutzer mit ihrem Namen."""
     ids = [int(e.value) for e in entries if e.kind == "benutzer" and str(e.value).isdigit()]

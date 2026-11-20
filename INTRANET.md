@@ -16,6 +16,25 @@ Betriebssystem bzw. Browser und wechselt sofort mit, wenn sie sich ändert. Die 
 gilt damit auf jedem Gerät; der Browser merkt sie sich zusätzlich, damit die Seite gleich im richtigen Modus
 erscheint (auch die Anmeldeseite). Druck und PDF sind immer hell.
 
+## Sprache
+
+Die Oberfläche gibt es auf Deutsch und Englisch. Ohne eigene Wahl gilt die Sprache des Browsers (die erste, die
+die Anwendung kennt, sonst Deutsch). Unter Mein Konto › „Sprache“ lässt sie sich fest wählen: Automatisch, Deutsch
+oder English; die Wahl gilt am Konto auf jedem Gerät und, über einen Cookie, auch für die Anmeldeseite.
+
+Übersetzt wird die Oberfläche: Navigation, Überschriften, Schaltflächen, Beschriftungen, Hinweise. Was jemand
+eingegeben hat, bleibt, wie es ist: Nachrichten, Seiten, Prozesse, Namen von Gruppen, Kategorien und Ordnern,
+Dokumente und Suchtreffer. Deutsch bleiben außerdem vorerst:
+
+- die meisten Meldungen nach einem Formular („… gespeichert“ und ähnliche einfache sind übersetzt) und
+  Fehlermeldungen,
+- Mitteilungen und E-Mails (sie gehen an viele Personen in einer Fassung),
+- Datum und Zahlen (Schreibweise 19.11.2026, 1.234),
+- Texte, die erst das Skript der Seite einsetzt (zum Beispiel in der Suche und im Organigramm), das Protokoll und
+  die Schnittstelle.
+
+Die Antwort der KI folgt der Sprache der Frage und der Dokumente, nicht der der Oberfläche.
+
 ## Abteilung und Standort einer Person
 
 Was die Startseite zeigt, richtet sich nach Abteilung und Standort der angemeldeten Person. Beides kommt aus dem
@@ -165,6 +184,26 @@ Wird die Freigabe später entfernt, bleibt der Eintrag.
 Eine Mobilnummer aus dem Verzeichnis oder der Telefonliste erscheint nicht, wenn die Person sie unter „Mein Konto“
 ausgeblendet hat. Änderungen von Hand stehen im Protokoll der Verwaltung.
 
+### Rezertifizierung der Zugriffe
+
+Der Dateneigentümer bestätigt in einem festen Turnus, dass die Zugriffe auf seinen Ort geprüft sind und stimmen.
+Die Anwendung prüft die Zugriffe nicht selbst; sie erinnert, hält fest, wer wann bestätigt hat, und zeigt, was
+fällig ist.
+
+- **Turnus**: Verwaltung › Anbindungen › Dateneigentümer › „Rezertifizierung der Zugriffe alle … Monate“ (0: aus,
+  die Vorgabe nach der Installation). Am einzelnen Eintrag lässt sich ein eigener Turnus festlegen (leer: die
+  Vorgabe, 0: dieser Ort nie).
+- **Fällig** ist ein Ort, wenn seit der letzten Bestätigung der Turnus verstrichen ist; ohne Bestätigung zählt
+  das Datum, an dem der Ort in die Liste kam. Beim ersten Einschalten sind ältere Orte deshalb sofort fällig.
+- **Bestätigen**: Die Zeile des Orts zeigt den Stand und, für die eingetragenen Dateneigentümer, „Zugriffe
+  bestätigen“ mit optionaler Bemerkung. Dateneigentümer und Konto gehören über die E-Mail-Adresse zusammen. Wer
+  Dateneigentümer bearbeiten darf, bestätigt stellvertretend (etwa für Eigentümer ohne Konto). Der Filter
+  „Rezertifizierung fällig“ zeigt den Eigentümern ihre fälligen Orte, den Bearbeitern alle.
+- **Erinnerung**: Eigentümer mit Konto bekommen eine Mitteilung, sobald ihr Ort fällig ist, und danach alle zwei
+  Wochen, bis bestätigt ist.
+- **Nachweis**: Am Eintrag stehen die letzten Bestätigungen mit Datum, Person und Bemerkung; jede Bestätigung
+  steht auch im Protokoll.
+
 ## Zielgruppen
 
 Formulare und die Rechte der Bereiche richten sich an eine Liste aus Einträgen: **Alle**, eine **Abteilung**,
@@ -192,6 +231,21 @@ von Tagen vor der Frist, an alle, die noch nicht geantwortet haben; „Erinnerun
 
 **Ausfüllen**: Unter Formulare › „Für mich“ und auf der Startseite stehen die offenen Formulare. Jede Person
 antwortet einmal; eine abgesendete Antwort lässt sich nicht ändern.
+
+**Anträge mit Genehmigung**: Mit „Genehmigung durch Vorgesetzte“ wird aus dem Formular ein Antrag (Urlaub,
+Beschaffung, Zugriff). Er steht unter Formulare › „Anträge“, lässt sich beliebig oft stellen und ist nie anonym.
+Nach dem Absenden liegt er bei der nächsten vorgesetzten Person, die genehmigen darf; sie bekommt eine Mitteilung,
+findet ihn unter „Zu genehmigen“ und genehmigt oder lehnt ab, wahlweise mit Bemerkung. Die antragstellende Person
+sieht den Stand unter „Meine Anträge“ und bekommt die Entscheidung als Mitteilung.
+
+- **Wer genehmigt**: Das Genehmigungsrecht steht im Organigramm an der Person (Abteilung öffnen, in der Liste der
+  Personen „darf genehmigen“; mit dem Recht „Organigramm bearbeiten“). Gesucht wird vom Nächsten zum Entferntesten:
+  die Vorgesetzten laut Verzeichnis, dann die Leitungen der eigenen Abteilung und der Abteilungen darüber, dann die
+  Geschäftsführung der Gesellschaft. Es zählt die erste Person mit Genehmigungsrecht und eigenem Konto; Person im
+  Organigramm und Konto gehören über die E-Mail-Adresse zusammen.
+- **Ohne Vorgesetzte mit Genehmigungsrecht** entscheidet, wem das Formular gehört; ist das die antragstellende
+  Person selbst, ein Administrator. Wem das Formular gehört und Administratoren dürfen immer entscheiden. Den
+  eigenen Antrag entscheidet niemand selbst.
 
 **Auswertung**: Unter „Antworten“ sehen die Person, der das Formular gehört, und Administratoren den Rücklauf
 („41 von 74“), je Frage Balken mit Anzahl (Bewertung mit Durchschnitt) und die Texte. „Als Excel-Tabelle (CSV)“
@@ -337,6 +391,25 @@ System beschränkt den Verlauf darunter auf dieses System. Die Seite lässt sich
 Abteilung oder ein Standort benachrichtigen. Sie bekommen eine Mitteilung in der Anwendung; ist der
 E-Mail-Versand eingerichtet und im Konto eine Adresse hinterlegt, geht sie auch per E-Mail. An Adressen mit den
 reservierten Endungen `.invalid`, `.example`, `.test` und `.localhost` verschickt die Anwendung nie etwas.
+
+**Störung melden**: Jede angemeldete Person meldet über „Störung melden“ (Karte „Systemstatus“ der Startseite und
+Reiter IT-Infrastruktur), was nicht geht, wahlweise mit System und Beschreibung, und sieht dort den Stand ihrer
+Meldungen. Wer Systeme und Störungen pflegt, bekommt eine Mitteilung und findet die Meldungen oben im Reiter: „Als
+Störung übernehmen“ legt einen Ausfall ab dem Zeitpunkt der Meldung an (Art, Beginn und Text lassen sich danach
+ändern), „Schließen“ erledigt sie ohne Störung. Die meldende Person erfährt beides.
+
+**Automatische Prüfung**: Für Umgebungen ohne eigenes Monitoring lässt sich je System eine Prüfung eintragen:
+„Adresse abrufen (HTTP)“ mit einer Adresse oder „Port prüfen (TCP)“ mit `server:port`. Die Anwendung fragt sie im
+Takt der Mitteilungen ab (`NOTIFY_INTERVAL_MINUTES`). Antwortet ein System zweimal in Folge nicht, legt sie einen
+Ausfall „Nicht erreichbar (automatische Prüfung)“ an und benachrichtigt, wer Systeme und Störungen pflegt; sobald
+es wieder antwortet, schließt sie ihn. „Jetzt prüfen“ am System zeigt das Ergebnis sofort.
+
+- HTTP gilt als erreichbar, wenn der Server antwortet und keinen Fehler 5xx meldet (auch eine Anmeldeseite oder
+  „kein Zugriff“ zählt als erreichbar); das Zertifikat wird nicht geprüft.
+- Geprüft wird vom Server der Anwendung aus: Er muss das System im Netz erreichen können.
+- Ein vorhandenes Monitoring braucht die Prüfung nicht. Es meldet Störungen über die Schnittstelle
+  ([API.md](API.md), `POST /api/v1/it/incidents` und `…/resolve`); beides zusammen für dasselbe System ergäbe
+  doppelte Einträge.
 
 ## Startseite bearbeiten
 

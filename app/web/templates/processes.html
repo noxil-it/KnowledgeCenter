@@ -60,7 +60,7 @@
         <label class="field-label" for="neuer-prozess">Name</label>
         <input class="input" id="neuer-prozess" name="title" maxlength="200" required>
         <label class="field-label" for="neuer-prozess-gruppe">Einordnung</label>
-        <select class="input" id="neuer-prozess-gruppe" name="placement">{% for value, label in placements %}<option value="{{ value }}" {{ "selected" if value == "unterstuetzung" }}>{{ label }}</option>{% endfor %}</select>
+        <select class="input" id="neuer-prozess-gruppe" name="placement">{% for value, label in placements %}<option value="{{ value }}" {{ "selected" if value == "unterstuetzung" }}>{{ label | t }}</option>{% endfor %}</select>
         <button type="submit" class="btn btn-primary btn-small">Anlegen</button>
       </form>
     </details>

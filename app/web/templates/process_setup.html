@@ -69,7 +69,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="min-w-0 flex-1"><label class="field-label" for="gr-{{ g.id }}-name">Name</label><input class="input" id="gr-{{ g.id }}-name" name="name" value="{{ g.name }}" maxlength="80" required></div>
         <div class="min-w-0 flex-1"><label class="field-label" for="gr-{{ g.id }}-unter">Unter</label>
-          <select class="input" id="gr-{{ g.id }}-unter" name="placement">{% for value, label in placements if value != "g:" ~ g.id %}<option value="{{ value }}" {{ "selected" if value == ("g:" ~ g.parent_id if g.parent_id and g.parent_id in by_id and by_id[g.parent_id].category == g.category else g.category) }}>{{ label }}</option>{% endfor %}</select></div>
+          <select class="input" id="gr-{{ g.id }}-unter" name="placement">{% for value, label in placements if value != "g:" ~ g.id %}<option value="{{ value }}" {{ "selected" if value == ("g:" ~ g.parent_id if g.parent_id and g.parent_id in by_id and by_id[g.parent_id].category == g.category else g.category) }}>{{ label | t }}</option>{% endfor %}</select></div>
         <div class="w-20"><label class="field-label" for="gr-{{ g.id }}-pos">Position</label><input class="input" id="gr-{{ g.id }}-pos" name="position" type="number" min="0" max="999" value="{{ g.position }}"></div>
         <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
       </form>
@@ -84,7 +84,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="min-w-0 flex-1"><label class="field-label" for="gr-neu-name">Neue Gruppe</label><input class="input" id="gr-neu-name" name="name" maxlength="80" required placeholder="z. B. IT"></div>
     <div class="min-w-0 flex-1"><label class="field-label" for="gr-neu-unter">Unter</label>
-      <select class="input" id="gr-neu-unter" name="placement">{% for value, label in placements %}<option value="{{ value }}" {{ "selected" if value == "unterstuetzung" }}>{{ label }}</option>{% endfor %}</select></div>
+      <select class="input" id="gr-neu-unter" name="placement">{% for value, label in placements %}<option value="{{ value }}" {{ "selected" if value == "unterstuetzung" }}>{{ label | t }}</option>{% endfor %}</select></div>
     <button type="submit" class="btn btn-primary">Anlegen</button>
   </form>
 </section>

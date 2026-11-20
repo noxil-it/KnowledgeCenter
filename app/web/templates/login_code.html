@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Anmelden{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-md pt-6 md:pt-16">
+  <h1 class="page-title">Anmelden</h1>
+  {% if error %}<p role="alert" class="notice notice-error mt-6">{{ error }}</p>{% endif %}
+  {% if notice %}<p role="status" class="notice notice-ok mt-6">{{ notice }}</p>{% endif %}
+  {% if has_keys %}
+  <div class="card mt-6 p-6" x-data="kcPasskey">
+    <form method="post" action="/anmelden/schluessel" x-ref="form">
+      <input type="hidden" name="login_token" value="{{ login_token }}">
+      <input type="hidden" name="credential" x-ref="credential">
+      <button type="button" class="btn btn-primary w-full" :disabled="busy || !available" @click="run('get', '/anmelden/schluessel/optionen', { login_token: '{{ login_token }}', schritt: 'zweiter' })"{% if not has_app and not notice %} autofocus{% endif %}>Passkey oder Schlüssel verwenden</button>
+    </form>
+    <p class="mt-2 text-sm text-muted" x-show="!available" x-cloak>Schlüssel gehen nur über https. Bitte einen Code verwenden.</p>
+    <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'abbruch'" x-cloak>Abgebrochen oder kein passender Schlüssel.</p>
+    <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'adresse'" x-cloak>Unter dieser Adresse sind Passkeys nicht möglich.</p>
+    <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'fehler'" x-cloak>Das hat nicht geklappt. Bitte beginnen Sie die Anmeldung noch einmal.</p>
+  </div>
+  {% endif %}
+  <form method="post" action="/anmelden/code" class="card {{ 'mt-4' if has_keys else 'mt-6' }} space-y-5 p-6">
+    <input type="hidden" name="login_token" value="{{ login_token }}">
+    <div>
+      <label class="field-label" for="code">{{ "Code" if notice else ("Code der Authenticator-App" if has_app else "Ersatzcode") }}</label>
+      <input class="input font-mono" id="code" name="code" {% if has_app %}inputmode="numeric" {% endif %}autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required{% if has_app or notice %} autofocus{% endif %}>
+      {% if has_app %}<p class="mt-1 text-sm text-muted">Oder ein Ersatzcode.</p>{% endif %}
+    </div>
+    <button type="submit" class="btn {{ 'btn-primary' if has_app or notice else 'btn-quiet' }} w-full">Anmelden</button>
+  </form>
+  {% if has_mail %}
+  <form method="post" action="/anmelden/code/mail" class="mt-4">
+    <input type="hidden" name="login_token" value="{{ login_token }}">
+    <button type="submit" class="btn btn-quiet w-full">Code per E-Mail senden</button>
+  </form>
+  {% endif %}
+  <p class="mt-4 text-sm"><a class="text-link hover:underline" href="/anmelden?lokal=1">Zurück zur Anmeldung</a></p>
+</div>
+{% endblock %}

@@ -18,10 +18,20 @@
     <label class="field-label" for="s-text">Beschreibung (optional)</label>
     <input class="input" id="s-text" name="description" type="text" value="{{ system.description if system }}" maxlength="500">
   </div>
+  <div>
+    <label class="field-label" for="s-pruefung">Automatische Prüfung</label>
+    <select class="input" id="s-pruefung" name="check_kind">{% for key, label in check_kinds %}<option value="{{ key }}" {{ "selected" if system and system.check_kind == key }}>{{ label | t }}</option>{% endfor %}</select>
+  </div>
+  <div>
+    <label class="field-label" for="s-ziel">Adresse oder server:port</label>
+    <input class="input" id="s-ziel" name="check_target" type="text" value="{{ system.check_target if system }}" maxlength="500" spellcheck="false" autocapitalize="none" placeholder="https://erp.firma.local/ · erp.firma.local:443">
+    {% if system and system.check_kind and system.check_at %}<p class="mt-1 text-xs {{ 'text-danger' if system.check_error else 'text-muted' }}">Zuletzt geprüft {{ system.check_at | dt }}: {{ system.check_error or "erreichbar" }}</p>{% endif %}
+  </div>
   {% if system %}<label class="flex items-center gap-2 sm:col-span-2"><input type="checkbox" name="active" {{ "checked" if system.active }}> In Betrieb</label>{% endif %}
   <div class="flex flex-wrap gap-2 sm:col-span-2">
     <button type="submit" class="btn btn-primary">Speichern</button>
     <a class="btn btn-quiet" href="/it-infrastruktur">Abbrechen</a>
+    {% if system and system.check_kind %}<button type="submit" class="btn btn-quiet" formaction="/it-infrastruktur/system/{{ system.id }}/pruefen" formnovalidate>Jetzt prüfen</button>{% endif %}
     {% if system %}<button type="submit" class="btn btn-danger ml-auto" formaction="/it-infrastruktur/system/{{ system.id }}/loeschen" formnovalidate onclick="return confirm('System mit allen Störungen löschen?')">Löschen</button>{% endif %}
   </div>
 </form>

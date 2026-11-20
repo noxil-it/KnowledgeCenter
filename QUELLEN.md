@@ -18,8 +18,37 @@ OneDrive) legt die Verwaltung unter Anbindungen › Quellen fest, wer ihre Treff
 und Administratoren oder nur Administratoren. Zusätzlich lässt sie sich für Gruppen aus dem Verzeichnis öffnen
 ([ANMELDUNG.md](ANMELDUNG.md)).
 Neue Freigaben sind zunächst nur für Administratoren sichtbar. Für Dateien aus Microsoft 365 gilt außerdem das
-Recht je Datei aus Microsoft 365. Der Filter gilt für die Suche, die Quellen der KI und das Öffnen von
-Dokumenten.
+Recht je Datei aus Microsoft 365, für Freigaben über SMB das Recht je Datei vom Dateiserver (nächster Abschnitt).
+Der Filter gilt für die Suche, die Quellen der KI, den Reiter Dokumente und das Öffnen von Dokumenten.
+
+### Rechte je Datei bei Freigaben
+
+Eine Freigabe ist in der Regel mit einem Lesekonto eingebunden, das alles lesen darf. Damit trotzdem jeder nur
+findet, was er auf dem Dateiserver selbst öffnen dürfte, liest der Indexer bei jedem Abgleich je Datei die
+Windows-Rechte (NTFS) und die Anwendung vergleicht sie mit den Windows-Kennungen (SID) des angemeldeten Kontos.
+Für Freigaben direkt über SMB ist das die Vorgabe („Rechte je Datei vom Server“); die Einstellung steht in der
+Zeile der Freigabe neben „Sichtbar für“. „Sichtbar für“ gilt zusätzlich: Wer die Freigabe nicht sehen darf, findet
+auch nichts daraus.
+
+- **Woher die Kennungen kommen:** bei der Anmeldung über Active Directory aus dem Verzeichnis (`objectSid`,
+  `tokenGroups`, also auch Gruppen in Gruppen), bei der Anmeldung mit Microsoft 365 über Microsoft Graph
+  (`onPremisesSecurityIdentifier` des Kontos und seiner Gruppen). Das setzt voraus, dass Konten und Gruppen aus
+  dem Active Directory nach Microsoft 365 abgeglichen werden. Bei Microsoft 365 frischt jeder Abgleich der
+  Freigabe die Gruppen auf, beim Active Directory die nächste Anmeldung.
+- **Konten ohne Windows-Kennung** (lokale Konten, reine Cloud-Konten) finden aus solchen Freigaben nichts. Das gilt
+  auch für Administratoren. Meldet die Zeile der Freigabe „kein Konto mit Windows-Kennung“, hat sich seit dem
+  Update noch niemand über das Verzeichnis angemeldet.
+- **Im Zweifel nichts:** Ein Verbot geht immer vor. Eine Datei, deren Rechte sich nicht lesen lassen, sieht
+  niemand; die Zeile der Freigabe zählt sie („ohne lesbare Rechte“). Das Lesekonto braucht dafür nur das
+  gewöhnliche Leserecht.
+- **Gezählt werden** das Konto selbst, seine Gruppen, die Domänen-Benutzer seiner Domäne sowie „Jeder“,
+  „Authentifizierte Benutzer“ und die lokale Gruppe „Benutzer“ des Servers. Andere lokale Gruppen des Servers
+  (etwa „Administratoren“) und die Rechte der Freigabe selbst (Freigabeberechtigungen) wertet die Anwendung nicht
+  aus.
+- **„für alle gleich“** schaltet das ab: Dann findet jeder mit Zugang zur Freigabe alles darin. Eingehängte Ordner
+  kennen nur diese Einstellung, weil sich die Rechte dort nicht lesen lassen.
+
+Geänderte Rechte gelten nach dem nächsten Abgleich der Freigabe.
 
 ## Freigaben einbinden
 

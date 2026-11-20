@@ -21,11 +21,12 @@ from app.ai.clients import Token, Usage
 from app.ai.prompt import build_messages
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.search import stats
 from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
 from app.search.hybrid import ChunkRow, load_chunks
 from app.search.service import run_search
 from app.storage import UploadError, resolve
-from app.web.common import OptInt, render
+from app.web.common import IntOrZero, OptInt, render
 from shared import smb
 
 router = APIRouter(include_in_schema=False)
@@ -227,6 +228,17 @@ async def api_feedback(request: Request, body: FeedbackRequest, user: User = Dep
         )
     if done.rowcount == 0:
         raise HTTPException(404, "Anfrage nicht gefunden.")
+
+
+@router.get("/suchen/auswertung")
+async def search_stats(request: Request, tage: IntOrZero = 30, user: User = Depends(require("search.stats")),
+                       session: Session = Depends(current_session)):
+    """Häufigste Suchen, Suchen ohne Treffer und schlecht bewertete, als Summen ohne Namen (C-60)."""
+    days = tage if tage in dict(stats.PERIODS) else 30
+    async with request.app.state.engine.connect() as conn:
+        found = await stats.overview(conn, days)
+    return render(request, "search_stats.html", {**found, "days": days, "periods": stats.PERIODS},
+                  session=session, active="search")
 
 
 SUGGESTIONS = 12

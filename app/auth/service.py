@@ -49,10 +49,20 @@ class User:
     m365_principals: tuple[str, ...] = ()  # Kennungen für Dokumente aus Microsoft 365 (u:…, g:…, org)
     rights: frozenset[str] = frozenset()  # einzeln vergebene Rechte (app.access); Administratoren haben alle
     closed: frozenset[str] = frozenset()  # Module, die diese Person nicht sieht (aus oder im Testbetrieb)
+    totp: bool = False  # Authenticator-App eingerichtet (nur lokale Konten)
+    keys: bool = False  # Passkey oder Sicherheitsschlüssel hinterlegt (app/passkeys.py)
+    totp_due: bool = False  # sie ist Pflicht und fehlt noch: bis dahin sind die anderen Seiten gesperrt
+    sids: tuple[str, ...] = ()  # Windows-Kennungen (SID) für Freigaben mit Rechten je Datei
+    lang: str = ""  # gewählte Sprache der Oberfläche: de, en; leer: die des Browsers
     theme: str = ""  # gewählter Farbmodus: system, light, dark; leer: noch nichts gewählt (gilt wie system)
 
     def has(self, role: str) -> bool:
         return ROLES.index(self.role) >= ROLES.index(role)
+
+    @property
+    def second_factor(self) -> bool:
+        """Nach dem Kennwort folgt ein zweiter Schritt: Code der App oder ein hinterlegter Schlüssel."""
+        return self.totp or self.keys
 
     def can(self, right: str) -> bool:
         return self.role == "admin" or right in self.rights
@@ -129,13 +139,22 @@ class LoginThrottle:
 
 
 _USER_COLUMNS = ("u.id, u.username, u.display_name, u.role, u.must_change_password, u.auth_provider, u.groups, "
-                 "u.m365_principals, u.theme")
+                 "u.m365_principals, u.theme, u.sids, u.totp_enabled_at IS NOT NULL AS totp, u.lang, "
+                 "EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = u.id) AS has_keys")
 
 
 def user_from_row(row) -> User:
     return User(row.id, row.username, row.display_name, row.role, row.must_change_password, row.auth_provider,
                 tuple(row.groups or ()), tuple(getattr(row, "m365_principals", None) or ()),
-                frozenset(getattr(row, "rights", None) or ()), theme=getattr(row, "theme", "") or "")
+                frozenset(getattr(row, "rights", None) or ()), theme=getattr(row, "theme", "") or "",
+                sids=tuple(getattr(row, "sids", None) or ()), totp=bool(getattr(row, "totp", False)),
+                keys=bool(getattr(row, "has_keys", False)), lang=getattr(row, "lang", "") or "")
+
+
+async def load_user(conn: AsyncConnection, user_id: int) -> User | None:
+    row = (await conn.execute(text(f"SELECT {_USER_COLUMNS} FROM users u WHERE u.id = :id AND u.active"),
+                              {"id": user_id})).one_or_none()
+    return user_from_row(row) if row else None
 
 
 async def authenticate(conn: AsyncConnection, username: str, password: str) -> User | None:

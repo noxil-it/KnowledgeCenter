@@ -12,7 +12,7 @@
   {% set chosen = st.value.split(",") | map("trim") | reject("equalto", "") | list %}
   {% set known = m365.groups | map(attribute=0) | list %}
   <fieldset>
-    <legend class="field-label">{{ f.label }}</legend>
+    <legend class="field-label">{{ f.label | t }}</legend>
     <input type="hidden" name="{{ f.key }}__liste" value="1">
     <div class="mt-1 max-h-48 overflow-y-auto rounded-lg border border-line p-2">
       {% for group_id, name in m365.groups %}
@@ -25,7 +25,7 @@
     <p class="mt-1 text-xs text-muted">Sicherheitsgruppen und Teams aus Microsoft 365.</p>
   </fieldset>
   {% elif f.kind == "bool" %}
-  <label class="flex items-center gap-2"><input type="checkbox" name="{{ f.key }}" id="{{ fid }}" {{ "checked" if st.value == "true" }}> {{ f.label }}</label>
+  <label class="flex items-center gap-2"><input type="checkbox" name="{{ f.key }}" id="{{ fid }}" {{ "checked" if st.value == "true" }}> {{ f.label | t }}</label>
   {% else %}
   <label class="field-label" for="{{ fid }}">{{ f.short if in_group else f.label }}</label>
   {% if f.kind == "select" %}
@@ -45,7 +45,7 @@
   <input class="input" id="{{ fid }}" name="{{ f.key }}" type="text" value="{{ st.value }}" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">
   {% endif %}
   {% endif %}
-  {% if f.help and not pick %}<p class="mt-1 text-xs text-muted">{{ f.help }}</p>{% endif %}
+  {% if f.help and not pick %}<p class="mt-1 text-xs text-muted">{{ f.help | t }}</p>{% endif %}
   {% if f.key == "oidc_admin_groups" and m365 is defined and m365.groups is none and m365.groups_problem %}<p class="mt-1 text-xs text-warning" role="status">Gruppen zum Ankreuzen nicht verfügbar: {{ m365.groups_problem }}</p>{% endif %}
 </div>
 {% endmacro %}
@@ -58,7 +58,7 @@
 <section id="{{ area.key }}" aria-labelledby="{{ area.key }}-titel" class="mt-8 scroll-mt-6" x-data="kcSettingsTest('/verwaltung/anbindungen/{{ area.key }}/test')">
   <details class="group/area" {{ "open" if on or changed[area.key] }}>
     <summary class="flex cursor-pointer list-none flex-wrap items-center gap-3 [&::-webkit-details-marker]:hidden">
-      <h2 id="{{ area.key }}-titel" class="heading text-2xl">{{ area.title }}</h2>
+      <h2 id="{{ area.key }}-titel" class="heading text-2xl">{{ area.title | t }}</h2>
       {% if has_status %}<span class="badge {{ 'badge-sheet' if on else 'badge-off' }}">{{ "eingerichtet" if on else "aus" }}</span>{% endif %}
       <svg class="ml-auto h-5 w-5 shrink-0 text-muted transition-transform group-open/area:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
     </summary>
@@ -172,7 +172,7 @@
 <fieldset class="grid gap-1.5 sm:col-span-2">
   <legend class="field-label">Was in den Kanal geht</legend>
   {% for key, label in all_topics.items() %}
-  <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="topics" value="{{ key }}" {{ "checked" if key in chosen }}> {{ label }}</label>
+  <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="topics" value="{{ key }}" {{ "checked" if key in chosen }}> {{ label | t }}</label>
   {% endfor %}
   <label class="mt-1 flex items-center gap-2 text-sm"><input type="checkbox" name="restricted" {{ "checked" if restricted }}> auch Inhalte mit eingeschränkter Zielgruppe (Abteilung, Standort)</label>
 </fieldset>
@@ -205,7 +205,7 @@
         <tr>
           <td>
             <span class="font-medium">{{ source.name }}</span>
-            <p class="text-xs text-muted">{% if source.kind == "upload" %}Ablage der Anwendung{% elif source.kind == "prozess" %}freigegebene Prozesse{% elif source.kind == "m365" %}Microsoft 365 · Rechte je Datei aus Microsoft, <a class="text-link" href="#m365dateien">einstellen</a>{% elif source.access == "smb" %}Freigabe über SMB · <span class="font-mono [overflow-wrap:anywhere]">{{ source.location }}</span>{% else %}Freigabe · eingehängter Ordner{% endif %}{% if not source.enabled %} · ausgeschaltet{% endif %}</p>
+            <p class="text-xs text-muted">{% if source.kind == "upload" %}Ablage der Anwendung{% elif source.kind == "prozess" %}freigegebene Prozesse{% elif source.kind == "m365" %}Microsoft 365 · Rechte je Datei aus Microsoft, <a class="text-link" href="#m365dateien">einstellen</a>{% elif source.access == "smb" %}Freigabe über SMB · <span class="font-mono [overflow-wrap:anywhere]">{{ source.location }}</span>{% else %}Freigabe · eingehängter Ordner{% endif %}{% if not source.enabled %} · ausgeschaltet{% endif %}{% if source.unreadable %} · <span class="text-danger">{{ source.unreadable | thousands }} ohne lesbare Rechte</span>{% endif %}{% if source.no_sids %} · <span class="text-danger">kein Konto mit Windows-Kennung</span>{% endif %}</p>
             {% if source.kind == "share" %}
             <details class="mt-1 text-sm">
               <summary class="cursor-pointer text-link">Zugang</summary>
@@ -251,6 +251,13 @@
               <label class="sr-only" for="gruppen-{{ source.id }}">Zusätzlich für Gruppen</label>
               <input class="input w-56" id="gruppen-{{ source.id }}" name="allowed_groups" value="{{ source.allowed_groups | join(', ') }}" placeholder="zusätzlich für Gruppen" title="Mitglieder dieser Verzeichnisgruppen sehen die Quelle unabhängig von der Rolle. Mehrere mit Komma trennen.">
               {% endif %}
+              {% if source.kind == "share" and source.access == "smb" %}
+              <label class="sr-only" for="acl-{{ source.id }}">Rechte</label>
+              <select class="input w-auto" id="acl-{{ source.id }}" name="acl" title="Rechte je Datei: Jeder findet nur, was er auf dem Server lesen darf.">
+                <option value="datei" {{ "selected" if source.acl == "datei" }}>Rechte je Datei vom Server</option>
+                <option value="quelle" {{ "selected" if source.acl != "datei" }}>für alle gleich</option>
+              </select>
+              {% endif %}
               {% if source.kind == "share" %}
               <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" name="enabled" {{ "checked" if source.enabled }}> eingeschaltet</label>
               {% endif %}
@@ -293,6 +300,8 @@
       <div><label class="field-label" for="smb-name">Name in der Anwendung (optional)</label><input class="input" id="smb-name" name="name" placeholder="wie die Freigabe"></div>
       <div><label class="field-label" for="smb-rolle">Sichtbar für</label>
         <select class="input" id="smb-rolle" name="min_role"><option value="admin" selected>nur {{ role_labels.admin }}</option><option value="redakteur">{{ role_labels.redakteur }} und {{ role_labels.admin }}</option><option value="leser">alle Angemeldeten</option></select></div>
+      <div><label class="field-label" for="smb-acl">Rechte</label>
+        <select class="input" id="smb-acl" name="acl"><option value="datei" selected>je Datei vom Server</option><option value="quelle">für alle gleich</option></select></div>
       <div><label class="field-label" for="smb-user">Benutzer</label><input class="input" id="smb-user" name="smb_user" spellcheck="false" autocapitalize="none" required></div>
       <div><label class="field-label" for="smb-domain">Domäne (optional)</label><input class="input" id="smb-domain" name="smb_domain" spellcheck="false" autocapitalize="none"></div>
       <div><label class="field-label" for="smb-pw">Kennwort</label><input class="input" id="smb-pw" name="smb_password" type="password" autocomplete="new-password" required></div>

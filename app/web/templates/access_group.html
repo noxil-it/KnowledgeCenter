@@ -31,7 +31,7 @@
     {% if used %}
     <div>
       <p class="field-label">Rechte dieser Gruppe</p>
-      <ul class="mt-1 list-disc space-y-0.5 pl-5 text-sm">{% for label in used %}<li>{{ label }}</li>{% endfor %}</ul>
+      <ul class="mt-1 list-disc space-y-0.5 pl-5 text-sm">{% for label in used %}<li>{{ label | t }}</li>{% endfor %}</ul>
     </div>
     {% endif %}
   </section>

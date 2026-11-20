@@ -30,7 +30,7 @@ from app.files import enqueue_index
 from app.m365 import M365Error, import_users, tenant_of
 from app.notify import add_notification, mail_text, smtp_reason
 from app.status import cached_status, current_status, forget_status
-from app.web.common import IntOrZero, redirect, render, templates
+from app.web.common import IntOrZero, redirect, render, templates_for
 from shared import smb
 
 router = APIRouter(include_in_schema=False)
@@ -69,7 +69,9 @@ def _share_dirs(shares_dir: str) -> list[str]:
 async def load_sources(conn) -> list[dict]:
     """Quellen mit Zahlen für die Seite Anbindungen."""
     rows = (await conn.execute(text(
-        "SELECT s.id, s.kind, s.name, s.root, s.min_role, s.enabled, s.allowed_groups, s.access, s.smb, "
+        "SELECT s.id, s.kind, s.name, s.root, s.min_role, s.enabled, s.allowed_groups, s.access, s.smb, s.acl, "
+        "count(d.id) FILTER (WHERE s.acl = 'datei' AND d.access_unresolved > 0) AS unreadable, "
+        "s.acl = 'datei' AND NOT EXISTS (SELECT 1 FROM users u WHERE u.active AND u.sids <> '{}') AS no_sids, "
         "count(d.id) AS documents, count(d.id) FILTER (WHERE d.status = 'ok') AS ok, "
         "count(d.id) FILTER (WHERE d.status = 'pending') AS pending, "
         "count(d.id) FILTER (WHERE d.status = 'error') AS errors, "
@@ -133,7 +135,8 @@ async def services_fragment(request: Request, neu: IntOrZero = 0, user: User = A
     """Die Kacheln „Verbundene Dienste“ als HTML-Stück für die Übersicht. neu=1 prüft auch dann, wenn der letzte
     Stand noch gilt („Neu prüfen“)."""
     found = await current_status(request.app, fresh=bool(neu))
-    response = templates.TemplateResponse(request, "_services.html", _services(found))
+    response = templates_for(request, await current_session(request)).TemplateResponse(
+        request, "_services.html", _services(found))
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -144,8 +147,9 @@ async def users_page(request: Request, user: User = ADMIN, session: Session = De
     async with request.app.state.engine.connect() as conn:
         users = (await conn.execute(text(
             "SELECT id, username, display_name, email, role, role_fixed, active, must_change_password, auth_provider, "
-            "groups, last_login_at, dir_locked_at, external_id IS NULL AND m365_oid IS NOT NULL AS waiting "
-            "FROM users ORDER BY lower(username)"))).mappings().all()
+            "groups, last_login_at, dir_locked_at, external_id IS NULL AND m365_oid IS NOT NULL AS waiting, "
+            "totp_enabled_at IS NOT NULL OR EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = users.id) "
+            "AS totp FROM users ORDER BY lower(username)"))).mappings().all()
         account_sync = await syncjobs.state(conn, accounts.JOB)
     account_sync_on = accounts.next_due(settings, account_sync, datetime.now(UTC)) is not None
     return render(
@@ -261,6 +265,27 @@ async def reset_password(request: Request, user_id: int, password: str = Form(""
     return redirect("/verwaltung/benutzer", ok="Kennwort gesetzt. Der Benutzer muss es beim nächsten Anmelden ändern.")
 
 
+@router.post("/verwaltung/benutzer/{user_id}/zweifaktor", dependencies=[Depends(csrf_protect)])
+async def reset_two_factor(request: Request, user_id: int, user: User = ADMIN):
+    """Zweiten Faktor eines Kontos entfernen (Telefon oder Schlüssel verloren): Authenticator-App, Passkeys,
+    Sicherheitsschlüssel und Ersatzcodes; seine Sitzungen enden."""
+    from app import passkeys, totp
+
+    async with request.app.state.engine.begin() as conn:
+        name = (await conn.execute(text("SELECT username FROM users WHERE id = :id"), {"id": user_id})).scalar_one_or_none()
+        removed = await passkeys.remove_all(conn, user_id) if name is not None else 0
+        disabled = await totp.disable(conn, user_id) if name is not None else False
+        if not removed and not disabled:
+            return redirect("/verwaltung/benutzer", error="Für dieses Konto ist kein zweiter Faktor eingerichtet.")
+        await totp.drop_unused_recovery(conn, user_id)
+        if user_id != user.id:
+            await delete_user_sessions(conn, user_id)
+        await audit.record(conn, "zweifaktor.zurueckgesetzt", user, name, schluessel=removed or None)
+    request.app.state.passkeys_exist = None
+    log.info("Zwei-Faktor zurückgesetzt", extra={"by": user.id, "user_id": user_id})
+    return redirect("/verwaltung/benutzer", ok=f"Zwei-Faktor-Anmeldung von „{name}“ zurückgesetzt.")
+
+
 # --- Freigaben --------------------------------------------------------------------------------------
 
 @router.post("/verwaltung/quellen", dependencies=[Depends(csrf_protect)])
@@ -285,8 +310,8 @@ async def add_source(request: Request, root: str = Form(""), min_role: str = For
 
 @router.post("/verwaltung/quellen/{source_id}", dependencies=[Depends(csrf_protect)])
 async def update_source(request: Request, source_id: int, min_role: str = Form(...), enabled: str = Form(""),
-                        allowed_groups: str = Form(""), user: User = ADMIN):
-    if min_role not in ROLES:
+                        allowed_groups: str = Form(""), acl: str = Form(""), user: User = ADMIN):
+    if min_role not in ROLES or acl not in ("", "quelle", "datei"):
         return redirect(SOURCES, error="Unbekannte Auswahl.")
     groups = sorted({g.strip().lower() for g in allowed_groups.split(",") if g.strip()})[:50]
     async with request.app.state.engine.begin() as conn:
@@ -298,11 +323,21 @@ async def update_source(request: Request, source_id: int, min_role: str = Form(.
                  "THEN true WHEN 'prozess' THEN true WHEN 'seite' THEN true WHEN 'm365' THEN enabled ELSE :e END WHERE id = :id"),
             {"r": min_role, "e": enabled == "on", "g": groups, "id": source_id},
         )
-        source = (await conn.execute(text("SELECT name, kind, min_role, enabled, allowed_groups FROM sources "
+        # Rechte je Datei gibt es nur bei Freigaben direkt über SMB; nach dem Einschalten liest ein Abgleich sie
+        switched = acl and (await conn.execute(
+            text("UPDATE sources SET acl = :acl WHERE id = :id AND kind = 'share' AND access = 'smb' AND acl <> :acl "
+                 "RETURNING id"), {"acl": acl, "id": source_id})).first() is not None
+        if switched and acl == "datei":
+            await conn.execute(
+                text("INSERT INTO jobs (kind, source_id, priority) SELECT 'scan', :s, :p WHERE NOT EXISTS (SELECT 1 "
+                     "FROM jobs WHERE kind = 'scan' AND source_id = :s AND status = 'queued')"),
+                {"s": source_id, "p": JOB_PRIORITY_SCAN})
+        source = (await conn.execute(text("SELECT name, kind, min_role, enabled, allowed_groups, acl FROM sources "
                                           "WHERE id = :id"), {"id": source_id})).one_or_none()
         if source is not None:
             await audit.record(conn, "quelle.geaendert", user, source.name, sichtbar_ab=source.min_role,
-                               eingeschaltet=source.enabled, gruppen=list(source.allowed_groups or []))
+                               eingeschaltet=source.enabled, gruppen=list(source.allowed_groups or []),
+                               rechte="je Datei" if source.acl == "datei" else "je Quelle")
     log.info("Quelle geändert", extra={"by": user.id, "source_id": source_id, "min_role": min_role})
     forget_status(request.app)
     return redirect(SOURCES, ok="Quelle gespeichert.")
@@ -424,6 +459,7 @@ async def test_smb(request: Request, user: User = ADMIN):
 async def add_smb_source(request: Request, user: User = ADMIN):
     form = await request.form()
     min_role = str(form.get("min_role", "admin"))
+    acl = "quelle" if str(form.get("acl", "datei")) == "quelle" else "datei"
     try:
         target, encrypted = await _smb_from_form(request, form, None)
         name = " ".join(str(form.get("name", "")).split()) or (target.path.rsplit("/", 1)[-1] or target.share)
@@ -435,13 +471,13 @@ async def add_smb_source(request: Request, user: User = ADMIN):
     try:
         async with request.app.state.engine.begin() as conn:
             source_id = (await conn.execute(
-                text("INSERT INTO sources (kind, name, root, min_role, access, smb) "
-                     "VALUES ('share', :n, :n, :r, 'smb', CAST(:smb AS jsonb)) RETURNING id"),
-                {"n": name, "r": min_role, "smb": json.dumps(target.as_dict(encrypted))})).scalar_one()
+                text("INSERT INTO sources (kind, name, root, min_role, access, smb, acl) "
+                     "VALUES ('share', :n, :n, :r, 'smb', CAST(:smb AS jsonb), :acl) RETURNING id"),
+                {"n": name, "r": min_role, "smb": json.dumps(target.as_dict(encrypted)), "acl": acl})).scalar_one()
             await conn.execute(text("INSERT INTO jobs (kind, source_id, priority) VALUES ('scan', :s, :p)"),
                                {"s": source_id, "p": JOB_PRIORITY_SCAN})
             await audit.record(conn, "quelle.angelegt", user, f"Freigabe „{name}“", zugang="SMB",
-                               sichtbar_ab=min_role)
+                               sichtbar_ab=min_role, rechte="je Datei" if acl == "datei" else "je Quelle")
     except IntegrityError:
         return redirect(SOURCES, error=f"Eine Quelle „{name}“ gibt es schon. Bitte einen anderen Namen wählen.")
     log.info("Freigabe über SMB aufgenommen", extra={"by": user.id, "source_id": source_id})
@@ -456,10 +492,13 @@ async def update_connection(request: Request, source_id: int, user: User = ADMIN
     form = await request.form()
     access = str(form.get("access", "smb"))
     async with request.app.state.engine.connect() as conn:
-        source = (await conn.execute(text("SELECT name, root, smb FROM sources WHERE id = :id AND kind = 'share'"),
+        source = (await conn.execute(text("SELECT name, root, smb, acl FROM sources WHERE id = :id AND kind = 'share'"),
                                      {"id": source_id})).one_or_none()
     if source is None:
         return redirect(SOURCES, error="Diese Freigabe gibt es nicht mehr.")
+    if access == "mount" and source.acl == "datei":
+        return redirect(SOURCES, error="Rechte je Datei lassen sich nur direkt über SMB lesen. Bitte zuerst die Rechte "
+                                       "der Freigabe auf „für alle gleich“ stellen.")
     if access == "mount":
         if source.root not in _share_dirs(request.app.state.settings.shares_dir):
             return redirect(SOURCES, error=f"Unter dem Freigaben-Ordner ist kein Ordner „{source.root}“ "

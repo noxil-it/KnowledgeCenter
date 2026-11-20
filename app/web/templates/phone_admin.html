@@ -2,13 +2,13 @@
 {% from "_tabs.html" import tab_bar %}
 {% block title %}Telefonliste – Anbindungen{% endblock %}
 {% macro box(key) %}{% set f = fields[key] %}
-<label class="flex items-center gap-2"><input type="checkbox" name="{{ key }}" {{ "checked" if state[key].value == "true" }}> {{ f.label }}</label>
+<label class="flex items-center gap-2"><input type="checkbox" name="{{ key }}" {{ "checked" if state[key].value == "true" }}> {{ f.label | t }}</label>
 {% endmacro %}
 {% macro select(key) %}{% set f = fields[key] %}
 <div>
-  <label class="field-label" for="e-{{ key }}">{{ f.label }}</label>
+  <label class="field-label" for="e-{{ key }}">{{ f.label | t }}</label>
   <select class="input" id="e-{{ key }}" name="{{ key }}">
-    {% for value, label in f.options %}<option value="{{ value }}" {{ "selected" if value == state[key].value }}>{{ label }}</option>{% endfor %}
+    {% for value, label in f.options %}<option value="{{ value }}" {{ "selected" if value == state[key].value }}>{{ label | t }}</option>{% endfor %}
   </select>
 </div>
 {% endmacro %}

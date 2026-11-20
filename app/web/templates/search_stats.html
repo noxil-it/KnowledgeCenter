@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Auswertung der Suche{% endblock %}
+{% macro table(rows, empty_text, show_hits=true) %}
+<div class="card relative mt-4 overflow-x-auto">
+  {% if rows %}
+  <table class="data-table">
+    <thead><tr><th>Suchanfrage</th><th class="text-right">Suchen</th><th class="text-right">Personen</th>{% if show_hits %}<th class="text-right">Treffer (Ø)</th>{% endif %}<th class="text-right">nicht hilfreich</th><th>Zuletzt</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/suchen?frage={{ r.question | urlencode }}">{{ r.question }}</a></td>
+        <td class="text-right font-mono">{{ r.searches | thousands }}</td>
+        <td class="text-right font-mono">{{ r.people | thousands }}</td>
+        {% if show_hits %}<td class="text-right font-mono {{ 'text-danger' if r.hits == 0 }}">{{ r.hits }}</td>{% endif %}
+        <td class="text-right font-mono">{{ r.bad or "–" }}</td>
+        <td class="whitespace-nowrap">{{ r.last_at | dt }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="p-6 text-muted">{{ empty_text }}</p>
+  {% endif %}
+</div>
+{% endmacro %}
+{% block content %}
+<nav aria-label="Pfad" class="text-sm text-muted"><a class="text-link" href="/suchen">Fragen &amp; Suchen</a> › Auswertung</nav>
+<h1 class="page-title mt-1">Auswertung der Suche</h1>
+<div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Zeitraum">
+  {% for value, label in periods %}
+  <a class="chip {{ 'chip-on' if days == value }}" href="/suchen/auswertung?tage={{ value }}" {% if days == value %}aria-current="page"{% endif %}>{{ label | t }}</a>
+  {% endfor %}
+</div>
+
+<div class="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+  <div class="card p-5"><p class="label-caps text-xs">Suchen</p><p class="mt-1 font-mono text-3xl font-bold text-link">{{ totals.searches | thousands }}</p><p class="text-xs text-muted">{{ totals.distinct_questions | thousands }} verschiedene · {{ totals.people | thousands }} Personen</p></div>
+  <div class="card p-5"><p class="label-caps text-xs">Ohne Treffer</p><p class="mt-1 font-mono text-3xl font-bold {{ 'text-danger' if totals.empty else 'text-link' }}">{{ totals.empty | thousands }}</p><p class="text-xs text-muted">{{ empty_share }} % der Suchen</p></div>
+  <div class="card p-5"><p class="label-caps text-xs">Hilfreich</p><p class="mt-1 font-mono text-3xl font-bold text-link">{{ totals.good | thousands }}</p><p class="text-xs text-muted">Rückmeldungen</p></div>
+  <div class="card p-5"><p class="label-caps text-xs">Nicht hilfreich</p><p class="mt-1 font-mono text-3xl font-bold {{ 'text-danger' if totals.bad else 'text-link' }}">{{ totals.bad | thousands }}</p><p class="text-xs text-muted">Rückmeldungen</p></div>
+</div>
+
+<section class="mt-10" aria-labelledby="s-leer">
+  <h2 id="s-leer" class="heading text-2xl">Ohne Treffer</h2>
+  {{ table(empty, "Im Zeitraum fand jede Suche etwas.", show_hits=false) }}
+</section>
+<section class="mt-10" aria-labelledby="s-schlecht">
+  <h2 id="s-schlecht" class="heading text-2xl">Nicht hilfreich bewertet</h2>
+  {{ table(bad, "Im Zeitraum keine solche Rückmeldung.") }}
+</section>
+<section class="mt-10" aria-labelledby="s-top">
+  <h2 id="s-top" class="heading text-2xl">Häufigste Suchen</h2>
+  {{ table(top, "Im Zeitraum wurde nicht gesucht.") }}
+</section>
+{% endblock %}

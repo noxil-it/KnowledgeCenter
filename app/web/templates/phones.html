@@ -29,13 +29,13 @@
   {% if filters | length > 2 %}
   <div class="flex flex-wrap gap-2" role="group" aria-label="Quelle">
     {% for key, label in filters %}
-    <a class="chip {{ 'chip-on' if quelle == key }}" href="/telefonliste?sortierung={{ order }}{% if key %}&amp;quelle={{ key }}{% endif %}" {% if quelle == key %}aria-current="true"{% endif %}>{{ label }}</a>
+    <a class="chip {{ 'chip-on' if quelle == key }}" href="/telefonliste?sortierung={{ order }}{% if key %}&amp;quelle={{ key }}{% endif %}" {% if quelle == key %}aria-current="true"{% endif %}>{{ label | t }}</a>
     {% endfor %}
   </div>
   {% endif %}
   <label class="ml-auto flex items-center gap-2 text-sm text-muted">Sortierung
     <select class="input w-auto" name="sortierung" onchange="this.form.submit()">
-      {% for key, label in sorts %}<option value="{{ key }}" {{ "selected" if key == order }}>{{ label }}</option>{% endfor %}
+      {% for key, label in sorts %}<option value="{{ key }}" {{ "selected" if key == order }}>{{ label | t }}</option>{% endfor %}
     </select>
   </label>
 </form>
@@ -65,7 +65,7 @@
           <td>{{ r.location or "–" }}</td>
           <td class="hidden whitespace-nowrap font-mono text-xs print:table-cell">{{ r.landline or "–" }}</td>
           <td class="whitespace-nowrap font-mono text-xs">{{ r.mobile or "–" }}</td>
-          <td class="print:hidden"><span class="badge {{ badges[r.source] }}">{{ r.source_label }}</span></td>
+          <td class="print:hidden"><span class="badge {{ badges[r.source] }}">{{ r.source_label | t }}</span></td>
         </tr>
         {% endfor %}
       </tbody>

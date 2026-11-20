@@ -69,9 +69,26 @@ class Settings(BaseSettings):
     org_exclude_users: str = ""  # nicht ins Organigramm: Teile von Anmeldename, E-Mail oder Name, kommagetrennt
     org_exclude_unlicensed: bool = False  # Microsoft 365: Konten ohne Lizenz nicht ins Organigramm
     # Sicherung und Wartung (Verwaltung › Wartung). BACKUP_DIR leer: Ordner .sicherungen in UPLOAD_DIR
+    owners_recert_months: int = 0  # Dateneigentümer bestätigen die Zugriffe alle … Monate (app/recert.py); 0: aus
+    totp_required: bool = False  # Zwei-Faktor-Anmeldung ist für lokale Konten Pflicht (app/totp.py)
+    totp_mail_fallback: bool = True  # fehlen Telefon und Schlüssel: Code an die E-Mail-Adresse des Kontos (app/mailcode.py)
+    # Begrenzung der Anfragen an der Schnittstelle je API-Schlüssel (app/ratelimit.py); 0: unbegrenzt
+    api_limit_per_minute: int = 600
+    api_limit_search_per_minute: int = 60
+    api_auth_failures: int = 10  # ungültige Schlüssel je Minute und Adresse, danach Pause; 0: nicht zählen
+    api_auth_lock_minutes: int = 15
     backup_dir: str = ""
     backup_hours: int = 0  # automatische Sicherung alle … Stunden; 0: aus
     backup_keep: int = 7  # so viele automatische Sicherungen bleiben
+    # Zweites Ziel der Sicherung (app/offsite.py): smb | sftp | s3, leer: aus
+    backup_target: str = ""
+    backup_target_location: str = ""  # \\server\freigabe\ordner, sftp://server/ordner, https://endpunkt/bucket/ordner
+    backup_target_user: str = ""  # S3: Zugriffsschlüssel
+    backup_target_password: str = ""  # S3: geheimer Schlüssel
+    backup_target_region: str = ""  # nur S3; leer: us-east-1
+    backup_target_hostkey: str = ""  # nur SFTP: Fingerabdruck des Servers (SHA256:…)
+    backup_target_keep: int = 14  # so viele automatische Sicherungen bleiben am Ziel; 0: nie löschen
+    backup_passphrase: str = ""  # Kennwort, mit dem die Kopie am Ziel verschlüsselt wird; leer: unverschlüsselt
     maintenance_hours: int = 24  # Datenbank optimieren und verwaiste Einträge entfernen alle … Stunden; 0: aus
     # Design (Verwaltung › Design): Farben als #rrggbb (leer: Vorgabe), Schriften; Felder der Startseite (JSON,
     # im Bearbeiten-Modus der Startseite gespeichert)

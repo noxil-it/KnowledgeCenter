@@ -12,7 +12,7 @@ steht sein SHA-256; ein Abzug der Tabelle reicht also nicht für den Zugang.
 import hashlib
 import re
 import secrets
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 
 from sqlalchemy import text
@@ -32,6 +32,27 @@ class ApiKeyError(ValueError):
     """Ungültige Angabe beim Anlegen, mit einer Meldung für die Oberfläche."""
 
 
+@dataclass(frozen=True)
+class Access:
+    """Was eine Anfrage mit einem gültigen Schlüssel mitbringt. Die Grenzen sind die eigenen des Schlüssels
+    (Anfragen je Minute; None: die Vorgabe der Verwaltung, 0: unbegrenzt)."""
+    session: Session
+    read_only: bool
+    key_id: int
+    rate_limit: int | None
+    search_limit: int | None
+
+
+def limit_from(raw: str, what: str) -> int | None:
+    """Eigene Grenze aus einem Formularfeld: leer heißt Vorgabe."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    if not raw.isdigit() or int(raw) > 100_000:
+        raise ApiKeyError(f"{what}: Bitte eine Zahl von 0 bis 100000 oder leer lassen.")
+    return int(raw)
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -44,13 +65,13 @@ def token_from(headers) -> str | None:
     return headers.get("x-api-key", "").strip() or None
 
 
-async def session_for(conn: AsyncConnection, token: str) -> tuple[Session, bool] | None:
-    """Sitzung für eine Anfrage mit diesem Schlüssel und ob er nur lesen darf. None: Den Schlüssel gibt es nicht, er
-    ist gesperrt oder abgelaufen, oder sein Konto ist gesperrt."""
+async def session_for(conn: AsyncConnection, token: str) -> Access | None:
+    """Sitzung für eine Anfrage mit diesem Schlüssel, ob er nur lesen darf, und seine Grenzen. None: Den Schlüssel
+    gibt es nicht, er ist gesperrt oder abgelaufen, oder sein Konto ist gesperrt."""
     hashed = hash_token(token)
     row = (await conn.execute(text(
-        f"SELECT {_USER_COLUMNS}, {RIGHTS_SQL} AS rights, k.id AS key_id, k.read_only, "
-        "(k.last_used_at IS NULL OR k.last_used_at < now() - interval '1 minute') AS stale "
+        f"SELECT {_USER_COLUMNS}, {RIGHTS_SQL} AS rights, k.id AS key_id, k.read_only, k.rate_limit, "
+        "k.search_limit, (k.last_used_at IS NULL OR k.last_used_at < now() - interval '1 minute') AS stale "
         "FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.token_hash = :t AND k.active AND u.active "
         "AND (k.expires_on IS NULL OR k.expires_on >= current_date)"), {"t": hashed})).one_or_none()
     if row is None:
@@ -60,7 +81,8 @@ async def session_for(conn: AsyncConnection, token: str) -> tuple[Session, bool]
                            {"ip": client_ip_var.get()[:64], "k": row.key_id})
     user = user_from_row(row)
     closed = closed_modules(await module_states(conn), user.role == "admin", user.rights)
-    return Session(replace(user, closed=closed), "", f"api:{row.key_id}"), row.read_only
+    return Access(Session(replace(user, closed=closed), "", f"api:{row.key_id}"), row.read_only, row.key_id,
+                  row.rate_limit, row.search_limit)
 
 
 async def _service_account(conn: AsyncConnection, name: str, role: str) -> int:
@@ -79,7 +101,8 @@ async def _service_account(conn: AsyncConnection, name: str, role: str) -> int:
 
 
 async def create(conn: AsyncConnection, *, name: str, user_id: int | None, role: str = "leser", read_only: bool = False,
-                 expires_on: date | None = None, created_by: int | None = None) -> tuple[int, str]:
+                 expires_on: date | None = None, created_by: int | None = None, rate_limit: int | None = None,
+                 search_limit: int | None = None) -> tuple[int, str]:
     """Schlüssel anlegen. Ohne `user_id` entsteht ein Dienstkonto mit dem Namen des Schlüssels in der Standardgruppe
     `role`. Liefert die Nummer und den Schlüssel im Klartext; er lässt sich danach nicht mehr auslesen."""
     name = " ".join(name.split())[:80]
@@ -93,17 +116,17 @@ async def create(conn: AsyncConnection, *, name: str, user_id: int | None, role:
         raise ApiKeyError("Dieses Konto gibt es nicht oder es ist gesperrt.")
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
     key_id = (await conn.execute(text(
-        "INSERT INTO api_keys (name, prefix, token_hash, user_id, read_only, expires_on, created_by) "
-        "VALUES (:n, :p, :h, :u, :ro, :x, :by) RETURNING id"),
+        "INSERT INTO api_keys (name, prefix, token_hash, user_id, read_only, expires_on, created_by, rate_limit, "
+        "search_limit) VALUES (:n, :p, :h, :u, :ro, :x, :by, :rl, :sl) RETURNING id"),
         {"n": name, "p": token[:len(TOKEN_PREFIX) + 5], "h": hash_token(token), "u": user_id, "ro": read_only,
-         "x": expires_on, "by": created_by})).scalar_one()
+         "x": expires_on, "by": created_by, "rl": rate_limit, "sl": search_limit})).scalar_one()
     return key_id, token
 
 
 async def list_keys(conn: AsyncConnection) -> list[dict]:
     rows = (await conn.execute(text(
         "SELECT k.id, k.name, k.prefix, k.read_only, k.active, k.expires_on, k.created_at, k.last_used_at, "
-        "k.last_used_ip, k.user_id, u.username, u.display_name, u.role, u.active AS user_active, "
+        "k.rate_limit, k.search_limit, k.last_used_ip, k.user_id, u.username, u.display_name, u.role, u.active AS user_active, "
         f"u.auth_provider = '{SERVICE}' AS service, c.display_name AS created_name, "
         "k.expires_on IS NOT NULL AND k.expires_on < current_date AS expired "
         "FROM api_keys k JOIN users u ON u.id = k.user_id LEFT JOIN users c ON c.id = k.created_by "
@@ -124,6 +147,13 @@ async def set_active(conn: AsyncConnection, key_id: int, active: bool) -> str | 
     """Schlüssel sperren oder wieder freigeben. Liefert seinen Namen, None: Den Schlüssel gibt es nicht."""
     return (await conn.execute(text("UPDATE api_keys SET active = :a WHERE id = :k RETURNING name"),
                                {"a": active, "k": key_id})).scalar_one_or_none()
+
+
+async def set_limits(conn: AsyncConnection, key_id: int, rate_limit: int | None, search_limit: int | None) -> str | None:
+    """Eigene Grenzen eines Schlüssels setzen (None: Vorgabe). Liefert seinen Namen, None: Den Schlüssel gibt es nicht."""
+    return (await conn.execute(text(
+        "UPDATE api_keys SET rate_limit = :rl, search_limit = :sl WHERE id = :k RETURNING name"),
+        {"rl": rate_limit, "sl": search_limit, "k": key_id})).scalar_one_or_none()
 
 
 async def delete(conn: AsyncConnection, key_id: int) -> str | None:

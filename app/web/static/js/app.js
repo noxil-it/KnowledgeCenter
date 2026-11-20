@@ -365,6 +365,62 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Passkeys und Sicherheitsschlüssel (WebAuthn): Aufgabe vom Server holen, den Schlüssel fragen, seine Antwort im
+  // Formular absenden. Der Server liefert Binärwerte als base64url; der Browser will sie als Bytes.
+  Alpine.data("kcPasskey", () => ({
+    available: Boolean(window.isSecureContext && window.PublicKeyCredential && navigator.credentials),
+    busy: false,
+    error: "", // abbruch, vorhanden, adresse, fehler: die Seite zeigt den passenden Satz
+    async run(kind, url, body = {}) {
+      const bytes = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+      const text = (buffer) =>
+        btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const token = document.querySelector('meta[name="csrf-token"]');
+      this.error = "";
+      this.busy = true;
+      try {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(token ? { "X-CSRF-Token": token.content } : {}) },
+          body: JSON.stringify(body),
+        });
+        if (!response.ok) throw new Error("server");
+        const options = await response.json();
+        options.challenge = bytes(options.challenge);
+        if (options.user) options.user.id = bytes(options.user.id);
+        for (const list of [options.excludeCredentials, options.allowCredentials])
+          for (const item of list || []) item.id = bytes(item.id);
+        const found =
+          kind === "create"
+            ? await navigator.credentials.create({ publicKey: options })
+            : await navigator.credentials.get({ publicKey: options });
+        const answer = found.response;
+        const fields = { clientDataJSON: text(answer.clientDataJSON) };
+        if (kind === "create") {
+          fields.attestationObject = text(answer.attestationObject);
+          fields.transports = answer.getTransports ? answer.getTransports() : [];
+        } else {
+          fields.authenticatorData = text(answer.authenticatorData);
+          fields.signature = text(answer.signature);
+          if (answer.userHandle) fields.userHandle = text(answer.userHandle);
+        }
+        this.$refs.credential.value = JSON.stringify({
+          id: found.id,
+          rawId: text(found.rawId),
+          type: found.type,
+          response: fields,
+          authenticatorAttachment: found.authenticatorAttachment || null,
+          clientExtensionResults: found.getClientExtensionResults ? found.getClientExtensionResults() : {},
+        });
+        this.$refs.form.submit();
+      } catch (problem) {
+        const kinds = { NotAllowedError: "abbruch", AbortError: "abbruch", InvalidStateError: "vorhanden", SecurityError: "adresse" };
+        this.error = kinds[problem.name] || "fehler";
+        this.busy = false;
+      }
+    },
+  }));
+
   // Telefonliste: Suche über die geladenen Zeilen, Details zum gewählten Eintrag
   // live: Stand der Liste (stamp) und ob ein Abgleich läuft. Die Seite fragt nach und lädt Kopfzeile und Liste neu,
   // sobald sich der Stand ändert: nach einem Abgleich oder wenn jemand einen Eintrag von Hand ändert.

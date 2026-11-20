@@ -6,7 +6,7 @@
 {% macro doc_picker(uid, query, name="document", label="Dokument suchen", placeholder="Dokument suchen …", show_label=false, wrap="") %}
 <div class="relative {{ wrap }}" x-data='kcDocPick("/dokumente/vorschlaege?{{ query }}")' @click.outside="open = false">
   <input type="hidden" name="document_id" :value="chosen ? chosen.id : ''">
-  <label class="{{ 'field-label' if show_label else 'sr-only' }}" for="{{ uid }}">{{ label }}</label>
+  <label class="{{ 'field-label' if show_label else 'sr-only' }}" for="{{ uid }}">{{ label | t }}</label>
   <input class="input" id="{{ uid }}" name="{{ name }}" type="text" required placeholder="{{ placeholder }}" autocomplete="off"
          role="combobox" aria-autocomplete="list" aria-controls="{{ uid }}-liste" :aria-expanded="open.toString()"
          :aria-activedescendant="open && active >= 0 ? '{{ uid }}-' + active : null"

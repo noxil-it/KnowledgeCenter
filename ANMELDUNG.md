@@ -191,6 +191,64 @@ LDAP_EDITOR_GROUPS=KC-Redaktion
   taugt: Nach `LOGIN_MAX_FAILURES` falschen Kennwörtern fragt sie das Verzeichnis für diesen Namen einige
   Minuten nicht mehr.
 
+## Zwei-Faktor-Anmeldung für lokale Konten
+
+Lokale Konten (Benutzername und Kennwort der Anwendung) lassen sich mit einem zweiten Faktor schützen:
+
+- einem Einmalcode aus einer **Authenticator-App** (TOTP, zum Beispiel Microsoft Authenticator, Google
+  Authenticator, Aegis),
+- einem **Passkey** (Windows Hello, Telefon, Kennwortverwaltung) oder einem **FIDO2-Sicherheitsschlüssel**
+  (zum Beispiel YubiKey).
+
+Beides geht nebeneinander. Konten aus Microsoft 365 und dem Active Directory betrifft das nicht; dort gilt, was
+der Anmeldedienst verlangt.
+
+- **App einrichten**: Mein Konto › Zwei-Faktor-Anmeldung › Authenticator-App › „Einrichten“, den QR-Code mit der
+  App scannen (oder den Schlüssel eintippen) und den angezeigten Code eingeben.
+- **Passkey oder Sicherheitsschlüssel hinterlegen**: Mein Konto › Zwei-Faktor-Anmeldung › Passkeys und
+  Sicherheitsschlüssel › „Hinzufügen“; der Browser fragt nach dem Gerät. Bis zu zehn je Konto, sinnvoll sind zwei
+  (einer als Reserve). Entfernen verlangt das Kennwort.
+- **Ersatzcodes**: Nach dem ersten zweiten Faktor zeigt die Seite einmalig zehn Ersatzcodes; jeder gilt einmal
+  und meldet an, wenn Telefon oder Schlüssel fehlen. Neue erzeugt „Neue Ersatzcodes“ (mit dem Code der App, ohne
+  App mit dem Kennwort). Andere Sitzungen des Kontos enden, sobald der erste zweite Faktor eingerichtet ist.
+- **Anmelden**: Nach Benutzername und Kennwort fragt die Anwendung den zweiten Faktor ab: den Code der App
+  (gilt 30 Sekunden und kein zweites Mal) oder den Schlüssel („Passkey oder Schlüssel verwenden“). Nach mehreren
+  falschen Codes ist das Konto einige Minuten gesperrt.
+- **Code per E-Mail** (Ersatz): Fehlen Telefon und Schlüssel, schickt „Code per E-Mail senden“ im zweiten
+  Schritt einen sechsstelligen Code an die E-Mail-Adresse des Kontos. Er gilt zehn Minuten, einmal und nur für
+  diese Anmeldung; höchstens drei Codes in einer Viertelstunde. Den Knopf gibt es, wenn der E-Mail-Versand
+  eingerichtet ist und am Konto eine Adresse steht (Mein Konto oder Verwaltung › Benutzer). Das Konto ist damit so
+  gut geschützt wie das Postfach; abschalten unter Verwaltung › Anbindungen › Sicherheit › „Code per E-Mail als
+  Ersatz erlauben“ (`TOTP_MAIL_FALLBACK`). Jeder gesendete Code steht im Protokoll.
+- **Mit Passkey anmelden**: Die Anmeldeseite zeigt den Knopf, sobald ein Schlüssel hinterlegt ist. Er meldet ohne
+  Benutzername und Kennwort an, wenn der Schlüssel den Benutzer selbst prüft (PIN, Fingerabdruck, Gesicht) und
+  das Konto auf sich gespeichert hat; in der Liste steht er dann als „Passkey“. Besitz und Prüfung sind die zwei
+  Faktoren. Ein Schlüssel ohne beides steht als „Sicherheitsschlüssel“ in der Liste und gilt nur nach dem
+  Kennwort.
+- **Pflicht**: Verwaltung › Anbindungen › Sicherheit › „Pflicht für lokale Konten“. Lokale Konten ohne zweiten
+  Faktor kommen dann nach der Anmeldung nur auf „Mein Konto“, bis App oder Schlüssel eingerichtet sind. Der
+  letzte zweite Faktor lässt sich dann nicht mehr entfernen.
+- **Telefon oder Schlüssel verloren**: Ein Administrator wählt unter Benutzer und Rechte › Benutzer beim Konto
+  „Zurücksetzen“ › „Zwei-Faktor zurücksetzen“; das entfernt App, Schlüssel und Ersatzcodes, und die Sitzungen
+  des Kontos enden. Konten mit zweitem Faktor tragen in der Liste den Vermerk „Zwei-Faktor“. Über die
+  Schnittstelle: `POST /api/v1/admin/users/{id}/two-factor/reset` ([API.md](API.md)). Für den letzten
+  Administrator ohne zweiten Faktor und ohne Ersatzcodes bleibt nur die Datenbank:
+  `DELETE FROM webauthn_credentials WHERE user_id = (SELECT id FROM users WHERE username = '…')` und
+  `UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL, totp_recovery = '{}' WHERE username = '…'`.
+- Der Schlüssel der App liegt in der Datenbank, mit `SETTINGS_KEY` verschlüsselt, wenn er gesetzt ist;
+  Ersatzcodes nur als Prüfsumme; von Passkeys und Sicherheitsschlüsseln nur der öffentliche Teil. API-Schlüssel
+  sind nicht betroffen.
+
+**Voraussetzungen für Passkeys und Sicherheitsschlüssel** (Vorgabe der Browser, WebAuthn):
+
+- Die Anwendung ist über **https** und unter einem **Namen** erreichbar, nicht unter einer IP-Adresse
+  ([PRODUKTION.md](PRODUKTION.md), „Sicherheit“). Sonst zeigt „Mein Konto“ den Hinweis statt „Hinzufügen“.
+- Hinter einem Reverse-Proxy steht unter Verwaltung › Anbindungen die **Adresse der Anwendung**
+  (`APP_BASE_URL`), so wie die Benutzer sie aufrufen.
+- Ein Schlüssel gilt nur unter dem Namen, unter dem er hinterlegt wurde. Ändert sich der Name der Anwendung
+  (andere Domain), müssen alle neu hinterlegt werden; bis dahin melden Kennwort und App oder ein Ersatzcode an.
+  Der Browser gibt einen Schlüssel keiner anderen Adresse heraus: Das schützt vor nachgebauten Anmeldeseiten.
+
 ## Gesperrte und gelöschte Konten
 
 Wer im Verzeichnis gesperrt oder gelöscht wird, kann sich nicht mehr neu anmelden. Eine laufende Sitzung

@@ -102,11 +102,21 @@ async def open_for(conn: AsyncConnection, user_id: int) -> list:
     """Laufende Formulare, die diese Person noch nicht beantwortet hat, nach Frist."""
     return (await conn.execute(text(
         f"SELECT f.id, f.title, f.deadline, f.anonymous FROM forms f, ({audience.PROFILES}) prof "
-        "WHERE prof.id = :u AND f.status = 'laeuft' AND NOT f.is_template "
+        "WHERE prof.id = :u AND f.status = 'laeuft' AND NOT f.is_template AND NOT f.approval "
         "AND (f.deadline IS NULL OR f.deadline >= current_date) "
         f"AND EXISTS (SELECT 1 FROM form_recipients r WHERE r.form_id = f.id AND {audience.matches()}) "
         "AND NOT EXISTS (SELECT 1 FROM form_done d WHERE d.form_id = f.id AND d.user_id = :u) "
         "ORDER BY f.deadline NULLS LAST, f.id"), {"u": user_id})).mappings().all()
+
+
+async def applications_for(conn: AsyncConnection, user_id: int) -> list:
+    """Laufende Anträge (Formulare mit Genehmigung), die diese Person stellen kann; beliebig oft."""
+    return (await conn.execute(text(
+        f"SELECT f.id, f.title FROM forms f, ({audience.PROFILES}) prof "
+        "WHERE prof.id = :u AND f.status = 'laeuft' AND NOT f.is_template AND f.approval "
+        "AND (f.deadline IS NULL OR f.deadline >= current_date) "
+        f"AND EXISTS (SELECT 1 FROM form_recipients r WHERE r.form_id = f.id AND {audience.matches()}) "
+        "ORDER BY lower(f.title)"), {"u": user_id})).mappings().all()
 
 
 async def notify_recipients(conn: AsyncConnection, form, *, reminder: bool) -> int:
@@ -127,7 +137,7 @@ async def send_due_reminders(conn: AsyncConnection, today: date) -> int:
     await conn.execute(text("UPDATE forms SET status = 'beendet' WHERE status = 'laeuft' AND deadline < :t"),
                        {"t": today})
     due = (await conn.execute(text(
-        "SELECT id, title, description, deadline FROM forms WHERE status = 'laeuft' AND NOT reminded "
+        "SELECT id, title, description, deadline FROM forms WHERE status = 'laeuft' AND NOT reminded AND NOT approval "
         "AND remind_days > 0 AND deadline IS NOT NULL AND deadline - remind_days <= :t"), {"t": today})).mappings().all()
     sent = 0
     for form in due:
@@ -181,8 +191,10 @@ def read_answers(questions: list[dict], form) -> dict[int, object]:
     return answers
 
 
-async def store_response(conn: AsyncConnection, form, user_id: int, answers: dict[int, object]) -> None:
-    await conn.execute(text("INSERT INTO form_done (form_id, user_id) VALUES (:f, :u)"),
+async def store_response(conn: AsyncConnection, form, user_id: int, answers: dict[int, object]) -> int:
+    """Antwort speichern; liefert ihre Nummer. Ein Antrag (Formular mit Genehmigung) lässt sich beliebig oft
+    stellen, alles andere beantwortet jede Person einmal."""
+    await conn.execute(text("INSERT INTO form_done (form_id, user_id) VALUES (:f, :u) ON CONFLICT DO NOTHING"),
                        {"f": form["id"], "u": user_id})
     response_id = (await conn.execute(text(
         "INSERT INTO form_responses (form_id, user_id, created_at) VALUES (:f, :u, "
@@ -192,11 +204,12 @@ async def store_response(conn: AsyncConnection, form, user_id: int, answers: dic
         await conn.execute(text("INSERT INTO form_answers (response_id, question_id, value) "
                                 "VALUES (:r, :q, cast(:v AS jsonb))"),
                            {"r": response_id, "q": question_id, "v": json.dumps(value)})
+    return response_id
 
 
 async def responses_of(conn: AsyncConnection, form_id: int) -> list[dict]:
     rows = (await conn.execute(text(
-        "SELECT r.id, r.created_at, u.display_name AS name, "
+        "SELECT r.id, r.created_at, u.display_name AS name, r.approval, "
         "coalesce(jsonb_object_agg(a.question_id::text, a.value) FILTER (WHERE a.question_id IS NOT NULL), '{}') "
         "AS answers FROM form_responses r LEFT JOIN users u ON u.id = r.user_id "
         "LEFT JOIN form_answers a ON a.response_id = r.id WHERE r.form_id = :f "

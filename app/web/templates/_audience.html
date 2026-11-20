@@ -1,0 +1,19 @@
+{# Zielgruppe wählen: eine Art und ihr Wert (gelesen von audience.from_form). uid: eindeutig auf der Seite;
+   choices: audience.choices(); kinds: audience.KINDS #}
+{% macro audience_fields(uid, kinds, choices, label="Für") %}
+<div class="contents" x-data="{ aud: 'alle' }">
+  <div>
+    <label class="field-label" for="{{ uid }}-art">{{ label | t }}</label>
+    <select class="input" id="{{ uid }}-art" name="aud_kind" x-model="aud">
+      {% for key, text in kinds %}<option value="{{ key }}">{{ text }}</option>{% endfor %}
+    </select>
+  </div>
+  {% for key, text in kinds if key != "alle" %}
+  <div x-show="aud === '{{ key }}'" x-cloak>
+    <label class="field-label" for="{{ uid }}-{{ key }}">{{ text }}</label>
+    <input class="input" id="{{ uid }}-{{ key }}" name="aud_{{ key }}" type="text" data-suggest="{{ uid }}-{{ key }}-liste" maxlength="200" autocomplete="off">
+    <datalist id="{{ uid }}-{{ key }}-liste">{% for c in choices[key] %}<option value="{{ c.name if key == 'benutzer' else c }}">{% endfor %}</datalist>
+  </div>
+  {% endfor %}
+</div>
+{% endmacro %}

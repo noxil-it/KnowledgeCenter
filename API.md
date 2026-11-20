@@ -18,7 +18,7 @@ Verwaltung › Benutzer und Rechte › **API-Schlüssel** (nur Administratoren):
    - *Neues Dienstkonto* (Vorgabe): ein Konto nur für die Schnittstelle, in der Gruppe Leser oder Redakteure. Es
      hat kein Kennwort und meldet sich nie an der Oberfläche an.
    - *ein vorhandenes Konto*: Der Schlüssel darf genau, was dieser Benutzer oder dieses Dienstkonto darf.
-3. Wahlweise **nur lesen** und ein Ablaufdatum setzen.
+3. Wahlweise **nur lesen**, ein Ablaufdatum und eigene Grenzen setzen (siehe „Grenzen“).
 4. Den angezeigten Schlüssel kopieren. Er wird nur dieses eine Mal gezeigt; gespeichert ist nur ein Prüfwert.
 
 Ein Schlüssel lässt sich jederzeit sperren, wieder freigeben oder löschen. Die Liste zeigt, wann und von welcher
@@ -86,6 +86,7 @@ Fehler kommen als `{"detail": "…"}` mit einer Meldung auf Deutsch:
 | 404 | Gibt es nicht, oder nicht für dieses Konto (auch: Modul ausgeschaltet) |
 | 409 | Passt nicht zum Stand, zum Beispiel ein schon gesendetes Formular ändern |
 | 422 | Die Anfrage passt nicht zum Schema (Feld fehlt, falscher Typ, unbekanntes Feld) |
+| 429 | Zu viele Anfragen; der Kopf `Retry-After` nennt die Sekunden bis zur nächsten (siehe „Grenzen“) |
 
 **Zielgruppen** (Empfänger eines Formulars, Rechte eines Bereichs) sind Listen aus `{"kind": …, "value": …}`:
 `alle` (ohne Wert), `abteilung` und `standort` (Name), `gruppe` (Name der Gruppe), `benutzer` (Nummer des Kontos).
@@ -93,6 +94,31 @@ Fehler kommen als `{"detail": "…"}` mit einer Meldung auf Deutsch:
 **Texte** von Nachrichten und Seiten nutzen die einfache Auszeichnung der Oberfläche: `# Überschrift`, `- Liste`,
 `1. Liste`, `**fett**`, `*kursiv*`, `[Text](https://…)`. HTML wird nicht angenommen; beim Lesen liefert `html`
 die fertige Darstellung.
+
+## Grenzen
+
+Gezählt wird je Schlüssel, nicht je Adresse: Mehrere Programme hinter derselben Adresse stören sich nicht.
+
+| | Vorgabe | |
+|---|---|---|
+| Anfragen | 600 je Minute | gleichmäßig 10 je Sekunde, kurzzeitig bis 60 auf einmal |
+| Suche (`/search`) | 60 je Minute | eigener Zähler, kurzzeitig bis 10 auf einmal; jede Suche belegt die KI-Dienste |
+| Ungültige Schlüssel | 10 je Minute und Adresse | danach 15 Minuten lang 429 für diese Adresse |
+
+- Über der Grenze kommt 429 mit `Retry-After` (Sekunden). Das Programm wartet so lange und wiederholt die
+  Anfrage. In n8n am Knoten „HTTP Request“ unter Settings **Retry On Fail** einschalten (Wartezeit 1000 ms oder
+  mehr), bei vielen Einträgen zusätzlich unter Options **Batching** (zum Beispiel 10 Einträge je Sekunde).
+- Ein Abruf einer Liste ist eine Anfrage: Wer die Dateneigentümer, die Telefonliste oder das Organigramm ausliest,
+  bleibt weit unter der Grenze.
+- Die Vorgaben stehen unter Verwaltung › Benutzer und Rechte › API-Schlüssel › **Grenzen** (0: unbegrenzt bzw.
+  nicht zählen) oder in `.env` (`API_LIMIT_PER_MINUTE`, `API_LIMIT_SEARCH_PER_MINUTE`, `API_AUTH_FAILURES`,
+  `API_AUTH_LOCK_MINUTES`). Je Schlüssel lässt sich in der Liste unter „Je Minute“ eine eigene Grenze setzen (leer:
+  Vorgabe, 0: unbegrenzt), etwa für ein Monitoring, das viele Meldungen auf einmal schickt.
+- Die Sperre nach ungültigen Schlüsseln trifft einen Schlüssel nicht, der in der letzten Stunde gültig war: Ein
+  falsch eingerichtetes Programm sperrt das richtig eingerichtete hinter derselben Adresse nicht aus. Anfragen ganz
+  ohne Schlüssel zählen nicht.
+- `GET /api/v1` nennt unter `limits` die Grenzen des eigenen Schlüssels.
+- Die Zähler liegen im Arbeitsspeicher der Anwendung und beginnen nach einem Neustart neu.
 
 ## Endpunkte
 
@@ -103,7 +129,7 @@ Alle Adressen stehen unter `/api/v1`. Die Spalte „Verlangt“ nennt das Recht 
 
 | | Adresse | Verlangt | |
 |---|---|---|---|
-| GET | `/` (also `/api/v1` selbst) | – | Konto, Gruppe, Rechte und Module des Schlüssels |
+| GET | `/` (also `/api/v1` selbst) | – | Konto, Gruppe, Rechte, Module und Grenzen des Schlüssels |
 | GET | `/openapi.json` | – | Beschreibung aller Endpunkte |
 | GET | `/search?q=…` | – | Suche über Ablage, Freigaben, Microsoft 365, Bereiche und Prozesse, soweit das Konto sie sehen darf; `source_id` grenzt ein |
 
@@ -193,6 +219,11 @@ Bei Orten aus Microsoft 365 bleiben Name, Art und Adresse, wie der Abgleich sie 
 Eigentümer von Hand, Bemerkung und Ausblenden.
 
 ### IT-Infrastruktur
+
+Gedacht vor allem für ein vorhandenes Monitoring: Es legt bei einem Alarm eine Störung an (`POST /it/incidents`,
+das System über seinen Namen) und schließt sie bei Entwarnung (`POST /it/incidents/{id}/resolve`). Die eigene
+automatische Prüfung der Anwendung ([INTRANET.md](INTRANET.md)) ist für Umgebungen ohne Monitoring; für ein System
+nur eines von beiden verwenden.
 
 | | Adresse | Verlangt | |
 |---|---|---|---|
@@ -318,10 +349,11 @@ selbst legt man nur in der Oberfläche an.
 
 | | Adresse | |
 |---|---|---|
-| GET | `/admin/users`, `/admin/users/{id}` | Konten mit Gruppe, Stand, Herkunft; auch Dienstkonten |
+| GET | `/admin/users`, `/admin/users/{id}` | Konten mit Gruppe, Stand, Herkunft und zweitem Faktor (`two_factor`: `app`, `keys`); auch Dienstkonten |
 | POST | `/admin/users` | lokalen Benutzer anlegen: `username`, `password` (Startkennwort), `display_name`, `email`, `group` (`leser`, `redakteur`, `admin`) |
 | PATCH | `/admin/users/{id}` | `group` (`"auto"`: bei Konten aus dem Verzeichnis wieder nach dessen Gruppen), `active`, `email` |
 | POST | `/admin/users/{id}/password` | Kennwort eines lokalen Benutzers setzen: `password` |
+| POST | `/admin/users/{id}/two-factor/reset` | Zwei-Faktor-Anmeldung zurücksetzen (App, Passkeys, Sicherheitsschlüssel, Ersatzcodes); 400, wenn keiner eingerichtet ist |
 | GET | `/admin/groups`, `/admin/groups/{id}` | Gruppen mit Mitgliedern und Rechten |
 | POST | `/admin/groups` | `name`, `description`, `directory_key`, `members` |
 | PATCH | `/admin/groups/{id}` | `members` ersetzt die von Hand eingetragenen Konten |
@@ -343,9 +375,9 @@ bekommen das Recht `modul.<modul>`.
 
 Einstellungen: Die Bereiche sind die der Verwaltung (Anbindungen wie `allgemein`, `oidc`, `ldap`, `email`, `ki`,
 `m365dateien`, `organigramm`, `dateneigentuemer`, `virenschutz`, dazu `telefonliste`, `design`, `wartung`,
-`protokoll`); `GET /admin/settings` nennt Felder und zulässige Werte. Kennwörter und Schlüssel gibt die
-Schnittstelle nie aus (`value` ist `null`, `is_set` sagt, ob etwas gespeichert ist); `null` löscht einen solchen
-Wert.
+`protokoll`, `schnittstelle`); `GET /admin/settings` nennt Felder und zulässige Werte. Kennwörter und Schlüssel
+gibt die Schnittstelle nie aus (`value` ist `null`, `is_set` sagt, ob etwas gespeichert ist); `null` löscht einen
+solchen Wert.
 
 ```bash
 curl -X PATCH -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" $KC/admin/settings/email \

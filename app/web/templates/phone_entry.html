@@ -13,7 +13,7 @@
       <div class="mt-1 flex flex-wrap gap-2">
         {% for key, label in kinds %}
         <label class="chip {{ 'chip-on' if (entry.kind if entry else 'person') == key }}" :class="{ 'chip-on': kind === '{{ key }}' }">
-          <input class="sr-only" type="radio" name="kind" value="{{ key }}" x-model="kind" {{ "checked" if (entry.kind if entry else "person") == key }}> {{ label }}
+          <input class="sr-only" type="radio" name="kind" value="{{ key }}" x-model="kind" {{ "checked" if (entry.kind if entry else "person") == key }}> {{ label | t }}
         </label>
         {% endfor %}
       </div>

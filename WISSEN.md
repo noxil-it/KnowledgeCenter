@@ -1,4 +1,4 @@
-# Wissen: Suche, Dokumente, Organigramm, Prozesse, Überprüfungen
+# Wissen: Suche, Dokumente, Organigramm, Prozesse, Überprüfungen, Kenntnisnahme, Maßnahmen
 
 Was die Reiter der Gruppe **Wissen** in der Seitenleiste tun. Die Reiter der Gruppe Intranet (Start, Nachrichten,
 Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur) beschreibt [INTRANET.md](INTRANET.md); wie
@@ -27,6 +27,21 @@ Für Dateien einer Freigabe über SMB zeigt der Treffer zusätzlich den Pfad wie
 (`\\server\freigabe\ordner\datei.docx`) mit „Pfad kopieren“. Im Explorer eingefügt, öffnet sich die Datei
 direkt vom Dateiserver, mit den Rechten des Benutzers dort und zum Bearbeiten. Einen Link, der das mit einem
 Klick tut, lassen die Browser nicht zu.
+
+### Auswertung der Suche
+
+Mit dem Recht „Auswertung der Suche ansehen“ (Vorgabe: nur Administratoren; es lässt sich wie jedes Recht an Gruppen
+und einzelne Personen vergeben) zeigt die Suchseite den Knopf „Auswertung“. Die Seite wertet das Suchprotokoll für
+7, 30, 90 Tage oder ein Jahr aus:
+
+- **Ohne Treffer**: Anfragen, zu denen die Suche nichts fand. Hier fehlt Wissen im Bestand, oder es heißt dort
+  anders.
+- **Nicht hilfreich bewertet**: Anfragen mit der Rückmeldung „nicht hilfreich“.
+- **Häufigste Suchen** mit der mittleren Zahl der Treffer.
+
+Gleiche Anfragen zählen zusammen (Groß- und Kleinschreibung egal). Gezeigt werden Summen: wie oft und von wie vielen
+Personen gesucht wurde, nie von wem. Die Anfragen selbst stehen im Klartext da; wer das Recht bekommt, sieht also,
+wonach gesucht wird. Ein Klick auf eine Anfrage stellt sie selbst.
 
 ## Dokumente
 
@@ -316,3 +331,42 @@ Recht hat, sieht alle, nach Termin geordnet.
   Empfänger, nicht erreichbar).
 
 Überprüfungen gibt es für Dokumente der Ablage, nicht für Dateien aus Freigaben.
+
+## Kenntnisnahme
+
+Zuschaltbares Modul (Verwaltung › Benutzer und Rechte › Module, nach der Installation aus). Es fasst zusammen, was
+eine Person als „gelesen und verstanden“ bestätigen soll, und zeigt, wer noch fehlt.
+
+- **Offen für mich**: Der Reiter „Kenntnisnahme“ listet, was die Person noch bestätigen soll: Prozesse und
+  Dokumente mit einer Anforderung sowie Nachrichten und Seiten der Bereiche mit Lesebestätigung
+  ([INTRANET.md](INTRANET.md)). Prozesse und Dokumente bestätigt sie dort oder am Prozess („Gelesen und verstanden“),
+  Nachrichten und Seiten wie bisher an Ort und Stelle.
+- **Verlangen** (Recht „Kenntnisnahme verlangen und auswerten“, Vorgabe: Redakteure): einen freigegebenen Prozess
+  oder ein Dokument der Ablage wählen, dazu die Zielgruppe (alle, Abteilung, Standort, Gruppe oder eine Person),
+  wahlweise eine Frist und einen Hinweis. Die Zielgruppe bekommt eine Mitteilung. Am Prozess führt „Kenntnisnahme
+  verlangen“ direkt dorthin. Wer später zur Zielgruppe stößt, hat die Kenntnisnahme ebenfalls offen.
+- **Auswertung**: je Anforderung, Nachricht und Seite die Zahl der Bestätigungen; ein Klick zeigt die Personen mit
+  Abteilung und Zeitpunkt, zuerst die, die fehlen, auch als CSV. „Erinnern“ schickt den Fehlenden eine Mitteilung;
+  ist die Frist verstrichen, geschieht das einmal von selbst. „Abschließen“ beendet die Anforderung, die
+  Bestätigungen bleiben.
+
+Eine Anforderung gilt dem Prozess oder Dokument als Ganzem, nicht einer bestimmten Fassung: Nach einer wesentlichen
+Änderung wird sie abgeschlossen und neu verlangt.
+
+## Maßnahmen
+
+Die Maßnahmenliste hält fest, was zu tun ist, wer es tut, bis wann, und wie es steht. Sie ist für die Nachverfolgung
+gedacht, nicht als persönliche Aufgabenliste: Jede Maßnahme hat eine verantwortliche Person.
+
+- **Anlegen** (Recht „Maßnahmen anlegen, zuweisen und alle sehen“, Vorgabe: Redakteure): frei oder über „+ Maßnahme“
+  im Risikoregister der Prozesse, an einer Überprüfung und an einer Störung der IT-Infrastruktur. Die Herkunft
+  bleibt als Verweis an der Maßnahme stehen; aus dem Risikoregister kommt die dort genannte Maßnahme als Titel mit.
+  Die verantwortliche Person bekommt eine Mitteilung.
+- **Ansichten**: „Meine“ (offen und selbst verantwortlich), „Alle offenen“ und „Erledigt“. Ohne das Recht sieht man
+  nur Maßnahmen, für die man verantwortlich ist oder die man angelegt hat.
+- **Stand**: offen, in Arbeit, erledigt oder verworfen, mit Bemerkung. Den Stand setzt die verantwortliche Person;
+  ist die Maßnahme abgeschlossen, erfährt es, wer sie angelegt hat. Titel, Frist, Verantwortung und Löschen bleiben
+  denen mit dem Recht.
+- **Erinnerung**: einmal drei Tage vor der Frist, danach wöchentlich, solange die Maßnahme offen und überfällig ist.
+
+Das Modul lässt sich unter Benutzer und Rechte › Module ausschalten.

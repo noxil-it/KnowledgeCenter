@@ -70,7 +70,8 @@ UPLOAD_FILES = ("SELECT d.path FROM documents d JOIN sources s ON s.id = d.sourc
 # stehen im selben Teil: Dokumente und Abschnitte teilen sich Ablage, Freigaben und die Suche.
 PARTS = (
     Part("konten", "Benutzer und Rechte", "Konten, Gruppen, Rechte, Module, API-Schlüssel",
-         ("users", "user_groups", "user_group_members", "right_grants", "modules", "api_keys")),
+         ("users", "user_groups", "user_group_members", "right_grants", "modules", "api_keys",
+          "webauthn_credentials")),
     Part("einstellungen", "Einstellungen", "Anbindungen, Design, Startseite, Zeitplan",
          ("settings", "teams_channels")),
     Part("dokumente", "Dokumente und Suche", "Ablage mit Dateien, Quellen, Suchindex",
@@ -90,9 +91,12 @@ PARTS = (
     Part("formulare", "Formulare", "mit Antworten",
          ("forms", "form_questions", "form_recipients", "form_responses", "form_answers", "form_done")),
     Part("telefonliste", "Telefonliste", "Einträge, Favoriten", ("phone_entries", "phone_favorites")),
-    Part("dateneigentuemer", "Dateneigentümer", "Orte, Eigentümer", ("data_locations", "data_owners")),
+    Part("dateneigentuemer", "Dateneigentümer", "Orte, Eigentümer", ("data_locations", "data_owners", "data_recerts")),
     Part("anwendungen", "Anwendungen", "Kacheln der Startseite", ("app_tiles",)),
-    Part("it", "IT-Infrastruktur", "Systeme, Störungen, Wartungen", ("it_systems", "it_incidents")),
+    Part("it", "IT-Infrastruktur", "Systeme, Störungen, Wartungen", ("it_systems", "it_incidents", "it_reports")),
+    Part("kenntnisnahme", "Kenntnisnahme", "Anforderungen, Bestätigungen",
+         ("ack_requests", "ack_audience", "ack_confirms")),
+    Part("massnahmen", "Maßnahmen", "mit Verantwortlichen, Fristen, Stand", ("actions",)),
 )
 PART_KEYS = {part.key: part for part in PARTS}
 # Verlauf und Betriebszustand: kommen nur beim Wiederherstellen des gesamten Bestands zurück

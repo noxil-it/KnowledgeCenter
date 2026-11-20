@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 
+from app import acks
 from app import processes as proc
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -508,6 +509,10 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         node = {**node, "step": next((s for s in shown["steps"] if s["id"] == node.get("step_id")), None)}
     next_review = date.fromisoformat(current["next_review"]) if current["next_review"] else None
     taken = {v["company_id"] for v in variants}
+    acks_open = []
+    if user.sees(acks.MODULE) and current["version"]:
+        async with request.app.state.engine.connect() as conn:
+            acks_open = await acks.open_for_target(conn, user, "prozess", process_id)
     return render(request, "process.html", {
         "p": shown, "current": current, "old_version": version, "tab": tab, "tabs": TABS,
         "versions": versions, "reviews": reviews, "next_review": next_review, "layout": layout, "node": node,
@@ -519,6 +524,7 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
             (a["name"] for a in area_list if a["key"] == shown["category"]), ""),
         "trail": trail, "trail_category": next((a["name"] for a in area_list if trail and a["key"] == trail[0]["category"]), ""),
         **nav,
+        "acks_open": acks_open, "can_ack": user.sees(acks.MODULE) and user.can("ack.manage") and current["version"],
         "initials": initials, "can_edit": user.can("processes.edit"), "can_release": user.can("processes.release"),
         # Stelle eines Schritts -> Adresse im Organigramm, wenn es dort eine gleichen Namens gibt
         "role_url": lambda name: org_roles.get(" ".join(name.split()).lower(), ("", ""))[1],

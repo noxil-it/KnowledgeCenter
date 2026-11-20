@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Maßnahmen{% endblock %}
+{% block content %}
+<h1 class="page-title">Maßnahmen</h1>
+<div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Ansicht">
+  {% for key, label in views %}
+  <a class="chip {{ 'chip-on' if view == key }}" href="/massnahmen?ansicht={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label | t }}</a>
+  {% endfor %}
+</div>
+
+<div class="card relative mt-6 overflow-x-auto">
+  {% if items %}
+  <table class="data-table">
+    <thead><tr><th>Maßnahme</th><th>Herkunft</th><th>Verantwortlich</th><th>Frist</th><th>Stand</th></tr></thead>
+    <tbody>
+      {% for a in items %}
+      {% set may_set = manager or a.responsible_id == user.id %}
+      <tr>
+        <td class="[overflow-wrap:anywhere]">
+          <details>
+            <summary class="cursor-pointer font-medium">{{ a.title }}</summary>
+            <div class="mt-2 space-y-3 text-sm">
+              {% if a.description %}<p class="whitespace-pre-line text-muted">{{ a.description }}</p>{% endif %}
+              {% if a.done_note %}<p class="text-muted">Bemerkung: {{ a.done_note }}</p>{% endif %}
+              <p class="text-xs text-muted">angelegt {{ a.created_at | dt }}{% if a.creator %} von {{ a.creator }}{% endif %}{% if a.done_at %} · abgeschlossen {{ a.done_at | dt }}{% endif %}</p>
+              {% if manager %}
+              <form method="post" action="/massnahmen/{{ a.id }}" class="grid max-w-2xl gap-3 sm:grid-cols-2" autocomplete="off">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div class="sm:col-span-2"><label class="field-label" for="m-titel-{{ a.id }}">Was ist zu tun?</label><input class="input" id="m-titel-{{ a.id }}" name="title" value="{{ a.title }}" maxlength="300" required></div>
+                <div><label class="field-label" for="m-wer-{{ a.id }}">Verantwortlich</label><input class="input" id="m-wer-{{ a.id }}" name="responsible" value="{{ a.responsible or '' }}" data-suggest="m-personen" required></div>
+                <div><label class="field-label" for="m-bis-{{ a.id }}">Frist</label><input class="input" id="m-bis-{{ a.id }}" name="due_on" type="date" value="{{ a.due_on.isoformat() if a.due_on }}"></div>
+                <div class="sm:col-span-2"><label class="field-label" for="m-text-{{ a.id }}">Beschreibung</label><textarea class="input min-h-20 py-2" id="m-text-{{ a.id }}" name="description" maxlength="2000">{{ a.description }}</textarea></div>
+                <div class="flex flex-wrap gap-2 sm:col-span-2">
+                  <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
+                  <button type="submit" class="btn btn-danger btn-small" formaction="/massnahmen/{{ a.id }}/loeschen" formnovalidate data-frage="Maßnahme „{{ a.title }}“ löschen?" onclick="return confirm(this.dataset.frage)">Löschen</button>
+                </div>
+              </form>
+              {% endif %}
+            </div>
+          </details>
+        </td>
+        <td class="text-sm">{% if a.source_kind == "frei" %}–{% elif a.source_url %}<a class="text-link hover:underline [overflow-wrap:anywhere]" href="{{ a.source_url }}">{{ a.source_label | t }}</a>{% else %}{{ a.source_label }}{% endif %}</td>
+        <td>{{ a.responsible or "–" }}</td>
+        <td class="whitespace-nowrap {{ 'text-danger' if a.overdue }}">{{ a.due_on.strftime("%d.%m.%Y") if a.due_on else "–" }}</td>
+        <td>
+          {% if may_set %}
+          <form method="post" action="/massnahmen/{{ a.id }}/stand" class="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="ansicht" value="{{ view }}">
+            <label class="sr-only" for="m-stand-{{ a.id }}">Stand von {{ a.title }}</label>
+            <select class="input w-auto" id="m-stand-{{ a.id }}" name="status">{% for key, label in states %}<option value="{{ key }}" {{ "selected" if a.status == key }}>{{ label | t }}</option>{% endfor %}</select>
+            <label class="sr-only" for="m-notiz-{{ a.id }}">Bemerkung</label>
+            <input class="input w-40" id="m-notiz-{{ a.id }}" name="note" value="{{ a.done_note }}" maxlength="500" placeholder="Bemerkung">
+            <button type="submit" class="btn btn-quiet btn-small">Setzen</button>
+          </form>
+          {% else %}<span class="badge">{{ a.state_label | t }}</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="p-6 text-muted">{{ "Keine abgeschlossenen Maßnahmen." if view == "erledigt" else "Nichts offen." }}</p>
+  {% endif %}
+</div>
+
+{% if manager %}
+<datalist id="m-personen">{% for name in people %}<option value="{{ name }}">{% endfor %}</datalist>
+<form id="neu" method="post" action="/massnahmen" class="card mt-5 grid gap-4 p-6 sm:grid-cols-2 xl:grid-cols-4" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="source_kind" value="{{ preset.kind }}"><input type="hidden" name="source_ref" value="{{ preset.ref or '' }}">
+  <h2 class="heading text-lg sm:col-span-2 xl:col-span-4">Neue Maßnahme{% if preset.label %} <span class="text-sm font-normal text-muted">· {{ source_labels[preset.kind] }}: {{ preset.label }} · <a class="text-link" href="/massnahmen#neu">ohne Herkunft</a></span>{% endif %}</h2>
+  <div class="sm:col-span-2"><label class="field-label" for="m-titel">Was ist zu tun?</label><input class="input" id="m-titel" name="title" value="{{ preset.title }}" maxlength="300" required></div>
+  <div><label class="field-label" for="m-wer">Verantwortlich</label><input class="input" id="m-wer" name="responsible" data-suggest="m-personen" required></div>
+  <div><label class="field-label" for="m-bis">Frist (optional)</label><input class="input" id="m-bis" name="due_on" type="date" min="{{ today.isoformat() }}"></div>
+  <div class="sm:col-span-2 xl:col-span-4"><label class="field-label" for="m-text">Beschreibung (optional)</label><textarea class="input min-h-20 py-2" id="m-text" name="description" maxlength="2000"></textarea></div>
+  <div class="sm:col-span-2 xl:col-span-4"><button type="submit" class="btn btn-primary">Anlegen</button></div>
+</form>
+{% endif %}
+{% endblock %}

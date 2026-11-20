@@ -52,7 +52,7 @@
       <div>
         <label class="field-label" for="n-fuer">Für</label>
         <select class="input" id="n-fuer" name="audience_kind" x-model="aud">
-          {% for key, label in audiences %}<option value="{{ key }}" {{ "selected" if aud == key }}>{{ label }}</option>{% endfor %}
+          {% for key, label in audiences %}<option value="{{ key }}" {{ "selected" if aud == key }}>{{ label | t }}</option>{% endfor %}
         </select>
       </div>
       <div x-show="aud === 'abteilung'" {% if aud != "abteilung" %}x-cloak{% endif %}>

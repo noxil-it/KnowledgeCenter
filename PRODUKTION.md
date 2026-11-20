@@ -109,6 +109,14 @@ bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
 (zuletzt den Dienst `clamav`). Vor einem Update lohnt eine Sicherung (Verwaltung › Wartung).
 
+Von 0.44.x oder früher kommend: Freigaben über SMB gelten jetzt mit den Rechten je Datei vom Dateiserver
+([QUELLEN.md](QUELLEN.md), „Rechte je Datei bei Freigaben“). Das Update stellt alle SMB-Freigaben darauf um und
+stößt einen Abgleich an, der die Rechte liest. Bis er durch ist, findet die Suche aus diesen Freigaben nichts; danach
+findet jeder nur, was er auf dem Server lesen darf. Benutzer müssen sich dafür einmal neu über das Verzeichnis
+anmelden (Active Directory) oder den nächsten Abgleich abwarten (Microsoft 365). Lokale Konten finden aus diesen
+Freigaben nichts mehr; wer das alte Verhalten braucht, stellt die Freigabe unter Anbindungen › Quellen auf „für alle
+gleich“.
+
 Von 0.42.x oder früher kommend: Neu ist die Schnittstelle für andere Programme unter `/api/v1` ([API.md](API.md)).
 Sie ist erst erreichbar, wenn ein Administrator unter Benutzer und Rechte › API-Schlüssel einen Schlüssel anlegt;
 zu tun ist beim Update nichts.
@@ -171,7 +179,33 @@ in der Verwaltung gespeicherten Kennwörter in der Sicherung nicht lesbar.
 Sicherung mit Zeitpunkt, Art, Version, Umfang und Größe; „Herunterladen“ holt sie auf den eigenen Rechner. Für
 einen anderen Ort (etwa ein eingehängtes Netzlaufwerk) den Ordner in den Container `app` einhängen und in `.env`
 `BACKUP_DIR` auf den Pfad im Container setzen. Eine Sicherung auf demselben Datenträger schützt nicht vor dessen
-Ausfall: Laden Sie Sicherungen herunter oder legen Sie den Ordner auf einen anderen Datenträger.
+Ausfall: Richten Sie ein externes Ziel ein, laden Sie Sicherungen herunter oder legen Sie den Ordner auf einen
+anderen Datenträger.
+
+**Externes Ziel**: Unter „Externes Ziel“ geht nach jeder Sicherung eine Kopie an einen zweiten Ort. So schützt
+die Sicherung auch vor dem Ausfall des Servers.
+
+| Art | Adresse | Benutzer und Kennwort |
+|---|---|---|
+| SMB-Freigabe | `\\server\freigabe\ordner` | Konto mit Schreibrecht, mit Domäne als `DOMÄNE\name` |
+| SFTP-Server | `sftp://server[:port]/ordner` | Konto mit Schreibrecht (Anmeldung mit Kennwort) |
+| S3-Speicher | `https://endpunkt/bucket/ordner` | Zugriffsschlüssel und geheimer Schlüssel; Region unter „Erweitert“ |
+
+- **Verschlüsselung**: Mit einem „Kennwort der Verschlüsselung“ liegt die Kopie am Ziel verschlüsselt
+  (AES-256-GCM, Endung `.zip.enc`). Das Kennwort getrennt aufbewahren: Ohne es ist die Kopie nicht lesbar, und auf
+  dem Server liegt es nur verschlüsselt mit `SETTINGS_KEY`.
+- **SFTP**: Beim ersten Speichern oder Testen merkt sich die Anwendung den Fingerabdruck des Servers und sendet das
+  Kennwort später nur an einen Server, der sich damit ausweist. Nach einem Wechsel des Servers das Feld
+  „Fingerabdruck“ unter „Erweitert“ leeren und neu speichern.
+- **S3**: Adresse in Pfad-Schreibweise, auch für S3-kompatible Dienste. Der Schlüssel braucht Schreiben, Auflisten
+  und Löschen im Ordner.
+- **Aufbewahrung am Ziel**: Von den automatischen Sicherungen bleiben die neuesten nach „am Ziel aufbewahren“
+  (0: nie löschen); von Hand angelegte bleiben. Andere Dateien im Ordner fasst die Anwendung nicht an.
+- **Fehlschlag**: Schlägt die automatische Sicherung oder ihre Übertragung fehl, bekommen die Administratoren eine
+  Mitteilung (in der Anwendung und, wenn eingerichtet, per E-Mail); der Grund steht auch auf der Seite. Die
+  Sicherung auf dem Server bleibt davon unberührt. „Übertragen“ an einer Sicherung holt die Kopie nach.
+- **Zurückholen**: Die Datei vom Ziel laden und unter „Sicherung hochladen“ einspielen; für eine verschlüsselte
+  das Kennwort angeben (leer: das eingestellte).
 
 **Automatisch**: „Automatische Sicherung alle … Stunden“ (0: aus) legt Sicherungen von selbst an; es bleiben
 die neuesten nach „Automatische Sicherungen aufbewahren“. Von Hand angelegte bleiben, bis sie gelöscht werden.
@@ -185,7 +219,7 @@ niemand wird abgemeldet.
 
 | Teil | Inhalt |
 |---|---|
-| Benutzer und Rechte | Konten, Gruppen mit Mitgliedern, Rechte, Module |
+| Benutzer und Rechte | Konten mit Passkeys und Sicherheitsschlüsseln, Gruppen mit Mitgliedern, Rechte, Module |
 | Einstellungen | alles aus Anbindungen, Design, Anordnung der Startseite, Zeitplan der Wartung, Teams-Kanäle |
 | Dokumente und Suche | Ablage mit Ordnern, Dateien und Versionen, Quellen (Freigaben, Microsoft 365), Suchindex mit Vektoren |
 | Überprüfungen | Fristen, Verantwortliche, Prüfende, Verlauf |
@@ -329,7 +363,8 @@ wie man sie an ein SIEM weitergibt, steht in `BERECHTIGUNGEN.md` unter „Protok
 - Die KI bekommt nur Abschnitte, die der angemeldete Benutzer sehen darf; läuft die Antwort-KI außer Haus,
   zeigt die Oberfläche das an ([KI.md](KI.md))
 - Die Anwendung selbst spricht kein HTTPS. Für den Zugriff von außerhalb des eigenen Netzes gehört ein
-  Reverse-Proxy mit TLS davor; dann `COOKIE_SECURE=true` und `APP_BIND=127.0.0.1` setzen.
+  Reverse-Proxy mit TLS davor; dann `COOKIE_SECURE=true` und `APP_BIND=127.0.0.1` setzen. Passkeys und
+  Sicherheitsschlüssel gibt es nur über HTTPS und unter einem Namen ([ANMELDUNG.md](ANMELDUNG.md)).
 - Uploads (Ablage, Seiten der Bereiche, Bilder von Nachrichten, Logos) werden vor dem Speichern auf Schadsoftware
   geprüft; Inhalte aus Word-Dateien, die eine Seite anzeigt, gehen durch einen Filter ohne Skripte
 - Es bleibt immer mindestens ein aktiver Administrator; die Datenbank sichert das zusätzlich selbst ab

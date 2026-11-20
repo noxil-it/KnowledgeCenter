@@ -1,6 +1,20 @@
 {% extends "base.html" %}
 {% block title %}Dateneigentümer{% endblock %}
 {% set kind_badges = {"verzeichnis": "badge-slide", "sharepoint": "badge-doc", "team": "badge-process", "gruppe": "badge-sheet"} %}
+{# Stand der Rezertifizierung eines Orts und, für Eigentümer und Bearbeiter, der Knopf zum Bestätigen #}
+{% macro recert_line(r, uid) %}
+{% if r.recert.months and r.id %}
+<span class="mt-1 block text-xs {{ 'text-danger' if r.recert.due else 'text-muted' }}">{% if r.recert.at %}Zugriffe bestätigt {{ r.recert.at | date }}{% if r.recert.by %} · {{ r.recert.by }}{% endif %}{% else %}Zugriffe noch nicht bestätigt{% endif %}{% if r.recert.due %} · fällig{% elif r.recert.due_on %} · wieder {{ r.recert.due_on.strftime("%d.%m.%Y") }}{% endif %}</span>
+{% if r.recert.may %}
+<form method="post" action="/dateneigentuemer/{{ r.id }}/bestaetigen" class="mt-1 flex flex-wrap items-center gap-2 print:hidden">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label class="sr-only" for="rz-{{ uid }}-{{ r.id }}">Bemerkung zur Bestätigung</label>
+  <input class="input h-8 w-40 text-xs" id="rz-{{ uid }}-{{ r.id }}" name="note" maxlength="500" placeholder="Bemerkung">
+  <button type="submit" class="btn btn-quiet btn-small">Zugriffe bestätigen</button>
+</form>
+{% endif %}
+{% endif %}
+{% endmacro %}
 {% block content %}
 <div x-data='kcOwners({{ q | tojson }})'>
 <h1 class="page-title">Dateneigentümer</h1>
@@ -29,7 +43,7 @@
   {% if chips | length > 2 %}
   <div class="flex flex-wrap gap-2" role="group" aria-label="Art">
     {% for key, label, n in chips %}
-    <a class="chip {{ 'chip-on' if art == key }}" href="/dateneigentuemer{% if key %}?art={{ key }}{% endif %}" {% if art == key %}aria-current="true"{% endif %}>{{ label }}<span class="ml-1.5 opacity-70">{{ n }}</span></a>
+    <a class="chip {{ 'chip-on' if art == key }}" href="/dateneigentuemer{% if key %}?art={{ key }}{% endif %}" {% if art == key %}aria-current="true"{% endif %}>{{ label | t }}<span class="ml-1.5 opacity-70">{{ n }}</span></a>
     {% endfor %}
   </div>
   {% endif %}
@@ -43,7 +57,7 @@
     <li class="p-4" data-text="{{ r.text }}" x-show="hit($el)">
       <div class="flex flex-wrap items-start gap-x-3 gap-y-1">
         <span class="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">{{ r.name }}</span>
-        <span class="badge {{ kind_badges[r.kind] }}">{{ r.kind_label }}</span>
+        <span class="badge {{ kind_badges[r.kind] }}">{{ r.kind_label | t }}</span>
       </div>
       {% if r.link %}<a class="block text-xs text-link hover:underline [overflow-wrap:anywhere]" href="{{ r.link }}" target="_blank" rel="noopener noreferrer">{{ r.link }}</a>
       {% elif r.path %}<span class="block font-mono text-xs text-muted [overflow-wrap:anywhere]">{{ r.path }}</span>{% endif %}
@@ -60,6 +74,7 @@
         <li class="text-muted">{{ "Freigabe ohne Eintrag" if r.share else "nicht eingetragen" }}</li>
         {% endfor %}
       </ul>
+      {{ recert_line(r, "m") }}
       {% if editor %}<a class="mt-3 inline-block text-sm text-link hover:underline" href="{{ r.edit }}">{{ "Eintragen" if r.share else "Bearbeiten" }}</a>{% endif %}
     </li>
     {% endfor %}
@@ -77,8 +92,9 @@
           {% if r.link %}<a class="block text-xs text-link hover:underline [overflow-wrap:anywhere]" href="{{ r.link }}" target="_blank" rel="noopener noreferrer">{{ r.link }}</a>
           {% elif r.path %}<span class="block font-mono text-xs text-muted [overflow-wrap:anywhere]">{{ r.path }}</span>{% endif %}
           {% if r.note %}<span class="mt-1 block text-xs text-muted [overflow-wrap:anywhere]">{{ r.note }}</span>{% endif %}
+          {{ recert_line(r, "t") }}
         </td>
-        <td rowspan="{{ span }}" class="whitespace-nowrap"><span class="badge {{ kind_badges[r.kind] }}">{{ r.kind_label }}</span></td>
+        <td rowspan="{{ span }}" class="whitespace-nowrap"><span class="badge {{ kind_badges[r.kind] }}">{{ r.kind_label | t }}</span></td>
         {% endif %}
         {% if o %}
         <td class="min-w-40 font-medium">{{ o.name }}{% if o.hand and r.source == "m365" %} <span class="text-xs font-normal text-muted">(ergänzt)</span>{% endif %}</td>
@@ -92,7 +108,7 @@
         <td colspan="3" class="text-muted">{{ "Freigabe ohne Eintrag" if r.share else "nicht eingetragen" }}</td>
         {% endif %}
         {% if loop.first %}
-        <td rowspan="{{ span }}" class="print:hidden"><span class="badge {{ 'badge-doc' if r.source == 'm365' else 'badge-slide' }}">{{ r.source_label }}</span></td>
+        <td rowspan="{{ span }}" class="print:hidden"><span class="badge {{ 'badge-doc' if r.source == 'm365' else 'badge-slide' }}">{{ r.source_label | t }}</span></td>
         {% if editor %}<td rowspan="{{ span }}" class="whitespace-nowrap text-right print:hidden"><a class="text-link hover:underline" href="{{ r.edit }}">{{ "Eintragen" if r.share else "Bearbeiten" }}</a></td>{% endif %}
         {% endif %}
       </tr>

@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from pydantic import BeforeValidator
 
-from app import design
+from app import design, i18n
 from app.auth.service import ROLE_LABELS, ROLES, Session
 from app.connections import TABS
 
@@ -95,8 +95,32 @@ NAV = (
                   ("notifications", "/mitteilungen", "Mitteilungen", None))),
     ("Wissen", (("search", "/suchen", "Fragen & Suchen", "suche"), ("files", "/dokumente", "Dokumente", "dokumente"),
                 ("org", "/organigramm", "Organigramm", "organigramm"), ("processes", "/prozesse", "Prozesse", "prozesse"),
-                ("reviews", "/ueberpruefungen", "Überprüfungen", "ueberpruefungen"))),
+                ("reviews", "/ueberpruefungen", "Überprüfungen", "ueberpruefungen"),
+                ("acks", "/kenntnisnahme", "Kenntnisnahme", "kenntnisnahme"),
+                ("actions", "/massnahmen", "Maßnahmen", "massnahmen"))),
 )
+
+
+# Englische Oberfläche (app/i18n.py): dieselben Vorlagen, beim Laden übersetzt; Filter und Werte wie die deutsche
+templates_en = Jinja2Templates(directory=WEB_DIR / "templates")
+templates_en.env.loader = i18n.TranslatingLoader(templates.env.loader, i18n.lookup_en)
+templates_en.env.filters.update(templates.env.filters)
+templates_en.env.globals.update(templates.env.globals)
+templates.env.filters["t"] = lambda value: value
+templates_en.env.filters["t"] = i18n.t
+for _name in ("connection_tabs", "account_tabs", "admin_nav"):  # (Schlüssel, Adresse, Beschriftung, …)
+    templates_en.env.globals[_name] = tuple((item[0], item[1], i18n.t(item[2]), *item[3:])
+                                            for item in templates.env.globals[_name])
+
+
+def language(request: Request, session: Session | None = None) -> str:
+    """Sprache dieser Anfrage: am Konto gewählt, sonst im Browser gemerkt (Cookie), sonst die des Browsers."""
+    chosen = session.user.lang if session else ""
+    return i18n.pick(request.headers.get("accept-language", ""), chosen or request.cookies.get(i18n.COOKIE, ""))
+
+
+def templates_for(request: Request, session: Session | None = None) -> Jinja2Templates:
+    return templates_en if language(request, session) == "en" else templates
 
 
 def nav_for(session: Session | None) -> list[tuple[str, list[tuple[str, str, str]]]]:
@@ -127,19 +151,28 @@ def render(request: Request, name: str, context: dict | None = None, *, session:
             flash = json.loads(unquote(raw))
         except ValueError:
             flash = None
+    lang = language(request, session)
+    nav_groups = nav_for(session)
+    if lang == "en":
+        nav_groups = [(i18n.t(label), [(key, href, i18n.t(text_)) for key, href, text_ in items])
+                      for label, items in nav_groups]
+        if flash and isinstance(flash.get("text"), str):
+            flash = {**flash, "text": i18n.t(flash["text"])}
     values = {
+        "lang": lang, "languages": i18n.LANGS,
         "active": active, "v": STATIC_VERSION, "version": request.app.state.version, "flash": flash,
         "user": session.user if session else None, "csrf_token": session.csrf_token if session else "",
         "unread": session.unread if session else 0,
         "news_unread": session.news_unread if session else 0,
         "design_css": Markup(design.css_for(request.app.state.settings)),
         "theme_pref": session.user.theme if session else "",  # leer: der Browser nimmt seine gemerkte Wahl
-        "nav_groups": nav_for(session),
+        "nav_groups": nav_groups,
         # Namen der Standardgruppen (Leser, Redakteure, Administratoren), wie die Verwaltung sie genannt hat
         "role_labels": getattr(request.app.state, "group_labels", None) or ROLE_LABELS,
         **(context or {}),
     }
-    response = templates.TemplateResponse(request, name, values, status_code=status_code)
+    chosen = templates_en if lang == "en" else templates
+    response = chosen.TemplateResponse(request, name, values, status_code=status_code)
     if raw:
         response.delete_cookie(FLASH_COOKIE)
     return response

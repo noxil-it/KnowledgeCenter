@@ -28,6 +28,7 @@ class ExternalIdentity:
     object_id: str | None = None  # Microsoft 365: Objekt-ID des Benutzers (oid)
     tenant_id: str | None = None  # Microsoft 365: Mandant (tid)
     m365_principals: tuple[str, ...] | None = None  # None: unverändert lassen
+    sids: tuple[str, ...] | None = None  # Windows-Kennungen (shared.ntacl.account_sids); None: unverändert lassen
 
 
 def split_values(value: str) -> set[str]:
@@ -52,7 +53,7 @@ def clean_username(value: str) -> str:
 
 
 RETURNING = ("RETURNING id, username, display_name, role, must_change_password, auth_provider, groups, "
-             "m365_principals, active")
+             "m365_principals, active, sids")
 
 
 async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str | None) -> User:
@@ -65,7 +66,8 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
     (noch ohne Kennung) über seine Objekt-ID. role None heißt: nach den Gruppen keine Berechtigung."""
     values = {"p": identity.provider, "x": identity.external_id, "n": identity.display_name or identity.username,
               "e": identity.email, "r": role, "g": list(identity.groups), "oid": identity.object_id,
-              "mp": list(identity.m365_principals) if identity.m365_principals is not None else None}
+              "mp": list(identity.m365_principals) if identity.m365_principals is not None else None,
+              "sids": list(identity.sids) if identity.sids is not None else None}
     existing = (await conn.execute(
         text("SELECT id, role_fixed FROM users WHERE auth_provider = :p AND (external_id = :x OR (external_id IS NULL "
              "AND m365_oid IS NOT NULL AND m365_oid = CAST(:oid AS text))) ORDER BY external_id IS NULL LIMIT 1"),
@@ -79,6 +81,7 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
                  f"role = CASE WHEN role_fixed OR {LAST_ADMIN_SQL} THEN role ELSE CAST(:r AS text) END, groups = :g, "
                  "m365_oid = COALESCE(:oid, m365_oid), m365_principals = COALESCE(CAST(:mp AS text[]), m365_principals), "
                  "m365_principals_at = CASE WHEN CAST(:mp AS text[]) IS NULL THEN m365_principals_at ELSE now() END, "
+                 "sids = COALESCE(CAST(:sids AS text[]), sids), "
                  "active = active OR dir_locked_at IS NOT NULL, dir_locked_at = NULL, "
                  "last_login_at = now() WHERE u.id = :id " + RETURNING),
             {**values, "id": existing.id})).one()
@@ -88,9 +91,9 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
                 row = (
                     await conn.execute(
                         text("INSERT INTO users (username, display_name, email, role, auth_provider, external_id, groups, "
-                             "m365_oid, m365_principals, m365_principals_at, last_login_at) VALUES (:u, :n, :e, :r, :p, :x, "
-                             ":g, :oid, COALESCE(CAST(:mp AS text[]), '{}'), CASE WHEN CAST(:mp AS text[]) IS NULL "
-                             "THEN NULL ELSE now() END, now()) " + RETURNING),
+                             "m365_oid, m365_principals, m365_principals_at, last_login_at, sids) VALUES (:u, :n, :e, :r, :p, "
+                             ":x, :g, :oid, COALESCE(CAST(:mp AS text[]), '{}'), CASE WHEN CAST(:mp AS text[]) IS NULL "
+                             "THEN NULL ELSE now() END, now(), COALESCE(CAST(:sids AS text[]), '{}')) " + RETURNING),
                         {**values, "u": clean_username(identity.username)},
                     )
                 ).one()

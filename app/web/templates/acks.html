@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "_audience.html" import audience_fields %}
+{% from "_docpick.html" import doc_picker %}
+{% block title %}Kenntnisnahme{% endblock %}
+{% block content %}
+<h1 class="page-title">Kenntnisnahme</h1>
+
+<section class="mt-8" aria-labelledby="k-offen">
+  <h2 id="k-offen" class="heading text-2xl">Offen für mich</h2>
+  <div class="card relative mt-4 overflow-x-auto">
+    {% if mine %}
+    <table class="data-table">
+      <thead><tr><th>Was</th><th>Art</th><th>Bis</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+      <tbody>
+        {% for m in mine %}
+        <tr>
+          <td><a class="font-medium text-link hover:underline [overflow-wrap:anywhere]" href="{{ m.url }}">{{ m.title }}</a>{% if m.note %}<p class="text-xs text-muted">{{ m.note }}</p>{% endif %}</td>
+          <td><span class="badge">{{ m.label | t }}</span></td>
+          <td class="whitespace-nowrap {{ 'text-danger' if m.overdue }}">{{ m.due_on.strftime("%d.%m.%Y") if m.due_on else "–" }}</td>
+          <td class="whitespace-nowrap text-right">
+            {% if m.source in ("prozess", "dokument") %}
+            <form method="post" action="/kenntnisnahme/{{ m.id }}/bestaetigen" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-primary btn-small">Gelesen und verstanden</button>
+            </form>
+            {% else %}
+            <a class="btn btn-quiet btn-small" href="{{ m.url }}">Öffnen und bestätigen</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="p-6 text-muted">Nichts offen.</p>
+    {% endif %}
+  </div>
+</section>
+
+{% if manager %}
+<section class="mt-10" aria-labelledby="k-auswertung">
+  <h2 id="k-auswertung" class="heading text-2xl">Auswertung</h2>
+  <div class="card relative mt-4 overflow-x-auto">
+    {% if items %}
+    <table class="data-table">
+      <thead><tr><th>Was</th><th>Art</th><th>Bis</th><th class="text-right">Bestätigt</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+      <tbody>
+        {% for i in items %}
+        <tr>
+          <td><a class="font-medium text-link hover:underline [overflow-wrap:anywhere]" href="/kenntnisnahme/auswertung/{{ i.source }}/{{ i.id }}">{{ i.title }}</a>{% if i.closed %} <span class="text-xs text-muted">abgeschlossen</span>{% endif %}</td>
+          <td><span class="badge">{{ i.label | t }}</span></td>
+          <td class="whitespace-nowrap {{ 'text-danger' if i.overdue and i.confirmed < i.total }}">{{ i.due_on.strftime("%d.%m.%Y") if i.due_on else "–" }}</td>
+          <td class="whitespace-nowrap text-right font-mono {{ 'text-success' if i.total and i.confirmed == i.total }}">{{ i.confirmed }} / {{ i.total }}</td>
+          <td class="whitespace-nowrap text-right">
+            {% if i.source in ("prozess", "dokument") %}
+            {% if not i.closed and i.confirmed < i.total %}
+            <form method="post" action="/kenntnisnahme/{{ i.id }}/erinnern" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet btn-small">Erinnern</button></form>
+            {% endif %}
+            <form method="post" action="/kenntnisnahme/{{ i.id }}/schliessen" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="oeffnen" value="{{ '1' if i.closed else '' }}"><button type="submit" class="btn btn-quiet btn-small">{{ "Wieder öffnen" if i.closed else "Abschließen" }}</button></form>
+            <form method="post" action="/kenntnisnahme/{{ i.id }}/loeschen" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small" data-frage="Kenntnisnahme „{{ i.title }}“ mit allen Bestätigungen löschen?" onclick="return confirm(this.dataset.frage)">Löschen</button></form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="p-6 text-muted">Noch keine Kenntnisnahme verlangt.</p>
+    {% endif %}
+  </div>
+
+  <form id="neu" method="post" action="/kenntnisnahme" class="card mt-5 grid gap-4 p-6 sm:grid-cols-2 xl:grid-cols-4" autocomplete="off" x-data="{ art: '{{ preset.art }}' }">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h3 class="heading text-lg sm:col-span-2 xl:col-span-4">Kenntnisnahme verlangen</h3>
+    <div>
+      <label class="field-label" for="k-art">Art</label>
+      <select class="input" id="k-art" name="art" x-model="art">{% for key, label in kinds %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}</select>
+    </div>
+    <div x-show="art === 'prozess'" {% if preset.art != "prozess" %}x-cloak{% endif %}>
+      <label class="field-label" for="k-prozess">Prozess</label>
+      <select class="input" id="k-prozess" name="process_id">
+        <option value="">– wählen –</option>
+        {% for p in processes %}<option value="{{ p.id }}" {{ "selected" if preset.ziel == p.id and preset.art == "prozess" }}>{{ p.title }}</option>{% endfor %}
+      </select>
+    </div>
+    <template x-if="art === 'dokument'">
+      {{ doc_picker("k-dokument", "quelle=ablage", label="Dokument der Ablage", show_label=true) }}
+    </template>
+    {{ audience_fields("k-fuer", audience_kinds, choices) }}
+    <div><label class="field-label" for="k-bis">Bis (optional)</label><input class="input" id="k-bis" name="due_on" type="date"></div>
+    <div class="sm:col-span-2"><label class="field-label" for="k-hinweis">Hinweis (optional)</label><input class="input" id="k-hinweis" name="note" maxlength="500"></div>
+    <div class="sm:col-span-2 xl:col-span-4"><button type="submit" class="btn btn-primary">Verlangen</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

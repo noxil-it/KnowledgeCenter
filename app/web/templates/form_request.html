@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Antrag: {{ r.title }}{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/formulare">← Formulare</a></p>
+<h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ r.title }}</h1>
+<p class="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+  <span>Antrag von {{ r.requester or "–" }} · {{ r.created_at | dt }}</span>
+  <span class="badge {{ 'badge-sheet' if r.approval == 'genehmigt' else 'badge-pdf' if r.approval == 'abgelehnt' else 'badge-slide' }}">{{ r.approval }}</span>
+  {% if r.approval == "offen" %}<span>· liegt bei {{ r.approver or "dem Eigentümer des Formulars" }}</span>
+  {% else %}<span>· {{ r.decider or "–" }}, {{ r.decided_at | dt }}</span>{% endif %}
+</p>
+{% if r.decision_note %}<p class="notice mt-4 border-line" role="status">{{ r.decision_note }}</p>{% endif %}
+
+<dl class="card mt-6 max-w-3xl divide-y divide-line">
+  {% for q in questions if q.kind != "abschnitt" %}
+  {% set value = answers.get(q.id) %}
+  <div class="px-6 py-4">
+    <dt class="text-sm text-muted">{{ q.label | t }}</dt>
+    <dd class="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{% if value is none or value == "" or value == [] %}–{% elif value is sameas true %}Ja{% elif value is sameas false %}Nein{% elif value is iterable and value is not string %}{{ value | join(", ") }}{% else %}{{ value }}{% endif %}</dd>
+  </div>
+  {% endfor %}
+</dl>
+
+{% if may_decide %}
+<form method="post" action="/formulare/antrag/{{ r.id }}" class="card mt-6 max-w-3xl space-y-4 p-6">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div><label class="field-label" for="a-notiz">Bemerkung (optional)</label><input class="input" id="a-notiz" name="note" maxlength="500"></div>
+  <div class="flex flex-wrap gap-2">
+    <button type="submit" name="entscheidung" value="genehmigen" class="btn btn-primary">Genehmigen</button>
+    <button type="submit" name="entscheidung" value="ablehnen" class="btn btn-danger">Ablehnen</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

@@ -3,7 +3,7 @@
 {% macro post(action, label, cls="btn btn-quiet", ask="") %}
 <form method="post" action="{{ action }}" class="inline">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <button type="submit" class="{{ cls }}" {{ "disabled" if busy }} {% if ask %}data-frage="{{ ask }}" onclick="return confirm(this.dataset.frage)"{% endif %}>{{ label }}</button>
+  <button type="submit" class="{{ cls }}" {{ "disabled" if busy }} {% if ask %}data-frage="{{ ask }}" onclick="return confirm(this.dataset.frage)"{% endif %}>{{ label | t }}</button>
 </form>
 {% endmacro %}
 {% block content %}
@@ -30,13 +30,14 @@
         {% for b in backups %}
         <tr>
           <td class="whitespace-nowrap">{{ b.created_at | dt }}<span class="block font-mono text-xs text-muted">{{ b.name }}</span></td>
-          <td><span class="badge {{ 'badge-doc' if b.kind == 'auto' else 'badge-slide' if b.kind == 'vorher' else '' }}">{{ kinds[b.kind] }}</span></td>
+          <td><span class="badge {{ 'badge-doc' if b.kind == 'auto' else 'badge-slide' if b.kind == 'vorher' else '' }}">{{ kinds[b.kind] | t }}</span></td>
           <td class="whitespace-nowrap">{{ b.app_version }}</td>
           <td class="text-right font-mono">{{ b.rows | thousands }}</td>
           <td class="text-right font-mono">{{ b.files | thousands }}</td>
           <td class="whitespace-nowrap text-right font-mono">{{ b.size | filesize }}</td>
           <td class="whitespace-nowrap text-right">
             <a class="btn btn-quiet btn-small" href="/verwaltung/wartung/sicherung/{{ b.name }}">Herunterladen</a>
+            {% if values.backup_target.value %}{{ post("/verwaltung/wartung/sicherung/" ~ b.name ~ "/uebertragen", "Übertragen", "btn btn-quiet btn-small") }}{% endif %}
             <a class="btn btn-quiet btn-small" href="/verwaltung/wartung/sicherung/{{ b.name }}/wiederherstellen">Wiederherstellen</a>
             {{ post("/verwaltung/wartung/sicherung/" ~ b.name ~ "/loeschen", "Löschen", "btn btn-danger btn-small", "Sicherung vom " ~ (b.created_at | dt) ~ " löschen?") }}
           </td>
@@ -52,7 +53,8 @@
     <form method="post" action="/verwaltung/wartung/hochladen" enctype="multipart/form-data" class="card flex flex-col items-start gap-3 p-6">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label class="field-label" for="b-datei">Sicherung von einem anderen Server hochladen</label>
-      <input class="file-input" id="b-datei" name="datei" type="file" accept=".zip,application/zip" required>
+      <input class="file-input" id="b-datei" name="datei" type="file" accept=".zip,.enc,application/zip" required>
+      <div class="w-full sm:w-80"><label class="field-label" for="b-kennwort">Kennwort (nur verschlüsselte Sicherung)</label><input class="input" id="b-kennwort" name="kennwort" type="password" autocomplete="off"></div>
       <button type="submit" class="btn btn-quiet mt-auto" {{ "disabled" if busy }}>Hochladen</button>
     </form>
     <form method="post" action="/verwaltung/wartung" class="card grid content-start gap-x-4 gap-y-1 p-6 sm:grid-cols-3" autocomplete="off">
@@ -60,14 +62,44 @@
       {# Subgrid: Beschriftung, Feld und Hinweis je Zeile auf gleicher Höhe, auch wenn eine Beschriftung umbricht #}
       {% for key in ("backup_hours", "backup_keep", "maintenance_hours") %}
       <div class="row-span-3 grid grid-rows-subgrid pb-3">
-        <label class="field-label self-end" for="w-{{ key }}">{{ fields[key].label }}</label>
+        <label class="field-label self-end" for="w-{{ key }}">{{ fields[key].label | t }}</label>
         <input class="input" id="w-{{ key }}" name="{{ key }}" type="number" min="0" value="{{ values[key].value }}">
-        <p class="text-xs text-muted">{{ fields[key].help }}</p>
+        <p class="text-xs text-muted">{{ fields[key].help | t }}</p>
       </div>
       {% endfor %}
       <div class="sm:col-span-3"><button type="submit" class="btn btn-quiet">Speichern</button></div>
     </form>
   </div>
+</section>
+
+<section class="mt-10" aria-labelledby="z-titel">
+  <h2 id="z-titel" class="heading text-2xl">Externes Ziel</h2>
+  <p class="mt-2 text-sm text-muted">Kopie jeder Sicherung an einen zweiten Ort{% if state.offsite_error %} · <span class="text-danger">{{ state.offsite_error }}</span>{% elif state.offsite_at %} · zuletzt übertragen {{ state.offsite_at | dt }}{% endif %}{% if state.backup_error %} · <span class="text-danger">Automatische Sicherung fehlgeschlagen: {{ state.backup_error }}</span>{% endif %}</p>
+  <form method="post" action="/verwaltung/wartung/ziel" class="card mt-4 grid gap-4 p-6 sm:grid-cols-2 xl:grid-cols-3" autocomplete="off" x-data="kcSettingsTest('/verwaltung/wartung/ziel/test')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for f in target.fields %}
+    {% if f.advanced and loop.previtem and not loop.previtem.advanced %}<p class="label-caps text-xs sm:col-span-2 xl:col-span-3">Erweitert</p>{% endif %}
+    <div>
+      <label class="field-label" for="z-{{ f.key }}">{{ f.label | t }}</label>
+      {% if f.kind == "select" %}
+      <select class="input" id="z-{{ f.key }}" name="{{ f.key }}">{% for value, label in f.options %}<option value="{{ value }}" {{ "selected" if values[f.key].value == value }}>{{ label | t }}</option>{% endfor %}</select>
+      {% elif f.secret %}
+      <input class="input" id="z-{{ f.key }}" name="{{ f.key }}" type="password" autocomplete="new-password" placeholder="{{ 'gespeichert – leer lassen, um es zu behalten' if values[f.key].is_set else '' }}">
+      {% if values[f.key].is_set %}<label class="mt-1 flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" name="{{ f.key }}__loeschen"> entfernen</label>{% endif %}
+      {% else %}
+      <input class="input" id="z-{{ f.key }}" name="{{ f.key }}" {% if f.kind == "int" %}type="number" min="0"{% else %}spellcheck="false" autocapitalize="none"{% endif %} value="{{ values[f.key].value }}" placeholder="{{ f.placeholder }}">
+      {% endif %}
+      {% if f.help %}<p class="mt-1 text-xs text-muted">{{ f.help | t }}</p>{% endif %}
+    </div>
+    {% endfor %}
+    <div class="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-3">
+      <button type="submit" class="btn btn-quiet">Speichern</button>
+      <button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
+    </div>
+    <ul class="space-y-1 text-sm sm:col-span-2 xl:col-span-3" aria-live="polite" x-show="checks.length" x-cloak>
+      <template x-for="check in checks" :key="check.label"><li :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></li></template>
+    </ul>
+  </form>
 </section>
 
 <section class="mt-10" aria-labelledby="d-titel">

@@ -24,7 +24,7 @@
       <tr>
         <td class="whitespace-nowrap">{% if r.level %}<span class="rounded px-1.5 py-0.5 text-xs font-semibold uppercase {{ risk_class[r.level] }}">{{ r.level }}</span>{% else %}<span class="text-muted" title="noch nicht bewertet">–</span>{% endif %}</td>
         <td class="[overflow-wrap:anywhere]">{{ r.text }}</td>
-        <td class="[overflow-wrap:anywhere]">{% if r.measure %}{{ r.measure }}{% else %}<span class="text-warning">offen</span>{% endif %}</td>
+        <td class="[overflow-wrap:anywhere]">{% if r.measure %}{{ r.measure }}{% else %}<span class="text-warning">offen</span>{% endif %}{% if user.sees('massnahmen') and user.can('actions.manage') %} <a class="ml-1 whitespace-nowrap text-xs text-link hover:underline print:hidden" href="/massnahmen?quelle=risiko&amp;ref={{ r.process_id }}&amp;titel={{ (r.measure or r.text) | urlencode }}#neu">+ Maßnahme</a>{% endif %}</td>
         <td><a class="text-link" href="/prozesse/{{ r.process_id }}">{{ r.process }}</a>{% if r.draft %} <span class="text-xs text-muted">Entwurf</span>{% endif %}</td>
         <td class="text-muted">{% if r.number %}<span class="font-mono text-xs">{{ "%02d" | format(r.number) }}</span> {{ r.step }}{% else %}ganzer Prozess{% endif %}</td>
       </tr>

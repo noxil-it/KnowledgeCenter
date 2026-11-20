@@ -16,7 +16,7 @@
 
 <div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Ansicht">
   {% for key, label in views %}
-  <a class="chip {{ 'chip-on' if view == key }}" href="/nachrichten{% if key %}?ansicht={{ key }}{% endif %}" {% if view == key %}aria-current="page"{% endif %}>{{ label }}{% if key in counts and counts[key] %} · {{ counts[key] }}{% endif %}</a>
+  <a class="chip {{ 'chip-on' if view == key }}" href="/nachrichten{% if key %}?ansicht={{ key }}{% endif %}" {% if view == key %}aria-current="page"{% endif %}>{{ label | t }}{% if key in counts and counts[key] %} · {{ counts[key] }}{% endif %}</a>
   {% endfor %}
 </div>
 

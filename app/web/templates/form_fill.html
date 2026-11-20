@@ -7,6 +7,7 @@
   {% if form.owner %}<span>{{ form.owner }}</span>{% endif %}
   {% if form.deadline %}<span>· bis {{ form.deadline.strftime("%d.%m.%Y") }}</span>{% endif %}
   {% if form.anonymous %}<span class="badge">anonym</span>{% endif %}
+  {% if form.approval %}<span class="badge">Antrag mit Genehmigung</span>{% endif %}
 </p>
 {% if form.description %}<p class="mt-4 max-w-3xl whitespace-pre-line [overflow-wrap:anywhere]">{{ form.description }}</p>{% endif %}
 
@@ -20,12 +21,12 @@
   {% set ns = namespace(n=0) %}
   {% for q in questions %}
   {% if q.kind == "abschnitt" %}
-  <h2 class="heading pt-4 text-xl">{{ q.label }}</h2>
+  <h2 class="heading pt-4 text-xl">{{ q.label | t }}</h2>
   {% else %}
   {% set ns.n = ns.n + 1 %}
   {% set name = "q" ~ q.id %}
   <section class="card p-6">
-    {% set label_text %}<span class="mr-2 font-mono text-sm text-link" aria-hidden="true">{{ "%02d" | format(ns.n) }}</span>{{ q.label }}{% if q.required %} <span class="text-danger" title="Pflichtfrage">*</span>{% endif %}{% endset %}
+    {% set label_text %}<span class="mr-2 font-mono text-sm text-link" aria-hidden="true">{{ "%02d" | format(ns.n) }}</span>{{ q.label | t }}{% if q.required %} <span class="text-danger" title="Pflichtfrage">*</span>{% endif %}{% endset %}
     {% if q.kind in ("text", "datum") %}
     <label class="block font-semibold" for="{{ name }}">{{ label_text }}</label>
     {% if q.kind == "text" %}<textarea class="input mt-3 min-h-24 py-2" id="{{ name }}" name="{{ name }}" maxlength="4000" {{ "required" if q.required }}></textarea>

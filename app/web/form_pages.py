@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy import text
 
-from app import audience, forms
+from app import approvals, audience, forms
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.web.common import redirect, render
@@ -46,6 +46,9 @@ async def forms_page(request: Request, ansicht: str = "", user: User = READER,
     can_write = user.can("forms.create")
     async with request.app.state.engine.connect() as conn:
         waiting = await forms.open_for(conn, user.id)
+        applications = await forms.applications_for(conn, user.id)
+        to_decide = await approvals.pending_for(conn, user)
+        requests = await approvals.mine(conn, user.id)
         view = ansicht if ansicht in ("meine", "vorlagen") and can_write else "fuermich"
         rows: list = []
         if view != "fuermich":
@@ -62,6 +65,7 @@ async def forms_page(request: Request, ansicht: str = "", user: User = READER,
             "ORDER BY f.id DESC LIMIT 20"), {"u": user.id})).mappings().all() if view == "fuermich" else []
     return render(request, "forms.html", {
         "view": view, "waiting": waiting, "rows": rows, "answered": answered, "can_write": can_write,
+        "applications": applications, "to_decide": to_decide, "requests": requests,
         "status_labels": forms.STATUS_LABELS}, session=session, active="forms")
 
 
@@ -104,7 +108,7 @@ async def edit_page(request: Request, form_id: int, user: User = EDITOR, session
 async def save_form(request: Request, form_id: int, title: str = Form(""), description: str = Form(""),
                     questions: str = Form("[]"), recipients: str = Form("[]"), deadline: str = Form(""),
                     remind_days: int = Form(0), anonymous: str = Form(""), as_news: str = Form(""),
-                    aktion: str = Form("speichern"), user: User = EDITOR):
+                    approval: str = Form(""), aktion: str = Form("speichern"), user: User = EDITOR):
     back = f"{PAGE}/{form_id}/bearbeiten"
     try:
         due = date.fromisoformat(deadline) if deadline else None
@@ -127,9 +131,11 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
             {"t": title.strip()[:200], "d": description.strip()[:2000], "due": due,
              "r": max(0, min(30, remind_days)), "f": form_id})
         if draft:
-            await conn.execute(text("UPDATE forms SET anonymous = :a, as_news = :n WHERE id = :f"),
-                               # die Nachricht zum Formular setzt das Recht „Nachrichten erstellen“ voraus (C-39)
-                               {"a": anonymous == "on", "n": as_news == "on" and user.can("news.write"), "f": form_id})
+            await conn.execute(text("UPDATE forms SET anonymous = :a, as_news = :n, approval = :g WHERE id = :f"),
+                               # die Nachricht zum Formular setzt das Recht „Nachrichten erstellen“ voraus (C-39);
+                               # ein Antrag mit Genehmigung kann nicht anonym sein
+                               {"a": anonymous == "on" and approval != "on", "g": approval == "on",
+                                "n": as_news == "on" and user.can("news.write"), "f": form_id})
             await forms.replace_questions(conn, form_id, asked)
             await conn.execute(text("DELETE FROM form_recipients WHERE form_id = :f"), {"f": form_id})
             for kind, value in targets:
@@ -157,6 +163,42 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
                          "l": f"{PAGE}/{form_id}", "x": form["deadline"], "u": user.id})
     log.info("Formular gesendet", extra={"by": user.id, "form_id": form_id, "empfaenger": count})
     return redirect(back, ok=f"Gesendet an {count} {'Person' if count == 1 else 'Personen'}.")
+
+
+# --- Anträge und Genehmigungen (vor /{form_id}/{action}: sonst griffe jene Route zuerst) ------------------------------------------------------------------------
+
+async def _request(conn, response_id: int, user: User) -> dict:
+    row = await approvals.get(conn, response_id)
+    if row is None or not approvals.may_see(row, user):
+        raise HTTPException(404, "Diesen Antrag gibt es nicht.")
+    return row
+
+
+@router.get(PAGE + "/antrag/{response_id:int}")
+async def request_page(request: Request, response_id: int, user: User = READER,
+                       session: Session = Depends(current_session)):
+    async with request.app.state.engine.connect() as conn:
+        row = await _request(conn, response_id, user)
+        questions = await forms.questions_of(conn, row["form_id"])
+        answers = dict((await conn.execute(text(
+            "SELECT question_id, value FROM form_answers WHERE response_id = :r"), {"r": response_id})).all())
+    return render(request, "form_request.html", {
+        "r": row, "questions": questions, "answers": answers, "other": forms.OTHER,
+        "may_decide": approvals.may_decide(row, user) and row["approval"] == "offen"}, session=session, active="forms")
+
+
+@router.post(PAGE + "/antrag/{response_id:int}", dependencies=[Depends(csrf_protect)])
+async def decide_request(request: Request, response_id: int, entscheidung: str = Form(""), note: str = Form(""),
+                         user: User = READER):
+    if entscheidung not in ("genehmigen", "ablehnen"):
+        return redirect(f"{PAGE}/antrag/{response_id}", error="Bitte genehmigen oder ablehnen.")
+    async with request.app.state.engine.begin() as conn:
+        await _request(conn, response_id, user)
+        done = await approvals.decide(conn, response_id, user, entscheidung == "genehmigen", note)
+    if done is None:
+        return redirect(f"{PAGE}/antrag/{response_id}", error="Diesen Antrag können Sie nicht (mehr) entscheiden.")
+    log.info("Antrag entschieden", extra={"by": user.id, "response_id": response_id, "stand": done["approval"]})
+    return redirect(PAGE, ok=f"Antrag {done['approval']}.")
 
 
 @router.post(PAGE + "/{form_id}/{action}", dependencies=[Depends(csrf_protect)])
@@ -188,6 +230,7 @@ async def _fill_state(conn, form, user: User) -> dict:
     done = bool((await conn.execute(text("SELECT 1 FROM form_done WHERE form_id = :f AND user_id = :u"),
                                     {"f": form["id"], "u": user.id})).scalar_one_or_none())
     running = form["status"] == "laeuft" and not (form["deadline"] and form["deadline"] < date.today())
+    done = done and not form["approval"]  # ein Antrag lässt sich beliebig oft stellen
     return {"is_recipient": is_recipient, "done": done, "may_answer": is_recipient and running and not done}
 
 
@@ -217,7 +260,11 @@ async def submit_form(request: Request, form_id: int, user: User = READER):
             answers = forms.read_answers(await forms.questions_of(conn, form_id), data)
         except forms.FormError as exc:
             return redirect(f"{PAGE}/{form_id}", error=str(exc))
-        await forms.store_response(conn, form, user.id, answers)
+        response_id = await forms.store_response(conn, form, user.id, answers)
+        if form["approval"]:
+            at = await approvals.submitted(conn, form, response_id, user)
+            return redirect(f"{PAGE}/antrag/{response_id}", ok=f"Antrag gestellt. Er liegt bei {at} zur Genehmigung.",
+                            new_id=response_id)
     return redirect(PAGE, ok="Danke, Ihre Antwort ist gespeichert.")
 
 

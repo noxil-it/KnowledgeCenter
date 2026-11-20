@@ -407,28 +407,44 @@ async def app_token(app) -> str:
 
 
 async def user_principals(app, object_id: str) -> tuple[str, ...]:
+    return (await user_access(app, object_id))[0]
+
+
+async def user_access(app, object_id: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Kennungen eines Benutzers für Dokumente aus Microsoft 365: er selbst, alle Gruppen, in denen er direkt oder
     über andere Gruppen Mitglied ist (auch Microsoft-365-Gruppen, also Teams), und org – aber nur für Mitglieder
     des Mandanten. Gäste bekommen org nicht: Freigaben für „alle in der Organisation“ und „Jeder außer externen
-    Benutzern“ gelten in Microsoft 365 nicht für sie."""
+    Benutzern“ gelten in Microsoft 365 nicht für sie.
+
+    Dazu die Windows-Kennungen (SID) für Freigaben mit Rechten je Datei: Sie gibt es nur, wenn das Konto und seine
+    Gruppen aus dem Active Directory nach Microsoft 365 abgeglichen werden (onPremisesSecurityIdentifier)."""
+    from shared.ntacl import account_sids
+
     token = await app_token(app)
     headers = {"Authorization": f"Bearer {token}"}
-    response = await app.state.http.get(f"{GRAPH}/users/{object_id}?$select=id,userType", headers=headers, timeout=10)
+    response = await app.state.http.get(f"{GRAPH}/users/{object_id}?$select=id,userType,onPremisesSecurityIdentifier",
+                                        headers=headers, timeout=10)
     if response.status_code != 200:
         raise M365Error(_graph_message(response))
     member = response.json().get("userType") != "Guest"
-    url = f"{GRAPH}/users/{object_id}/transitiveMemberOf/microsoft.graph.group?$select=id&$top=999"
+    own_sid = response.json().get("onPremisesSecurityIdentifier")
+    url = (f"{GRAPH}/users/{object_id}/transitiveMemberOf/microsoft.graph.group"
+           "?$select=id,onPremisesSecurityIdentifier&$top=999")
     groups: set[str] = set()
+    group_sids: set[str] = set()
     for _ in range(20):
         response = await app.state.http.get(url, headers=headers, timeout=10)
         if response.status_code != 200:
             raise M365Error(_graph_message(response))
         data = response.json()
         groups |= {g["id"].lower() for g in data.get("value", [])}
+        group_sids |= {g["onPremisesSecurityIdentifier"] for g in data.get("value", [])
+                       if g.get("onPremisesSecurityIdentifier")}
         url = data.get("@odata.nextLink")
         if not url:
             break
-    return tuple(sorted({*(["org"] if member else []), f"u:{object_id.lower()}", *(f"g:{g}" for g in groups)}))
+    principals = tuple(sorted({*(["org"] if member else []), f"u:{object_id.lower()}", *(f"g:{g}" for g in groups)}))
+    return principals, account_sids(own_sid, group_sids)
 
 
 async def with_m365_principals(app, identity):
@@ -442,7 +458,7 @@ async def with_m365_principals(app, identity):
     if identity.provider != "oidc" or not identity.object_id or not tenant or identity.tenant_id != tenant:
         return identity
     try:
-        principals = await user_principals(app, identity.object_id)
+        principals, sids = await user_access(app, identity.object_id)
     except Exception as exc:
         log.warning("Gruppen aus Microsoft 365 nicht abrufbar, es gelten die Gruppen aus dem Token",
                     extra={"error_type": type(exc).__name__})
@@ -451,7 +467,7 @@ async def with_m365_principals(app, identity):
     # Gruppen aus Graph auch für Rollen und Quellen: das Token nennt nur Sicherheitsgruppen (und höchstens 200),
     # Graph auch Microsoft-365-Gruppen (Teams)
     groups = tuple(sorted(set(identity.groups) | {p[2:] for p in principals if p.startswith("g:")}))
-    return replace(identity, m365_principals=principals, groups=groups)
+    return replace(identity, m365_principals=principals, groups=groups, sids=sids)
 
 
 # --- Benutzer vorab übernehmen ----------------------------------------------------------------------

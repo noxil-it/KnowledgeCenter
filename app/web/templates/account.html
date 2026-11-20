@@ -6,6 +6,10 @@
   {% if user.must_change_password %}
   <p class="notice notice-error mt-6">Bitte vergeben Sie zuerst ein eigenes Kennwort. Bis dahin sind die anderen Seiten gesperrt.</p>
   {% endif %}
+  {% if user.totp_due and not user.must_change_password %}
+  <p class="notice notice-error mt-6">Bitte richten Sie zuerst die Zwei-Faktor-Anmeldung ein. Bis dahin sind die anderen Seiten gesperrt.</p>
+  {% endif %}
+  {% if error is defined and error %}<p role="alert" class="notice notice-error mt-6">{{ error }}</p>{% endif %}
   {% if not is_local %}
   <p class="notice mt-6 border-line text-muted">Sie sind über den Anmeldedienst Ihres Unternehmens angemeldet. Name, Gruppe und Kennwort werden dort verwaltet.</p>
   {% else %}
@@ -27,6 +31,127 @@
     <button type="submit" class="btn btn-primary">Kennwort ändern</button>
   </form>
   {% endif %}
+
+  {% if is_local and not user.must_change_password %}
+  <section id="zweifaktor" class="card mt-6 space-y-5 p-6" aria-labelledby="zf-titel">
+    <h2 id="zf-titel" class="heading text-lg">Zwei-Faktor-Anmeldung</h2>
+    {% if two_factor.codes %}
+    <div class="notice notice-ok" role="status">
+      <p class="font-medium">Ersatzcodes – jetzt sicher aufbewahren, sie werden nicht noch einmal gezeigt.</p>
+      <ul class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 font-mono text-sm">{% for code in two_factor.codes %}<li>{{ code }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    <div class="space-y-3">
+      <h3 class="label-caps">Authenticator-App</h3>
+      {% if two_factor.enabled_at %}
+      <p class="text-sm text-muted">Aktiv seit {{ two_factor.enabled_at | dt }}</p>
+      {% if not two_factor.required or two_factor["keys"] %}
+      <details>
+        <summary class="cursor-pointer text-link">Abschalten</summary>
+        <form method="post" action="/konto/zweifaktor/abschalten" class="mt-3 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div><label class="field-label" for="zf-kennwort">Kennwort</label><input class="input" id="zf-kennwort" name="current" type="password" autocomplete="current-password" required></div>
+          <div><label class="field-label" for="zf-code-aus">Code der App</label><input class="input w-36 font-mono" id="zf-code-aus" name="code" inputmode="numeric" autocomplete="one-time-code" required></div>
+          <button type="submit" class="btn btn-danger">Abschalten</button>
+        </form>
+      </details>
+      {% endif %}
+      {% elif two_factor.secret %}
+      <p class="text-sm text-muted">QR-Code mit einer Authenticator-App scannen, dann den angezeigten Code eingeben.</p>
+      <div class="flex flex-wrap items-start gap-5">
+        <div class="rounded bg-white p-2" aria-hidden="true">{{ two_factor.qr | safe }}</div>
+        <div class="min-w-0 space-y-3">
+          <p class="text-sm">Schlüssel zum Eintippen:<br><span class="font-mono text-sm [overflow-wrap:anywhere]">{{ two_factor.secret }}</span></p>
+          <form method="post" action="/konto/zweifaktor/bestaetigen" class="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div><label class="field-label" for="zf-code">Code der App</label><input class="input w-36 font-mono" id="zf-code" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></div>
+            <button type="submit" class="btn btn-primary">Einschalten</button>
+          </form>
+          <form method="post" action="/konto/zweifaktor/abbrechen"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet btn-small">Abbrechen</button></form>
+        </div>
+      </div>
+      {% else %}
+      <p class="text-sm text-muted">Nicht eingerichtet{% if two_factor.required and not two_factor["keys"] %} · Pflicht für dieses Konto{% endif %}</p>
+      <form method="post" action="/konto/zweifaktor/einrichten">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn {{ 'btn-quiet' if two_factor['keys'] else 'btn-primary' }}">Einrichten</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <div class="space-y-3 border-t border-line pt-5" id="schluessel">
+      <h3 class="label-caps">Passkeys und Sicherheitsschlüssel</h3>
+      {% if two_factor["keys"] %}
+      <ul class="divide-y divide-line">
+        {% for key in two_factor["keys"] %}
+        <li class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-2">
+          <div class="min-w-0">
+            <p class="font-medium [overflow-wrap:anywhere]">{{ key.name }} <span class="badge">{{ "Passkey" if key.passkey else "Sicherheitsschlüssel" }}</span></p>
+            <p class="text-xs text-muted">seit {{ key.created_at | dt }}{% if key.last_used_at %} · zuletzt benutzt {{ key.last_used_at | dt }}{% endif %}{% if not key.passkey %} · nur nach dem Kennwort{% endif %}</p>
+          </div>
+          <details class="text-sm">
+            <summary class="cursor-pointer text-link">Entfernen</summary>
+            <form method="post" action="/konto/schluessel/{{ key.id }}/entfernen" class="mt-2 flex flex-wrap items-end gap-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <div><label class="field-label" for="sk-kennwort-{{ key.id }}">Kennwort</label><input class="input" id="sk-kennwort-{{ key.id }}" name="current" type="password" autocomplete="current-password" required></div>
+              <button type="submit" class="btn btn-danger btn-small">Entfernen</button>
+            </form>
+          </details>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-sm text-muted">Keiner hinterlegt</p>
+      {% endif %}
+      {% if not two_factor.keys_usable %}
+      <p class="text-sm text-muted">Nur über https und unter einem Namen (keine IP-Adresse).</p>
+      {% elif two_factor["keys"] | length < two_factor.max_keys %}
+      <div x-data="kcPasskey">
+        <form method="post" action="/konto/schluessel" class="flex flex-wrap items-end gap-2" x-ref="form" x-show="available" @submit.prevent="run('create', '/konto/schluessel/optionen')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="credential" x-ref="credential">
+          <div><label class="field-label" for="sk-name">Name (optional)</label><input class="input w-56" id="sk-name" name="name" maxlength="60" placeholder="z. B. Laptop, YubiKey"></div>
+          <button type="submit" class="btn {{ 'btn-quiet' if two_factor['keys'] or two_factor.enabled_at else 'btn-primary' }}" :disabled="busy">Hinzufügen</button>
+        </form>
+        <p class="text-sm text-muted" x-show="!available" x-cloak>Nur über https und in einem Browser, der Passkeys kann.</p>
+        <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'abbruch'" x-cloak>Abgebrochen.</p>
+        <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'vorhanden'" x-cloak>Dieser Schlüssel ist schon hinterlegt.</p>
+        <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'adresse'" x-cloak>Unter dieser Adresse sind Passkeys nicht möglich.</p>
+        <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'fehler'" x-cloak>Das hat nicht geklappt. Bitte laden Sie die Seite neu.</p>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if two_factor.enabled_at or two_factor["keys"] %}
+    <div class="space-y-3 border-t border-line pt-5">
+      <h3 class="label-caps">Ersatzcodes</h3>
+      <p class="text-sm text-muted">{{ two_factor.recovery_left }} übrig</p>
+      <form method="post" action="/konto/zweifaktor/ersatzcodes" class="flex flex-wrap items-end gap-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if two_factor.enabled_at %}
+        <div><label class="field-label" for="zf-code-neu">Code der App</label><input class="input w-36 font-mono" id="zf-code-neu" name="code" inputmode="numeric" autocomplete="one-time-code" required></div>
+        {% else %}
+        <div><label class="field-label" for="zf-kennwort-neu">Kennwort</label><input class="input" id="zf-kennwort-neu" name="current" type="password" autocomplete="current-password" required></div>
+        {% endif %}
+        <button type="submit" class="btn btn-quiet">Neue Ersatzcodes</button>
+      </form>
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <form method="post" action="/konto/sprache" class="card mt-6 flex flex-wrap items-end gap-3 p-6">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label class="field-label" for="sprache">Sprache</label>
+      <select class="input w-auto" id="sprache" name="lang">
+        <option value="" {{ "selected" if not user.lang }}>Automatisch (Sprache des Browsers)</option>
+        {% for key, label in languages %}<option value="{{ key }}" {{ "selected" if user.lang == key }} lang="{{ key }}">{{ label | t }}</option>{% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-quiet">Speichern</button>
+  </form>
 
   {% if not user.must_change_password %}
   <form method="post" action="/konto/email" class="card mt-6 space-y-4 p-6">

@@ -21,7 +21,7 @@
   <section class="card relative overflow-x-auto" aria-label="API-Schlüssel">
     {% if keys %}
     <table class="data-table">
-      <thead><tr><th>Schlüssel</th><th>Konto</th><th>Stand</th><th>Zuletzt benutzt</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+      <thead><tr><th>Schlüssel</th><th>Konto</th><th>Stand</th><th>Je Minute</th><th>Zuletzt benutzt</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
       <tbody>
         {% for k in keys %}
         <tr>
@@ -35,6 +35,19 @@
             {% else %}<span class="badge badge-sheet">aktiv</span>{% endif %}
             {% if k.read_only %}<span class="badge">nur lesen</span>{% endif %}
             {% if k.expires_on and not k.expired %}<span class="block text-xs text-muted">bis {{ k.expires_on.strftime("%d.%m.%Y") }}</span>{% endif %}
+          </td>
+          <td class="whitespace-nowrap" x-data="{ edit: false }">
+            <div x-show="!edit">
+              {% if k.rate_limit is none %}{{ (settings.api_limit_per_minute or "unbegrenzt") | t }}{% else %}<strong>{{ (k.rate_limit or "unbegrenzt") | t }}</strong>{% endif %}
+              <span class="block text-xs text-muted">Suche {% if k.search_limit is none %}{{ (settings.api_limit_search_per_minute or "unbegrenzt") | t }}{% else %}<strong>{{ (k.search_limit or "unbegrenzt") | t }}</strong>{% endif %}
+                · <button type="button" class="text-link hover:underline" @click="edit = true">Ändern</button></span>
+            </div>
+            <form method="post" action="/verwaltung/api-schluessel/{{ k.id }}/grenze" class="space-y-1" x-show="edit" x-cloak>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input class="input w-28" name="rate_limit" type="number" min="0" max="100000" value="{{ '' if k.rate_limit is none else k.rate_limit }}" placeholder="Vorgabe" aria-label="Anfragen je Minute für {{ k.name }}">
+              <input class="input w-28" name="search_limit" type="number" min="0" max="100000" value="{{ '' if k.search_limit is none else k.search_limit }}" placeholder="Vorgabe" aria-label="Suchanfragen je Minute für {{ k.name }}">
+              <button type="submit" class="btn btn-quiet btn-small block">Speichern</button>
+            </form>
           </td>
           <td class="whitespace-nowrap">{{ k.last_used_at | dt }}{% if k.last_used_ip %}<span class="block text-xs text-muted">{{ k.last_used_ip }}</span>{% endif %}</td>
           <td>
@@ -58,6 +71,7 @@
     <p class="p-6 text-muted">Noch keine API-Schlüssel.</p>
     {% endif %}
   </section>
+  <div class="space-y-5">
   <form method="post" action="/verwaltung/api-schluessel" class="card space-y-3 p-6" autocomplete="off" x-data="{ account: '' }">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div><label class="field-label" for="k-name">Neuer Schlüssel</label>
@@ -69,12 +83,23 @@
       </select></div>
     <div x-show="account === ''"><label class="field-label" for="k-gruppe">Gruppe des Dienstkontos</label>
       <select class="input" id="k-gruppe" name="role">
-        {% for role in service_roles %}<option value="{{ role }}">{{ role_labels[role] }}</option>{% endfor %}
+        {% for role in service_roles %}<option value="{{ role }}">{{ role_labels[role] | t }}</option>{% endfor %}
       </select></div>
     <div><label class="field-label" for="k-ablauf">Gültig bis (optional)</label>
       <input class="input" id="k-ablauf" name="expires_on" type="date" min="{{ today }}"></div>
     <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="read_only"> nur lesen</label>
     <button type="submit" class="btn btn-primary">Schlüssel anlegen</button>
   </form>
+  <form method="post" action="/verwaltung/api-schluessel/grenzen" class="card space-y-3 p-6" id="grenzen" aria-labelledby="grenzen-titel">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h2 class="label-caps" id="grenzen-titel">Grenzen</h2>
+    {% for f in limit_fields %}
+    <div><label class="field-label" for="g-{{ f.key }}">{{ f.label | t }}</label>
+      <input class="input" id="g-{{ f.key }}" name="{{ f.key }}" type="number" min="0" value="{{ state[f.key].value }}" required>
+      {% if f.help %}<p class="mt-1 text-xs text-muted">{{ f.help | t }}</p>{% endif %}</div>
+    {% endfor %}
+    <button type="submit" class="btn btn-quiet">Speichern</button>
+  </form>
+  </div>
 </div>
 {% endblock %}

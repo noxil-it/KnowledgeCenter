@@ -8,7 +8,7 @@
   {% endif %}
   {% if error %}<p role="alert" class="notice notice-error mt-6">{{ error }}</p>{% endif %}
   {% if oidc_enabled %}
-  <a href="/anmelden/oidc?weiter={{ target | urlencode }}" class="btn btn-primary mt-6 w-full">{{ oidc_label }}</a>
+  <a href="/anmelden/oidc?weiter={{ target | urlencode }}" class="btn btn-primary mt-6 w-full">{{ oidc_label | t }}</a>
   <p class="mt-5 text-sm text-muted">Oder mit Benutzername und Kennwort:</p>
   {% endif %}
   <form method="post" action="/anmelden" class="card {{ 'mt-3' if oidc_enabled else 'mt-6' }} space-y-5 p-6">
@@ -25,5 +25,18 @@
     </div>
     <button type="submit" class="btn btn-primary w-full">Anmelden</button>
   </form>
+  {% if passkeys %}
+  <div class="mt-4" x-data="kcPasskey" x-show="available" x-cloak>
+    <form method="post" action="/anmelden/schluessel" x-ref="form">
+      <input type="hidden" name="login_token" value="{{ login_token }}">
+      <input type="hidden" name="weiter" value="{{ target }}">
+      <input type="hidden" name="credential" x-ref="credential">
+      <button type="button" class="btn btn-quiet w-full" :disabled="busy" @click="run('get', '/anmelden/schluessel/optionen', { login_token: '{{ login_token }}' })">Mit Passkey anmelden</button>
+    </form>
+    <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'abbruch'" x-cloak>Abgebrochen oder kein passender Passkey auf diesem Gerät.</p>
+    <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'adresse'" x-cloak>Unter dieser Adresse sind Passkeys nicht möglich.</p>
+    <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'fehler'" x-cloak>Das hat nicht geklappt. Bitte laden Sie die Seite neu.</p>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}
