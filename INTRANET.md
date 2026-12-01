@@ -57,8 +57,10 @@ Welche Felder die Startseite zeigt und wo sie stehen, legt ein Administrator dir
   Wartungen. Der Stand kommt aus der IT-Infrastruktur.
 - **Nachrichten**: bis zu fünf Nachrichten; zuerst, was nicht untergehen darf (Wichtiges, Neues, offene
   Lesebestätigungen), dann das Neueste. Alles Weitere steht unter „Nachrichten“.
-- **Ihre Anwendungen**: Kacheln öffnen eine Adresse in einem neuen Tab. Unter „Anpassen“ ergänzt jede Person
-  eigene Kacheln; Administratoren geben dort Kacheln für alle oder für eine Abteilung vor.
+- **Ihre Anwendungen**: Kacheln öffnen eine Adresse in einem neuen Tab. Sie gelten für alle oder für eine
+  Abteilung; eigene Kacheln je Person gibt es nicht. Wer das Recht „Anwendungen der Startseite bearbeiten“ hat
+  (Vorgabe: nur Administratoren), sieht „Anpassen“ und pflegt dort die Kacheln: hinzufügen, bearbeiten (Name,
+  Hinweis, Adresse, Abteilung), mit den Pfeilen ordnen, entfernen. Die Reihenfolge gilt für alle.
 - **Telefonliste**: Suchfeld und die eigenen Favoriten.
 - **Neu im Team**: Personen, die in den letzten 30 Tagen neu in die Telefonliste gekommen sind (nicht beim
   ersten Abgleich).

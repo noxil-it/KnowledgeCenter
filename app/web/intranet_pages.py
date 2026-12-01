@@ -11,12 +11,14 @@ from app import audience, forms, intranet, it, news, notify, phones, reviews, sp
 from app.admin_settings import START_AREA, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
-from app.web.common import redirect, render
+from app.web.common import OptInt, redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.intranet")
 READER = Depends(require("leser"))
 ADMIN = Depends(require("admin"))
+APPS = Depends(require("apps.edit"))
+TILE_PROBLEM = "Bitte einen Namen und eine Adresse mit https:// angeben."
 
 
 @router.get("/")
@@ -28,7 +30,7 @@ async def start_page(request: Request, bearbeiten: str = "", user: User = READER
     async with request.app.state.engine.connect() as conn:
         profile = await intranet.profile_of(conn, user.id)
         items = await news.list_news(conn, user.id, limit=60)
-        tiles = await intranet.list_tiles(conn, user.id, profile)
+        tiles = await intranet.list_tiles(conn, profile)
         status = await it.current(conn)
         colleagues = await intranet.new_colleagues(conn)
         due = [r for r in await reviews.list_reviews(conn, user=user, only_mine=True)
@@ -60,7 +62,7 @@ async def start_page(request: Request, bearbeiten: str = "", user: User = READER
         "recent_pages": recent_pages, "open_forms": open_forms[:3], "open_forms_count": len(open_forms),
         "favorites": phones.sort_rows(favorites, "durchwahl", False)[:6],
         "can_write": user.can("news.write"), "is_admin": user.has("admin"), "layout": layout, "tasks": tasks,
-        "notes": notes, "can_search": user.sees("suche"), "can_it": user.can("it.view"),
+        "notes": notes, "can_search": user.sees("suche"), "can_it": user.can("it.view"), "can_apps": user.can("apps.edit"),
         "can_edit": can_edit, "editing": can_edit and bearbeiten == "1", "stored_layout": stored,
         "counts": {zone: len(keys) for zone, keys in layout.items()},
         "spare": [key for key in visible if key not in placed] if can_edit else [],
@@ -102,42 +104,70 @@ async def _audience_choices(conn) -> dict:
 
 
 # --- Anwendungs-Kacheln -------------------------------------------------------------------------------
+# Kacheln gelten für alle oder für eine Abteilung; pflegen darf sie, wer das Recht „Anwendungen bearbeiten“ hat.
+
+def _tile_values(name: str, hint: str, url: str, department: str) -> dict | None:
+    url = url.strip()[:500]
+    if not name.strip() or not url.startswith(("https://", "http://")):
+        return None
+    return {"n": name.strip()[:60], "h": hint.strip()[:80], "url": url, "d": " ".join(department.split())[:120]}
+
 
 @router.get("/anwendungen")
-async def tiles_page(request: Request, user: User = READER, session: Session = Depends(current_session)):
+async def tiles_page(request: Request, kachel: OptInt = None, user: User = APPS,
+                     session: Session = Depends(current_session)):
     async with request.app.state.engine.connect() as conn:
-        own = (await conn.execute(text("SELECT id, name, hint, url FROM app_tiles WHERE user_id = :u "
-                                       "ORDER BY position, lower(name)"), {"u": user.id})).mappings().all()
-        given = (await conn.execute(text("SELECT id, name, hint, url, department FROM app_tiles WHERE user_id IS NULL "
-                                         "ORDER BY lower(department), position, lower(name)"))).mappings().all()
+        tiles = await intranet.all_tiles(conn)
         choices = await _audience_choices(conn)
-    return render(request, "tiles.html", {"own": own, "given": given if user.has("admin") else [],
-                                          "is_admin": user.has("admin"), "departments": choices["departments"]},
+    return render(request, "tiles.html", {"tiles": tiles, "editing": next((t for t in tiles if t["id"] == kachel), None),
+                                          "departments": choices["departments"]},
                   session=session, active="start")
 
 
 @router.post("/anwendungen", dependencies=[Depends(csrf_protect)])
 async def add_tile(request: Request, name: str = Form(""), hint: str = Form(""), url: str = Form(""),
-                   department: str = Form(""), given: str = Form(""), user: User = READER):
-    url = url.strip()[:500]
-    if not name.strip() or not url.startswith(("https://", "http://")):
-        return redirect("/anwendungen", error="Bitte einen Namen und eine Adresse mit https:// angeben.")
-    shared = given == "on" and user.has("admin")
+                   department: str = Form(""), user: User = APPS):
+    values = _tile_values(name, hint, url, department)
+    if values is None:
+        return redirect("/anwendungen", error=TILE_PROBLEM)
     async with request.app.state.engine.begin() as conn:
-        await conn.execute(text(
-            "INSERT INTO app_tiles (name, hint, url, department, user_id, position) VALUES (:n, :h, :url, :d, :u, "
-            "(SELECT coalesce(max(position), 0) + 1 FROM app_tiles))"),
-            {"n": name.strip()[:60], "h": hint.strip()[:80], "url": url,
-             "d": department.strip()[:120] if shared else "", "u": None if shared else user.id})
+        tile_id = (await conn.execute(text(
+            "INSERT INTO app_tiles (name, hint, url, department, position) VALUES (:n, :h, :url, :d, "
+            "(SELECT coalesce(max(position), 0) + 1 FROM app_tiles)) RETURNING id"), values)).scalar_one()
+    log.info("Kachel hinzugefügt", extra={"by": user.id, "tile_id": tile_id})
     return redirect("/anwendungen", ok="Kachel hinzugefügt.")
 
 
-@router.post("/anwendungen/{tile_id}/loeschen", dependencies=[Depends(csrf_protect)])
-async def delete_tile(request: Request, tile_id: int, user: User = READER):
+@router.post("/anwendungen/{tile_id}", dependencies=[Depends(csrf_protect)])
+async def save_tile(request: Request, tile_id: int, name: str = Form(""), hint: str = Form(""), url: str = Form(""),
+                    department: str = Form(""), user: User = APPS):
+    values = _tile_values(name, hint, url, department)
+    if values is None:
+        return redirect(f"/anwendungen?kachel={tile_id}", error=TILE_PROBLEM)
     async with request.app.state.engine.begin() as conn:
-        gone = (await conn.execute(text(
-            "DELETE FROM app_tiles WHERE id = :t AND (user_id = :u OR (user_id IS NULL AND :admin))"),
-            {"t": tile_id, "u": user.id, "admin": user.has("admin")})).rowcount
+        saved = (await conn.execute(text(
+            "UPDATE app_tiles SET name = :n, hint = :h, url = :url, department = :d WHERE id = :t AND user_id IS NULL"),
+            {**values, "t": tile_id})).rowcount
+    if not saved:
+        raise HTTPException(404, "Diese Kachel gibt es nicht.")
+    log.info("Kachel geändert", extra={"by": user.id, "tile_id": tile_id})
+    return redirect("/anwendungen", ok="Kachel gespeichert.")
+
+
+@router.post("/anwendungen/{tile_id}/verschieben", dependencies=[Depends(csrf_protect)])
+async def move_tile(request: Request, tile_id: int, richtung: str = Form(""), user: User = APPS):
+    async with request.app.state.engine.begin() as conn:
+        if not await intranet.move_tile(conn, tile_id, -1 if richtung == "hoch" else 1):
+            raise HTTPException(404, "Diese Kachel gibt es nicht.")
+    return redirect("/anwendungen")
+
+
+@router.post("/anwendungen/{tile_id}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_tile(request: Request, tile_id: int, user: User = APPS):
+    async with request.app.state.engine.begin() as conn:
+        gone = (await conn.execute(text("DELETE FROM app_tiles WHERE id = :t AND user_id IS NULL"),
+                                   {"t": tile_id})).rowcount
     if not gone:
         raise HTTPException(404, "Diese Kachel gibt es nicht.")
+    log.info("Kachel entfernt", extra={"by": user.id, "tile_id": tile_id})
     return redirect("/anwendungen", ok="Kachel entfernt.")

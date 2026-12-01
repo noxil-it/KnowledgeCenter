@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 # Schlüssel, Modul, Beschriftung
 RIGHTS = (
+    ("apps.edit", "start", "Anwendungen der Startseite bearbeiten (Kacheln für alle oder eine Abteilung)"),
     ("news.write", "nachrichten", "Nachrichten erstellen, veröffentlichen und bearbeiten"),
     ("spaces.manage", "bereiche", "Bereiche anlegen und verwalten (Name, Rechte, Löschen)"),
     ("forms.create", "formulare", "Formulare erstellen und veröffentlichen"),
@@ -40,6 +41,8 @@ MODULES = (("nachrichten", "Nachrichten"), ("bereiche", "Bereiche"), ("formulare
            ("suche", "Fragen & Suchen"), ("dokumente", "Dokumente"), ("organigramm", "Organigramm"),
            ("prozesse", "Prozesse"), ("ueberpruefungen", "Überprüfungen"), ("kenntnisnahme", "Kenntnisnahme"), ("massnahmen", "Maßnahmen"))
 MODULE_LABELS = dict(MODULES)
+# wozu ein Recht gehört: ein Modul oder die Startseite (die ist kein Modul, sie lässt sich nicht abschalten)
+RIGHT_AREAS = {"start": "Start", **MODULE_LABELS}
 DEFAULT_OFF = frozenset({"kenntnisnahme"})  # zuschaltbare Module: aus, bis die Verwaltung sie einschaltet
 STATES = (("an", "an"), ("test", "Testbetrieb"), ("aus", "aus"))
 # Standardgruppen: Kennzeichen (zugleich der Wert von users.role), Name und Beschreibung bei der Anlage

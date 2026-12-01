@@ -90,7 +90,7 @@
     <section class="card @container p-6" aria-labelledby="apps-titel">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 id="apps-titel" class="heading text-lg">Ihre Anwendungen</h2>
-        <a class="text-sm text-link hover:underline" href="/anwendungen">Anpassen</a>
+        {% if can_apps %}<a class="text-sm text-link hover:underline" href="/anwendungen">Anpassen</a>{% endif %}
       </div>
       <ul class="mt-4 grid grid-cols-1 gap-2.5 @[18.5rem]:grid-cols-2 @[44rem]:grid-cols-4">
         {% for t in tiles %}

@@ -43,7 +43,7 @@ async def access_page(request: Request, ansicht: str = "rechte", user: User = AD
     linked = {g["directory_key"].lower() for g in groups if g["directory_key"]}
     return render(request, "access.html", {
         "view": view, "views": VIEWS, "groups": groups, "grants": grants, "people": people,
-        "rights": [{"key": key, "module": access.MODULE_LABELS[module], "label": label} for key, module, label in access.RIGHTS],
+        "rights": [{"key": key, "module": access.RIGHT_AREAS[module], "label": label} for key, module, label in access.RIGHTS],
         "modules": [{"key": key, "label": label, "state": states.get(key, "an")} for key, label in access.MODULES],
         "states": access.STATES,
         # Rechte vergibt man an Gruppen und Benutzer; Administratoren haben ohnehin alle

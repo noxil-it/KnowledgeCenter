@@ -11,7 +11,7 @@ einem eigenen Server und kommt ohne KI aus; eine KI lässt sich zuschalten, loka
 
 | Reiter | Kurz |
 |---|---|
-| Start | Startseite je Person: Nachrichten, eigene Anwendungen, offene Formulare, fällige Überprüfungen, Systemstatus |
+| Start | Startseite je Person: Nachrichten, Anwendungen (für alle oder je Abteilung), offene Formulare, fällige Überprüfungen, Systemstatus |
 | Nachrichten | an alle, eine Abteilung oder einen Standort; Lesebestätigung, Vorlagen, Bilder |
 | Bereiche | Seiten je Abteilung oder Thema, als Text oder als Datei (PDF, Word, Excel), mit Versionen, Aufgaben und Kommentaren |
 | Formulare | Umfragen und Abfragen mit Baukasten, Frist, Erinnerung und anonymer Auswertung |

@@ -106,13 +106,43 @@ def tile_color(name: str) -> str:
     return TILE_COLORS[sum(name.encode()) % len(TILE_COLORS)]
 
 
-async def list_tiles(conn: AsyncConnection, user_id: int, profile: Profile) -> list[dict]:
-    """Vorgegebene Kacheln (für alle und für die eigene Abteilung), danach die eigenen."""
+# Kacheln gelten für alle oder für eine Abteilung. Eigene Kacheln je Person gibt es seit 0.63.0 nicht mehr; Zeilen mit
+# user_id aus älteren Versionen bleiben liegen und werden nirgends gezeigt.
+TILE_ORDER = "position, lower(name), id"
+
+
+def tile_look(row) -> dict:
+    return {**row, "short": tile_short(row["name"]), "color": tile_color(row["name"])}
+
+
+async def list_tiles(conn: AsyncConnection, profile: Profile) -> list[dict]:
+    """Die Kacheln einer Person: die für alle und die für ihre Abteilung, in der eingestellten Reihenfolge."""
     rows = (await conn.execute(text(
-        "SELECT id, name, hint, url, user_id FROM app_tiles WHERE user_id = :u OR (user_id IS NULL AND "
-        "(department = '' OR (:dep <> '' AND lower(department) = lower(:dep)))) "
-        "ORDER BY user_id IS NOT NULL, position, lower(name)"), {"u": user_id, **profile.params})).mappings().all()
-    return [{**r, "short": tile_short(r["name"]), "color": tile_color(r["name"])} for r in rows]
+        "SELECT id, name, hint, url FROM app_tiles WHERE user_id IS NULL AND "
+        "(department = '' OR (:dep <> '' AND lower(department) = lower(:dep))) "
+        f"ORDER BY {TILE_ORDER}"), profile.params)).mappings().all()
+    return [tile_look(r) for r in rows]
+
+
+async def all_tiles(conn: AsyncConnection) -> list[dict]:
+    """Alle Kacheln zum Bearbeiten, in der Reihenfolge der Startseite."""
+    rows = (await conn.execute(text(
+        f"SELECT id, name, hint, url, department FROM app_tiles WHERE user_id IS NULL ORDER BY {TILE_ORDER}"))).mappings().all()
+    return [tile_look(r) for r in rows]
+
+
+async def move_tile(conn: AsyncConnection, tile_id: int, step: int) -> bool:
+    """Schiebt eine Kachel um einen Platz nach oben (-1) oder unten (1) und zählt die Plätze dabei neu durch."""
+    ids = [t["id"] for t in await all_tiles(conn)]
+    if tile_id not in ids:
+        return False
+    at = ids.index(tile_id)
+    to = at + step
+    if 0 <= to < len(ids):
+        ids[at], ids[to] = ids[to], ids[at]
+    for position, one in enumerate(ids, start=1):
+        await conn.execute(text("UPDATE app_tiles SET position = :p WHERE id = :t"), {"p": position, "t": one})
+    return True
 
 
 async def new_colleagues(conn: AsyncConnection, days: int = 30) -> list:
