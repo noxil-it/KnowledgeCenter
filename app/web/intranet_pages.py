@@ -32,7 +32,10 @@ async def start_page(request: Request, bearbeiten: str = "", user: User = READER
         items = await news.list_news(conn, user.id, limit=60)
         tiles = await intranet.list_tiles(conn, profile)
         status = await it.current(conn)
-        colleagues = await intranet.new_colleagues(conn)
+        # „Neu im Team“ verweist auf die Nachricht zum Eintritt, wenn es eine gibt, die der Leser sehen darf
+        welcome = items if user.sees("nachrichten") else []
+        colleagues = [{**c, "news_id": intranet.welcome_news(c["name"], welcome)}
+                      for c in await intranet.new_colleagues(conn)]
         due = [r for r in await reviews.list_reviews(conn, user=user, only_mine=True)
                if reviews.status_of(r["next_due"], today, settings.review_notice_days) != "planned"]
         open_forms = await forms.open_for(conn, user.id)

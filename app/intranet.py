@@ -152,3 +152,11 @@ async def new_colleagues(conn: AsyncConnection, days: int = 30) -> list:
         "AND kind = 'person' AND created_at > now() - make_interval(days => :d) "
         "AND created_at > (SELECT min(created_at) + interval '1 day' FROM phone_entries WHERE source <> 'hand') "
         "ORDER BY created_at DESC LIMIT 5"), {"d": days})).mappings().all()
+
+
+def welcome_news(name: str, items: list[dict]) -> int | None:
+    """Die Nachricht zum Eintritt einer Person: die neueste der Nachrichten, die ihren Namen im Titel trägt (so legt
+    die Vorlage „Neueintritt: [Name]“ sie an). `items` sind die Nachrichten, die der Leser sehen darf."""
+    wanted = " ".join(name.lower().split())
+    found = [n for n in items if wanted and wanted in " ".join(n["title"].lower().split())]
+    return max(found, key=lambda n: (n["created_at"], n["id"]))["id"] if found else None

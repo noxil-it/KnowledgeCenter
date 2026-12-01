@@ -64,6 +64,8 @@ Welche Felder die Startseite zeigt und wo sie stehen, legt ein Administrator dir
 - **Telefonliste**: Suchfeld und die eigenen Favoriten.
 - **Neu im Team**: Personen, die in den letzten 30 Tagen neu in die Telefonliste gekommen sind (nicht beim
   ersten Abgleich).
+  Gibt es zu einer Person eine Nachricht mit ihrem Namen im Titel (so legt die Vorlage „Neueintritt: [Name]“ sie
+  an), führt der Name dorthin; es zählt die neueste, die der Leser sehen darf.
 
 Termine aus dem Kalender zeigt die Startseite nicht: Dafür müsste die Anwendung die Kalender aller Postfächer
 lesen dürfen.
