@@ -290,6 +290,39 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
             "abteilungen_entfernt": gone}
 
 
+async def person_places(conn: AsyncConnection) -> tuple[dict[str, dict], dict[str, dict]]:
+    """Wo jede Person im Organigramm steht, als Auswahl für dessen Seite: Abteilung mit Stelle, Position oder
+    Gesellschaft mit Geschäftsführung; leer, wenn sie keinen Platz im Aufbau hat. Zwei Verzeichnisse: nach E-Mail
+    und nach Name (nur Namen, die genau einmal vorkommen), beides klein geschrieben."""
+    rows = await conn.execute(text(
+        "SELECT lower(p.email) AS email, lower(p.name) AS name, p.title, u.id AS unit_id, l.company_id, "
+        "l.title AS lead_title, (SELECT min(o.id) FROM org_positions o WHERE o.person_id = p.id) AS post_id "
+        "FROM org_people p LEFT JOIN org_units u ON u.id = p.unit_id AND NOT u.hidden "
+        "LEFT JOIN LATERAL (SELECT cl.company_id, cl.title FROM org_company_leads cl JOIN org_companies c "
+        "ON c.id = cl.company_id AND NOT c.hidden WHERE cl.person_id = p.id ORDER BY cl.id LIMIT 1) l ON true "
+        "WHERE NOT p.hidden AND NOT p.vacant ORDER BY p.id"))
+    by_email: dict[str, dict] = {}
+    by_name: dict[str, dict] = {}
+    twice = set()
+    for r in rows.mappings():
+        if r["unit_id"]:
+            place = {"einheit": r["unit_id"], **({"stelle": r["title"]} if r["title"] else {})}
+        elif r["post_id"]:
+            place = {"position": r["post_id"]}
+        elif r["company_id"]:
+            place = {"gesellschaft": r["company_id"], "stelle": r["lead_title"]}
+        else:
+            place = {}
+        if r["email"]:
+            by_email.setdefault(r["email"], place)
+        if r["name"] in by_name:
+            twice.add(r["name"])
+        by_name[r["name"]] = place
+    for name in twice:
+        del by_name[name]
+    return by_email, by_name
+
+
 def _cycle(parents: dict[int, int | None], unit_id: int, parent_id: int) -> bool:
     seen = {unit_id}
     current: int | None = parent_id

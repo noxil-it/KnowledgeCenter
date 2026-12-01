@@ -1,13 +1,13 @@
 """Telefonliste: Liste mit Suche und Details, Einträge von Hand, Favoriten, Einstellungen in der Verwaltung."""
 
 import logging
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 
-from app import phones, syncjobs
+from app import org, phones, syncjobs
 from app.admin_settings import PHONE_AREA, SettingsError, page_state, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -36,6 +36,7 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
         stamp = await phones.stamp(conn)
         own_email = (await conn.execute(text("SELECT lower(email) FROM users WHERE id = :u"),
                                         {"u": user.id})).scalar_one_or_none()
+        by_email, by_name = await org.person_places(conn) if user.sees("organigramm") else ({}, {})
     used = {r["source"] for r in rows}
     total = len(rows)
     if quelle in phones.SOURCE_LABELS:
@@ -43,6 +44,11 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
     rows = phones.sort_rows(rows, order, settings.phone_group_sites)
     for r in rows:
         r.pop("created_at")
+        # „Im Organigramm“ führt gleich zur Stelle der Person in ihrer Abteilung; wer dort nicht steht, hat keinen Verweis
+        place = by_email.get(r["email"].lower()) if r["email"] else None
+        if place is None:
+            place = by_name.get(r["name"].lower())
+        r["org"] = "" if place is None else "/organigramm?" + urlencode(place or {"ansicht": "personen", "q": r["name"]})
     selected = (next((r for r in rows if r["id"] == eintrag), None)
                 or next((r for r in rows if own_email and r["email"].lower() == own_email), None)
                 or (rows[0] if rows else None))

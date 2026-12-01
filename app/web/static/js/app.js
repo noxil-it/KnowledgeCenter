@@ -213,6 +213,197 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("resize", place);
 })();
 
+// Auswahlfelder (überall gleich): Ein <select> klappt nicht die Liste des Browsers auf, sondern eine eigene im Stil
+// der Vorschlagslisten. Das <select> bleibt das Feld (Wert, Pflichtfeld, x-model, change); ersetzt wird nur die
+// aufgeklappte Liste. Die Einträge werden bei jedem Öffnen aus dem Feld gelesen, auch Gruppen (<optgroup>) und
+// solche, die Alpine erst später einsetzt. Geöffnet wird mit Klick, Leertaste oder Pfeiltaste; Pfeile, Pos1/Ende und
+// Buchstaben bewegen die Marke, Enter oder Klick wählt, Esc schließt. Mit dem Finger bleibt die Auswahl des Geräts;
+// data-native am Feld lässt es ganz beim Browser.
+(() => {
+  const FIELD = "select:not([multiple]):not([data-native])";
+  let field = null; // das Feld, dessen Liste offen ist
+  let items = []; // { option, row, off }
+  let active = -1;
+  let typed = "";
+  let typedAt = 0;
+  let finger = false;
+  const box = document.createElement("ul");
+  box.id = "kc-auswahl";
+  box.className = "suggest select-list";
+  box.hidden = true;
+  box.setAttribute("role", "listbox");
+
+  const usable = (el) => el instanceof HTMLSelectElement && el.matches(FIELD) && el.size <= 1 && !el.disabled;
+
+  function close() {
+    box.hidden = true;
+    if (field) {
+      field.removeAttribute("aria-expanded");
+      field.removeAttribute("aria-controls");
+      field.removeAttribute("aria-activedescendant");
+    }
+    field = null;
+    items = [];
+    active = -1;
+    typed = "";
+  }
+
+  function place() {
+    if (!field) return;
+    const rect = field.getBoundingClientRect();
+    if (!field.isConnected || (!rect.width && !rect.height)) return close(); // entfernt oder ausgeblendet
+    const host = field.closest("dialog") || document.body; // ein offener Dialog liegt über allem anderen
+    if (box.parentNode !== host) host.append(box);
+    const room = window.innerWidth - 16;
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    const up = below < 200 && above > below;
+    box.style.minWidth = Math.min(rect.width, room) + "px";
+    box.style.maxWidth = Math.min(Math.max(rect.width, 448), room) + "px";
+    box.style.maxHeight = Math.max(96, Math.min(352, up ? above : below)) + "px";
+    box.style.top = up ? "" : rect.bottom + 4 + "px";
+    box.style.bottom = up ? window.innerHeight - rect.top + 4 + "px" : "";
+    box.style.left = "0px"; // erst die eigene Breite finden, dann am Feld ausrichten
+    box.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 8 - box.offsetWidth)) + "px";
+  }
+
+  function mark(index) {
+    active = index;
+    items.forEach((item, i) => item.row.classList.toggle("suggest-on", i === active));
+    if (active < 0) return field.removeAttribute("aria-activedescendant");
+    items[active].row.scrollIntoView({ block: "nearest" });
+    field.setAttribute("aria-activedescendant", items[active].row.id);
+  }
+
+  // nächster wählbarer Eintrag ab from in Richtung step (ohne Umlauf)
+  function next(from, step) {
+    for (let i = from; i >= 0 && i < items.length; i += step) if (!items[i].off) return i;
+    return -1;
+  }
+
+  function open(select) {
+    if (field) close();
+    field = select;
+    const rows = [];
+    const add = (option) => {
+      if (option.hidden) return;
+      const off = option.disabled || (option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled);
+      const row = document.createElement("li");
+      row.id = "kc-auswahl-" + items.length;
+      row.className = "suggest-option";
+      row.dataset.index = items.length;
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", option.selected.toString());
+      if (off) row.setAttribute("aria-disabled", "true");
+      const text = document.createElement("span");
+      text.className = "suggest-value";
+      text.textContent = option.label || " ";
+      row.append(text);
+      items.push({ option, row, off });
+      rows.push(row);
+    };
+    for (const child of select.children) {
+      if (child instanceof HTMLOptionElement) add(child);
+      if (!(child instanceof HTMLOptGroupElement)) continue;
+      const head = document.createElement("li");
+      head.className = "suggest-group";
+      head.setAttribute("role", "presentation");
+      head.textContent = child.label;
+      rows.push(head);
+      for (const option of child.children) if (option instanceof HTMLOptionElement) add(option);
+    }
+    box.replaceChildren(...rows);
+    field.setAttribute("aria-controls", box.id);
+    field.setAttribute("aria-expanded", "true");
+    box.hidden = false;
+    place();
+    if (!field) return;
+    const chosen = items.findIndex((item) => item.option.selected && !item.off);
+    mark(chosen >= 0 ? chosen : next(0, 1));
+  }
+
+  function choose(item) {
+    const select = field;
+    if (!item || item.off) return;
+    close();
+    if (item.option.selected) return;
+    item.option.selected = true;
+    select.dispatchEvent(new Event("input", { bubbles: true }));
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  // Buchstaben springen zum Eintrag, der so beginnt (derselbe Buchstabe mehrmals: der nächste davon); ab zwei
+  // Zeichen zählt auch eine Stelle mitten im Text
+  function seek(char) {
+    const now = Date.now();
+    typed = now - typedAt > 800 ? char : typed + char;
+    typedAt = now;
+    const same = [...typed].every((c) => c === typed[0]);
+    const word = same ? typed[0] : typed;
+    const start = same ? active + 1 : Math.max(active, 0);
+    const order = items.map((_, i) => (start + i) % items.length).filter((i) => !items[i].off);
+    const text = (i) => items[i].option.label.toLowerCase();
+    let hit = order.find((i) => text(i).startsWith(word));
+    if (hit === undefined && word.length > 1) hit = order.find((i) => text(i).includes(word));
+    if (hit !== undefined) mark(hit);
+  }
+
+  document.addEventListener("pointerdown", (event) => { finger = event.pointerType !== "mouse"; }, true);
+  document.addEventListener("mousedown", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && box.contains(target)) return;
+    const select = target && target.closest("select");
+    if (!usable(select) || finger || event.button !== 0) {
+      if (field && select !== field) close();
+      return;
+    }
+    event.preventDefault(); // der Browser klappt seine Liste nicht auf
+    select.focus();
+    if (field === select) close();
+    else open(select);
+  }, true);
+  document.addEventListener("focusout", (event) => {
+    if (event.target === field) close();
+  });
+  document.addEventListener("keydown", (event) => {
+    const select = event.target;
+    if (!usable(select) || event.ctrlKey || event.metaKey) return;
+    const key = event.key;
+    if (field !== select) {
+      if (key === " " || key === "ArrowDown" || key === "ArrowUp" || key === "F4") {
+        event.preventDefault();
+        open(select);
+      }
+      return;
+    }
+    if (key === "Tab") return close();
+    event.preventDefault();
+    event.stopPropagation(); // Esc schließt nur die Liste, nicht den Dialog darum
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      const step = key === "ArrowDown" ? 1 : -1;
+      const hit = next(active + step, step);
+      if (hit >= 0) mark(hit);
+    } else if (key === "Home" || key === "PageUp") mark(next(0, 1));
+    else if (key === "End" || key === "PageDown") mark(next(items.length - 1, -1));
+    else if (key === "Enter" || (key === " " && Date.now() - typedAt > 800)) {
+      if (active >= 0) choose(items[active]);
+      else close();
+    } else if (key === "Escape" || key === "F4") close();
+    else if (key.length === 1 && !event.altKey) seek(key.toLowerCase());
+  }, true);
+  box.addEventListener("mousedown", (event) => {
+    event.preventDefault(); // das Feld behält den Fokus
+    const row = event.target.closest('[role="option"]');
+    if (row) choose(items[Number(row.dataset.index)]);
+  });
+  box.addEventListener("mousemove", (event) => {
+    const row = event.target.closest('[role="option"]');
+    if (row && Number(row.dataset.index) !== active && !items[Number(row.dataset.index)].off) mark(Number(row.dataset.index));
+  });
+  window.addEventListener("scroll", (event) => { if (event.target !== box) place(); }, true);
+  window.addEventListener("resize", place);
+})();
+
 document.addEventListener("alpine:init", () => {
   // Verwaltung: Verbindung mit den eingegebenen Werten prüfen, ohne zu speichern
   // Verwaltung › Übersicht: Stand der verbundenen Dienste nachladen (die Seite wartet nicht auf die Prüfungen);
