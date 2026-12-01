@@ -106,8 +106,8 @@ def tile_color(name: str) -> str:
     return TILE_COLORS[sum(name.encode()) % len(TILE_COLORS)]
 
 
-# Kacheln gelten für alle oder für eine Abteilung. Eigene Kacheln je Person gibt es seit 0.63.0 nicht mehr; Zeilen mit
-# user_id aus älteren Versionen bleiben liegen und werden nirgends gezeigt.
+# Kacheln gelten für alle oder für eine Abteilung. Eigene Kacheln je Person gibt es seit 0.63.0 nicht mehr
+# (Migration 0056 hat sie samt der Spalte user_id entfernt).
 TILE_ORDER = "position, lower(name), id"
 
 
@@ -118,7 +118,7 @@ def tile_look(row) -> dict:
 async def list_tiles(conn: AsyncConnection, profile: Profile) -> list[dict]:
     """Die Kacheln einer Person: die für alle und die für ihre Abteilung, in der eingestellten Reihenfolge."""
     rows = (await conn.execute(text(
-        "SELECT id, name, hint, url FROM app_tiles WHERE user_id IS NULL AND "
+        "SELECT id, name, hint, url FROM app_tiles WHERE "
         "(department = '' OR (:dep <> '' AND lower(department) = lower(:dep))) "
         f"ORDER BY {TILE_ORDER}"), profile.params)).mappings().all()
     return [tile_look(r) for r in rows]
@@ -127,7 +127,7 @@ async def list_tiles(conn: AsyncConnection, profile: Profile) -> list[dict]:
 async def all_tiles(conn: AsyncConnection) -> list[dict]:
     """Alle Kacheln zum Bearbeiten, in der Reihenfolge der Startseite."""
     rows = (await conn.execute(text(
-        f"SELECT id, name, hint, url, department FROM app_tiles WHERE user_id IS NULL ORDER BY {TILE_ORDER}"))).mappings().all()
+        f"SELECT id, name, hint, url, department FROM app_tiles ORDER BY {TILE_ORDER}"))).mappings().all()
     return [tile_look(r) for r in rows]
 
 

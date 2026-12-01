@@ -146,7 +146,7 @@ async def save_tile(request: Request, tile_id: int, name: str = Form(""), hint: 
         return redirect(f"/anwendungen?kachel={tile_id}", error=TILE_PROBLEM)
     async with request.app.state.engine.begin() as conn:
         saved = (await conn.execute(text(
-            "UPDATE app_tiles SET name = :n, hint = :h, url = :url, department = :d WHERE id = :t AND user_id IS NULL"),
+            "UPDATE app_tiles SET name = :n, hint = :h, url = :url, department = :d WHERE id = :t"),
             {**values, "t": tile_id})).rowcount
     if not saved:
         raise HTTPException(404, "Diese Kachel gibt es nicht.")
@@ -165,8 +165,7 @@ async def move_tile(request: Request, tile_id: int, richtung: str = Form(""), us
 @router.post("/anwendungen/{tile_id}/loeschen", dependencies=[Depends(csrf_protect)])
 async def delete_tile(request: Request, tile_id: int, user: User = APPS):
     async with request.app.state.engine.begin() as conn:
-        gone = (await conn.execute(text("DELETE FROM app_tiles WHERE id = :t AND user_id IS NULL"),
-                                   {"t": tile_id})).rowcount
+        gone = (await conn.execute(text("DELETE FROM app_tiles WHERE id = :t"), {"t": tile_id})).rowcount
     if not gone:
         raise HTTPException(404, "Diese Kachel gibt es nicht.")
     log.info("Kachel entfernt", extra={"by": user.id, "tile_id": tile_id})
