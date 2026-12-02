@@ -52,6 +52,7 @@ from app.web.search_pages import router as search_router
 from app.web.settings_pages import router as settings_router
 from app.web.space_pages import router as space_router
 from app.web.teams_pages import router as teams_router
+from shared import tls
 from shared.secretbox import SecretBox
 
 mimetypes.add_type("font/woff2", ".woff2")  # fehlt in der Typliste von Python 3.12
@@ -139,7 +140,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.mail_codes = MailCodes()  # Codes per E-Mail beim zweiten Schritt der Anmeldung (app/mailcode.py)
     app.state.passkeys_exist = None  # ob die Anmeldeseite „Mit Passkey anmelden“ zeigt; None: noch nicht nachgesehen
     app.state.fresh_codes = {}  # Ersatzcodes nach dem ersten Schlüssel, bis die Seite sie einmal gezeigt hat
-    app.state.http = httpx.AsyncClient()
+    app.state.http = httpx.AsyncClient(verify=tls.context())
     rebuild_services(app, settings)  # Mailer, KI, Anmeldung; nach dem Start mit den Werten aus der Datenbank
     app.add_middleware(RequestContextMiddleware)
 

@@ -59,8 +59,8 @@ eigenen Server.
   (Tabelle in [PRODUKTION.md](PRODUKTION.md))
 - zum Laden der fertigen Images ein Zugang zur Registry `ghcr.io` (Token, das Pakete lesen darf); ohne Zugang
   lassen sich die Images auf dem Server selbst bauen
-- für die Anmeldung mit Microsoft 365 und für den Zugriff von außerhalb des eigenen Netzes ein Reverse-Proxy mit
-  HTTPS vor der Anwendung
+- für die Anmeldung mit Microsoft 365 und für den Zugriff von außerhalb des eigenen Netzes HTTPS: mit einem
+  eigenen Zertifikat (`compose.https.yml`) oder einem eigenen Reverse-Proxy
 
 ### Schritte
 
@@ -174,7 +174,9 @@ Die Datenbank bringt die App beim Start selbst auf den neuen Stand. Vor einem Up
 - Kennwörter und Schlüssel aus der Verwaltung liegen verschlüsselt in der Datenbank
 - jede Suche, jede KI-Antwort und jedes Öffnen eines Dokuments gilt nur für das, was die angemeldete Person sehen darf
 - Uploads werden auf Schadsoftware geprüft; es bleibt immer mindestens ein Administrator
-- die Anwendung selbst spricht kein HTTPS: Für den Zugriff von außen gehört ein Reverse-Proxy mit TLS davor
+- HTTPS mit einem eigenen Zertifikat, etwa aus der Zertifizierungsstelle des Active Directory
+  (`compose.https.yml`); Servern im Haus mit einem solchen Zertifikat vertraut die Anwendung über den Ordner
+  `data/ca`
 
 Einzelheiten stehen in [PRODUKTION.md](PRODUKTION.md) unter „Sicherheit“.
 

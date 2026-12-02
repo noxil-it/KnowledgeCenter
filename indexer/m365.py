@@ -25,6 +25,8 @@ from urllib.parse import quote
 
 import httpx
 
+from shared import tls
+
 log = logging.getLogger("kc.indexer.m365")
 
 LOGIN = "https://login.microsoftonline.com"
@@ -45,7 +47,7 @@ class GraphClient:
 
     def __init__(self, tenant: str, client_id: str, client_secret: str, *, transport=None, sleep=time.sleep):
         self.tenant, self.client_id, self.client_secret = tenant, client_id, client_secret
-        self._http = httpx.Client(transport=transport, timeout=60, follow_redirects=True)
+        self._http = httpx.Client(transport=transport, verify=tls.context(), timeout=60, follow_redirects=True)
         self._token, self._token_until = "", 0.0
         self._sleep = sleep
 

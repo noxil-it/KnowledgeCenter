@@ -8,13 +8,13 @@ Mitteilung in der Anwendung sichtbar.
 import asyncio
 import logging
 import smtplib
-import ssl
 from email.message import EmailMessage
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.config import Settings
+from shared import tls
 
 log = logging.getLogger("kc.notify")
 
@@ -60,7 +60,7 @@ class Mailer:
     def _open(self) -> smtplib.SMTP:
         """Verbinden, verschlüsseln und anmelden, wie eingestellt."""
         s = self.settings
-        context = ssl.create_default_context()
+        context = tls.context()  # bekannte und eigene Zertifizierungsstellen
         if s.smtp_ssl:
             server = smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=s.smtp_timeout_s, context=context)
         else:

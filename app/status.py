@@ -20,7 +20,7 @@ from app.auth.oidc import OidcClient
 from app.config import Settings
 from app.connections import connection_url
 from app.m365 import secret_days_left
-from shared import smb
+from shared import smb, tls
 
 CHECK_TIMEOUT_S = 5.0
 CACHE_S = 60.0  # so lange gilt ein Ergebnis, ohne dass neu geprüft wird
@@ -187,6 +187,14 @@ async def virus_status(s: Settings) -> Status:
     return Status("Sicherheit", "Virenprüfung", "ok", message, link)
 
 
+def _ca_status() -> list[Status]:
+    """Eigene Zertifikate: das des Proxys (compose.https.yml) und die Zertifizierungsstellen aus CA_DIR, wie sie
+    beim Start geladen wurden. Ohne Dateien keine Zeile."""
+    server, own = tls.server_summary(), tls.summary(tls.loaded())
+    return ([Status("Sicherheit", "HTTPS-Zertifikat", *server)] if server else []) + (
+        [Status("Sicherheit", "Eigene Zertifizierungsstellen", *own)] if own else [])
+
+
 async def _mail_status(app: FastAPI, s: Settings) -> Status:
     link = connection_url("email")
     if not app.state.mailer.enabled:
@@ -220,6 +228,7 @@ async def service_status(app: FastAPI) -> list[Status]:
     flat: list[Status] = []
     for item in results:
         flat.extend(item if isinstance(item, list) else [item])
+    flat.extend(_ca_status())
     if not sources:
         flat.insert(0, Status("Freigaben", "Freigaben", "aus", "keine Freigabe eingebunden", connection_url("freigaben")))
     return flat

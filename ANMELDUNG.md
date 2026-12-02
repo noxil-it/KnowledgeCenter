@@ -66,8 +66,8 @@ Recht je Datei aus Microsoft 365 ([QUELLEN.md](QUELLEN.md#dateien-aus-microsoft-
 
 ### Einrichtung per Anmeldung
 
-Voraussetzungen: Die Anwendung ist über HTTPS erreichbar (Reverse-Proxy mit Zertifikat; Microsoft nimmt als
-Rückkehradresse nur `https://` an), unter „Anbindungen“ steht die Adresse der Anwendung mit `https://`,
+Voraussetzungen: Die Anwendung ist über HTTPS erreichbar ([PRODUKTION.md](PRODUKTION.md), „Eigene Zertifikate“;
+Microsoft nimmt als Rückkehradresse nur `https://` an), unter „Anbindungen“ steht die Adresse der Anwendung mit `https://`,
 `SETTINGS_KEY` ist gesetzt, und unter Microsoft 365 ist die Anwendungs-ID der Einrichtungs-App eingetragen
 (von NOXIL; eine eigene App geht ebenso: App-Registrierung mit dem Kontotyp „Mehrere Entra ID-Mandanten“,
 „Öffentliche Clientflows zulassen“ und den delegierten Graph-Berechtigungen `Application.ReadWrite.All`,
@@ -152,8 +152,8 @@ Registrierung zusätzlich die Anwendungsberechtigungen (Microsoft Graph) `Group.
 
 Hinweise:
 
-- Microsoft verlangt für die Umleitungs-URI HTTPS (außer für `localhost`). Die Anwendung braucht also einen
-  Reverse-Proxy mit TLS davor.
+- Microsoft verlangt für die Umleitungs-URI HTTPS (außer für `localhost`): mit `compose.https.yml` oder einem
+  eigenen Reverse-Proxy ([PRODUKTION.md](PRODUKTION.md), „Eigene Zertifikate“).
 - Ist ein Benutzer in sehr vielen Gruppen (über 200), lässt Microsoft die Gruppen im Token weg. Mit den
   Anwendungsberechtigungen oben liest die Anwendung sie dann über Microsoft Graph. Sonst App-Rollen verwenden: in der Registrierung App-Rollen anlegen, Benutzern oder Gruppen zuweisen und
   `OIDC_GROUPS_CLAIM=roles` setzen; in die Einstellungen gehören dann die Werte der App-Rollen.
@@ -183,8 +183,8 @@ LDAP_EDITOR_GROUPS=KC-Redaktion
 - Angemeldet wird mit dem Windows-Anmeldenamen (`sAMAccountName`). `LDAP_USER_FILTER` ändert das, zum
   Beispiel auf `(&(objectClass=user)(userPrincipalName={username}))`.
 - `ldaps://` ist dringend empfohlen: Über `ldap://` geht das Kennwort unverschlüsselt durchs Netz. Hat der
-  Domänencontroller ein Zertifikat der eigenen Zertifizierungsstelle, deren Zertifikat in den App-Container
-  einbinden und den Pfad in `LDAP_CA_FILE` eintragen. `LDAP_TLS_VERIFY=false` schaltet die Prüfung ab und ist
+  Domänencontroller ein Zertifikat der eigenen Zertifizierungsstelle, deren Zertifikat nach `data/ca` legen und
+  die App neu starten ([PRODUKTION.md](PRODUKTION.md), „Eigene Zertifikate“). `LDAP_TLS_VERIFY=false` schaltet die Prüfung ab und ist
   nur zum Testen gedacht.
 - Gibt es zu einem Benutzernamen ein lokales Konto, wird immer dieses geprüft und nie das Verzeichnis.
 - Die Sperre nach Fehlversuchen gilt auch hier, damit die Anwendung nicht zum Sperren von Windows-Konten

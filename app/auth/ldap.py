@@ -8,6 +8,7 @@ import logging
 
 from app.auth.external import ExternalIdentity
 from app.config import Settings
+from shared import tls
 from shared.ntacl import account_sids
 
 log = logging.getLogger("kc.auth")
@@ -36,9 +37,11 @@ class LdapAuthenticator:
         from ldap3 import Connection, Server, Tls
 
         s = self.settings
-        tls = Tls(validate=ssl.CERT_REQUIRED if s.ldap_tls_verify else ssl.CERT_NONE,
-                  ca_certs_file=s.ldap_ca_file or None)
-        server = Server(s.ldap_url, use_ssl=s.ldap_url.lower().startswith("ldaps://"), tls=tls,
+        # LDAP_CA_FILE gilt allein; sonst die bekannten Stellen und die eigenen aus dem Ordner (shared/tls.py)
+        trust = Tls(validate=ssl.CERT_REQUIRED if s.ldap_tls_verify else ssl.CERT_NONE,
+                    ca_certs_file=s.ldap_ca_file or None,
+                    ca_certs_data=None if s.ldap_ca_file else tls.ldap_bundle())
+        server = Server(s.ldap_url, use_ssl=s.ldap_url.lower().startswith("ldaps://"), tls=trust,
                         connect_timeout=s.ldap_timeout_s)
         return Connection(server, user=user, password=password, receive_timeout=s.ldap_timeout_s, raise_exceptions=False)
 

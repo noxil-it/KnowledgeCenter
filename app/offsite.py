@@ -27,7 +27,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from app.config import Settings
-from shared import smb
+from shared import smb, tls
 
 log = logging.getLogger("kc.maintenance")
 
@@ -280,7 +280,8 @@ class S3Store:
         self.base, self.host, self.bucket = f"https://{parts.netloc}", parts.netloc, segments[0]
         self.prefix = "/".join(segments[1:])
         self.target = target
-        self._http = httpx.Client(transport=transport, timeout=httpx.Timeout(TIMEOUT_S, write=600, read=600))
+        self._http = httpx.Client(transport=transport, verify=tls.context(),
+                                  timeout=httpx.Timeout(TIMEOUT_S, write=600, read=600))
 
     def _key(self, name: str) -> str:
         return f"{self.prefix}/{name}" if self.prefix else name

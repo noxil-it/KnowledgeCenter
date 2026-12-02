@@ -43,8 +43,8 @@ Nur auf dem Server der Anwendung:
 
 - ein Zugang zur Registry `ghcr.io` (Benutzername und ein Token, das Pakete lesen darf) für die Images von App und
   Indexer. Ohne Zugang lassen sie sich auf dem Server bauen (Schritt A4).
-- für die Anmeldung mit Microsoft 365 und für den Zugriff von außerhalb des eigenen Netzes ein Reverse-Proxy mit
-  HTTPS vor der Anwendung ([PRODUKTION.md](PRODUKTION.md), „Erste Installation“).
+- für die Anmeldung mit Microsoft 365 und für den Zugriff von außerhalb des eigenen Netzes HTTPS: mit einem
+  eigenen Zertifikat oder einem eigenen Reverse-Proxy ([PRODUKTION.md](PRODUKTION.md), „Eigene Zertifikate“).
 
 Antwort-KI: zwei Modelle stehen zur Wahl. Die Entscheidung bestimmt den Arbeitsspeicher.
 
@@ -283,7 +283,8 @@ Danach in der Oberfläche unter Verwaltung › Anbindungen › KI auf „Verbind
 **2.10 Abwarten**, bis der Indexer die Vektoren gerechnet hat (wie 1.6).
 
 Liegt zwischen den Servern ein fremdes Netz, gehört ein Reverse-Proxy mit TLS vor den KI-Server oder ein VPN
-dazwischen. Ein anderer Dienst mit OpenAI-kompatibler Schnittstelle statt `compose.llm.yml` geht genauso
+dazwischen. Stammt dessen Zertifikat von der eigenen Zertifizierungsstelle, vertraut ihm die Anwendung über den
+Ordner `data/ca` ([PRODUKTION.md](PRODUKTION.md), „Eigene Zertifikate“). Ein anderer Dienst mit OpenAI-kompatibler Schnittstelle statt `compose.llm.yml` geht genauso
 ([KI.md](KI.md), „Antwort-KI auf einem eigenen Server“).
 
 ## Aufbau 3: Alle KI-Dienste auf einem eigenen Server
@@ -474,6 +475,7 @@ Soll der KI-Server nur auf einer bestimmten Netzwerkkarte lauschen, deren Adress
   Zuerst der KI-Server, dann der Server der Anwendung. Hinweise zu einzelnen Versionen stehen in
   [PRODUKTION.md](PRODUKTION.md), „Aktualisieren“; nennt ein Hinweis neue Modelle, auf dem Server mit den Modellen
   vorher `scripts/fetch_models.py` ausführen.
+- **HTTPS und eigene Zertifizierungsstelle**: [PRODUKTION.md](PRODUKTION.md), „Eigene Zertifikate“.
 - **Einrichten**: Benutzer, Freigaben, Anmeldung über das Verzeichnis und alles Weitere in der Oberfläche unter
   Verwaltung ([README.md](README.md), „Nach der Installation“).
 - **Sichern**: Gesichert wird nur der Server der Anwendung ([PRODUKTION.md](PRODUKTION.md), „Sichern und

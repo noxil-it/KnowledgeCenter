@@ -1,0 +1,46 @@
+# HTTPS mit einem eigenen Zertifikat, etwa aus der Zertifizierungsstelle des Active Directory.
+# Kommt zu compose.yml dazu (in .env: COMPOSE_FILE=compose.yml:compose.https.yml, weitere Dateien mit Doppelpunkt
+# anhängen). Zertifikat und Schlüssel liegen als cert.pem und key.pem in TLS_DIR; siehe PRODUKTION.md,
+# „Eigene Zertifikate“.
+#
+# Die Anwendung ist dann nur noch über den Proxy erreichbar: HTTPS_PORT, und HTTP_PORT leitet dorthin um.
+# APP_BIND und APP_PORT gelten nicht mehr.
+
+services:
+  proxy:
+    image: caddy:${CADDY_VERSION:-2.11}-alpine
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      XDG_DATA_HOME: /tmp
+      XDG_CONFIG_HOME: /tmp
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${TLS_DIR:-./data/tls}:/tls:ro
+    tmpfs: [/tmp]
+    read_only: true
+    ports:
+      - "${HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:8443"
+      - "${HTTPS_BIND:-0.0.0.0}:${HTTP_PORT:-80}:8080"
+    depends_on:
+      app:
+        condition: service_healthy
+    mem_limit: ${PROXY_MEM_LIMIT:-256m}
+    networks: [frontend]
+
+  app:
+    environment:
+      COOKIE_SECURE: "true"
+      # Die App ist nur noch aus den Netzen der Container erreichbar; ihr einziger Zugang von außen ist der Proxy.
+      FORWARDED_ALLOW_IPS: "*"
+    ports: !reset []
+    volumes:
+      # nur das Zertifikat, nicht der Schlüssel: Die Übersicht der Verwaltung zeigt, bis wann es gilt
+      - type: bind
+        source: ${TLS_DIR:-./data/tls}/cert.pem
+        target: /data/tls/cert.pem
+        read_only: true
+        bind:
+          create_host_path: false   # fehlt die Datei, bricht der Start mit einer Meldung ab, statt einen Ordner anzulegen

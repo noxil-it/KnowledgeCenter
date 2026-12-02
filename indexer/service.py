@@ -38,7 +38,7 @@ from indexer.chunk import Chunk, chunk_blocks
 from indexer.config import IndexerSettings
 from indexer.parse import PLAIN_TEXT_EXTS, DoclingParser, markdown_to_blocks, read_text_file
 from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, scan, scan_smb, sha256_file
-from shared import ntacl, smb
+from shared import ntacl, smb, tls
 from shared.overrides import apply, decode_rows
 from shared.secretbox import SecretBox
 
@@ -113,7 +113,7 @@ class Embedder:
         else:
             self._url = base + "/embed"
         headers = {"Authorization": f"Bearer {settings.embed_api_key}"} if settings.embed_api_key else {}
-        self._http = httpx.Client(headers=headers, timeout=settings.embed_timeout_s)
+        self._http = httpx.Client(headers=headers, verify=tls.context(), timeout=settings.embed_timeout_s)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         vectors: list[list[float]] = []

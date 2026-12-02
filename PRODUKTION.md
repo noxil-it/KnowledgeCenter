@@ -59,7 +59,8 @@ Netz: Nach außen offen ist nur der Port der App (Standard 8000). Hinaus muss de
 `ghcr.io` (Images), je nach Ausbau zu `huggingface.co` (einmalig für die Modelle), zum Mailserver, zum
 Domänencontroller und zu Microsoft (`login.microsoftonline.com`, `graph.microsoft.com`, für die Dateien aus
 Microsoft 365 auch `*.sharepoint.com`). Für den Zugriff von außerhalb des eigenen Netzes und für die Anmeldung
-über Microsoft 365 gehört ein Reverse-Proxy mit TLS davor. Der Indexer erreicht Dateiserver und Microsoft über
+über Microsoft 365 braucht die Anwendung HTTPS: mit `compose.https.yml` und einem eigenen Zertifikat (unten,
+„Eigene Zertifikate“) oder hinter einem eigenen Reverse-Proxy. Der Indexer erreicht Dateiserver und Microsoft über
 das Netz `dateien`; `DATEIEN_NETWORK_INTERNAL=true` schließt es und gehört nur gesetzt, wenn beides nicht
 genutzt wird.
 
@@ -81,8 +82,10 @@ beachten ist:
   geändert, müssen sie neu eingegeben werden.
 - **`data/uploads`** muss dem Benutzer aus `PUID`/`PGID` gehören (Vorgabe 1000). Dort liegen die Dateien der Ablage,
   die Dateien von Seiten der Bereiche und, solange `BACKUP_DIR` nichts anderes sagt, die Sicherungen.
-- **Hinter einem Reverse-Proxy**: `APP_BIND=127.0.0.1`, `COOKIE_SECURE=true` und `FORWARDED_ALLOW_IPS` mit der
-  Adresse des Proxys setzen; die Adresse der Anwendung unter Verwaltung › Anbindungen › Anmeldung eintragen.
+- **HTTPS**: mit einem eigenen Zertifikat über `compose.https.yml` (unten, „Eigene Zertifikate“). Hinter einem
+  eigenen Reverse-Proxy stattdessen `APP_BIND=127.0.0.1`, `COOKIE_SECURE=true` und `FORWARDED_ALLOW_IPS` mit der
+  Adresse des Proxys setzen. In beiden Fällen die Adresse der Anwendung unter Verwaltung › Anbindungen › Anmeldung
+  eintragen.
 - **Virenprüfung**: in der Vorgabe an, siehe unten.
 
 Alles Weitere wird in der Oberfläche eingerichtet. Die **Verwaltung** in der Seitenleiste klappt auf:
@@ -182,7 +185,108 @@ Hand die Images für App und Indexer und legt sie in der Registry ab, angemeldet
 | Git-Tag `vX.Y.Z` | `X.Y.Z`, `X.Y` |
 
 Images: `ghcr.io/noxil-it/knowledgecenter-app` und `ghcr.io/noxil-it/knowledgecenter-indexer`.
-Datenbank (`pgvector/pgvector`) und Virenprüfung (`clamav/clamav`) kommen fertig von Docker Hub.
+Datenbank (`pgvector/pgvector`), Virenprüfung (`clamav/clamav`) und der Proxy für HTTPS (`caddy`, nur mit
+`compose.https.yml`) kommen fertig von Docker Hub.
+
+## Eigene Zertifikate
+
+Zwei Fälle, die unabhängig voneinander sind: Die Anwendung zeigt den Browsern ein eigenes Zertifikat vor (HTTPS),
+und die Anwendung vertraut Servern im Haus, deren Zertifikat von der eigenen Zertifizierungsstelle stammt, etwa
+der des Active Directory. Beides liegt als Dateien unter `data/` und wird nicht mit der Anwendung gesichert:
+eine Kopie aufbewahren.
+
+### HTTPS mit einem eigenen Zertifikat
+
+`compose.https.yml` stellt einen Proxy (Caddy) vor die Anwendung. Er zeigt das Zertifikat aus `TLS_DIR` vor
+(Vorgabe `./data/tls`) und holt selbst keines.
+
+1. **Schlüssel und Antrag** auf dem Server erzeugen, mit dem Namen, unter dem die Anwendung erreichbar sein soll.
+   Der Schlüssel verlässt den Server nicht:
+
+   ```bash
+   mkdir -p data/tls
+   openssl req -new -newkey rsa:3072 -nodes -keyout data/tls/key.pem -out wissen.csr \
+     -subj "/CN=wissen.firma.example" -addext "subjectAltName=DNS:wissen.firma.example"
+   ```
+
+2. **Antrag einreichen.** Bei der Zertifizierungsstelle des Active Directory zum Beispiel auf einem Rechner der
+   Domäne, mit der Vorlage für Webserver:
+
+   ```
+   certreq -submit -attrib "CertificateTemplate:WebServer" wissen.csr wissen.cer
+   ```
+
+   Das Zertifikat als `data/tls/cert.pem` ablegen, im Format PEM („Base-64-codiert“). Liegt es binär vor:
+   `openssl x509 -inform der -in wissen.cer -out data/tls/cert.pem`. Gibt es Zwischenstellen, deren Zertifikate
+   in derselben Datei dahinter anhängen.
+
+3. **Rechte**: Beide Dateien gehören dem Benutzer aus `PUID`/`PGID` (Vorgabe 1000), den Schlüssel liest nur er:
+
+   ```bash
+   sudo chown 1000:1000 data/tls/cert.pem data/tls/key.pem
+   sudo chmod 600 data/tls/key.pem
+   ```
+
+4. **`.env`**: Steht `COMPOSE_FILE` dort schon, `compose.https.yml` mit Doppelpunkt anhängen.
+
+   ```
+   COMPOSE_FILE=compose.yml:compose.https.yml
+   APP_BASE_URL=https://wissen.firma.example
+   ```
+
+5. **Starten und prüfen** (`firmen-ca.pem` ist das Zertifikat der Zertifizierungsstelle):
+
+   ```bash
+   docker compose up -d
+   curl --cacert firmen-ca.pem https://wissen.firma.example/api/health
+   ```
+
+Was sich damit ändert:
+
+- Die Anwendung ist nur noch über HTTPS erreichbar: `HTTPS_PORT` (Vorgabe 443). `HTTP_PORT` (Vorgabe 80) leitet
+  dorthin um. Port 8000 ist geschlossen; `APP_BIND`, `APP_PORT`, `COOKIE_SECURE` und `FORWARDED_ALLOW_IPS` gelten
+  nicht mehr, die Datei setzt sie selbst. In der Firewall 443 und 80 öffnen.
+- Unter Verwaltung › Übersicht steht bei „Sicherheit“, bis wann das Zertifikat gilt. 30 Tage vor dem Ablauf wird
+  daraus ein Hinweis, danach ein Fehler.
+- Rechner der Domäne vertrauen der Zertifizierungsstelle des Active Directory von sich aus. Andere Geräte zeigen
+  eine Warnung, bis das Zertifikat der Stelle dort eingespielt ist.
+
+Weiteres:
+
+- **Vorhandenes Zertifikat als PFX** (aus Windows exportiert, mit Schlüssel) zerlegen; ältere Exporte brauchen
+  zusätzlich `-legacy`, OpenSSL vor Version 3 `-nodes` statt `-noenc`:
+
+  ```bash
+  openssl pkcs12 -in wissen.pfx -nokeys -out data/tls/cert.pem
+  openssl pkcs12 -in wissen.pfx -nocerts -noenc -out data/tls/key.pem
+  ```
+
+- **Erneuern**: neue Dateien ablegen, dann `docker compose restart proxy`.
+- **Fehlersuche**: `docker compose logs proxy`. Meldet der Start „bind source path does not exist“, fehlt
+  `cert.pem`; „permission denied“ heißt, dass `key.pem` nicht dem Benutzer aus `PUID` gehört.
+
+### Zertifizierungsstellen des Hauses
+
+Für Verbindungen, die App und Indexer selbst aufbauen: zum Domänencontroller (`ldaps://`), zum Mailserver, zu
+KI-Diensten über `https://`, zum S3-Ziel der Sicherung, zu einem Anmeldedienst im Haus (OpenID Connect). Hat einer
+dieser Server ein Zertifikat der eigenen Zertifizierungsstelle, deren Zertifikat nach `data/ca` legen (`CA_DIR`):
+
+```bash
+mkdir -p data/ca
+cp firmen-ca.cer data/ca/
+docker compose up -d
+docker compose restart app indexer
+```
+
+- Gelesen wird jede Datei mit der Endung `.pem`, `.crt` oder `.cer`, als PEM („Base-64-codiert“) oder binär (DER);
+  der Export aus Windows passt, wie er ist (auf einem Rechner der Domäne: `certutil -ca.cert firmen-ca.cer`).
+  Gibt es Zwischenstellen, gehören deren Zertifikate dazu, in derselben oder einer weiteren Datei.
+- Die bekannten öffentlichen Zertifizierungsstellen gelten weiter.
+- Gelesen wird beim Start: nach einer neuen Datei App und Indexer neu starten. Unter Verwaltung › Übersicht steht
+  bei „Sicherheit“ jede geladene Stelle mit ihrem Ablauf; eine Datei, die kein Zertifikat ist, steht dort als Fehler.
+- `LDAP_CA_FILE` gilt weiter und dann für das Verzeichnis allein.
+- Nicht betroffen: die Prüfung der Systeme unter IT-Infrastruktur (prüft kein Zertifikat), Freigaben über SMB und
+  Sicherungen über SFTP (der Server weist sich dort mit seinem Fingerabdruck aus).
 
 ## Sichern und Wiederherstellen
 
@@ -381,8 +485,9 @@ wie man sie an ein SIEM weitergibt, steht in `BERECHTIGUNGEN.md` unter „Protok
 - Suchanfragen stehen nur in der Tabelle `query_log`, nicht in den Container-Logs
 - Die KI bekommt nur Abschnitte, die der angemeldete Benutzer sehen darf; läuft die Antwort-KI außer Haus,
   zeigt die Oberfläche das an ([KI.md](KI.md))
-- Die Anwendung selbst spricht kein HTTPS. Für den Zugriff von außerhalb des eigenen Netzes gehört ein
-  Reverse-Proxy mit TLS davor; dann `COOKIE_SECURE=true` und `APP_BIND=127.0.0.1` setzen. Passkeys und
+- HTTPS kommt über `compose.https.yml` mit einem eigenen Zertifikat („Eigene Zertifikate“) oder über einen
+  eigenen Reverse-Proxy; dann `COOKIE_SECURE=true` und `APP_BIND=127.0.0.1` setzen. Ohne eines von beiden läuft
+  die Anwendung unverschlüsselt und gehört nur ins eigene Netz. Passkeys und
   Sicherheitsschlüssel gibt es nur über HTTPS und unter einem Namen ([ANMELDUNG.md](ANMELDUNG.md)).
 - Uploads (Ablage, Seiten der Bereiche, Bilder von Nachrichten, Logos) werden vor dem Speichern auf Schadsoftware
   geprüft; Inhalte aus Word-Dateien, die eine Seite anzeigt, gehen durch einen Filter ohne Skripte
