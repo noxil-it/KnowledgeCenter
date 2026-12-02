@@ -60,7 +60,7 @@ eigenen Server.
 - zum Laden der fertigen Images ein Zugang zur Registry `ghcr.io` (Token, das Pakete lesen darf); ohne Zugang
   lassen sich die Images auf dem Server selbst bauen
 - für die Anmeldung mit Microsoft 365 und für den Zugriff von außerhalb des eigenen Netzes HTTPS: mit einem
-  eigenen Zertifikat (`compose.https.yml`) oder einem eigenen Reverse-Proxy
+  eigenen Zertifikat ([ZERTIFIKATE.md](ZERTIFIKATE.md)) oder einem eigenen Reverse-Proxy
 
 ### Schritte
 
@@ -159,6 +159,7 @@ Die Datenbank bringt die App beim Start selbst auf den neuen Stand. Vor einem Up
 | Datei | Inhalt |
 |---|---|
 | [PRODUKTION.md](PRODUKTION.md) | Betrieb: Serverausstattung, Installation und Update im Einzelnen, Sicherung, Wartung, Virenprüfung, Sicherheit |
+| [ZERTIFIKATE.md](ZERTIFIKATE.md) | HTTPS mit einem eigenen Zertifikat, Vertrauen in die eigene Zertifizierungsstelle; Befehle für die Zertifizierungsstelle des Active Directory |
 | [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md) | Gruppen, Rechte, Module, Protokoll; was ein Anwender ohne weiteres Recht darf |
 | [ANMELDUNG.md](ANMELDUNG.md) | Anmeldung über Microsoft 365 und Active Directory |
 | [QUELLEN.md](QUELLEN.md) | Ablage, Freigaben, Dateien aus Microsoft 365, Indexer und wer welche Quelle sieht |
@@ -176,7 +177,7 @@ Die Datenbank bringt die App beim Start selbst auf den neuen Stand. Vor einem Up
 - Uploads werden auf Schadsoftware geprüft; es bleibt immer mindestens ein Administrator
 - HTTPS mit einem eigenen Zertifikat, etwa aus der Zertifizierungsstelle des Active Directory
   (`compose.https.yml`); Servern im Haus mit einem solchen Zertifikat vertraut die Anwendung über den Ordner
-  `data/ca`
+  `data/ca` ([ZERTIFIKATE.md](ZERTIFIKATE.md))
 
 Einzelheiten stehen in [PRODUKTION.md](PRODUKTION.md) unter „Sicherheit“.
 

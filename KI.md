@@ -158,7 +158,7 @@ curl -s http://<KI-Server>:8080/health
 Die Verbindung zwischen den beiden Servern ist unverschlüsselt und nur durch den Schlüssel geschützt. Sie
 gehört deshalb ins eigene Netz. Liegt ein fremdes Netz dazwischen, einen Reverse-Proxy mit TLS vor den
 KI-Server stellen (einem Zertifikat der eigenen Zertifizierungsstelle vertraut die Anwendung über `data/ca`,
-siehe [PRODUKTION.md](PRODUKTION.md)) oder ein VPN nutzen; `LLM_EXTERNAL=true` setzen, wenn der KI-Server nicht im eigenen Haus
+siehe [ZERTIFIKATE.md](ZERTIFIKATE.md)) oder ein VPN nutzen; `LLM_EXTERNAL=true` setzen, wenn der KI-Server nicht im eigenen Haus
 steht.
 
 Ein anderer Dienst mit OpenAI-kompatibler Schnittstelle auf dem KI-Server geht genauso; dann zusätzlich
