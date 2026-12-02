@@ -1,6 +1,6 @@
 # HTTPS mit einem eigenen Zertifikat, etwa aus der Zertifizierungsstelle des Active Directory.
 # Kommt zu compose.yml dazu (in .env: COMPOSE_FILE=compose.yml:compose.https.yml, weitere Dateien mit Doppelpunkt
-# anhängen). Zertifikat und Schlüssel liegen als cert.pem und key.pem in TLS_DIR; siehe ZERTIFIKATE.md.
+# anhängen). Zertifikat und Schlüssel liegen als cert.pem und key.pem in TLS_DIR; siehe docs/ZERTIFIKATE.md.
 #
 # Die Anwendung ist dann nur noch über den Proxy erreichbar: HTTPS_PORT, und HTTP_PORT leitet dorthin um.
 # APP_BIND und APP_PORT gelten nicht mehr.

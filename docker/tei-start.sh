@@ -10,7 +10,7 @@
 set -eu
 
 if [ ! -f "$MODEL_DIR/onnx/model.onnx" ]; then
-    echo "Modell fehlt: $MODEL_DIR (scripts/fetch_models.py ausführen, siehe KI.md)" >&2
+    echo "Modell fehlt: $MODEL_DIR (scripts/fetch_models.py ausführen, siehe docs/KI.md)" >&2
     exit 1
 fi
 

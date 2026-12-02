@@ -8,6 +8,6 @@ __pycache__/
 .pytest_cache/
 .venv/
 *.local.*
-# Schlüssel gehören nie ins Repo (der private Schlüssel für Lizenzen liegt außerhalb, siehe ENTWICKLUNG.md)
+# Schlüssel gehören nie ins Repo (der private Schlüssel für Lizenzen liegt außerhalb, siehe docs/ENTWICKLUNG.md)
 *.pem
 *.key

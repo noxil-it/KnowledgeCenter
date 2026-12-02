@@ -478,7 +478,7 @@ Soll der KI-Server nur auf einer bestimmten Netzwerkkarte lauschen, deren Adress
   vorher `scripts/fetch_models.py` ausführen.
 - **HTTPS und eigene Zertifizierungsstelle**: [ZERTIFIKATE.md](ZERTIFIKATE.md).
 - **Einrichten**: Benutzer, Freigaben, Anmeldung über das Verzeichnis und alles Weitere in der Oberfläche unter
-  Verwaltung ([README.md](README.md), „Nach der Installation“).
+  Verwaltung ([README.md](../README.md), „Nach der Installation“).
 - **Sichern**: Gesichert wird nur der Server der Anwendung ([PRODUKTION.md](PRODUKTION.md), „Sichern und
   Wiederherstellen“). Der KI-Server enthält nichts, was sich nicht mit dieser Anleitung neu aufsetzen lässt; nur
   seine `.env` mit den Schlüsseln aufheben.

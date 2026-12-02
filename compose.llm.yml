@@ -4,7 +4,7 @@
 #   docker compose -f compose.llm.yml up -d
 #
 # Braucht in .env auf dem KI-Server mindestens LLM_API_KEY und die Modelldatei unter MODELS_DIR
-# (scripts/fetch_models.py llm-4b oder llm-30b), siehe INSTALLATION.md (Aufbau 2). Auf dem Server der Anwendung
+# (scripts/fetch_models.py llm-4b oder llm-30b), siehe docs/INSTALLATION.md (Aufbau 2). Auf dem Server der Anwendung
 # zeigt dann LLM_BASE_URL auf diesen Rechner, mit demselben LLM_API_KEY.
 #
 # Der Port ist im Netz erreichbar. Ohne Schlüssel startet der Dienst deshalb nicht. Die Verbindung ist

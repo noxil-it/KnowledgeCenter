@@ -44,11 +44,11 @@ Wiederherstellung (alles oder einzelne Teile); Protokoll der Änderungen; Lizenz
 
 Nach außen ist nur der Port der App offen (Standard 8000). Die optionalen KI-Dienste laufen in eigenen Containern
 auf demselben Server (`compose.ki.yml`) oder auf einem eigenen Server (nur die Antwort-KI: `compose.llm.yml`, alle
-KI-Dienste: `compose.ki-server.yml`), siehe [KI.md](KI.md).
+KI-Dienste: `compose.ki-server.yml`), siehe [KI.md](docs/KI.md).
 
 ## Installation
 
-Die Schritte unten richten die Anwendung ohne KI ein. Mit KI führt [INSTALLATION.md](INSTALLATION.md) durch die
+Die Schritte unten richten die Anwendung ohne KI ein. Mit KI führt [INSTALLATION.md](docs/INSTALLATION.md) durch die
 drei üblichen Aufbauten: alles auf einem Server, die Antwort-KI auf einem eigenen Server, alle KI-Dienste auf einem
 eigenen Server.
 
@@ -56,11 +56,11 @@ eigenen Server.
 
 - Linux auf x86-64 mit Docker Engine und Docker Compose v2
 - ohne KI 2 bis 4 Kerne, 6 bis 8 GB Arbeitsspeicher und 20 GB Platte, dazu Platz für die Dokumente; mit KI mehr
-  (Tabelle in [PRODUKTION.md](PRODUKTION.md))
+  (Tabelle in [PRODUKTION.md](docs/PRODUKTION.md))
 - zum Laden der fertigen Images ein Zugang zur Registry `ghcr.io` (Token, das Pakete lesen darf); ohne Zugang
   lassen sich die Images auf dem Server selbst bauen
 - für die Anmeldung mit Microsoft 365 und für den Zugriff von außerhalb des eigenen Netzes HTTPS: mit einem
-  eigenen Zertifikat ([ZERTIFIKATE.md](ZERTIFIKATE.md)) oder einem eigenen Reverse-Proxy
+  eigenen Zertifikat ([ZERTIFIKATE.md](docs/ZERTIFIKATE.md)) oder einem eigenen Reverse-Proxy
 
 ### Schritte
 
@@ -116,7 +116,7 @@ eigenen Server.
    Die Antwort nennt `"status": "ok"` und die Version.
 
 6. Im Browser `http://<server>:8000/` öffnen. Die Anwendung fragt zuerst nach dem **Lizenzschlüssel**; ohne ihn
-   ist nichts weiter erreichbar ([PRODUKTION.md](PRODUKTION.md#lizenz)). Danach mit `admin` (`ADMIN_USERNAME`) und
+   ist nichts weiter erreichbar ([PRODUKTION.md](docs/PRODUKTION.md#lizenz)). Danach mit `admin` (`ADMIN_USERNAME`) und
    dem Startkennwort anmelden. Beim ersten Anmelden muss das Kennwort geändert werden.
 
 Die **Virenprüfung** ist in der Vorgabe eingeschaltet. Der Dienst `clamav` braucht rund 1,5 GB Arbeitsspeicher und
@@ -131,15 +131,15 @@ Alles Weitere wird in der Oberfläche unter **Verwaltung** eingerichtet:
 
 | Was | Wo | Mehr dazu |
 |---|---|---|
-| Benutzer anlegen, Gruppen und Rechte vergeben | Benutzer und Rechte | [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md) |
-| Zugang für andere Programme (Monitoring, Personalsystem …) | Benutzer und Rechte › API-Schlüssel | [API.md](API.md) |
-| Anmeldung über Microsoft 365 oder Active Directory | Anbindungen › Anmeldung | [ANMELDUNG.md](ANMELDUNG.md) |
-| Freigaben des Dateiservers und Dateien aus Microsoft 365 | Anbindungen › Quellen | [QUELLEN.md](QUELLEN.md) |
-| E-Mail-Versand und Teams-Kanäle | Anbindungen › Mitteilungen | [INTRANET.md](INTRANET.md) |
-| KI-Suche | Anbindungen › KI | [INSTALLATION.md](INSTALLATION.md), [KI.md](KI.md) |
-| Organigramm und Telefonliste aus dem Verzeichnis | Anbindungen › Organigramm, Telefonliste | [WISSEN.md](WISSEN.md), [INTRANET.md](INTRANET.md) |
-| Dateneigentümer aus Microsoft 365 | Anbindungen › Dateneigentümer | [INTRANET.md](INTRANET.md) |
-| automatische Sicherung | Wartung | [PRODUKTION.md](PRODUKTION.md) |
+| Benutzer anlegen, Gruppen und Rechte vergeben | Benutzer und Rechte | [BERECHTIGUNGEN.md](docs/BERECHTIGUNGEN.md) |
+| Zugang für andere Programme (Monitoring, Personalsystem …) | Benutzer und Rechte › API-Schlüssel | [API.md](docs/API.md) |
+| Anmeldung über Microsoft 365 oder Active Directory | Anbindungen › Anmeldung | [ANMELDUNG.md](docs/ANMELDUNG.md) |
+| Freigaben des Dateiservers und Dateien aus Microsoft 365 | Anbindungen › Quellen | [QUELLEN.md](docs/QUELLEN.md) |
+| E-Mail-Versand und Teams-Kanäle | Anbindungen › Mitteilungen | [INTRANET.md](docs/INTRANET.md) |
+| KI-Suche | Anbindungen › KI | [INSTALLATION.md](docs/INSTALLATION.md), [KI.md](docs/KI.md) |
+| Organigramm und Telefonliste aus dem Verzeichnis | Anbindungen › Organigramm, Telefonliste | [WISSEN.md](docs/WISSEN.md), [INTRANET.md](docs/INTRANET.md) |
+| Dateneigentümer aus Microsoft 365 | Anbindungen › Dateneigentümer | [INTRANET.md](docs/INTRANET.md) |
+| automatische Sicherung | Wartung | [PRODUKTION.md](docs/PRODUKTION.md) |
 
 Die Übersicht der Verwaltung zeigt den Stand aller verbundenen Dienste.
 
@@ -153,21 +153,24 @@ docker compose up -d
 
 Die Datenbank bringt die App beim Start selbst auf den neuen Stand. Vor einem Update lohnt eine Sicherung
 (Verwaltung › Wartung › „Jetzt sichern“). Hinweise zu einzelnen Versionen stehen in
-[PRODUKTION.md](PRODUKTION.md).
+[PRODUKTION.md](docs/PRODUKTION.md).
 
 ## Dokumentation
 
+Die Anleitungen liegen im Ordner [docs](docs).
+
 | Datei | Inhalt |
 |---|---|
-| [PRODUKTION.md](PRODUKTION.md) | Betrieb: Serverausstattung, Installation und Update im Einzelnen, Lizenz, Sicherung, Wartung, Virenprüfung, Sicherheit |
-| [ZERTIFIKATE.md](ZERTIFIKATE.md) | HTTPS mit einem eigenen Zertifikat, Vertrauen in die eigene Zertifizierungsstelle; Befehle für die Zertifizierungsstelle des Active Directory |
-| [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md) | Gruppen, Rechte, Module, Protokoll; was ein Anwender ohne weiteres Recht darf |
-| [ANMELDUNG.md](ANMELDUNG.md) | Anmeldung über Microsoft 365 und Active Directory |
-| [QUELLEN.md](QUELLEN.md) | Ablage, Freigaben, Dateien aus Microsoft 365, Indexer und wer welche Quelle sieht |
-| [INTRANET.md](INTRANET.md) | Start, Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur, Design, Teams-Kanäle |
-| [WISSEN.md](WISSEN.md) | Suche, Dokumente, Organigramm, Prozesse, Überprüfungen |
-| [KI.md](KI.md) | KI-Suche: lokal, auf einem eigenen Server oder bei einem Anbieter |
-| [API.md](API.md) | Schnittstelle für andere Programme: API-Schlüssel, Endpunkte, Beispiele |
+| [INSTALLATION.md](docs/INSTALLATION.md) | Einrichtung mit KI Schritt für Schritt: auf einem Server, mit eigenem Server für die Antwort-KI oder für alle KI-Dienste |
+| [PRODUKTION.md](docs/PRODUKTION.md) | Betrieb: Serverausstattung, Installation und Update im Einzelnen, Lizenz, Sicherung, Wartung, Virenprüfung, Sicherheit |
+| [ZERTIFIKATE.md](docs/ZERTIFIKATE.md) | HTTPS mit einem eigenen Zertifikat, Vertrauen in die eigene Zertifizierungsstelle; Befehle für die Zertifizierungsstelle des Active Directory |
+| [BERECHTIGUNGEN.md](docs/BERECHTIGUNGEN.md) | Gruppen, Rechte, Module, Protokoll; was ein Anwender ohne weiteres Recht darf |
+| [ANMELDUNG.md](docs/ANMELDUNG.md) | Anmeldung über Microsoft 365 und Active Directory |
+| [QUELLEN.md](docs/QUELLEN.md) | Ablage, Freigaben, Dateien aus Microsoft 365, Indexer und wer welche Quelle sieht |
+| [INTRANET.md](docs/INTRANET.md) | Start, Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur, Design, Teams-Kanäle |
+| [WISSEN.md](docs/WISSEN.md) | Suche, Dokumente, Organigramm, Prozesse, Überprüfungen |
+| [KI.md](docs/KI.md) | KI-Suche: lokal, auf einem eigenen Server oder bei einem Anbieter |
+| [API.md](docs/API.md) | Schnittstelle für andere Programme: API-Schlüssel, Endpunkte, Beispiele |
 
 ## Sicherheit in Kürze
 
@@ -178,9 +181,9 @@ Die Datenbank bringt die App beim Start selbst auf den neuen Stand. Vor einem Up
 - Uploads werden auf Schadsoftware geprüft; es bleibt immer mindestens ein Administrator
 - HTTPS mit einem eigenen Zertifikat, etwa aus der Zertifizierungsstelle des Active Directory
   (`compose.https.yml`); Servern im Haus mit einem solchen Zertifikat vertraut die Anwendung über den Ordner
-  `data/ca` ([ZERTIFIKATE.md](ZERTIFIKATE.md))
+  `data/ca` ([ZERTIFIKATE.md](docs/ZERTIFIKATE.md))
 
-Einzelheiten stehen in [PRODUKTION.md](PRODUKTION.md) unter „Sicherheit“.
+Einzelheiten stehen in [PRODUKTION.md](docs/PRODUKTION.md) unter „Sicherheit“.
 
 ## Fremdsoftware
 

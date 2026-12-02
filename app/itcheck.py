@@ -3,7 +3,7 @@
 Automatische Prüfung für Umgebungen ohne eigenes Monitoring: Je System eine Adresse (HTTP) oder server:port
 (TCP). Die Hintergrundschleife fragt sie ab; nach FAILURES_TO_OPEN Fehlschlägen in Folge legt sie einen Ausfall
 an, und sobald das System wieder antwortet, schließt sie ihn. Ein vorhandenes Monitoring meldet stattdessen über
-die Schnittstelle (API.md, /api/v1/it/incidents).
+die Schnittstelle (docs/API.md, /api/v1/it/incidents).
 
 HTTP gilt als erreichbar, wenn der Server antwortet und nicht mit 5xx; das Zertifikat wird dabei nicht geprüft
 (interne Systeme haben oft eigene). Geprüft wird die Erreichbarkeit vom Server der Anwendung aus.

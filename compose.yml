@@ -108,7 +108,7 @@ services:
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - ${UPLOAD_DIR:-./data/uploads}:/data/uploads
-      # eigene Zertifizierungsstellen für ausgehende Verbindungen (ZERTIFIKATE.md)
+      # eigene Zertifizierungsstellen für ausgehende Verbindungen (docs/ZERTIFIKATE.md)
       - ${CA_DIR:-./data/ca}:/data/ca:ro
       # rslave: Freigaben, die erst nach dem Start unterhalb von SHARES_DIR eingehängt werden, sind sichtbar
       - type: bind

@@ -70,7 +70,7 @@ melden sich dann selbst am Dateiserver an (Port 445), einhängen ist nicht nöti
 
 ## Erste Installation
 
-Die Schritte stehen in der [README](README.md#installation): Repository holen, `.env` anlegen
+Die Schritte stehen in der [README](../README.md#installation): Repository holen, `.env` anlegen
 (`POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, `SETTINGS_KEY`), Ordner anlegen, Images laden, starten, anmelden. Mit KI
 auf einem oder zwei Servern führt [INSTALLATION.md](INSTALLATION.md) durch alle Schritte. Hier, was dabei zu
 beachten ist:

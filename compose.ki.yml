@@ -6,7 +6,7 @@
 #
 # Ohne das Profil starten nur Embedding und Reranker; die Antwort-KI kann dann fehlen, auf einem eigenen
 # Rechner laufen (compose.llm.yml) oder von einem Anbieter kommen. Vorher die Modelle laden
-# (scripts/fetch_models.py) und in .env die Adressen eintragen, siehe KI.md.
+# (scripts/fetch_models.py) und in .env die Adressen eintragen, siehe docs/KI.md.
 # Die Dienste hängen nur am Netz "ki" und sind von außen nicht erreichbar.
 
 services:

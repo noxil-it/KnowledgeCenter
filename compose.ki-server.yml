@@ -4,7 +4,7 @@
 #   docker compose -f compose.ki-server.yml up -d
 #
 # Braucht in .env auf dem KI-Server die Schlüssel EMBED_API_KEY, RERANK_API_KEY und LLM_API_KEY und die Modelle
-# unter MODELS_DIR (scripts/fetch_models.py), siehe INSTALLATION.md. Die Antwort-KI startet nur mit
+# unter MODELS_DIR (scripts/fetch_models.py), siehe docs/INSTALLATION.md. Die Antwort-KI startet nur mit
 # COMPOSE_PROFILES=antwort-ki. Auf dem Server der Anwendung zeigen EMBED_BASE_URL, RERANK_BASE_URL und LLM_BASE_URL
 # auf diesen Rechner, mit denselben Schlüsseln.
 #
