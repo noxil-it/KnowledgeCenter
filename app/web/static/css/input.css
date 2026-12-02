@@ -30,6 +30,7 @@
   --nkc-sidebar: #1a1a2e;
   --nkc-sidebar-active: #2d2d5e; /* gewählter Eintrag der Seitenleiste */
   --nkc-sidebar-line: #3d3d7a;
+  --nkc-sidebar-soft: #a5b4fc; /* zweite Zeile des Schriftzugs */
   --nkc-font: "Inter", ui-sans-serif, system-ui, sans-serif;
   --nkc-font-heading: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --nkc-line: #e2e5ee;
@@ -37,6 +38,7 @@
   --nkc-muted: #5a6078;
   --nkc-accent: #7c3aed;
   --nkc-accent-dark: #6b21a8;
+  --nkc-on-accent: #ffffff; /* Schrift auf gefüllten Akzentflächen; bei heller Akzentfarbe dunkel (app/design.py) */
   --nkc-link: #6b21a8;
   --nkc-accent-surface: #f3ebff;
   --nkc-success: #1e6b44;
@@ -82,11 +84,13 @@
   --color-bg: var(--nkc-bg);
   --color-surface: var(--nkc-surface);
   --color-sidebar: var(--nkc-sidebar);
+  --color-sidebar-soft: var(--nkc-sidebar-soft);
   --color-line: var(--nkc-line);
   --color-fg: var(--nkc-fg);
   --color-muted: var(--nkc-muted);
   --color-accent: var(--nkc-accent);
   --color-accent-dark: var(--nkc-accent-dark);
+  --color-on-accent: var(--nkc-on-accent);
   --color-link: var(--nkc-link);
   --color-accent-surface: var(--nkc-accent-surface);
   --color-success: var(--nkc-success);
@@ -118,7 +122,7 @@
     @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold;
   }
   .btn-primary {
-    @apply bg-accent text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-60;
+    @apply bg-accent text-on-accent hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-60;
   }
   .btn-quiet {
     @apply border border-line bg-surface text-fg hover:border-link;
@@ -679,7 +683,7 @@
     @apply block min-w-[9rem] max-w-[14rem] rounded-xl border border-line bg-surface px-3 py-2 text-center hover:border-link;
   }
   .org-box-on {
-    @apply border-accent bg-accent text-white;
+    @apply border-accent bg-accent text-on-accent;
   }
   .org-box-match {
     @apply ring-2 ring-accent;
@@ -699,7 +703,7 @@
     display: none;
   }
   .step-no {
-    @apply absolute top-3 left-0 flex h-8 w-8 items-center justify-center rounded-full bg-accent font-mono text-xs font-semibold text-white;
+    @apply absolute top-3 left-0 flex h-8 w-8 items-center justify-center rounded-full bg-accent font-mono text-xs font-semibold text-on-accent;
   }
   .step-label {
     @apply text-xs font-semibold uppercase tracking-[0.1em] text-muted;
@@ -776,7 +780,7 @@
     @apply block min-w-[10rem] max-w-[15rem] rounded-xl border-2 border-accent/60 bg-accent-surface px-3 py-2 text-center hover:border-link;
   }
   .org-company-on {
-    @apply border-accent bg-accent text-white;
+    @apply border-accent bg-accent text-on-accent;
   }
   .org-stelle {
     @apply block min-w-[9rem] max-w-[14rem] rounded-lg border border-[#eab308]/70 bg-[#eab308]/20 px-3 py-1.5 text-center text-sm font-semibold hover:border-link;

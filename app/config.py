@@ -93,6 +93,7 @@ class Settings(BaseSettings):
     # Design (Verwaltung › Design): Farben als #rrggbb (leer: Vorgabe), Schriften; Felder der Startseite (JSON,
     # im Bearbeiten-Modus der Startseite gespeichert)
     design_accent: str = ""
+    design_button: str = ""  # leer: wie die Akzentfarbe
     design_sidebar: str = ""
     design_font: str = "inter"
     design_heading_font: str = "mono"

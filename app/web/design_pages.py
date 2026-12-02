@@ -25,6 +25,7 @@ async def design_page(request: Request, user: User = ADMIN, session: Session = D
     return render(request, "design.html", {
         "state": state["values"], "fields": {f.key: f for f in DESIGN_AREA.fields},
         "accent": settings.design_accent or design.DEFAULT_ACCENT,
+        "button": settings.design_button,
         "sidebar": settings.design_sidebar or design.DEFAULT_SIDEBAR,
     }, session=session, active="admin-design")
 
@@ -37,7 +38,9 @@ async def save_design(request: Request, user: User = ADMIN):
         values = read_form(DESIGN_AREA, form, settings)
         for key, default in (("design_accent", design.DEFAULT_ACCENT), ("design_sidebar", design.DEFAULT_SIDEBAR)):
             values[key] = "" if values[key].lower() == default else values[key].lower()
-        problem = design.problem(values["design_accent"], values["design_sidebar"])
+        button = values["design_button"].lower()  # leer: wie die Akzentfarbe
+        values["design_button"] = "" if button == (values["design_accent"] or design.DEFAULT_ACCENT) else button
+        problem = design.problem(values["design_accent"], values["design_button"], values["design_sidebar"])
         if problem:
             raise SettingsError(problem)
         async with request.app.state.engine.begin() as conn:

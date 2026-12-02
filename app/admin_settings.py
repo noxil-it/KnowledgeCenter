@@ -191,6 +191,7 @@ PHONE_AREA = Area("telefonliste", "Telefonliste", (
 # Eigene Seite: Verwaltung › Design
 DESIGN_AREA = Area("design", "Design", (
     Field("design_accent", "Akzentfarbe", placeholder=design.DEFAULT_ACCENT),
+    Field("design_button", "Schaltflächen", placeholder=""),
     Field("design_sidebar", "Seitenleiste", placeholder=design.DEFAULT_SIDEBAR),
     Field("design_font", "Schrift", "select", options=design.FONTS),
     Field("design_heading_font", "Schrift der Überschriften", "select", options=design.HEADING_FONTS),

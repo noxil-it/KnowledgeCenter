@@ -166,6 +166,7 @@ def render(request: Request, name: str, context: dict | None = None, *, session:
         "unread": session.unread if session else 0,
         "news_unread": session.news_unread if session else 0,
         "design_css": Markup(design.css_for(request.app.state.settings)),
+        "theme_color": request.app.state.settings.design_sidebar or design.DEFAULT_SIDEBAR,
         "theme_pref": session.user.theme if session else "",  # leer: der Browser nimmt seine gemerkte Wahl
         "nav_groups": nav_groups,
         # Namen der Standardgruppen (Leser, Redakteure, Administratoren), wie die Verwaltung sie genannt hat

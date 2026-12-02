@@ -123,7 +123,7 @@
           {% if can_edit or t.assignee_id == user.id %}
           <form method="post" action="/bereiche/aufgaben/{{ t.id }}" class="print:hidden">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit" class="flex h-6 w-6 items-center justify-center rounded border border-line {{ 'bg-accent text-white' if t.done }}" aria-label="{{ t.text }}: {{ 'wieder öffnen' if t.done else 'erledigen' }}">{{ "✓" if t.done }}</button>
+            <button type="submit" class="flex h-6 w-6 items-center justify-center rounded border border-line {{ 'bg-accent text-on-accent' if t.done }}" aria-label="{{ t.text }}: {{ 'wieder öffnen' if t.done else 'erledigen' }}">{{ "✓" if t.done }}</button>
           </form>
           {% else %}<span aria-hidden="true">{{ "✓" if t.done else "○" }}</span>{% endif %}
           <span class="min-w-0 flex-1 [overflow-wrap:anywhere] {{ 'text-muted line-through' if t.done }}">{{ t.text }}</span>

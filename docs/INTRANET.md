@@ -454,11 +454,19 @@ damit zu tun hat, „Neu im Team“ nur, wenn es Neuzugänge gibt. Solche Felder
 
 Unter **Verwaltung › Design** stellen Administratoren das Aussehen für alle ein; es gilt sofort, ohne Neustart.
 
-**Farben**: die Akzentfarbe (Schaltflächen, Verweise, Markierungen) und die Farbe der Seitenleiste, jeweils als
-Farbwähler oder Wert wie `#0f766e`. Aus der Akzentfarbe leitet die Anwendung die übrigen Töne für den hellen
-und den dunklen Modus ab und passt sie so an, dass Schrift lesbar bleibt (Kontrast mindestens 4,5:1): Eine sehr
-helle Akzentfarbe wird für Schaltflächen und Verweise abgedunkelt. Die Seitenleiste braucht eine dunkle Farbe,
-weil ihre Schrift hell ist; eine zu helle Farbe lehnt die Seite ab.
+**Farben**: drei Werte, jeweils als Farbwähler oder Wert wie `#0f766e`. Daraus leitet die Anwendung alle Töne
+für den hellen und den dunklen Modus ab und passt sie so an, dass Schrift lesbar bleibt (Kontrast mindestens
+4,5:1).
+
+| Feld | Wirkt auf |
+|---|---|
+| Akzentfarbe | Verweise, Markierungen, gewählte Reiter. Hell wird sie dafür abgedunkelt, im dunklen Modus aufgehellt (der Farbton bleibt). |
+| Schaltflächen | Gefüllte Flächen: Schaltflächen, Zähler, gewählte Kästen. Leer: wie die Akzentfarbe. Eine helle Farbe bleibt hell und bekommt dunkle Schrift, sonst ist die Schrift weiß. Im dunklen Modus dieselbe Farbe; nur eine sehr dunkle wird dort aufgehellt, damit die Schaltfläche zu sehen ist. |
+| Seitenleiste | Die Seitenleiste; im dunklen Modus haben zusätzlich die Karten fast denselben Ton (etwas dunkler), die Linien einen helleren. Braucht eine dunkle Farbe, weil ihre Schrift hell ist; eine zu helle lehnt die Seite ab. |
+
+Für ein Erscheinungsbild mit zwei Hausfarben (dunkle Grundfarbe, helle Signalfarbe): die Grundfarbe als
+Seitenleiste, die Signalfarbe als Schaltflächen, als Akzentfarbe die Grundfarbe oder ein mittlerer Ton davon.
+Das Logo in der Seitenleiste und die Farben der Dateiarten ändern sich nicht.
 
 **Schrift**: für den Text Inter (Vorgabe), Space Grotesk, die Schrift des Geräts oder dessen Serifenschrift; für
 Überschriften JetBrains Mono (Vorgabe), Space Grotesk oder dieselbe Schrift wie der Text. Angeboten werden nur

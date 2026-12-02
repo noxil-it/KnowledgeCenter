@@ -6,21 +6,27 @@
 <form method="post" action="/verwaltung/design" class="mt-6 grid gap-5 xl:grid-cols-2" autocomplete="off">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
-  <section class="card space-y-4 p-6" aria-labelledby="f-titel" x-data='{ accent: {{ accent | tojson }}, sidebar: {{ sidebar | tojson }} }'>
+  <section class="card space-y-4 p-6" aria-labelledby="f-titel" x-data='kcDesign({{ accent | tojson }}, {{ button | tojson }}, {{ sidebar | tojson }})'>
     <h2 id="f-titel" class="heading text-xl">Farben</h2>
-    {% for key, model in (("design_accent", "accent"), ("design_sidebar", "sidebar")) %}
+    {% for key, model in (("design_accent", "accent"), ("design_button", "button"), ("design_sidebar", "sidebar")) %}
     <div>
       <label class="field-label" for="d-{{ key }}">{{ fields[key].label }}</label>
       <div class="flex items-center gap-2">
+        {% if model == "button" %}
+        <input class="h-11 w-14 shrink-0 cursor-pointer rounded-lg border border-line bg-surface p-1" type="color" :value="fill" @input="button = $event.target.value" aria-label="{{ fields[key].label }} wählen">
+        <input class="input max-w-44 font-mono" id="d-{{ key }}" name="{{ key }}" type="text" x-model="button" value="{{ button }}" placeholder="wie Akzentfarbe" pattern="#[0-9a-fA-F]{6}" maxlength="7" spellcheck="false">
+        <button type="button" class="btn btn-quiet btn-small" @click="button = ''">Wie Akzentfarbe</button>
+        {% else %}
         <input class="h-11 w-14 shrink-0 cursor-pointer rounded-lg border border-line bg-surface p-1" type="color" x-model="{{ model }}" aria-label="{{ fields[key].label }} wählen">
-        <input class="input max-w-40 font-mono" id="d-{{ key }}" name="{{ key }}" type="text" x-model="{{ model }}" value="{{ accent if model == 'accent' else sidebar }}" pattern="#[0-9a-fA-F]{6}" maxlength="7" spellcheck="false">
+        <input class="input max-w-44 font-mono" id="d-{{ key }}" name="{{ key }}" type="text" x-model="{{ model }}" value="{{ accent if model == 'accent' else sidebar }}" pattern="#[0-9a-fA-F]{6}" maxlength="7" spellcheck="false">
         <button type="button" class="btn btn-quiet btn-small" @click="{{ model }} = '{{ fields[key].placeholder }}'">Vorgabe</button>
+        {% endif %}
       </div>
     </div>
     {% endfor %}
     <div class="flex flex-wrap items-center gap-3 rounded-xl border border-line p-4" aria-label="Vorschau">
-      <span class="rounded-lg px-4 py-2.5 text-sm font-semibold text-white" :style="'background:' + accent">Schaltfläche</span>
-      <span class="rounded-lg px-4 py-2.5 text-sm text-[#CBD5E1]" :style="'background:' + sidebar">Seitenleiste</span>
+      <span class="rounded-lg px-4 py-2.5 text-sm font-semibold" :style="'background:' + fill + ';color:' + onFill">Schaltfläche</span>
+      <span class="rounded-lg border border-line px-4 py-2.5 text-sm text-[#CBD5E1]" :style="'background:' + sidebar">Seitenleiste</span>
       <span class="text-xs text-muted">Abgeleitete Farben passt die Anwendung an, damit Schrift lesbar bleibt.</span>
     </div>
   </section>

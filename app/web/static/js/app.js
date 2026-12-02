@@ -536,6 +536,23 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Verwaltung › Design: Vorschau der Farben. Die Schrift auf der Schaltfläche folgt der Regel aus app/design.py:
+  // dunkel, wenn weiße Schrift auf der Farbe nicht lesbar wäre.
+  Alpine.data("kcDesign", (accent, button, sidebar) => ({
+    accent,
+    button,
+    sidebar,
+    get fill() {
+      return /^#[0-9a-f]{6}$/i.test(this.button) ? this.button : this.accent;
+    },
+    get onFill() {
+      const [r, g, b] = [1, 3, 5]
+        .map((at) => parseInt(this.fill.slice(at, at + 2), 16) / 255)
+        .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) < 3 ? "#0f172a" : "#ffffff";
+    },
+  }));
+
   // Text in die Zwischenablage, z. B. den Pfad einer Datei auf dem Dateiserver
   Alpine.data("kcCopy", () => ({
     done: false,
