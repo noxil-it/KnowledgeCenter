@@ -19,7 +19,8 @@ Nichts davon wird mit der Anwendung gesichert: eine Kopie aufbewahren. `data/` l
 
 Zur Schreibweise: `wissen.firma.example` steht für den Namen, unter dem die Anwendung erreichbar sein soll (er muss
 im DNS auf den Server zeigen), `<App-Server>` für die Adresse des Servers. Blöcke, die mit `# Windows, PowerShell`
-beginnen, laufen auf einem Windows-Rechner der Domäne, die anderen auf dem Server der Anwendung.
+beginnen, laufen auf einem Windows-Rechner der Domäne, die anderen auf dem Server der Anwendung im Ordner
+`knowledgecenter`. Dort liegen auch `compose.yml` und die Datei `.env` mit den Einstellungen.
 
 ## 1. Vorab bei der Zertifizierungsstelle
 
@@ -204,12 +205,17 @@ openssl x509 -in data/tls/cert.pem -noout -subject -enddate -ext subjectAltName
 `compose.https.yml` stellt einen Proxy (Caddy) vor die Anwendung. Er zeigt das Zertifikat aus `TLS_DIR` vor
 (Vorgabe `./data/tls`) und holt selbst keines.
 
-In `.env` eintragen. Steht `COMPOSE_FILE` dort schon, `compose.https.yml` mit Doppelpunkt anhängen:
+Diese zwei Zeilen in die Datei `.env` eintragen (auf dem Server der Anwendung, im Ordner `knowledgecenter` neben
+`compose.yml`):
 
 ```
 COMPOSE_FILE=compose.yml:compose.https.yml
 APP_BASE_URL=https://wissen.firma.example
 ```
+
+Stehen die Zeilen dort schon, die vorhandenen ändern. Nennt `COMPOSE_FILE` bereits andere Dateien,
+`compose.https.yml` mit Doppelpunkt ans Ende hängen, zum Beispiel
+`COMPOSE_FILE=compose.yml:compose.ki.yml:compose.https.yml`.
 
 Starten und prüfen. `curl` braucht das Zertifikat der Stammstelle aus Schritt 2 im Format PEM; die dritte Zeile
 wandelt es um:
