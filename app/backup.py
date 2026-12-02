@@ -45,7 +45,8 @@ from app.config import Settings
 log = logging.getLogger("kc.backup")
 FORMAT = 1
 FOLDER = ".sicherungen"  # im Ordner der Ablage, solange BACKUP_DIR nichts anderes sagt
-SKIP_TABLES = ("alembic_version", "sessions")
+# license: Der Lizenzschlüssel gehört zur Installation, nicht zum Bestand; er übersteht das Wiederherstellen
+SKIP_TABLES = ("alembic_version", "sessions", "license")
 NAME = re.compile(r"kc-sicherung-\d{8}-\d{6}-(hand|auto|vorher|hochgeladen)\.zip")
 KIND_LABELS = {"hand": "von Hand", "auto": "automatisch", "vorher": "vor dem Wiederherstellen", "hochgeladen": "hochgeladen"}
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
@@ -300,7 +301,7 @@ def _load(pg, archive: zipfile.ZipFile, manifest: dict) -> int:
     try:
         with pg.transaction():
             pg.execute("SET CONSTRAINTS ALL DEFERRED")
-            wipe = sorted(existing - {"alembic_version"})
+            wipe = sorted(existing - {"alembic_version", "license"})
             pg.execute(sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(sql.SQL(", ").join(map(sql.Identifier, wipe))))
             for table, info in manifest["tables"].items():
                 if table not in existing:

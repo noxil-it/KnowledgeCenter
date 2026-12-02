@@ -82,7 +82,7 @@ Fehler kommen als `{"detail": "…"}` mit einer Meldung auf Deutsch:
 |---|---|
 | 400 | Angaben abgelehnt; die Meldung ist dieselbe wie in der Oberfläche |
 | 401 | Schlüssel fehlt, ist ungültig, gesperrt oder abgelaufen, oder sein Konto ist gesperrt |
-| 403 | Dem Konto fehlt das Recht, oder der Schlüssel darf nur lesen |
+| 403 | Dem Konto fehlt das Recht, oder der Schlüssel darf nur lesen; auch: die Anwendung hat keine gültige Lizenz |
 | 404 | Gibt es nicht, oder nicht für dieses Konto (auch: Modul ausgeschaltet) |
 | 409 | Passt nicht zum Stand, zum Beispiel ein schon gesendetes Formular ändern |
 | 422 | Die Anfrage passt nicht zum Schema (Feld fehlt, falscher Typ, unbekanntes Feld) |

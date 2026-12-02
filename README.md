@@ -31,7 +31,7 @@ einem eigenen Server und kommt ohne KI aus; eine KI lässt sich zuschalten, loka
 
 **Verwaltung in der Oberfläche**, ohne Neustart: Benutzer, Gruppen, Rechte und Module; Anbindungen (Freigaben,
 Microsoft 365, Active Directory, E-Mail, Teams-Kanäle, KI, Virenprüfung) mit Verbindungstest; Design; Sicherung und
-Wiederherstellung (alles oder einzelne Teile); Protokoll der Änderungen.
+Wiederherstellung (alles oder einzelne Teile); Protokoll der Änderungen; Lizenz.
 
 ## Aufbau
 
@@ -115,8 +115,9 @@ eigenen Server.
 
    Die Antwort nennt `"status": "ok"` und die Version.
 
-6. Im Browser `http://<server>:8000/` öffnen und mit `admin` (`ADMIN_USERNAME`) und dem Startkennwort anmelden.
-   Beim ersten Anmelden muss das Kennwort geändert werden.
+6. Im Browser `http://<server>:8000/` öffnen. Die Anwendung fragt zuerst nach dem **Lizenzschlüssel**; ohne ihn
+   ist nichts weiter erreichbar ([PRODUKTION.md](PRODUKTION.md#lizenz)). Danach mit `admin` (`ADMIN_USERNAME`) und
+   dem Startkennwort anmelden. Beim ersten Anmelden muss das Kennwort geändert werden.
 
 Die **Virenprüfung** ist in der Vorgabe eingeschaltet. Der Dienst `clamav` braucht rund 1,5 GB Arbeitsspeicher und
 lädt nach dem ersten Start einige Minuten seine Signaturen; so lange werden Uploads abgelehnt. Wer sie nicht will,
@@ -158,7 +159,7 @@ Die Datenbank bringt die App beim Start selbst auf den neuen Stand. Vor einem Up
 
 | Datei | Inhalt |
 |---|---|
-| [PRODUKTION.md](PRODUKTION.md) | Betrieb: Serverausstattung, Installation und Update im Einzelnen, Sicherung, Wartung, Virenprüfung, Sicherheit |
+| [PRODUKTION.md](PRODUKTION.md) | Betrieb: Serverausstattung, Installation und Update im Einzelnen, Lizenz, Sicherung, Wartung, Virenprüfung, Sicherheit |
 | [ZERTIFIKATE.md](ZERTIFIKATE.md) | HTTPS mit einem eigenen Zertifikat, Vertrauen in die eigene Zertifizierungsstelle; Befehle für die Zertifizierungsstelle des Active Directory |
 | [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md) | Gruppen, Rechte, Module, Protokoll; was ein Anwender ohne weiteres Recht darf |
 | [ANMELDUNG.md](ANMELDUNG.md) | Anmeldung über Microsoft 365 und Active Directory |

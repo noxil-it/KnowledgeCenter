@@ -50,6 +50,7 @@ EVENTS = {
     "dateneigentuemer.geaendert": "Dateneigentümer geändert",
     "dateneigentuemer.geloescht": "Dateneigentümer-Eintrag gelöscht",
     "einstellung.geaendert": "Einstellungen geändert",
+    "lizenz.hinterlegt": "Lizenzschlüssel eingetragen",
     "kanal.angelegt": "Teams-Kanal angelegt",
     "kanal.geaendert": "Teams-Kanal geändert",
     "kanal.geloescht": "Teams-Kanal gelöscht",

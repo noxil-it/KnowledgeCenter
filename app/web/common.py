@@ -82,6 +82,7 @@ templates.env.globals["admin_nav"] = (
     ("admin-design", "/verwaltung/design", "Design", ()),
     ("admin-maintenance", "/verwaltung/wartung", "Wartung", ()),
     ("admin-audit", "/verwaltung/protokoll", "Protokoll", ()),
+    ("admin-license", "/lizenz", "Lizenz", ()),
 )
 
 

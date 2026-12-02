@@ -13,7 +13,21 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app import accounts, acks, actions, forms, itcheck, maintenance, org, owners, phones, recert, syncjobs, teams
+from app import (
+    accounts,
+    acks,
+    actions,
+    forms,
+    itcheck,
+    licensing,
+    maintenance,
+    org,
+    owners,
+    phones,
+    recert,
+    syncjobs,
+    teams,
+)
 from app.admin_settings import rebuild_services, reload_settings
 from app.api.health import router as health_router
 from app.api.v1 import routers as api_v1_routers
@@ -41,6 +55,7 @@ from app.web.files_pages import router as files_router
 from app.web.form_pages import router as form_router
 from app.web.intranet_pages import router as intranet_router
 from app.web.it_pages import router as it_router
+from app.web.license_pages import router as license_router
 from app.web.maintenance_pages import router as maintenance_router
 from app.web.news_pages import router as news_router
 from app.web.org_pages import router as org_router
@@ -73,8 +88,13 @@ async def notifier_loop(app: FastAPI) -> None:
     while True:
         settings: Settings = app.state.settings  # kann sich in der Verwaltung ändern
         try:
+            licensed = await licensing.current(app)
+            if not licensed.valid:  # ohne Lizenz arbeitet auch im Hintergrund nichts
+                await asyncio.sleep(60)
+                continue
             async with app.state.engine.begin() as conn:
-                created = await create_due_notifications(
+                created = await licensing.remind(conn, licensed, date.today())
+                created += await create_due_notifications(
                     conn, today=date.today(), notice_days=settings.review_notice_days,
                     repeat_days=settings.review_overdue_repeat_days)
                 created += await remind_secret_expiry(conn, settings, date.today())
@@ -104,6 +124,7 @@ async def lifespan(app: FastAPI):
     if getattr(app.state, "engine", None) is None:  # Tests setzen ihre eigene Verbindung
         app.state.engine = create_async_engine(settings.database_url, pool_pre_ping=True, connect_args=ENGINE_ARGS)
     app.state.has_users = await ensure_first_admin(app.state.engine, settings)
+    await licensing.load(app)
     await reload_settings(app)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
     async with app.state.engine.begin() as conn:  # vor 0.15.0 freigegebene Prozesse in die Suche
         await index_missing(conn)
@@ -142,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.fresh_codes = {}  # Ersatzcodes nach dem ersten Schlüssel, bis die Seite sie einmal gezeigt hat
     app.state.http = httpx.AsyncClient(verify=tls.context())
     rebuild_services(app, settings)  # Mailer, KI, Anmeldung; nach dem Start mit den Werten aus der Datenbank
+    app.add_middleware(licensing.LicenseGate)  # zuerst eingehängt = innen: Jede Anfrage an eine Route kommt hier vorbei
     app.add_middleware(RequestContextMiddleware)
 
     @app.exception_handler(NotAuthenticated)
@@ -195,6 +217,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             headers={"Cache-Control": "public, max-age=86400"})
 
     app.include_router(health_router)
+    app.include_router(license_router)
     for api_router in api_v1_routers:  # Schnittstelle für andere Programme
         app.include_router(api_router)
     app.include_router(auth_router)

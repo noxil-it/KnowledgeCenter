@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Lizenz{% endblock %}
+{% block content %}
+{% if locked %}
+<div class="mx-auto max-w-xl pt-6 md:pt-16">
+  <h1 class="page-title">Lizenz</h1>
+  <p role="alert" class="notice notice-error mt-6">{{ (error or message) | t }}</p>
+  <form method="post" action="/lizenz" class="card mt-6 space-y-5 p-6">
+    <div>
+      <label class="field-label" for="key">Lizenzschlüssel</label>
+      <textarea class="input min-h-32 py-2 font-mono text-sm" id="key" name="key" required autofocus spellcheck="false" autocomplete="off" autocapitalize="none"></textarea>
+    </div>
+    <button type="submit" class="btn btn-primary w-full">Aktivieren</button>
+  </form>
+</div>
+{% else %}
+<h1 class="page-title">Lizenz</h1>
+{% if warning %}<p role="alert" class="notice notice-error mt-6">{{ warning | t }}</p>{% endif %}
+<dl class="mt-7 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+  <div class="card p-5"><dt class="label-caps">Lizenznehmer</dt><dd class="heading mt-2 text-xl">{{ license.customer }}</dd></div>
+  <div class="card p-5"><dt class="label-caps">Lizenznummer</dt><dd class="heading mt-2 text-xl">{{ license.number }}</dd></div>
+  <div class="card p-5"><dt class="label-caps">Ausgestellt</dt><dd class="heading mt-2 text-xl">{{ license.issued.strftime("%d.%m.%Y") }}</dd></div>
+  <div class="card p-5"><dt class="label-caps">Gültig bis</dt><dd class="heading mt-2 text-xl">{{ license.expires.strftime("%d.%m.%Y") if license.expires else "unbefristet" }}</dd></div>
+</dl>
+
+<section aria-labelledby="neu-titel" class="mt-10 max-w-2xl">
+  <h2 id="neu-titel" class="heading text-2xl">Neuer Lizenzschlüssel</h2>
+  <form method="post" action="/lizenz" class="card mt-4 space-y-5 p-6">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label class="field-label" for="key">Lizenzschlüssel</label>
+      <textarea class="input min-h-32 py-2 font-mono text-sm" id="key" name="key" required spellcheck="false" autocomplete="off" autocapitalize="none"></textarea>
+      <p class="mt-1 text-sm text-muted">Ersetzt die bisherige Lizenz.</p>
+    </div>
+    <button type="submit" class="btn btn-primary">Aktivieren</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

@@ -26,6 +26,7 @@ from datetime import UTC, datetime, time, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app import licensing
 from app.config import Settings
 
 log = logging.getLogger("kc.sync")
@@ -171,5 +172,6 @@ async def run_due(app, jobs: tuple[Job, ...]) -> None:
 async def loop(app, jobs: tuple[Job, ...]) -> None:
     await asyncio.sleep(TICK_SECONDS)
     while True:
-        await run_due(app, jobs)
+        if (await licensing.current(app)).valid:  # ohne Lizenz kein Abgleich
+            await run_due(app, jobs)
         await asyncio.sleep(TICK_SECONDS)

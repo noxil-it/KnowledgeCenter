@@ -170,6 +170,7 @@ Seiten der Verwaltung. Festgehalten werden:
 - Freigaben aufgenommen, geändert und entfernt
 - Dokumente gelöscht und verschoben, Ordner gelöscht
 - Einstellungen geändert (nur die Namen der Felder, nie die Werte)
+- Lizenzschlüssel eingetragen (Nummer und Lizenznehmer, nie der Schlüssel)
 - Sicherungen erstellt, gelöscht und wiederhergestellt (bei einzelnen Teilen mit deren Namen)
 
 Je Eintrag: Zeitpunkt, Person (oder „System“ bei Abgleichen und Zeitplänen), Ereignis, betroffenes Objekt,

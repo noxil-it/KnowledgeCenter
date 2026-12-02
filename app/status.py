@@ -15,6 +15,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from sqlalchemy import text
 
+from app import licensing
 from app.auth.ldap import LdapAuthenticator
 from app.auth.oidc import OidcClient
 from app.config import Settings
@@ -229,6 +230,8 @@ async def service_status(app: FastAPI) -> list[Status]:
     for item in results:
         flat.extend(item if isinstance(item, list) else [item])
     flat.extend(_ca_status())
+    if found := licensing.summary(getattr(app.state, "license", None), licensing.today()):
+        flat.append(Status("Lizenz", "Lizenz", *found, licensing.PAGE))
     if not sources:
         flat.insert(0, Status("Freigaben", "Freigaben", "aus", "keine Freigabe eingebunden", connection_url("freigaben")))
     return flat

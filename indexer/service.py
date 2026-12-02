@@ -26,7 +26,7 @@ import threading
 import time
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
@@ -38,6 +38,7 @@ from indexer.chunk import Chunk, chunk_blocks
 from indexer.config import IndexerSettings
 from indexer.parse import PLAIN_TEXT_EXTS, DoclingParser, markdown_to_blocks, read_text_file
 from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, scan, scan_smb, sha256_file
+from shared import license as lic
 from shared import ntacl, smb, tls
 from shared.overrides import apply, decode_rows
 from shared.secretbox import SecretBox
@@ -49,6 +50,7 @@ PRIORITY_UPLOAD = 10  # wie app/files.py: ab hier nimmt die eigene Spur für Upl
 RESTART_PAUSE_S = 5.0  # ein Leseprozess, der gleich wieder endet, wird nicht im Kreis neu gestartet
 STUCK_CHECK_S = 30.0
 STEP_NOTE_S = 2.0  # so oft schreibt ein laufender Abgleich höchstens seinen Stand
+LICENSE_CHECK_S = 30.0  # so oft liest der Indexer den Lizenzschlüssel neu
 # Einstellungen, die der Indexer aus der Verwaltung übernimmt (Tabelle settings)
 EMBED_KEYS = frozenset({"embed_base_url", "embed_api", "embed_model", "embed_api_key"})
 M365_KEYS = frozenset({"oidc_issuer", "oidc_client_id", "oidc_client_secret", "m365_tenant_id", "m365_exclude_sites",
@@ -152,6 +154,31 @@ class Indexer:
         self._docling: DoclingParser | None = None
         self._docling_lock = threading.Lock()  # ein Konverter für beide Spuren, eine Datei zur Zeit
         self._last_schedule = 0.0
+        self._licensed: bool | None = None
+        self._license_checked = 0.0
+
+    # --- Lizenz -----------------------------------------------------------------------------------
+    def licensed(self) -> bool:
+        """Ohne gültige Lizenz nimmt der Indexer keinen Auftrag an, plant keinen Abgleich und rechnet keine
+        Vektoren. Er prüft den Schlüssel selbst (shared/license.py) und verlässt sich nicht auf die App."""
+        if self._licensed is not None and time.monotonic() - self._license_checked < LICENSE_CHECK_S:
+            return self._licensed
+        try:
+            with self.engine.connect() as conn:
+                key = conn.execute(text(lic.TABLE_SQL)).scalar_one_or_none()
+            state = lic.check(key, date.today())
+        except Exception as exc:  # Datenbank kurz nicht erreichbar: beim letzten Stand bleiben
+            log.warning("Lizenz nicht lesbar", extra={"error_type": type(exc).__name__})
+            self._license_checked = time.monotonic()
+            self._licensed = bool(self._licensed)
+            return self._licensed
+        if state.valid != self._licensed:
+            if state.valid:
+                log.info("Lizenz gültig", extra={"nummer": state.license.number})
+            else:
+                log.warning("Keine gültige Lizenz, der Indexer wartet", extra={"grund": lic.MESSAGES[state.problem]})
+        self._licensed, self._license_checked = state.valid, time.monotonic()
+        return self._licensed
 
     # --- Einstellungen aus der Verwaltung ----------------------------------------------------------
     def refresh_settings(self, force: bool = False) -> bool:
@@ -212,6 +239,8 @@ class Indexer:
         """Den nächsten wartenden Auftrag übernehmen. uploads_only: nur hochgeladene Dateien (eigene Spur).
         Mehrere Prozesse greifen gleichzeitig zu: Jeder Auftrag geht an genau einen (SKIP LOCKED), und an einem
         Dokument arbeitet immer nur einer."""
+        if not self.licensed():
+            return None
         only = "AND j.kind = 'index' AND j.priority >= :min " if uploads_only else ""
         with self.engine.begin() as conn:
             row = conn.execute(
@@ -235,7 +264,7 @@ class Indexer:
 
     def schedule_scans(self) -> None:
         """Freigaben und Microsoft 365 nach Zeitplan zum Abgleich vormerken."""
-        if time.monotonic() - self._last_schedule < 60:
+        if time.monotonic() - self._last_schedule < 60 or not self.licensed():
             return
         self._last_schedule = time.monotonic()
         for kind, minutes in (("share", self.settings.scan_interval_minutes), ("m365", self.settings.m365_sync_minutes)):
@@ -509,7 +538,7 @@ class Indexer:
     def backfill_embeddings(self, limit: int = 32) -> int:
         """Für Abschnitte ohne Vektor einen rechnen. Liefert die Zahl; 0 heißt: nichts zu tun."""
         embedder = self.embedder  # der Faden der Aufträge kann ihn austauschen (refresh_settings)
-        if embedder is None:
+        if embedder is None or not self.licensed():
             return 0
         rows = self._chunks_without_vector(limit)
         if not rows:
@@ -949,6 +978,7 @@ def wait_for_schema(engine: Engine) -> None:
         try:
             with engine.connect() as conn:
                 conn.execute(text("SELECT worker FROM jobs LIMIT 1"))
+                conn.execute(text("SELECT key FROM license LIMIT 1"))
             return
         except Exception:
             log.info("Warte auf die Datenbank und das Schema der App")

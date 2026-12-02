@@ -26,7 +26,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app import audit, backup, offsite, processes, spaces
+from app import audit, backup, licensing, offsite, processes, spaces
 from app.access import HUMAN
 from app.config import Settings
 from app.notify import add_notification
@@ -198,7 +198,10 @@ async def restore_backup(app, name: str, parts: list[str] | None = None, user=No
     Liefert, was geschah."""
     settings: Settings = app.state.settings
     engine = app.state.engine
-    outcome = await asyncio.to_thread(backup.restore, settings, name, app.state.version, parts)
+    try:
+        outcome = await asyncio.to_thread(backup.restore, settings, name, app.state.version, parts)
+    finally:
+        await licensing.keep(app)  # die Lizenz dieser Installation bleibt, auch wenn das Einspielen abbricht
     if parts is not None:
         if INDEXED & set(outcome["parts"]):  # Prozesse und Seiten stehen als Abschnitte in der Suche
             async with engine.begin() as conn:

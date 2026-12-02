@@ -87,6 +87,7 @@ beachten ist:
   Adresse des Proxys setzen. In beiden Fällen die Adresse der Anwendung unter Verwaltung › Anbindungen › Anmeldung
   eintragen.
 - **Virenprüfung**: in der Vorgabe an, siehe unten.
+- **Lizenz**: Beim ersten Aufruf fragt die Anwendung nach dem Lizenzschlüssel, siehe [Lizenz](#lizenz).
 
 Alles Weitere wird in der Oberfläche eingerichtet. Die **Verwaltung** in der Seitenleiste klappt auf:
 
@@ -104,6 +105,7 @@ Alles Weitere wird in der Oberfläche eingerichtet. Die **Verwaltung** in der Se
 - **Design**: Farben und Schriften.
 - **Wartung**: Sicherung, Wiederherstellung, Optimierung der Datenbank (siehe unten).
 - **Protokoll**: wer wann was geändert hat.
+- **Lizenz**: Lizenznehmer, Nummer und Ablauf; neuen Lizenzschlüssel eintragen.
 
 ## Aktualisieren
 
@@ -118,6 +120,11 @@ bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
 (zuletzt den Dienst `clamav`). Vor einem Update lohnt eine Sicherung (Verwaltung › Wartung).
+
+Von 0.64.x oder früher kommend: Die Anwendung braucht jetzt einen **Lizenzschlüssel** ([Lizenz](#lizenz)). Nach dem
+Update zeigt sie jedem nur noch die Seite „Lizenz“, bis ein gültiger Schlüssel eingetragen ist; auch der Indexer
+und die Abgleiche warten so lange. Den Schlüssel deshalb vor dem Update bereithalten. Daten und Einstellungen
+bleiben unberührt. App und Indexer müssen beide auf dem neuen Stand sein (`docker compose pull` zieht beide).
 
 Von 0.61.x oder früher kommend: Neu sind `compose.ki-server.yml` (alle KI-Dienste auf einem eigenen Server) und
 dafür ein Schlüssel für den Reranker (`RERANK_API_KEY`, auch unter Anbindungen › KI). Wer die KI-Dienste lässt, wo
@@ -201,6 +208,28 @@ des Active Directory. In Kürze:
 - Unter Verwaltung › Übersicht steht bei „Sicherheit“, bis wann die Zertifikate gelten; 30 Tage vor dem Ablauf wird
   daraus ein Hinweis.
 - `data/tls` und `data/ca` werden nicht mit der Anwendung gesichert: eine Kopie aufbewahren.
+
+## Lizenz
+
+Die Anwendung arbeitet nur mit einem gültigen Lizenzschlüssel. Den Schlüssel stellt der Hersteller aus; er nennt
+den Lizenznehmer, eine Nummer und, wenn die Lizenz befristet ist, den letzten Tag der Gültigkeit.
+
+- **Eintragen**: Ohne gültige Lizenz zeigt jede Adresse der Anwendung die Seite „Lizenz“. Dort den Schlüssel
+  einfügen (Zeilenumbrüche und Leerzeichen aus einer E-Mail stören nicht) und „Aktivieren“ wählen. Eine Anmeldung
+  braucht es dafür nicht; danach geht es zur Anmeldung.
+- **Ohne gültige Lizenz** (keine eingetragen oder abgelaufen) ist nichts anderes erreichbar: keine Anmeldung, keine
+  Seite, keine Schnittstelle (`/api/v1` antwortet mit 403). Der Indexer nimmt keine Aufträge an, Abgleiche,
+  Mitteilungen und automatische Sicherungen ruhen. Die Daten bleiben, wie sie sind; mit einem gültigen Schlüssel
+  läuft alles weiter, ohne Neustart. Erreichbar bleibt `/api/health` für Docker und die Überwachung.
+- **Ansehen und erneuern**: Verwaltung › Lizenz (nur Administratoren) zeigt Lizenznehmer, Nummer und Ablauf. Ein
+  neuer Schlüssel ersetzt dort den bisherigen. Die Übersicht der Verwaltung zeigt die Lizenz als eigene Zeile.
+- **Vor dem Ablauf**: Ab 30 Tagen vorher bekommen die Administratoren wöchentlich eine Mitteilung, und die Zeile in
+  der Übersicht wird zum Hinweis. Die Lizenz gilt bis zum Ende des genannten Tages.
+- **Sicherungen** enthalten den Schlüssel nicht. Eine Wiederherstellung ändert die Lizenz der Installation nicht;
+  auf einem neuen Server wird zuerst der Schlüssel eingetragen, dann die Sicherung eingespielt.
+- Der Schlüssel ist signiert. Er lässt sich nicht verändern (anderer Name, späteres Datum), ohne ungültig zu
+  werden, und es gibt keine Einstellung, die die Prüfung abschaltet. Maßgeblich ist das Datum des Servers.
+- Eingetragen wird der Schlüssel im Protokoll vermerkt (Nummer und Lizenznehmer, nicht der Schlüssel).
 
 ## Sichern und Wiederherstellen
 

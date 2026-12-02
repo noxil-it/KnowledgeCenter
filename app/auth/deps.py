@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from fastapi import Depends, HTTPException, Request
 
-from app import apikeys
+from app import apikeys, licensing
 from app.access import module_of, standard_labels
 from app.auth.service import Session, User, load_session
 from app.logsetup import client_ip_var
@@ -66,6 +66,8 @@ async def _api_session(request: Request) -> Session:
 async def current_session(request: Request) -> Session:
     if getattr(request.state, "session", None) is not None:
         return request.state.session
+    if not licensing.valid(request.app):  # zweite Prüfung hinter der Sperre vor den Routen (licensing.LicenseGate)
+        raise HTTPException(403, licensing.LOCKED_DETAIL)
     if is_api(request):
         session = await _api_session(request)
     else:

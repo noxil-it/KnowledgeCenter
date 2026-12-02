@@ -113,8 +113,9 @@ curl http://localhost:8000/api/health
 Die Antwort nennt `"status": "ok"` und die Version. Der Dienst `clamav` (Virenprüfung) lädt nach dem ersten Start
 einige Minuten seine Signaturen; so lange werden Uploads abgelehnt.
 
-**A6. Anmelden.** Im Browser `http://<App-Server>:8000/` öffnen und mit `admin` und dem Startkennwort anmelden. Beim
-ersten Anmelden muss das Kennwort geändert werden.
+**A6. Lizenz eintragen und anmelden.** Im Browser `http://<App-Server>:8000/` öffnen. Die Anwendung zeigt zuerst die
+Seite „Lizenz“: den Lizenzschlüssel einfügen und „Aktivieren“ wählen ([PRODUKTION.md](PRODUKTION.md#lizenz)). Danach
+mit `admin` und dem Startkennwort anmelden. Beim ersten Anmelden muss das Kennwort geändert werden.
 
 ## Aufbau 1: Alles auf einem Server
 
