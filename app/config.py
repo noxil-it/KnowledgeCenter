@@ -116,6 +116,16 @@ class Settings(BaseSettings):
     phone_hide_mobile: bool = True  # Mitarbeitende dürfen ihre Mobilnummer ausblenden
     phone_print: bool = True
     phone_exclude_group: str = ""  # Mitglieder dieser Gruppe erscheinen nicht
+    # Feld im Verzeichnis für Position, Abteilung, Standort und Firma; leer: das übliche (app/phones.py, MAPPED)
+    phone_attr_m365_title: str = ""
+    phone_attr_m365_department: str = ""
+    phone_attr_m365_location: str = ""
+    phone_attr_m365_company: str = ""
+    phone_attr_ldap_title: str = ""
+    phone_attr_ldap_department: str = ""
+    phone_attr_ldap_location: str = ""
+    phone_attr_ldap_company: str = ""
+    phone_columns: str = ""  # Spalten der Liste in ihrer Reihenfolge, mit Komma getrennt; leer: die Vorgabe
 
     # Anmeldung über Active Directory oder ein anderes LDAP-Verzeichnis. Leere Adresse = aus.
     ldap_url: str = ""  # z. B. ldaps://dc01.firma.local:636

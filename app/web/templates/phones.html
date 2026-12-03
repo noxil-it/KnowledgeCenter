@@ -45,27 +45,43 @@
     {% if rows %}
     {% if sort_hint %}<p class="border-b border-line px-4 py-2.5 text-xs text-muted print:hidden">{{ sort_hint }}</p>{% endif %}
     <table class="data-table">
-      <thead><tr><th>Durchwahl</th><th>Name</th><th>Abteilung</th><th>Standort</th><th class="hidden print:table-cell">Festnetz</th><th>Mobil</th><th class="print:hidden">Quelle</th></tr></thead>
+      <thead><tr>
+        {% for c in columns %}
+        {% if print_landline and c.key == print_before %}<th class="hidden print:table-cell">Festnetz</th>{% endif %}
+        <th {% if c.key == "quelle" %}class="print:hidden"{% endif %}>{{ c.label | t }}</th>
+        {% endfor %}
+        {% if print_landline and not print_before %}<th class="hidden print:table-cell">Festnetz</th>{% endif %}
+      </tr></thead>
       <tbody>
         {% set ns = namespace(site=none) %}
         {% for r in rows %}
         {% if group_sites and r.location != ns.site %}
         {% set ns.site = r.location %}
-        <tr class="group-row"><th colspan="7" scope="colgroup">{{ r.location or "Ohne Standort" }}</th></tr>
+        <tr class="group-row"><th colspan="{{ columns | length + 1 }}" scope="colgroup">{{ r.location or "Ohne Standort" }}</th></tr>
         {% endif %}
         <tr x-show="match({{ r.id }})" class="row-pick {{ 'row-on' if selected.id == r.id }}" :class="{ 'row-on': sel === {{ r.id }} }" @click="sel = {{ r.id }}">
-          <td class="whitespace-nowrap font-mono text-lg font-semibold text-link">{{ r.ext or "–" }}</td>
+          {% for c in columns %}
+          {% if print_landline and c.key == print_before %}<td class="hidden whitespace-nowrap font-mono text-xs print:table-cell">{{ r.landline }}</td>{% endif %}
+          {% if c.key == "durchwahl" %}
+          <td class="whitespace-nowrap font-mono text-lg font-semibold text-link">{{ r.ext }}</td>
+          {% elif c.key == "name" %}
           <td>
             <button type="button" class="flex items-center gap-3 text-left" :aria-pressed="(sel === {{ r.id }}).toString()">
               {{ avatar(r.kind, r.ini) }}
-              <span class="min-w-32"><span class="block font-semibold">{{ r.name }}</span>{% if r.title %}<span class="block text-xs text-muted">{{ r.title }}</span>{% endif %}</span>
+              <span class="min-w-32"><span class="block font-semibold">{{ r.name }}</span>{% if r.title and "position" not in column_keys %}<span class="block text-xs text-muted">{{ r.title }}</span>{% endif %}</span>
             </button>
           </td>
-          <td>{{ r.department or "–" }}</td>
-          <td>{{ r.location or "–" }}</td>
-          <td class="hidden whitespace-nowrap font-mono text-xs print:table-cell">{{ r.landline or "–" }}</td>
-          <td class="whitespace-nowrap font-mono text-xs">{{ r.mobile or "–" }}</td>
-          <td class="print:hidden"><span class="badge {{ badges[r.source] }}">{{ r.source_label | t }}</span></td>
+          {% elif c.key == "position" %}<td>{{ r.title }}</td>
+          {% elif c.key == "firma" %}<td>{{ r.company }}</td>
+          {% elif c.key == "abteilung" %}<td>{{ r.department }}</td>
+          {% elif c.key == "standort" %}<td>{{ r.location }}</td>
+          {% elif c.key == "festnetz" %}<td class="whitespace-nowrap font-mono text-xs">{{ r.landline }}</td>
+          {% elif c.key == "mobil" %}<td class="whitespace-nowrap font-mono text-xs">{{ r.mobile }}</td>
+          {% elif c.key == "email" %}<td class="[overflow-wrap:anywhere]">{% if r.email %}<a class="hover:underline" href="mailto:{{ r.email }}">{{ r.email }}</a>{% endif %}</td>
+          {% elif c.key == "quelle" %}<td class="print:hidden"><span class="badge {{ badges[r.source] }}">{{ r.source_label | t }}</span></td>
+          {% endif %}
+          {% endfor %}
+          {% if print_landline and not print_before %}<td class="hidden whitespace-nowrap font-mono text-xs print:table-cell">{{ r.landline }}</td>{% endif %}
         </tr>
         {% endfor %}
       </tbody>
@@ -78,21 +94,26 @@
 
   {% if selected %}
   <aside class="card p-6 print:hidden xl:sticky xl:top-6" aria-label="Details">
-    <p class="label-caps">Durchwahl</p>
-    <p class="mt-1 font-mono text-5xl font-bold text-link" x-text="cur.ext || '–'">{{ selected.ext or "–" }}</p>
-    <div class="mt-4 flex items-center gap-3">
+    <div class="mb-4" x-show="cur.ext" {% if not selected.ext %}x-cloak{% endif %}>
+      <p class="label-caps">Durchwahl</p>
+      <p class="mt-1 font-mono text-5xl font-bold text-link" x-text="cur.ext">{{ selected.ext }}</p>
+    </div>
+    <div class="flex items-center gap-3">
       <span class="avatar h-11 w-11 {{ 'avatar-thing' if selected.kind != 'person' }}" :class="{ 'avatar-thing': cur.kind !== 'person' }" aria-hidden="true" x-text="cur.ini">{{ selected.ini }}</span>
       <div>
         <p class="heading text-lg" x-text="cur.name">{{ selected.name }}</p>
-        <p class="text-sm text-muted" x-text="cur.title">{{ selected.title }}</p>
+        <p class="text-sm text-muted" x-text="cur.title" x-show="cur.title" {% if not selected.title %}x-cloak{% endif %}>{{ selected.title }}</p>
       </div>
     </div>
     <dl class="mt-5 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-      <dt class="text-muted">Abteilung</dt><dd x-text="cur.department || '–'">{{ selected.department or "–" }}</dd>
-      <dt class="text-muted">Standort</dt><dd x-text="cur.location || '–'">{{ selected.location or "–" }}</dd>
-      <dt class="text-muted">Festnetz</dt><dd class="font-mono" x-text="cur.landline || '–'">{{ selected.landline or "–" }}</dd>
-      <dt class="text-muted">Mobil</dt><dd class="font-mono" x-text="cur.mobile || '–'">{{ selected.mobile or "–" }}</dd>
-      <dt class="text-muted">E-Mail</dt><dd class="[overflow-wrap:anywhere]"><a class="hover:underline" href="mailto:{{ selected.email }}" :href="'mailto:' + cur.email" x-text="cur.email || '–'">{{ selected.email or "–" }}</a></dd>
+      {% for field, label, mono in (("company", "Firma", false), ("department", "Abteilung", false), ("location", "Standort", false), ("landline", "Festnetz", true), ("mobile", "Mobil", true)) %}
+      <div class="contents" x-show="cur.{{ field }}" {% if not selected[field] %}x-cloak{% endif %}>
+        <dt class="text-muted">{{ label | t }}</dt><dd {% if mono %}class="font-mono"{% endif %} x-text="cur.{{ field }}">{{ selected[field] }}</dd>
+      </div>
+      {% endfor %}
+      <div class="contents" x-show="cur.email" {% if not selected.email %}x-cloak{% endif %}>
+        <dt class="text-muted">E-Mail</dt><dd class="[overflow-wrap:anywhere]"><a class="hover:underline" href="mailto:{{ selected.email }}" :href="'mailto:' + cur.email" x-text="cur.email">{{ selected.email }}</a></dd>
+      </div>
     </dl>
     <p class="mt-5 rounded-xl border border-line bg-bg px-3 py-2.5 text-xs text-muted" x-text="cur.note">{{ selected.note }}</p>
     <div class="mt-5 flex flex-wrap gap-2">

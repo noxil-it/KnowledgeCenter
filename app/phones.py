@@ -6,6 +6,9 @@ und Gäste nicht übernommen, Konten ohne Nummer auch nicht. Steht ein Konto in 
 E-Mail-Adresse), gilt der Eintrag der bevorzugten Quelle; was dort leer ist, ergänzt die andere.
 
 Einträge von Hand (Personen ohne Konto, Räume, Funktionsnummern) fasst der Abgleich nicht an.
+
+Position, Abteilung, Standort und Firma liest der Abgleich aus den üblichen Feldern der Verzeichnisse (MAPPED); die
+Verwaltung kann je Quelle ein anderes Feld eintragen. Welche Spalten die Liste zeigt, steht in `phone_columns`.
 """
 
 import asyncio
@@ -15,6 +18,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
+import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -30,8 +34,24 @@ SOURCE_LABELS = {"m365": "M365", "ldap": "AD", "hand": "Manuell"}
 SOURCE_NAMES = {"m365": "Microsoft 365", "ldap": "Active Directory", "hand": "Manuell"}
 SORTS = ("durchwahl", "name", "abteilung")
 LDAP_FILTER = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
-LDAP_ATTRIBUTES = ["displayName", "cn", "title", "department", "physicalDeliveryOfficeName", "l", "mail",
-                   "telephoneNumber", "mobile", "ipPhone", "memberOf"]
+LDAP_ATTRIBUTES = ["displayName", "cn", "mail", "telephoneNumber", "mobile", "ipPhone", "memberOf"]
+M365_FIELDS = ["id", "displayName", "mail", "businessPhones", "mobilePhone", "accountEnabled", "userType"]
+# Angaben, deren Feld im Verzeichnis sich einstellen lässt: (Feld des Eintrags, Beschriftung, Vorgabe Microsoft 365,
+# Vorgaben Active Directory – das erste gepflegte gilt). Einstellung: phone_attr_m365_<feld>, phone_attr_ldap_<feld>
+MAPPED = (("title", "Position", "jobTitle", ("title",)),
+          ("department", "Abteilung", "department", ("department",)),
+          ("location", "Standort", "officeLocation", ("physicalDeliveryOfficeName", "l")),
+          ("company", "Firma", "companyName", ("company",)))
+ATTRIBUTE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,79}(\.[A-Za-z][A-Za-z0-9_-]{0,79})?")
+# Private Angaben und Kennwörter liest der Abgleich nie, auch nicht über ein eingetragenes Feld
+PRIVATE_ATTRIBUTES = frozenset({"homephone", "otherhomephone", "homepostaladdress", "userpassword", "unicodepwd",
+                                "passwordprofile", "birthday"})
+# Spalten der Liste: (Schlüssel, Überschrift, Feld der Zeile)
+COLUMNS = (("durchwahl", "Durchwahl", "ext"), ("name", "Name", "name"), ("position", "Position", "title"),
+           ("firma", "Firma", "company"), ("abteilung", "Abteilung", "department"), ("standort", "Standort", "location"),
+           ("festnetz", "Festnetz", "landline"), ("mobil", "Mobil", "mobile"), ("email", "E-Mail", "email"),
+           ("quelle", "Quelle", "source"))
+DEFAULT_COLUMNS = ("durchwahl", "name", "firma", "abteilung", "standort", "mobil", "quelle")
 
 
 class PhoneError(RuntimeError):
@@ -50,6 +70,77 @@ class Record:
     mobile: str = ""
     extension: str = ""
     email: str = ""
+    company: str = ""
+
+
+# --- Felder und Spalten -------------------------------------------------------------------------------
+
+def attribute_error(value: str) -> str:
+    """Warum sich dieses Feld nicht eintragen lässt; leer, wenn es in Ordnung ist."""
+    if not ATTRIBUTE.fullmatch(value):
+        return "Erwartet wird der Name eines Feldes aus dem Verzeichnis, zum Beispiel extensionAttribute1."
+    if set(value.lower().split(".")) & PRIVATE_ATTRIBUTES:
+        return "Private Angaben und Kennwörter werden nicht gelesen."
+    return ""
+
+
+def m365_attributes(settings: Settings) -> dict[str, str]:
+    """Feld des Eintrags -> Eigenschaft des Benutzers in Microsoft 365 (eingetragen, sonst die Vorgabe)."""
+    found = {}
+    for field, _label, default, _ldap in MAPPED:
+        name = getattr(settings, f"phone_attr_m365_{field}").strip() or default
+        # die fünfzehn Zusatzfelder aus dem Active Directory liegen in Microsoft 365 eine Ebene tiefer
+        if re.fullmatch(r"extensionAttribute([1-9]|1[0-5])", name, re.IGNORECASE):
+            name = f"onPremisesExtensionAttributes.extensionAttribute{name[18:]}"
+        found[field] = name
+    return found
+
+
+def ldap_attributes(settings: Settings) -> dict[str, tuple[str, ...]]:
+    """Feld des Eintrags -> Attribute im Active Directory; das erste gepflegte gilt."""
+    return {field: ((custom,) if (custom := getattr(settings, f"phone_attr_ldap_{field}").strip()) else defaults)
+            for field, _label, _m365, defaults in MAPPED}
+
+
+def custom_attributes(settings: Settings, source: str) -> list[str]:
+    """Die in der Verwaltung eingetragenen Felder einer Quelle (für Meldungen)."""
+    names = (getattr(settings, f"phone_attr_{source}_{field}").strip() for field, *_ in MAPPED)
+    return [name for name in names if name]
+
+
+def _text(value) -> str:
+    """Wert aus dem Verzeichnis als kurzer Text: bei mehreren der erste, Verschachteltes und Leeres als ''."""
+    if isinstance(value, (list, tuple)):
+        value = next((v for v in value if v not in (None, "", b"")), "")
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    if value is None or isinstance(value, (dict, list, tuple)):
+        return ""
+    return " ".join(str(value).split())[:120]
+
+
+def _graph_value(user: dict, path: str) -> str:
+    value = user
+    for part in path.split("."):
+        if not isinstance(value, dict):
+            return ""
+        value = next((v for k, v in value.items() if k.lower() == part.lower()), None)
+    return _text(value)
+
+
+def columns(settings: Settings) -> list[str]:
+    """Gewählte Spalten in ihrer Reihenfolge, ohne Angabe die Vorgabe. Der Name steht immer in der Liste."""
+    known = {key for key, _label, _field in COLUMNS}
+    chosen = list(dict.fromkeys(k for k in (part.strip() for part in settings.phone_columns.split(",")) if k in known))
+    chosen = chosen or list(DEFAULT_COLUMNS)
+    return chosen if "name" in chosen else ["name", *chosen]
+
+
+def visible_columns(settings: Settings, rows: list[dict]) -> list[dict]:
+    """Spalten, wie die Liste sie zeigt: die gewählten, ohne die, in denen bei keinem Eintrag etwas steht."""
+    by_key = {key: (label, field) for key, label, field in COLUMNS}
+    return [{"key": key, "label": by_key[key][0]} for key in columns(settings)
+            if key == "name" or any(r[by_key[key][1]] for r in rows)]
 
 
 # --- Nummern ------------------------------------------------------------------------------------------
@@ -101,8 +192,8 @@ def vcard(row: dict) -> str:
     lines = ["BEGIN:VCARD", "VERSION:3.0", f"FN:{esc(row['name'])}", f"N:{esc(row['name'])};;;;"]
     if row["title"]:
         lines.append(f"TITLE:{esc(row['title'])}")
-    if row["department"]:
-        lines.append(f"ORG:;{esc(row['department'])}")
+    if row.get("company") or row["department"]:
+        lines.append(f"ORG:{esc(row.get('company') or '')};{esc(row['department'])}".rstrip(";"))
     if row["landline"]:
         lines.append(f"TEL;TYPE=WORK,VOICE:{esc(row['landline'])}")
     if row["mobile"]:
@@ -118,7 +209,7 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int) -> 
     """Alle Einträge, wie die Liste sie zeigt: mit Durchwahl, Anruf-Verweis und ausgeblendeter Mobilnummer."""
     result = await conn.execute(text(
         "SELECT e.id, e.source, e.kind, e.name, e.title, e.department, e.location, e.landline, e.mobile, e.extension, "
-        "e.email, e.updated_at, e.created_at, w.display_name AS updated_name, "
+        "e.email, e.company, e.updated_at, e.created_at, w.display_name AS updated_name, "
         "EXISTS (SELECT 1 FROM users u WHERE u.hide_mobile AND e.email <> '' AND lower(u.email) = lower(e.email)) "
         "AS hidden, EXISTS (SELECT 1 FROM phone_favorites f WHERE f.entry_id = e.id AND f.user_id = :u) AS fav "
         "FROM phone_entries e LEFT JOIN users w ON w.id = e.updated_by"), {"u": user_id})
@@ -129,12 +220,12 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int) -> 
         rows.append({
             "id": r["id"], "source": r["source"], "source_label": SOURCE_LABELS[r["source"]], "kind": r["kind"],
             "name": r["name"], "title": r["title"], "department": r["department"], "location": r["location"],
-            "landline": r["landline"], "mobile": mobile, "email": r["email"], "ext": ext, "fav": r["fav"],
+            "company": r["company"], "landline": r["landline"], "mobile": mobile, "email": r["email"], "ext": ext, "fav": r["fav"],
             "ini": initials(r["name"], r["kind"]), "tel": tel_link(r["landline"] or mobile),
             "hand": r["source"] == "hand", "created_at": r["created_at"],
             "note": (f"Von Hand gepflegt · {r['updated_name'] or 'unbekannt'} · {r['updated_at']:%d.%m.%Y}"
                      if r["source"] == "hand" else f"Aus {SOURCE_NAMES[r['source']]} · Änderungen dort pflegen"),
-            "text": " ".join([r["name"], r["title"], r["department"], r["location"], ext, digits(r["landline"]),
+            "text": " ".join([r["name"], r["title"], r["company"], r["department"], r["location"], ext, digits(r["landline"]),
                               digits(mobile)]).lower(),
         })
     return rows
@@ -177,6 +268,9 @@ async def _graph_pages(app, url: str, what: str) -> list[dict]:
 
 async def fetch_m365(app, exclude_group: str = "") -> tuple[list[Record], bool]:
     """Aktive Mitglieder des Mandanten mit dienstlicher Nummer. Zweiter Wert: Ausschlussgruppe gefunden."""
+    settings: Settings = app.state.settings
+    mapped = m365_attributes(settings)
+    select = ",".join(dict.fromkeys([*M365_FIELDS, *(path.split(".")[0] for path in mapped.values())]))
     excluded: set[str] = set()
     found = False
     if exclude_group:
@@ -187,9 +281,15 @@ async def fetch_m365(app, exclude_group: str = "") -> tuple[list[Record], bool]:
             members = await _graph_pages(app, f"{GRAPH}/groups/{g['id']}/transitiveMembers?$select=id&$top=999",
                                          "Gruppen")
             excluded |= {m["id"].lower() for m in members if m.get("id")}
-    users = await _graph_pages(
-        app, f"{GRAPH}/users?$select=id,displayName,jobTitle,department,officeLocation,mail,businessPhones,"
-             "mobilePhone,accountEnabled,userType&$top=999", "Benutzer")
+    try:
+        users = await _graph_pages(app, f"{GRAPH}/users?$select={select}&$top=999", "Benutzer")
+    except httpx.HTTPStatusError as exc:
+        custom = custom_attributes(settings, "m365")
+        if exc.response.status_code != 400 or not custom:
+            raise
+        # ein unbekanntes Feld lehnt Microsoft mit der ganzen Abfrage ab
+        raise PhoneError(f"Microsoft 365 kennt ein eingetragenes Feld nicht ({', '.join(custom)}); es wurde nichts "
+                         "geändert. Bitte unter Anbindungen › Telefonliste prüfen.") from None
     records = []
     for u in users:
         if u.get("accountEnabled") is False or u.get("userType") == "Guest" or u["id"].lower() in excluded:
@@ -199,17 +299,19 @@ async def fetch_m365(app, exclude_group: str = "") -> tuple[list[Record], bool]:
         if not (landline or mobile):
             continue
         records.append(Record("m365", u["id"].lower(), u.get("displayName") or u.get("mail") or u["id"],
-                              (u.get("jobTitle") or "").strip(), (u.get("department") or "").strip(),
-                              (u.get("officeLocation") or "").strip(), landline, mobile, "",
-                              (u.get("mail") or "").strip()))
+                              landline=landline, mobile=mobile, email=(u.get("mail") or "").strip(),
+                              **{field: _graph_value(u, path) for field, path in mapped.items()}))
     return records, found
 
 
 def fetch_ldap(authenticator, exclude_group: str = "") -> tuple[list[Record], bool]:
     """Aktive Benutzer unter der Suchbasis mit dienstlicher Nummer, seitenweise. Blockiert (Netzwerk)."""
+    from ldap3.core.exceptions import LDAPAttributeError
     from ldap3.utils.conv import escape_filter_chars
 
     s = authenticator.settings
+    mapped = ldap_attributes(s)
+    attributes = list(dict.fromkeys([*LDAP_ATTRIBUTES, *(name for names in mapped.values() for name in names)]))
     conn = authenticator._connect(s.ldap_bind_dn, s.ldap_bind_password)
     records = []
     found = False
@@ -222,23 +324,29 @@ def fetch_ldap(authenticator, exclude_group: str = "") -> tuple[list[Record], bo
                                      attributes=["cn"]))
         cookie = None
         for _ in range(1000):
-            conn.search(s.ldap_base_dn, LDAP_FILTER, attributes=LDAP_ATTRIBUTES, paged_size=500, paged_cookie=cookie)
+            try:
+                conn.search(s.ldap_base_dn, LDAP_FILTER, attributes=attributes, paged_size=500, paged_cookie=cookie)
+            except LDAPAttributeError:
+                custom = custom_attributes(s, "ldap")
+                if not custom:
+                    raise
+                raise PhoneError(f"Das Active Directory kennt ein eingetragenes Feld nicht ({', '.join(custom)}); es "
+                                 "wurde nichts geändert. Bitte unter Anbindungen › Telefonliste prüfen.") from None
             for entry in conn.entries:
-                a = entry.entry_attributes_as_dict
+                # das Verzeichnis nennt die Attribute in seiner Schreibweise, eingetragen sind sie vielleicht anders
+                a = {name.lower(): values for name, values in entry.entry_attributes_as_dict.items()}
 
-                def first(name: str, a: dict = a) -> str:
-                    values = a.get(name) or []
-                    return str(values[0]).strip() if values else ""
+                def first(*names: str, a: dict = a) -> str:
+                    return next((value for value in (_text(a.get(name.lower())) for name in names) if value), "")
 
-                if wanted and any(group_name(str(dn)) == wanted for dn in a.get("memberOf") or []):
+                if wanted and any(group_name(str(dn)) == wanted for dn in a.get("memberof") or []):
                     continue
                 landline, mobile = first("telephoneNumber"), first("mobile")
                 if not (landline or mobile):
                     continue
-                records.append(Record("ldap", entry.entry_dn.lower(), first("displayName") or first("cn"),
-                                      first("title"), first("department"),
-                                      first("physicalDeliveryOfficeName") or first("l"), landline, mobile,
-                                      first("ipPhone"), first("mail")))
+                records.append(Record("ldap", entry.entry_dn.lower(), first("displayName", "cn"), landline=landline,
+                                      mobile=mobile, extension=first("ipPhone"), email=first("mail"),
+                                      **{field: first(*names) for field, names in mapped.items()}))
             controls = (conn.result or {}).get("controls") or {}
             cookie = ((controls.get("1.2.840.113556.1.4.319") or {}).get("value") or {}).get("cookie")
             if not cookie:
@@ -259,7 +367,7 @@ def merge(first: list[Record], second: list[Record]) -> list[Record]:
         if twin:
             used.add(twin.email.lower())
             r = replace(r, **{f: getattr(r, f) or getattr(twin, f)
-                              for f in ("title", "department", "location", "landline", "mobile", "extension")})
+                              for f in ("title", "department", "location", "company", "landline", "mobile", "extension")})
         merged.append(r)
     return merged + [r for r in second if not r.email or r.email.lower() not in used]
 
@@ -291,13 +399,14 @@ async def store(conn: AsyncConnection, records: list[Record], counts: dict[str, 
     now = datetime.now(UTC)
     for r in records:
         await conn.execute(text(
-            "INSERT INTO phone_entries (source, external_key, name, title, department, location, landline, mobile, "
-            "extension, email, synced_at, updated_at) VALUES (:s, :k, :n, :t, :d, :l, :f, :m, :x, :e, :now, :now) "
+            "INSERT INTO phone_entries (source, external_key, name, title, department, location, company, landline, "
+            "mobile, extension, email, synced_at, updated_at) "
+            "VALUES (:s, :k, :n, :t, :d, :l, :c, :f, :m, :x, :e, :now, :now) "
             "ON CONFLICT (source, external_key) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, "
-            "department = EXCLUDED.department, location = EXCLUDED.location, landline = EXCLUDED.landline, "
-            "mobile = EXCLUDED.mobile, extension = EXCLUDED.extension, email = EXCLUDED.email, "
-            "synced_at = EXCLUDED.synced_at, updated_at = EXCLUDED.updated_at"),
-            {"s": r.source, "k": r.key, "n": r.name, "t": r.title, "d": r.department, "l": r.location,
+            "department = EXCLUDED.department, location = EXCLUDED.location, company = EXCLUDED.company, "
+            "landline = EXCLUDED.landline, mobile = EXCLUDED.mobile, extension = EXCLUDED.extension, "
+            "email = EXCLUDED.email, synced_at = EXCLUDED.synced_at, updated_at = EXCLUDED.updated_at"),
+            {"s": r.source, "k": r.key, "n": r.name, "t": r.title, "d": r.department, "l": r.location, "c": r.company,
              "f": r.landline, "m": r.mobile, "x": r.extension, "e": r.email, "now": now})
     removed = (await conn.execute(text(
         "DELETE FROM phone_entries WHERE source IN ('m365', 'ldap') AND (synced_at IS NULL OR synced_at < :now)"),

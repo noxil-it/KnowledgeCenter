@@ -1,6 +1,7 @@
 """Telefonliste: Liste mit Suche und Details, Einträge von Hand, Favoriten, Einstellungen in der Verwaltung."""
 
 import logging
+import re
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -39,6 +40,9 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
         by_email, by_name = await org.person_places(conn) if user.sees("organigramm") else ({}, {})
     used = {r["source"] for r in rows}
     total = len(rows)
+    columns = phones.visible_columns(settings, rows)
+    keys = [c["key"] for c in columns]
+    has_landline = any(r["landline"] for r in rows)
     if quelle in phones.SOURCE_LABELS:
         rows = [r for r in rows if r["source"] == quelle]
     rows = phones.sort_rows(rows, order, settings.phone_group_sites)
@@ -49,12 +53,17 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
         if place is None:
             place = by_name.get(r["name"].lower())
         r["org"] = "" if place is None else "/organigramm?" + urlencode(place or {"ansicht": "personen", "q": r["name"]})
+    # beim Suchen ist der erste Treffer gewählt, sonst der eigene Eintrag
+    words = [w for w in (phones.digits(w) if re.fullmatch(r"[\d+()/-]+", w) else w for w in q.lower().split()) if w]
     selected = (next((r for r in rows if r["id"] == eintrag), None)
+                or next((r for r in rows if words and all(w in r["text"] for w in words)), None)
                 or next((r for r in rows if own_email and r["email"].lower() == own_email), None)
                 or (rows[0] if rows else None))
     n = max(1, min(6, settings.phone_ext_digits))
     return render(request, "phones.html", {
         "rows": rows, "total": total, "selected": selected, "q": q.strip(), "quelle": quelle, "order": order,
+        "columns": columns, "column_keys": keys, "print_landline": "festnetz" not in keys and has_landline,
+        "print_before": next((k for k in ("mobil", "quelle") if k in keys), ""),
         "filters": [f for f in SOURCE_FILTERS if not f[0] or f[0] in used], "sorts": SORT_LABELS,
         "live": {"stamp": stamp, "running": syncjobs.running(request.app, phones.JOB)},
         "synced_at": state["at"], "sync_error": state["error"], "sync_tried_at": state["tried_at"], "group_sites": settings.phone_group_sites, "may_print": settings.phone_print and user.can("phones.export"),
@@ -118,13 +127,16 @@ async def entry_vcard(request: Request, entry_id: int, user: User = EXPORT):
 # --- Einträge von Hand --------------------------------------------------------------------------------
 
 async def _choices(conn) -> dict:
-    """Vorschläge für Abteilung und Standort: was in der Liste und im Organigramm schon vorkommt."""
+    """Vorschläge für Firma, Abteilung und Standort: was in der Liste und im Organigramm schon vorkommt."""
+    companies = (await conn.execute(text(
+        "SELECT DISTINCT company FROM phone_entries WHERE company <> '' "
+        "UNION SELECT name FROM org_companies ORDER BY 1"))).scalars().all()
     departments = (await conn.execute(text(
         "SELECT DISTINCT department FROM phone_entries WHERE department <> '' "
         "UNION SELECT name FROM org_units WHERE NOT hidden ORDER BY 1"))).scalars().all()
     locations = (await conn.execute(text(
         "SELECT DISTINCT location FROM phone_entries WHERE location <> '' ORDER BY 1"))).scalars().all()
-    return {"departments": departments, "locations": locations}
+    return {"companies": companies, "departments": departments, "locations": locations}
 
 
 @router.get(PAGE + "/eintrag")
@@ -150,9 +162,10 @@ async def entry_form(request: Request, entry_id: int | None = None, user: User =
 
 
 def _entry_values(kind: str, name: str, title: str, department: str, location: str, landline: str, mobile: str,
-                  email: str) -> dict:
+                  email: str, company: str = "") -> dict:
     values = {"k": kind if kind in dict(phones.KINDS) else "person", "n": " ".join(name.split())[:120],
               "t": title.strip()[:120], "d": department.strip()[:120], "l": location.strip()[:120],
+              "c": company.strip()[:120],
               "f": landline.strip()[:40], "m": mobile.strip()[:40], "e": email.strip()[:200]}
     if not values["n"]:
         raise ValueError("Bitte einen Namen oder eine Bezeichnung angeben.")
@@ -165,20 +178,21 @@ def _entry_values(kind: str, name: str, title: str, department: str, location: s
 @router.post(PAGE + "/eintrag/{entry_id}", dependencies=[Depends(csrf_protect)])
 async def save_entry(request: Request, entry_id: int | None = None, kind: str = Form("person"), name: str = Form(""),
                      title: str = Form(""), department: str = Form(""), location: str = Form(""),
-                     landline: str = Form(""), mobile: str = Form(""), email: str = Form(""), user: User = EDITOR):
+                     landline: str = Form(""), mobile: str = Form(""), email: str = Form(""),
+                     company: str = Form(""), user: User = EDITOR):
     back = f"{PAGE}/eintrag" + (f"/{entry_id}" if entry_id is not None else "")
     try:
-        values = _entry_values(kind, name, title, department, location, landline, mobile, email)
+        values = _entry_values(kind, name, title, department, location, landline, mobile, email, company)
     except ValueError as exc:
         return redirect(back, error=str(exc))
     async with request.app.state.engine.begin() as conn:
         if entry_id is None:
             entry_id = (await conn.execute(text(
-                "INSERT INTO phone_entries (source, kind, name, title, department, location, landline, mobile, email, "
-                "updated_by) VALUES ('hand', :k, :n, :t, :d, :l, :f, :m, :e, :u) RETURNING id"),
+                "INSERT INTO phone_entries (source, kind, name, title, department, location, company, landline, mobile, "
+                "email, updated_by) VALUES ('hand', :k, :n, :t, :d, :l, :c, :f, :m, :e, :u) RETURNING id"),
                 {**values, "u": user.id})).scalar_one()
         elif not (await conn.execute(text(
-                "UPDATE phone_entries SET kind = :k, name = :n, title = :t, department = :d, location = :l, "
+                "UPDATE phone_entries SET kind = :k, name = :n, title = :t, department = :d, location = :l, company = :c, "
                 "landline = :f, mobile = :m, email = :e, updated_by = :u, updated_at = now() "
                 "WHERE id = :id AND source = 'hand'"), {**values, "u": user.id, "id": entry_id})).rowcount:
             raise HTTPException(404, "Diesen Eintrag gibt es nicht oder er kommt aus dem Verzeichnis.")
@@ -226,6 +240,9 @@ async def admin_page(request: Request, user: User = ADMIN, session: Session = De
         "fields": {f.key: f for f in PHONE_AREA.fields}, "state": state["values"], "sync": sync, "hand": hand,
         "samples": samples or ["+49 123 45678-410", "+49 123 98765-535", "+49 123 45678-200"],
         "ready": {"phone_m365": bool(settings.m365_app_object_id), "phone_ldap": request.app.state.ldap.enabled},
+        "mapped": phones.MAPPED,
+        "columns": {"all": [{"key": key, "label": label} for key, label, _field in phones.COLUMNS],
+                    "chosen": phones.columns(settings), "default": list(phones.DEFAULT_COLUMNS)},
     }, session=session, active="admin-phones")
 
 

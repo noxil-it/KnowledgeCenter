@@ -65,6 +65,37 @@
     {{ box("phone_group_sites") }}
   </section>
 
+  <section class="card space-y-4 p-6" aria-labelledby="f-titel">
+    <h2 id="f-titel" class="heading text-xl">Felder aus dem Verzeichnis</h2>
+    <div class="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+      <span></span><span class="field-label">Microsoft 365</span><span class="field-label">Active Directory</span>
+      {% for name, label, m365, ldap in mapped %}
+      <span class="text-sm">{{ label | t }}</span>
+      {% for source in ("m365", "ldap") %}{% set key = "phone_attr_" ~ source ~ "_" ~ name %}
+      <input class="input font-mono text-sm" name="{{ key }}" type="text" value="{{ state[key].value }}" placeholder="{{ m365 if source == 'm365' else ldap | first }}" aria-label="{{ fields[key].label | t }}" maxlength="160" spellcheck="false" autocapitalize="off">
+      {% endfor %}
+      {% endfor %}
+    </div>
+    <p class="text-xs text-muted">Leer: das übliche Feld.</p>
+  </section>
+
+  {% set choice = namespace(all=[]) %}
+  {% for c in columns.all %}{% set choice.all = choice.all + [{"key": c.key, "label": c.label | t}] %}{% endfor %}
+  <section class="card space-y-4 p-6" aria-labelledby="sp-titel" x-data='kcColumns({{ choice.all | tojson }}, {{ columns.chosen | tojson }}, {{ columns.default | tojson }})'>
+    <h2 id="sp-titel" class="heading text-xl">Spalten der Liste</h2>
+    <input type="hidden" name="phone_columns" value="{{ state.phone_columns.value }}" :value="value">
+    <ul class="divide-y divide-line">
+      <template x-for="(c, index) in items" :key="c.key">
+        <li class="flex items-center gap-2 py-1.5">
+          <label class="flex flex-1 items-center gap-2"><input type="checkbox" x-model="c.on" :disabled="c.key === 'name'"> <span x-text="c.label"></span></label>
+          <button type="button" class="btn btn-quiet btn-small disabled:cursor-default disabled:opacity-40" aria-label="Nach oben" @click="move(index, -1)" :disabled="index === 0">↑</button>
+          <button type="button" class="btn btn-quiet btn-small disabled:cursor-default disabled:opacity-40" aria-label="Nach unten" @click="move(index, 1)" :disabled="index === items.length - 1">↓</button>
+        </li>
+      </template>
+    </ul>
+    <p class="text-xs text-muted">Spalten ohne Inhalt erscheinen nicht.</p>
+  </section>
+
   <section class="card space-y-4 p-6" aria-labelledby="s-titel">
     <h2 id="s-titel" class="heading text-xl">Datenschutz und Sichtbarkeit</h2>
     {{ box("phone_hide_mobile") }}

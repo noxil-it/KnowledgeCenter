@@ -642,16 +642,30 @@ document.addEventListener("alpine:init", () => {
     sel: selected,
     q,
     byId: {},
+    order: [],
     running: Boolean(live.running),
     stamp: live.stamp,
     init() {
       this.load();
+      if (!this.match(this.sel)) this.pickFirst();
+      this.$watch("q", () => this.pickFirst());
       if (this.stamp !== undefined) this.watch();
+    },
+    // beim Suchen ist der erste Treffer gewählt (in der Reihenfolge der Liste)
+    pickFirst() {
+      if (!this.words.length) return;
+      const hit = this.order.find((id) => this.match(id));
+      if (hit !== undefined) this.sel = hit;
     },
     load() {
       const rows = {};
-      for (const row of JSON.parse(document.getElementById("phone-data").textContent)) rows[row.id] = row;
+      const order = [];
+      for (const row of JSON.parse(document.getElementById("phone-data").textContent)) {
+        rows[row.id] = row;
+        order.push(row.id);
+      }
       this.byId = rows;
+      this.order = order;
       if (!(this.sel in rows)) this.sel = Number(Object.keys(rows)[0]) || null;
     },
     watch() {
@@ -706,6 +720,25 @@ document.addEventListener("alpine:init", () => {
     get none() {
       const rows = Object.values(this.byId);
       return rows.length > 0 && !rows.some((row) => this.match(row.id));
+    },
+  }));
+
+  // Verwaltung › Telefonliste: Spalten der Liste wählen und ordnen. Gewählte stehen in ihrer Reihenfolge oben;
+  // entspricht die Auswahl der Vorgabe, bleibt die Einstellung leer.
+  Alpine.data("kcColumns", (all, chosen, standard) => ({
+    items: [
+      ...chosen.map((key) => ({ ...all.find((c) => c.key === key), on: true })),
+      ...all.filter((c) => !chosen.includes(c.key)).map((c) => ({ ...c, on: false })),
+    ],
+    get value() {
+      const keys = this.items.filter((c) => c.on || c.key === "name").map((c) => c.key).join(",");
+      return keys === standard.join(",") ? "" : keys;
+    },
+    move(index, step) {
+      const target = index + step;
+      if (target < 0 || target >= this.items.length) return;
+      const [item] = this.items.splice(index, 1);
+      this.items.splice(target, 0, item);
     },
   }));
 

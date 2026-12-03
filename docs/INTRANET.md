@@ -112,7 +112,7 @@ Einträge kommen aus drei Quellen, erkennbar an der Marke in der Liste:
 | Active Directory (AD) | `telephoneNumber`, `mobile`, `ipPhone` | im Active Directory |
 | Manuell | Person ohne Konto, Raum oder Funktionsnummer | in der Anwendung, mit dem Recht „Telefonliste bearbeiten“ (Vorgabe: Redakteure) |
 
-Aus beiden Verzeichnissen kommen außerdem Name, Position, Abteilung, Standort und E-Mail-Adresse.
+Aus beiden Verzeichnissen kommen außerdem Name, Position, Firma, Abteilung, Standort und E-Mail-Adresse.
 Eingeschaltet werden die Quellen unter **Verwaltung › Anbindungen › Telefonliste**; die Verbindungen selbst stehen
 auf dem Reiter Anmeldung (Microsoft 365, Active Directory). Beide Quellen können gleichzeitig laufen. Steht ein Konto in
 beiden (gleiche E-Mail-Adresse), erscheint es einmal: Es gilt der Eintrag der bevorzugten Quelle, leere Felder
@@ -123,6 +123,51 @@ erfolgreichen Abgleich. Schlägt einer fehl, bleibt die Liste, wie sie war; wer 
 „letzter Versuch … fehlgeschlagen“ (Administratoren mit dem Grund, wenn sie mit der Maus darauf zeigen), und der
 nächste Versuch kommt mit dem nächsten Abstand. Nach einem Neustart läuft der Plan von selbst weiter
 (`app/syncjobs.py`).
+
+### Felder aus dem Verzeichnis
+
+Position, Firma, Abteilung und Standort liest der Abgleich aus den üblichen Feldern. Wer diese Angaben woanders
+pflegt, trägt unter **Verwaltung › Anbindungen › Telefonliste › Felder aus dem Verzeichnis** je Quelle ein anderes
+Feld ein. Ein leeres Feld heißt: das übliche.
+
+| Angabe | Microsoft 365 | Active Directory |
+|---|---|---|
+| Position | `jobTitle` | `title` |
+| Abteilung | `department` | `department` |
+| Standort | `officeLocation` | `physicalDeliveryOfficeName`, sonst `l` |
+| Firma | `companyName` | `company` |
+
+- Eingetragen wird der Name des Feldes, wie das Verzeichnis ihn führt, zum Beispiel `city`, `employeeType`,
+  `extensionAttribute3` oder `msDS-cloudExtensionAttribute1`. Groß- und Kleinschreibung spielt keine Rolle.
+- Microsoft 365: Die fünfzehn Zusatzfelder aus dem Active Directory heißen dort
+  `onPremisesExtensionAttributes.extensionAttribute1` bis `…15`; `extensionAttribute1` genügt als Eingabe.
+  Eigene Erweiterungen stehen unter ihrem vollen Namen (`extension_<Kennung der App>_<Name>`).
+- Ist ein Feld eingetragen, gilt nur dieses: Ist es bei einer Person leer, bleibt die Angabe leer; auf das
+  übliche Feld fällt der Abgleich dann nicht zurück. Hat ein Feld mehrere Werte, zählt der erste.
+- Kennt das Verzeichnis ein eingetragenes Feld nicht, bricht der Abgleich ab, nennt die eingetragenen Felder und
+  ändert nichts. Das Active Directory meldet das nur, wenn die Anwendung sein Schema lesen darf; sonst bleibt die
+  Angabe leer.
+- Private Angaben und Kennwörter (`homePhone`, `homePostalAddress`, `userPassword` und ähnliche) lassen sich
+  nicht eintragen.
+- Die Änderung wirkt mit dem nächsten Abgleich. Einträge von Hand haben die Firma als eigenes Feld.
+
+### Spalten und leere Angaben
+
+Welche Spalten die Liste zeigt und in welcher Reihenfolge, legt **Verwaltung › Anbindungen › Telefonliste ›
+Spalten der Liste** für alle fest: ankreuzen und mit den Pfeilen ordnen. Zur Wahl stehen Durchwahl, Name,
+Position, Firma, Abteilung, Standort, Festnetz, Mobil, E-Mail und Quelle; der Name steht immer in der Liste.
+Vorgabe: Durchwahl, Name, Firma, Abteilung, Standort, Mobil, Quelle. Ist die Position keine eigene Spalte, steht
+sie klein unter dem Namen.
+
+Leere Angaben erscheinen nicht: Eine gewählte Spalte, in der bei keinem Eintrag etwas steht, fehlt in der Liste
+(zum Beispiel die Firma, solange sie nirgends gepflegt ist), leere Zellen bleiben leer, und die Details rechts
+zeigen nur, was es zum Eintrag gibt. Im Ausdruck steht die Festnetznummer auch dann, wenn sie keine Spalte der
+Liste ist; die Quelle wird nicht gedruckt.
+
+Beim Suchen ist immer der erste Treffer gewählt, seine Details stehen rechts. Ohne Suche ist es der eigene
+Eintrag.
+
+### Einträge von Hand und Abgleich
 
 Ein Eintrag von Hand steht nach dem Speichern sofort in der Liste, an seinem Platz in der Sortierung; ebenso
 wirken Ändern und Löschen sofort. Ist eine Quelle gewählt, stößt jede dieser Änderungen den Abgleich im

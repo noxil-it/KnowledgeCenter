@@ -14,13 +14,14 @@ from app.web import phone_pages as pages
 router = APIRouter(prefix=f"{PREFIX}/phones", tags=["Telefonliste"])
 READER = Depends(require("leser"))
 EDITOR = Depends(require("phones.edit"))
-FIELDS = ("kind", "name", "title", "department", "location", "landline", "mobile", "email")
+FIELDS = ("kind", "name", "title", "company", "department", "location", "landline", "mobile", "email")
 
 
 class EntryIn(Body):
     name: str
     kind: Literal["person", "raum", "funktion"] = "person"
     title: str = ""
+    company: str = ""
     department: str = ""
     location: str = ""
     landline: str = ""
@@ -32,6 +33,7 @@ class EntryChange(Body):
     name: str | None = None
     kind: Literal["person", "raum", "funktion"] | None = None
     title: str | None = None
+    company: str | None = None
     department: str | None = None
     location: str | None = None
     landline: str | None = None
@@ -59,7 +61,7 @@ async def _one(request: Request, entry_id: int, user: User) -> dict:
 @router.get("", summary="Telefonliste lesen")
 async def list_entries(request: Request, q: str = "", source: Literal["", "m365", "ldap", "hand"] = "",
                        user: User = READER):
-    """`q` sucht in Name, Funktion, Abteilung, Standort und Nummern; `source` grenzt auf eine Herkunft ein."""
+    """`q` sucht in Name, Funktion, Firma, Abteilung, Standort und Nummern; `source` grenzt auf eine Herkunft ein."""
     words = q.lower().split()
     rows = [r for r in await _rows(request, user)
             if (not source or r["source"] == source) and all(w in r["text"] for w in words)]

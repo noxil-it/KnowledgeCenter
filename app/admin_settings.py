@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from app import audit, design
+from app import audit, design, phones
 from app.ai.clients import AiClients
 from app.ai.queue import LlmQueue
 from app.auth.kerberos import KEYTAB_NAME, KerberosLogin
@@ -191,6 +191,10 @@ PHONE_AREA = Area("telefonliste", "Telefonliste", (
     Field("phone_hide_mobile", "Mitarbeitende dürfen ihre Mobilnummer ausblenden", "bool"),
     Field("phone_print", "Drucken und PDF erlauben", "bool"),
     Field("phone_exclude_group", "Nicht anzeigen: Mitglieder der Gruppe", placeholder="GG_Telefonliste_Ausblenden"),
+    *(Field(f"phone_attr_{source}_{name}", f"{label}: Feld in {where}", placeholder=" oder ".join(default))
+      for name, label, m365, ldap in phones.MAPPED
+      for source, where, default in (("m365", "Microsoft 365", (m365,)), ("ldap", "Active Directory", ldap))),
+    Field("phone_columns", "Spalten der Liste"),
 ), testable=False)
 # Eigene Seite: Verwaltung › Design
 DESIGN_AREA = Area("design", "Design", (
@@ -347,6 +351,12 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 1440 Minuten.")
     if f.key == "phone_ext_digits" and not 1 <= value <= 6:
         raise SettingsError("Länge der Durchwahl: Bitte eine Zahl von 1 bis 6.")
+    if f.key.startswith("phone_attr_") and value and (reason := phones.attribute_error(value)):
+        raise SettingsError(f"{f.label}: {reason}")
+    if f.key == "phone_columns" and value:
+        known = {column[0] for column in phones.COLUMNS}
+        if any(part.strip() not in known for part in value.split(",")):
+            raise SettingsError("Spalten der Liste: unbekannte Spalte.")
     if f.key == "m365_sync_minutes" and not 0 <= value <= 10080:
         raise SettingsError("Abgleich: Bitte eine Zahl von 0 bis 10080 Minuten.")
     if f.key == "llm_parallel" and not 1 <= value <= 16:
