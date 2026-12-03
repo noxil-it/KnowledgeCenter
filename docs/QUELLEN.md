@@ -71,6 +71,10 @@ Fehlen bei einem Abgleich plötzlich mehr als 20 % der bekannten Dateien (und me
 meldet einen Fehler: So räumt eine nicht eingehängte Freigabe den Index nicht leer. Ist der Dateiserver nicht
 erreichbar oder das Kennwort falsch, endet der Abgleich mit einer Meldung und ändert ebenfalls nichts.
 
+Darf das Lesekonto einen einzelnen Unterordner nicht lesen, läuft der Abgleich für alles Übrige weiter. Der Ordner
+wird übergangen und im Log des Indexers genannt („Ordner ohne Leserecht übersprungen“); was aus ihm schon im Index
+steht, bleibt, bis er wieder lesbar ist. Soll sein Inhalt gefunden werden, braucht das Lesekonto dort Leserecht.
+
 Eine eingehängte Freigabe lässt sich unter „Zugang“ auf SMB umstellen. Liegen dort dieselben Dateien, bleibt
 der Index erhalten; nichts wird neu gelesen.
 
@@ -151,5 +155,13 @@ bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und
 - Stürzt ein Leseprozess an einer Datei ab oder hängt er länger als `JOB_TIMEOUT_S` (Vorgabe 30 Minuten) an
   ihr, startet die Aufsicht ihn neu; die anderen arbeiten weiter. Die Datei wird einmal erneut versucht und dann
   als Fehler vermerkt. Die Liste steht in der Verwaltung, mit Schaltfläche zum erneuten Versuch.
+- Dokumente mit Fehler liest der Indexer von selbst erneut: zuerst nach `ERROR_RETRY_MINUTES` (Vorgabe 60), dann
+  jeweils nach der doppelten Zeit, höchstens einmal am Tag. War die Datei nicht erreichbar (Dateiserver oder
+  Microsoft 365 antwortet nicht, Datei fehlt), wiederholt er das ohne Grenze; ein Ausfall des Dateiservers
+  erledigt sich so von selbst. Scheitert er am Inhalt der Datei, hört er nach `ERROR_RETRY_MAX` Versuchen
+  (Vorgabe 3) auf, bis sich die Datei ändert oder jemand „Erneut versuchen“ wählt. Dateien, an denen ein
+  Leseprozess abgestürzt ist oder hing, versucht er nicht von selbst wieder. Bis zum Ergebnis bleibt der Fehler
+  in der Übersicht stehen; die erneuten Versuche warten hinter allem, was neu oder geändert ist.
+  `ERROR_RETRY_MINUTES=0` schaltet das ab.
 - Rechenzeit und Speicher lassen sich in `.env` begrenzen (`INDEXER_WORKERS`, `INDEXER_THREADS`,
   `INDEXER_CPUSET`, `INDEXER_MEM_LIMIT`, `OCR_ENABLED`).

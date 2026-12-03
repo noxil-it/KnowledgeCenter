@@ -8,16 +8,19 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.exceptions import HTTPException
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import create_async_engine
+from starlette.exceptions import HTTPException
 
 from app import (
     accounts,
     acks,
     actions,
     forms,
+    i18n,
     itcheck,
     licensing,
     maintenance,
@@ -31,7 +34,7 @@ from app import (
 from app.admin_settings import rebuild_services, reload_settings
 from app.api.health import router as health_router
 from app.api.v1 import routers as api_v1_routers
-from app.auth.deps import Forbidden, NotAuthenticated, PasswordChangeRequired, is_api
+from app.auth.deps import SESSION_COOKIE, Forbidden, NotAuthenticated, PasswordChangeRequired, current_session, is_api
 from app.auth.service import LoginThrottle, ensure_first_admin
 from app.config import Settings, get_settings
 from app.logsetup import RequestContextMiddleware, setup_logging
@@ -49,7 +52,7 @@ from app.web.admin_pages import router as admin_router
 from app.web.apikey_pages import router as apikey_router
 from app.web.audit_pages import router as audit_router
 from app.web.auth_pages import router as auth_router
-from app.web.common import STATIC_DIR, render
+from app.web.common import STATIC_DIR, render, user_language
 from app.web.design_pages import router as design_router
 from app.web.files_pages import router as files_router
 from app.web.form_pages import router as form_router
@@ -122,7 +125,8 @@ def read_version() -> str:
 async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
     if getattr(app.state, "engine", None) is None:  # Tests setzen ihre eigene Verbindung
-        app.state.engine = create_async_engine(settings.database_url, pool_pre_ping=True, connect_args=ENGINE_ARGS)
+        app.state.engine = create_async_engine(settings.database_url, pool_pre_ping=True, connect_args=ENGINE_ARGS,
+                                                hide_parameters=True)  # keine Inhalte in Fehlermeldungen und Logs
     app.state.has_users = await ensure_first_admin(app.state.engine, settings)
     await licensing.load(app)
     await reload_settings(app)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
@@ -141,8 +145,28 @@ async def lifespan(app: FastAPI):
         await app.state.engine.dispose()
 
 
+# Content-Security-Policy der Seiten. Erlaubt ist nur, was die Anwendung selbst ausliefert ('self': gleich, ob sie
+# unter einem Namen, einer IP-Adresse, mit oder ohne HTTPS aufgerufen wird). Skripte und Stile in der Seite und das
+# Auswerten von Ausdrücken bleiben erlaubt: Alpine und die Vorlagen brauchen beides. Bilder auch als data: (Seiten
+# aus Word-Dateien betten ihre Bilder so ein). Kein upgrade-insecure-requests: Die Anwendung läuft auch ohne HTTPS.
+CSP = "; ".join((
+    "default-src 'self'", "script-src 'self' 'unsafe-inline' 'unsafe-eval'", "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:", "font-src 'self' data:", "connect-src 'self'", "frame-src 'self'", "object-src 'none'",
+    "base-uri 'self'", "form-action 'self'",
+))
+
+
 def _wants_json(request: Request) -> bool:
     return request.url.path.startswith("/api/")
+
+
+async def _session_for_page(request: Request):
+    """Die Sitzung für eine Fehlerseite. Bei einer Adresse, die es nicht gibt, hat keine Route sie geladen: Ohne
+    sie stünde die Fehlerseite ohne Navigation da, als wäre niemand angemeldet."""
+    if getattr(request.state, "session", None) is None and request.cookies.get(SESSION_COOKIE):
+        with suppress(Exception):
+            await current_session(request)
+    return getattr(request.state, "session", None)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -194,13 +218,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return render(request, "error.html", {"title": "Kein Zugriff", "message": exc.message},
                       session=getattr(request.state, "session", None), status_code=403)
 
+    # Die Klasse von Starlette, nicht die gleichnamige von FastAPI (die davon erbt): Nur so kommen auch Adressen,
+    # die es gar nicht gibt (404) oder die so nicht aufrufbar sind (405), auf die Fehlerseite statt als JSON.
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
         if _wants_json(request):
-            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+            detail = exc.detail
+            if not request.url.path.startswith("/api/v1/"):  # Aufrufe der Seiten selbst: in der Sprache der Person
+                session = getattr(request.state, "session", None)
+                detail = i18n.t(detail, user_language(request, session.user if session else None))
+            return JSONResponse({"detail": detail}, status_code=exc.status_code, headers=exc.headers)
         title = "Nicht gefunden" if exc.status_code == 404 else "Das hat nicht geklappt"
-        return render(request, "error.html", {"title": title, "message": str(exc.detail)},
-                      session=getattr(request.state, "session", None), status_code=exc.status_code)
+        message = {"Not Found": "Diese Seite gibt es nicht.",
+                   "Method Not Allowed": "Diese Adresse lässt sich so nicht aufrufen."}.get(exc.detail, str(exc.detail))
+        return render(request, "error.html", {"title": title, "message": message},
+                      session=await _session_for_page(request), status_code=exc.status_code)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError):
+        """Ein Wert in der Adresse oder im Formular passt nicht (etwa ?abteilung=abc): Fehlerseite statt JSON."""
+        if _wants_json(request):
+            return await request_validation_exception_handler(request, exc)
+        return render(request, "error.html", {"title": "Das hat nicht geklappt",
+                                              "message": "Die Anfrage enthält einen ungültigen oder unvollständigen Wert."},
+                      session=getattr(request.state, "session", None), status_code=422)
+
+    @app.exception_handler(Exception)
+    async def unexpected(request: Request, exc: Exception):
+        """Unerwarteter Fehler: Die Ursache steht mit der Request-ID im Log, die Seite bleibt freundlich."""
+        log.error("Unerwarteter Fehler", extra={"path": request.url.path, "error_type": type(exc).__name__}, exc_info=exc)
+        if _wants_json(request):
+            return JSONResponse({"detail": "Interner Fehler"}, status_code=500)
+        message = "Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es noch einmal."
+        try:
+            return render(request, "error.html", {"title": "Das hat nicht geklappt", "message": message},
+                          session=getattr(request.state, "session", None), status_code=500)
+        except Exception:  # auch die Fehlerseite ließ sich nicht aufbauen
+            return PlainTextResponse(message, status_code=500)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -208,6 +262,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "same-origin")
+        if settings.csp_enabled and response.headers.get("content-type", "").startswith("text/html"):
+            # Dateien haben ihre eigenen Regeln (sandbox, default-src 'none') oder keine: Die Regel gilt den Seiten.
+            framed = "'self'" if response.headers["X-Frame-Options"].upper() == "SAMEORIGIN" else "'none'"
+            response.headers.setdefault("Content-Security-Policy", f"{CSP}; frame-ancestors {framed}")
+        if settings.hsts_max_age > 0:  # Browser beachten das nur über HTTPS und nur unter einem Namen
+            response.headers.setdefault("Strict-Transport-Security", f"max-age={settings.hsts_max_age}")
         return response
 
     @app.get("/favicon.ico", include_in_schema=False)

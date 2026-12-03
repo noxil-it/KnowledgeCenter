@@ -44,9 +44,15 @@ function csrfHeaders() {
   };
 }
 
+// Englische Oberfläche: Texte, die dieses Skript selbst einsetzt. base.html legt ihre Übersetzungen in
+// window.kcTexte ab (Katalog: JS in app/i18n_en_programm.py); ohne Eintrag bleibt der Text deutsch.
+function kcText(text) {
+  return (window.kcTexte && window.kcTexte[text]) || text;
+}
+
 // Seitenleiste: den gewählten Eintrag in den sichtbaren Teil holen (bei vielen Reitern rollt die Leiste)
 document.addEventListener("DOMContentLoaded", () => {
-  const current = document.querySelector('nav[aria-label="Hauptnavigation"] [aria-current="page"]');
+  const current = document.querySelector('nav[data-hauptnavigation] [aria-current="page"]');
   if (current) current.scrollIntoView({ block: "nearest" });
 });
 
@@ -66,7 +72,7 @@ document.addEventListener("DOMContentLoaded", () => {
   box.className = "suggest";
   box.hidden = true;
   box.setAttribute("role", "listbox");
-  box.setAttribute("aria-label", "Vorschläge");
+  box.setAttribute("aria-label", kcText("Vorschläge"));
 
   function options(input) {
     const list = document.getElementById(input.dataset.suggest);
@@ -144,7 +150,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (found.length > LIMIT) {
       const note = document.createElement("li");
       note.className = "suggest-note";
-      note.textContent = "Weitere Treffer: bitte genauer eingeben.";
+      note.textContent = kcText("Weitere Treffer: bitte genauer eingeben.");
       box.append(note);
     }
     field.setAttribute("role", "combobox");
@@ -442,9 +448,9 @@ document.addEventListener("alpine:init", () => {
           body: new FormData(form),
         });
         const data = await response.json();
-        this.checks = response.ok ? data.checks : [{ label: "Prüfung", ok: false, message: data.detail || "fehlgeschlagen" }];
+        this.checks = response.ok ? data.checks : [{ label: kcText("Prüfung"), ok: false, message: data.detail || kcText("fehlgeschlagen") }];
       } catch (error) {
-        this.checks = [{ label: "Prüfung", ok: false, message: "Keine Antwort von der Anwendung." }];
+        this.checks = [{ label: kcText("Prüfung"), ok: false, message: kcText("Keine Antwort von der Anwendung.") }];
       } finally {
         this.busy = false;
       }
@@ -1525,7 +1531,13 @@ document.addEventListener("alpine:init", () => {
           window.location.href = "/anmelden";
           return;
         }
-        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || "Die Suche ist fehlgeschlagen.");
+        if (!response.ok) {
+          // nur eine Meldung des Servers kommt auf die Seite, nie die Fehlermeldung des Browsers („Failed to fetch“)
+          const detail = (await response.json().catch(() => ({}))).detail;
+          const failure = new Error(typeof detail === "string" && detail ? detail : kcText("Die Suche ist fehlgeschlagen."));
+          failure.fromServer = true;
+          throw failure;
+        }
         const result = await response.json();
         this.hits = result.hits;
         this.elapsed = result.t_search_ms + result.t_rerank_ms;
@@ -1540,10 +1552,10 @@ document.addEventListener("alpine:init", () => {
         await this.streamAnswer(question, result);
       } catch (err) {
         if (err.name === "AbortError") return;
-        if (this.searched) this.answerError = "Die KI-Antwort konnte nicht erzeugt werden.";
+        if (this.searched) this.answerError = kcText("Die KI-Antwort konnte nicht erzeugt werden.");
         else {
           this.hits = [];
-          this.error = typeof err.message === "string" && err.message ? err.message : "Die Suche ist fehlgeschlagen.";
+          this.error = err.fromServer ? err.message : kcText("Die Suche ist fehlgeschlagen. Bitte versuchen Sie es noch einmal.");
         }
       } finally {
         this.phase = "done";

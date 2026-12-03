@@ -15,7 +15,7 @@ from datetime import date
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import audience
+from app import audience, csvsafe
 from app.notify import add_notification
 
 KINDS = (("auswahl", "Auswahl (einfach)"), ("mehrfach", "Auswahl (mehrfach)"), ("text", "Text"),
@@ -255,9 +255,7 @@ def summarize(questions: list[dict], responses: list[dict]) -> list[dict]:
     return result
 
 
-def _cell(value) -> str:
-    cell = ", ".join(str(v) for v in value) if isinstance(value, list) else "" if value is None else str(value)
-    return "'" + cell if cell[:1] in ("=", "+", "-", "@") else cell  # keine Formeln in der Tabellenkalkulation
+_cell = csvsafe.cell  # keine Formeln in der Tabellenkalkulation
 
 
 def export_csv(form, questions: list[dict], responses: list[dict]) -> str:

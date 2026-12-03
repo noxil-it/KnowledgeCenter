@@ -127,10 +127,18 @@ class RemoteFile:
     mtime: datetime
 
 
+def access_denied(exc: Exception) -> bool:
+    """Der Server hat den Zugriff auf genau diesen Ordner oder diese Datei verweigert (nicht: Anmeldung, Netz)."""
+    return isinstance(exc, PermissionError) or "STATUS_ACCESS_DENIED" in f"{type(exc).__name__}: {exc}"
+
+
 def walk(target: SmbTarget, excluded_dirs: frozenset[str], only: tuple[str, ...] = (),
-         accept=lambda name: True, progress=None) -> tuple[list[RemoteFile], int]:
+         accept=lambda name: True, progress=None, denied: list[str] | None = None) -> tuple[list[RemoteFile], int]:
     """Alle Dateien, die accept(name) annimmt, und die Zahl der übrigen. Versteckte Ordner, Verknüpfungen und
-    excluded_dirs werden nicht betreten. progress(n) bekommt nach jedem Ordner die Zahl der bisher gefundenen."""
+    excluded_dirs werden nicht betreten. progress(n) bekommt nach jedem Ordner die Zahl der bisher gefundenen.
+
+    denied: Mit einer Liste beendet ein Unterordner, den das Konto nicht lesen darf, den Durchlauf nicht mehr. Sein
+    Pfad kommt in die Liste, und es geht mit den übrigen weiter. Der oberste Ordner muss immer lesbar sein."""
     smb = _client()
     auth = target._auth()
     files: list[RemoteFile] = []
@@ -138,7 +146,13 @@ def walk(target: SmbTarget, excluded_dirs: frozenset[str], only: tuple[str, ...]
     stack = [list(safe_parts(prefix)) for prefix in only] if only else [[]]
     while stack:
         parts = stack.pop()
-        entries = sorted(smb.scandir(target.unc("/".join(parts)), **auth), key=lambda e: e.name)
+        try:
+            entries = sorted(smb.scandir(target.unc("/".join(parts)), **auth), key=lambda e: e.name)
+        except Exception as exc:
+            if parts and denied is not None and access_denied(exc):
+                denied.append("/".join(parts))
+                continue
+            raise
         subdirs = []
         for entry in entries:
             if entry.is_symlink():

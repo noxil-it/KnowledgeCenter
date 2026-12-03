@@ -6,6 +6,7 @@ arbeitet ohne ihn.
 
 import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
@@ -13,11 +14,31 @@ import httpx
 
 from app.config import Settings
 
+log = logging.getLogger("kc.ai")
+# Ein ausgeschalteter KI-Server soll die Suche nicht je Dienst die volle Zeitgrenze kosten: Kommt keine Verbindung
+# zustande, läuft sie nach wenigen Sekunden ohne den Dienst weiter.
+CONNECT_TIMEOUT_S = 5.0
+
 
 def openai_base(base_url: str) -> str:
     """Adresse einer OpenAI-kompatiblen API: mit oder ohne "/v1" am Ende eingetragen, immer mit zurückgegeben."""
     base = base_url.rstrip("/")
     return base if base.endswith("/v1") else base + "/v1"
+
+
+def extra_body(raw: str) -> dict:
+    """Zusätzliche Felder der Anfrage aus LLM_EXTRA_BODY. Ein Tippfehler in .env darf den Start nicht verhindern:
+    Was kein JSON-Objekt ist, wird gemeldet und übergangen (die Verwaltung prüft die Eingabe schon beim Speichern)."""
+    if not raw.strip():
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        parsed = None
+    if not isinstance(parsed, dict):
+        log.warning("LLM_EXTRA_BODY ist kein JSON-Objekt und wird nicht verwendet")
+        return {}
+    return parsed
 
 
 def _auth(api_key: str) -> dict:
@@ -28,7 +49,8 @@ class EmbedClient:
     """Vektor einer Suchanfrage. Zwei Schnittstellen: Text Embeddings Inference und OpenAI-kompatibel."""
 
     def __init__(self, http: httpx.AsyncClient, base_url: str, api: str, model: str, api_key: str, timeout: float):
-        self._http, self._api, self._model, self._timeout = http, api, model, timeout
+        self._http, self._api, self._model = http, api, model
+        self._timeout = httpx.Timeout(timeout, connect=min(timeout, CONNECT_TIMEOUT_S))
         self._headers = _auth(api_key)
         self._url = f"{openai_base(base_url)}/embeddings" if api == "openai" else f"{base_url.rstrip('/')}/embed"
         self._lock = asyncio.Lock()
@@ -53,7 +75,8 @@ class RerankClient:
     """Reranking über Text Embeddings Inference."""
 
     def __init__(self, http: httpx.AsyncClient, base_url: str, timeout: float, api_key: str = ""):
-        self._http, self._url, self._timeout = http, f"{base_url.rstrip('/')}/rerank", timeout
+        self._http, self._url = http, f"{base_url.rstrip('/')}/rerank"
+        self._timeout = httpx.Timeout(timeout, connect=min(timeout, CONNECT_TIMEOUT_S))
         self._headers = _auth(api_key)
         self._lock = asyncio.Lock()
 
@@ -101,8 +124,7 @@ class LlmClient:
         }
         if settings.llm_model:
             self._payload["model"] = settings.llm_model
-        if settings.llm_extra_body.strip():
-            self._payload.update(json.loads(settings.llm_extra_body))
+        self._payload.update(extra_body(settings.llm_extra_body))
         # read gilt zwischen zwei Datenpaketen, also auch für die Verarbeitung der Eingabe vor dem ersten Wort
         self._timeout = httpx.Timeout(settings.llm_timeout_s, connect=10.0)
 

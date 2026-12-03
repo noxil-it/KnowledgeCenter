@@ -3,8 +3,8 @@
 {% block content %}
 <div class="mx-auto max-w-md pt-6 md:pt-16">
   <h1 class="page-title">Anmelden</h1>
-  {% if error %}<p role="alert" class="notice notice-error mt-6">{{ error }}</p>{% endif %}
-  {% if notice %}<p role="status" class="notice notice-ok mt-6">{{ notice }}</p>{% endif %}
+  {% if error %}<p role="alert" class="notice notice-error mt-6">{{ error | t }}</p>{% endif %}
+  {% if notice %}<p role="status" class="notice notice-ok mt-6">{{ notice | t }}</p>{% endif %}
   {% if has_keys %}
   <div class="card mt-6 p-6" x-data="kcPasskey">
     <form method="post" action="/anmelden/schluessel" x-ref="form">

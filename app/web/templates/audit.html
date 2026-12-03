@@ -19,8 +19,8 @@
     <select class="input" id="p-ereignis" name="ereignis">
       <option value="">alle</option>
       {% for g, items in groups.items() %}
-      <optgroup label="{{ g | capitalize }}">
-        {% if items | length > 1 %}<option value="{{ g }}" {{ "selected" if f.event == g }}>{{ g | capitalize }}: alle</option>{% endif %}
+      <optgroup label="{{ g | capitalize | t }}">
+        {% if items | length > 1 %}<option value="{{ g }}" {{ "selected" if f.event == g }}>{{ g | capitalize | t }}: alle</option>{% endif %}
         {% for key, label in items %}<option value="{{ key }}" {{ "selected" if f.event == key }}>{{ label | t }}</option>{% endfor %}
       </optgroup>
       {% endfor %}
@@ -40,9 +40,9 @@
       <tr>
         <td class="whitespace-nowrap">{{ r.at | dt }}</td>
         <td>{{ r.actor or "–" }}</td>
-        <td class="whitespace-nowrap {{ 'text-danger' if r.event in ('anmeldung.fehlgeschlagen', 'benutzer.gesperrt') }}">{{ events.get(r.event, r.event) }}</td>
+        <td class="whitespace-nowrap {{ 'text-danger' if r.event in ('anmeldung.fehlgeschlagen', 'benutzer.gesperrt') }}">{{ events.get(r.event, r.event) | t }}</td>
         <td class="[overflow-wrap:anywhere]">{{ r.target }}</td>
-        <td class="text-sm text-muted [overflow-wrap:anywhere]">{{ describe(r.detail) }}</td>
+        <td class="text-sm text-muted [overflow-wrap:anywhere]">{{ describe(r.detail, lang) }}</td>
         <td class="font-mono text-xs">{{ r.ip }}</td>
       </tr>
       {% endfor %}

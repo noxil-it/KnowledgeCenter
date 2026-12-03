@@ -6,7 +6,7 @@
   {% if not has_users %}
   <p class="notice notice-error mt-6">Es ist noch kein Benutzer angelegt. Bitte <code class="font-mono">ADMIN_PASSWORD</code> in der Datei <code class="font-mono">.env</code> setzen und die Anwendung neu starten.</p>
   {% endif %}
-  {% if error %}<p role="alert" class="notice notice-error mt-6">{{ error }}</p>{% endif %}
+  {% if error %}<p role="alert" class="notice notice-error mt-6">{{ error | t }}</p>{% endif %}
   {% if oidc_enabled %}
   <a href="/anmelden/oidc?weiter={{ target | urlencode }}" class="btn btn-primary mt-6 w-full">{{ oidc_label | t }}</a>
   <p class="mt-5 text-sm text-muted">Oder mit Benutzername und Kennwort:</p>

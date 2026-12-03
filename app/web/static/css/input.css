@@ -685,9 +685,6 @@
   .org-box-on {
     @apply border-accent bg-accent text-on-accent;
   }
-  .org-box-match {
-    @apply ring-2 ring-accent;
-  }
   /* Steckbrief „Sicht“: Schritte untereinander an einer Linie, Nummer im Kreis, Angaben je Schritt ausblendbar */
   .step-list {
     @apply space-y-3;

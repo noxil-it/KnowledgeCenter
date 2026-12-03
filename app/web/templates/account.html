@@ -9,7 +9,7 @@
   {% if user.totp_due and not user.must_change_password %}
   <p class="notice notice-error mt-6">Bitte richten Sie zuerst die Zwei-Faktor-Anmeldung ein. Bis dahin sind die anderen Seiten gesperrt.</p>
   {% endif %}
-  {% if error is defined and error %}<p role="alert" class="notice notice-error mt-6">{{ error }}</p>{% endif %}
+  {% if error is defined and error %}<p role="alert" class="notice notice-error mt-6">{{ error | t }}</p>{% endif %}
   {% if not is_local %}
   <p class="notice mt-6 border-line text-muted">Sie sind über den Anmeldedienst Ihres Unternehmens angemeldet. Name, Gruppe und Kennwort werden dort verwaltet.</p>
   {% else %}

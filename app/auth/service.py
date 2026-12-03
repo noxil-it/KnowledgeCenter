@@ -4,6 +4,7 @@ Kennwörter werden mit Argon2id gespeichert. Der Sitzungs-Cookie enthält einen 
 Datenbank steht nur dessen SHA-256, ein Abzug der Tabelle reicht also nicht zum Anmelden.
 """
 
+import asyncio
 import hashlib
 import logging
 import secrets
@@ -115,6 +116,8 @@ class LoginThrottle:
     Der Zähler liegt im Arbeitsspeicher des App-Prozesses; nach einem Neustart beginnt er neu.
     """
 
+    MAX_NAMES = 10_000
+
     def __init__(self, max_failures: int, lock_minutes: int):
         self.max_failures = max_failures
         self.lock_seconds = lock_minutes * 60
@@ -131,8 +134,13 @@ class LoginThrottle:
     def failed(self, username: str) -> None:
         count, _ = self._failures.get(username, (0, 0.0))
         self._failures[username] = (count + 1, time.monotonic())
-        if len(self._failures) > 10_000:  # begrenzt den Speicher bei massenhaft erfundenen Namen
-            self._failures.clear()
+        if len(self._failures) > self.MAX_NAMES:
+            # Begrenzt den Speicher bei massenhaft erfundenen Namen. Es gehen die ältesten Einträge, nicht alle:
+            # Sonst ließe sich die Sperre eines Kontos mit einer Flut erfundener Namen aufheben.
+            now = time.monotonic()
+            fresh = {name: entry for name, entry in self._failures.items() if now - entry[1] < self.lock_seconds}
+            newest = sorted(fresh.items(), key=lambda item: item[1][1], reverse=True)[: self.MAX_NAMES // 2]
+            self._failures = dict(newest)
 
     def succeeded(self, username: str) -> None:
         self._failures.pop(username, None)
@@ -165,11 +173,12 @@ async def authenticate(conn: AsyncConnection, username: str, password: str) -> U
             {"username": username.strip().lower()},
         )
     ).one_or_none()
-    if not verify_password(row.password_hash if row else None, password):
+    # Argon2 rechnet absichtlich lange: in einem eigenen Faden, damit währenddessen andere Anfragen laufen
+    if not await asyncio.to_thread(verify_password, row.password_hash if row else None, password):
         return None
     if _hasher.check_needs_rehash(row.password_hash):
         await conn.execute(text("UPDATE users SET password_hash = :h WHERE id = :id"),
-                           {"h": hash_password(password), "id": row.id})
+                           {"h": await asyncio.to_thread(hash_password, password), "id": row.id})
     await conn.execute(text("UPDATE users SET last_login_at = now() WHERE id = :id"), {"id": row.id})
     return user_from_row(row)
 

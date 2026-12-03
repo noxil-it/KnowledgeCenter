@@ -53,17 +53,31 @@ def in_scope(path: str, only: tuple[str, ...]) -> bool:
 
 
 def scan(
-    root: Path, excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS, only: tuple[str, ...] = (), progress=None
+    root: Path, excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS, only: tuple[str, ...] = (), progress=None,
+    denied: list[str] | None = None,
 ) -> tuple[list[FileInfo], int]:
     """Alle unterstützten Dateien unter root und die Anzahl der übersprungenen.
 
     only: relative Ordner, auf die der Lauf beschränkt wird (z. B. ("NOXIL", "IT/Handbücher")).
     progress(n): bekommt nach jedem Ordner die Zahl der bisher gefundenen Dateien.
+    denied: Mit einer Liste kommen Unterordner ohne Leserecht hinein, und es geht mit den übrigen weiter. Jeder
+    andere Fehler beim Lesen eines Ordners beendet den Durchlauf: Ein Ordner, der gerade nicht antwortet, darf
+    nicht wie ein leerer aussehen. Ohne Liste gilt das bisherige Verhalten (Fehler werden übergangen).
     """
     files: list[FileInfo] = []
     skipped = 0
     starts = [root / prefix for prefix in only] if only else [root]
-    for dirpath, dirnames, filenames in (step for start in starts for step in os.walk(start)):
+
+    def unreadable(exc: OSError) -> None:
+        if denied is None or isinstance(exc, FileNotFoundError):  # FileNotFoundError: während des Durchlaufs gelöscht
+            return
+        folder = Path(exc.filename) if exc.filename else root
+        if isinstance(exc, PermissionError) and folder != root and folder.is_relative_to(root):
+            denied.append(folder.relative_to(root).as_posix())
+            return
+        raise exc
+
+    for dirpath, dirnames, filenames in (step for start in starts for step in os.walk(start, onerror=unreadable)):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in excluded_dirs)
         for name in sorted(filenames):
             abs_path = Path(dirpath) / name
@@ -86,11 +100,11 @@ def scan(
 
 
 def scan_smb(target, excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS,
-             only: tuple[str, ...] = (), progress=None) -> tuple[list[FileInfo], int]:
+             only: tuple[str, ...] = (), progress=None, denied: list[str] | None = None) -> tuple[list[FileInfo], int]:
     """Wie scan(), aber direkt über SMB (shared.smb)."""
     from shared import smb
 
-    remote, skipped = smb.walk(target, excluded_dirs, only, progress=progress,
+    remote, skipped = smb.walk(target, excluded_dirs, only, progress=progress, denied=denied,
                                accept=lambda name: not _is_ignored(name) and PurePosixPath(name).suffix.lower() in SUPPORTED_EXTS)
     return [FileInfo(f.path, PurePosixPath(f.path), f.size_bytes, f.mtime) for f in remote], skipped
 
@@ -101,6 +115,12 @@ def sha256_file(path: Path) -> str:
         while chunk := handle.read(1 << 20):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def outside(paths, folders: list[str]) -> list[str]:
+    """Die Pfade, die in keinem der Ordner liegen."""
+    prefixes = tuple(folder + "/" for folder in folders)
+    return [path for path in paths if not path.startswith(prefixes)] if prefixes else list(paths)
 
 
 def make_plan(files: list[FileInfo], known: dict[str, KnownDocument], retry_errors: bool = False,

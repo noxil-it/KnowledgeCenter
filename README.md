@@ -80,8 +80,9 @@ eigenen Server.
    ```
 
    Danach in `.env` von Hand `ADMIN_PASSWORD` setzen: das Startkennwort des ersten Administrators, mindestens
-   zehn Zeichen. `SETTINGS_KEY` nicht verlieren und nicht ändern: Mit ihm sind die Kennwörter verschlüsselt, die
-   später in der Verwaltung gespeichert werden.
+   zehn Zeichen (mit `$`, `#` oder Leerzeichen in einfachen Anführungszeichen: `ADMIN_PASSWORD='…'`).
+   `SETTINGS_KEY` nicht verlieren und nicht ändern: Mit ihm sind die Kennwörter verschlüsselt, die später in der
+   Verwaltung gespeichert werden.
 
 3. Ordner für hochgeladene Dokumente anlegen. Er muss dem Benutzer gehören, unter dem die Container laufen
    (`PUID`/`PGID` in `.env`, Vorgabe 1000):

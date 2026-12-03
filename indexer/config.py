@@ -19,6 +19,11 @@ class IndexerSettings(BaseSettings):
     indexer_workers: int = 1
     # Hängt ein Leseprozess länger an einer Datei, beendet ihn die Aufsicht (parse_timeout_s greift nur zwischen Seiten)
     job_timeout_s: float = 1800.0
+    # Dokumente mit Fehler von selbst erneut lesen: erster Versuch nach so vielen Minuten, danach jeweils doppelt so
+    # spät, höchstens täglich; 0 schaltet das ab. Kam der Indexer gar nicht an die Datei (Dateiserver, Microsoft 365
+    # nicht erreichbar), wiederholt er ohne Grenze; scheitert er am Inhalt, höchstens error_retry_max-mal.
+    error_retry_minutes: int = 60
+    error_retry_max: int = 3
     # Freigaben regelmäßig abgleichen; 0 schaltet den Zeitplan ab (dann nur auf Knopfdruck)
     scan_interval_minutes: int = 60
     # Ordnernamen, die beim Abgleich ausgelassen werden (kommagetrennt), zusätzlich zu versteckten Ordnern

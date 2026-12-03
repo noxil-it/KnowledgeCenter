@@ -11,7 +11,7 @@ from app import audit
 from app.admin_settings import AUDIT_AREA, SettingsError, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
-from app.web.common import OptInt, redirect, render
+from app.web.common import OptInt, redirect, render, user_language
 
 router = APIRouter(include_in_schema=False)
 ADMIN = Depends(require("admin"))
@@ -66,6 +66,6 @@ async def save_retention(request: Request, user: User = ADMIN):
 async def audit_csv(request: Request, von: str = "", bis: str = "", person: str = "", ereignis: str = "",
                     user: User = ADMIN):
     async with request.app.state.engine.connect() as conn:
-        body = await audit.as_csv(conn, _filter(von, bis, person, ereignis))
+        body = await audit.as_csv(conn, _filter(von, bis, person, ereignis), user_language(request, user))
     return Response(body, media_type="text/csv; charset=utf-8", headers={
         "Content-Disposition": f'attachment; filename="protokoll-{date.today().isoformat()}.csv"'})

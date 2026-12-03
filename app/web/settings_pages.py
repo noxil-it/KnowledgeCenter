@@ -27,7 +27,7 @@ from app.connections import ANCHOR_TABS, CONNECTIONS, TABS, TABS_BY_KEY, connect
 from app.m365 import M365Error, SetupFlow, cancel_setup, list_groups, secret_days_left, setup_problem, start_setup
 from app.status import virus_status
 from app.web.admin_pages import load_sources, new_share_dirs
-from app.web.common import redirect, render
+from app.web.common import checks_response, redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.admin")
@@ -192,7 +192,7 @@ async def test_settings(request: Request, area_key: str, user: User = ADMIN):
     try:
         values = read_form(area, await request.form(), settings)
     except SettingsError as exc:
-        return JSONResponse({"checks": [{"label": area.title, "ok": False, "message": str(exc)}]})
+        return checks_response(request, user, [{"label": area.title, "ok": False, "message": str(exc)}])
     checks = await check_area(area, candidate(settings, values), request.app.state.http)
     log.info("Verbindung getestet", extra={"by": user.id, "bereich": area.key, "ok": all(c.ok for c in checks)})
-    return JSONResponse({"checks": [asdict(c) for c in checks]})
+    return checks_response(request, user, [asdict(c) for c in checks])

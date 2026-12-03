@@ -8,7 +8,7 @@ from typing import Annotated
 from urllib.parse import quote, unquote
 
 from fastapi import Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from pydantic import BeforeValidator
@@ -109,6 +109,7 @@ templates_en.env.filters.update(templates.env.filters)
 templates_en.env.globals.update(templates.env.globals)
 templates.env.filters["t"] = lambda value: value
 templates_en.env.filters["t"] = i18n.t
+templates_en.env.globals["js_texts"] = i18n.js_texts()  # Texte, die app.js selbst einsetzt (base.html)
 for _name in ("connection_tabs", "account_tabs", "admin_nav"):  # (Schlüssel, Adresse, Beschriftung, …)
     templates_en.env.globals[_name] = tuple((item[0], item[1], i18n.t(item[2]), *item[3:])
                                             for item in templates.env.globals[_name])
@@ -118,6 +119,19 @@ def language(request: Request, session: Session | None = None) -> str:
     """Sprache dieser Anfrage: am Konto gewählt, sonst im Browser gemerkt (Cookie), sonst die des Browsers."""
     chosen = session.user.lang if session else ""
     return i18n.pick(request.headers.get("accept-language", ""), chosen or request.cookies.get(i18n.COOKIE, ""))
+
+
+def user_language(request: Request, user) -> str:
+    """Sprache für eine Antwort ohne Seite (JSON, CSV): wie language, mit dem Konto statt der Sitzung."""
+    return i18n.pick(request.headers.get("accept-language", ""),
+                     (user.lang if user is not None else "") or request.cookies.get(i18n.COOKIE, ""))
+
+
+def checks_response(request: Request, user, checks: list[dict]) -> JSONResponse:
+    """Ergebnis von „Verbindung testen“ (Beschriftung, in Ordnung, Meldung) in der Sprache der Person."""
+    lang = user_language(request, user)
+    return JSONResponse({"checks": [{**check, "label": i18n.t(check["label"], lang),
+                                     "message": i18n.t(check["message"], lang)} for check in checks]})
 
 
 def templates_for(request: Request, session: Session | None = None) -> Jinja2Templates:

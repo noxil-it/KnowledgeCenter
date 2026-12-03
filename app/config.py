@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     audit_retention_days: int = 365  # Protokoll (Verwaltung › Protokoll) so lange aufbewahren; 0: unbegrenzt
     account_sync_minutes: int = 15  # in M365/AD gesperrte Konten alle … Minuten auch hier sperren; 0: aus (B-12)
     cookie_secure: bool = False  # true, sobald die Anwendung hinter HTTPS läuft
+    csp_enabled: bool = True  # Content-Security-Policy an den Seiten; false nur, falls eine Seite daran scheitert
+    # Strict-Transport-Security in Sekunden; 0: aus. Der Browser merkt sich dann für den Namen (alle Ports), dass er
+    # nur noch HTTPS spricht, und lässt bei einem Zertifikatsfehler kein „Trotzdem fortfahren“ mehr zu.
+    hsts_max_age: int = 0
     login_max_failures: int = 5
     login_lock_minutes: int = 5
 

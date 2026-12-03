@@ -13,6 +13,7 @@ from app import acks, audience, audit
 from app.acks import PAGE
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.csvsafe import cell
 from app.web.common import IntOrZero, redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -91,7 +92,7 @@ async def report(request: Request, source: str, item_id: int, format: str = "", 
         writer.writerow(["Name", "Abteilung", "Bestätigt am"])
         for p in people:
             when = p["confirmed_at"].astimezone().strftime("%d.%m.%Y %H:%M") if p["confirmed_at"] else ""
-            writer.writerow([p["name"], p["department"], when])
+            writer.writerow([cell(p["name"]), cell(p["department"]), when])
         return Response("﻿" + out.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="kenntnisnahme-{source}-{item_id}.csv"'})
     return render(request, "ack_report.html", {"item": item, "people": people}, session=session, active="acks")

@@ -116,10 +116,17 @@ docker compose up -d
 ```
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
-bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.5.0`).
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.67.0`); im Produktivbetrieb ist das zu empfehlen, damit
+ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt.
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
 (zuletzt den Dienst `clamav`). Vor einem Update lohnt eine Sicherung (Verwaltung › Wartung).
+
+Von 0.66.2 oder früher kommend: `BACKUP_DIR` in `.env` nennt jetzt den Ordner des Servers, in dem die Sicherungen
+liegen sollen; `compose.yml` hängt ihn selbst ein. Bisher kam die Angabe im Container nicht an. Wer die Zeile nicht
+gesetzt hat, muss nichts tun (der leere Ordner `data/backups`, den Docker dabei anlegt, bleibt unbenutzt). In
+`.env.example` stehen Erklärungen zu leeren Werten jetzt in der Zeile darüber: Docker Compose nimmt einen Kommentar
+hinter einem leeren Wert (`NAME=   # Erklärung`) als Wert. Eine `.env` mit solchen Zeilen bitte bereinigen.
 
 Von 0.64.x oder früher kommend: Die Anwendung braucht jetzt einen **Lizenzschlüssel** ([Lizenz](#lizenz)). Nach dem
 Update zeigt sie jedem nur noch die Seite „Lizenz“, bis ein gültiger Schlüssel eingetragen ist; auch der Indexer
@@ -174,8 +181,8 @@ auf `false` stellen.
 Von 0.5.0 kommend: `SETTINGS_KEY` in `.env` eintragen (`openssl rand -hex 32`), damit sich Kennwörter in der
 Verwaltung speichern lassen. Erst die `compose.yml` ab 0.6.0 reicht ihn an App und Indexer weiter: also vorher
 `git pull`, sonst meldet die Verwaltung trotz Eintrag „SETTINGS_KEY fehlt“. Die Zeile nur einmal eintragen; die
-leere Zeile `SETTINGS_KEY=` aus `.env.example` darf nicht zusätzlich darin stehen (es gilt die letzte). Eingehängte Freigaben laufen weiter; unter „Zugang“ lassen sie sich auf SMB
-umstellen, ohne neu zu indexieren.
+leere Zeile `SETTINGS_KEY=` aus `.env.example` darf nicht zusätzlich darin stehen (es gilt die letzte). Eingehängte
+Freigaben laufen weiter; unter „Zugang“ lassen sie sich auf SMB umstellen, ohne neu zu indexieren.
 
 Von 0.4.0 kommend: Läuft die Antwort-KI auf demselben Rechner, vorher `COMPOSE_PROFILES=antwort-ki` in `.env`
 eintragen. Ohne die Zeile startet sie seit 0.5.0 nicht mehr mit.
@@ -243,10 +250,12 @@ in der Verwaltung gespeicherten Kennwörter in der Sicherung nicht lesbar.
 
 **Wo sie liegt**: als ZIP-Datei im Ordner `.sicherungen` innerhalb von `UPLOAD_DIR`. Die Liste zeigt jede
 Sicherung mit Zeitpunkt, Art, Version, Umfang und Größe; „Herunterladen“ holt sie auf den eigenen Rechner. Für
-einen anderen Ort (etwa ein eingehängtes Netzlaufwerk) den Ordner in den Container `app` einhängen und in `.env`
-`BACKUP_DIR` auf den Pfad im Container setzen. Eine Sicherung auf demselben Datenträger schützt nicht vor dessen
-Ausfall: Richten Sie ein externes Ziel ein, laden Sie Sicherungen herunter oder legen Sie den Ordner auf einen
-anderen Datenträger.
+einen anderen Ort (etwa einen zweiten Datenträger oder ein eingehängtes Netzlaufwerk) in `.env` `BACKUP_DIR` auf
+den Ordner des Servers setzen, zum Beispiel `BACKUP_DIR=/mnt/sicherung/knowledgecenter`, und `docker compose up -d`
+ausführen. Der Ordner muss dem Benutzer aus `PUID`/`PGID` gehören; vorhandene Sicherungen aus `.sicherungen`
+dorthin verschieben, sonst zeigt die Liste sie nicht mehr. Eine Sicherung auf demselben Datenträger schützt nicht
+vor dessen Ausfall: Richten Sie ein externes Ziel ein, laden Sie Sicherungen herunter oder legen Sie den Ordner auf
+einen anderen Datenträger.
 
 **Externes Ziel**: Unter „Externes Ziel“ geht nach jeder Sicherung eine Kopie an einen zweiten Ort. So schützt
 die Sicherung auch vor dem Ausfall des Servers.
@@ -264,7 +273,11 @@ die Sicherung auch vor dem Ausfall des Servers.
   Kennwort später nur an einen Server, der sich damit ausweist. Nach einem Wechsel des Servers das Feld
   „Fingerabdruck“ unter „Erweitert“ leeren und neu speichern.
 - **S3**: Adresse in Pfad-Schreibweise, auch für S3-kompatible Dienste. Der Schlüssel braucht Schreiben, Auflisten
-  und Löschen im Ordner.
+  und Löschen im Ordner. Sicherungen über 64 MB gehen in Teilen ans Ziel (Multipart Upload), damit auch
+  Sicherungen über 5 GB ankommen; ein Teil, der scheitert, wird bis zu dreimal gesendet, und die Datei erscheint
+  am Ziel erst, wenn sie vollständig ist. Bricht die Verbindung ganz ab, räumt die Anwendung die angefangenen
+  Teile ab; für den Fall, dass auch das nicht mehr gelingt, empfiehlt sich am Bucket eine Regel, die
+  unvollständige Uploads nach einigen Tagen löscht.
 - **Aufbewahrung am Ziel**: Von den automatischen Sicherungen bleiben die neuesten nach „am Ziel aufbewahren“
   (0: nie löschen); von Hand angelegte bleiben. Andere Dateien im Ordner fasst die Anwendung nicht an.
 - **Fehlschlag**: Schlägt die automatische Sicherung oder ihre Übertragung fehl, bekommen die Administratoren eine
@@ -370,7 +383,6 @@ und ihrer größten Tabellen.
 Fehlen plötzlich mehr als 20 % der Dateien der Ablage (und mehr als 20), wird dort nichts gelöscht, sondern nur
 gemeldet: Dann ist eher der Ordner nicht eingehängt. Dateien der Freigaben gleicht weiterhin der Indexer ab.
 
-
 ## Virenprüfung
 
 Jede Datei, die in die Ablage hochgeladen wird (auch eine neue Version), dazu Bilder von Nachrichten und Logos,
@@ -396,7 +408,6 @@ Start dauert es ein bis zwei Minuten, bis er antwortet; in dieser Zeit werden Up
   Oberfläche (oder mit `VIRUS_SCAN=false`) ausschalten, sonst werden Uploads abgelehnt.
 
 Dateien aus Freigaben und Microsoft 365 prüft die Anwendung nicht; das übernehmen der Dateiserver bzw. Microsoft.
-
 
 ## Nachsehen, ob alles läuft
 
@@ -425,6 +436,12 @@ wie man sie an ein SIEM weitergibt, steht in `BERECHTIGUNGEN.md` unter „Protok
   und nicht gespeichert; die angelegte App-Registrierung liest nur
 - Sperre nach wiederholten Fehlversuchen bei der Anmeldung
 - Hochgeladene und eingebundene HTML-Dateien werden nie im Browser gerendert, sondern heruntergeladen
+- Die Seiten tragen eine Content-Security-Policy: Der Browser lädt Skripte, Stile, Bilder und Schriften nur von
+  der Anwendung selbst, sendet Formulare und Abrufe nur an sie und bettet sie nirgends ein. Das gilt unabhängig
+  davon, ob sie unter einem Namen oder einer IP-Adresse, mit oder ohne HTTPS aufgerufen wird. Skripte in der Seite
+  bleiben erlaubt (die Oberfläche braucht sie); die Regel hält also fremde Quellen fern, ersetzt aber nicht das
+  Maskieren eingegebener Inhalte. Scheitert eine Seite daran (die Konsole des Browsers nennt die Regel), schaltet
+  `CSP_ENABLED=false` sie ab.
 - Suchanfragen stehen nur in der Tabelle `query_log`, nicht in den Container-Logs
 - Die KI bekommt nur Abschnitte, die der angemeldete Benutzer sehen darf; läuft die Antwort-KI außer Haus,
   zeigt die Oberfläche das an ([KI.md](KI.md))

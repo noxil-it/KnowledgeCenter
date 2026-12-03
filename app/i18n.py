@@ -10,12 +10,13 @@ die festen Texte durch ihre Übersetzung aus dem Katalog (app/i18n_en.py):
 
 Was aus der Datenbank oder aus dem Programm kommt (eingegebene Inhalte, Namen), fasst das nicht an: Es steht in den
 Vorlagen als Ausdruck, nicht als fester Text. Texte aus dem Programm übersetzt `t()` dort, wo sie auf die Seite
-gehen (Seitenleiste, Meldungen nach einem Formular, Filter `| t` in den Vorlagen). Was im Katalog fehlt, bleibt
-deutsch.
+gehen (Seitenleiste, Meldungen nach einem Formular, Fehlerseiten, Filter `| t` in den Vorlagen); ihr Katalog ist
+app/i18n_en_programm.py. Was im Katalog fehlt, bleibt deutsch.
 """
 
 import re
 from collections.abc import Callable
+from functools import lru_cache
 
 from jinja2 import BaseLoader, Environment, TemplateNotFound
 
@@ -172,10 +173,37 @@ class TranslatingLoader(BaseLoader):
         return translate_source(source, self.lookup), filename, uptodate
 
 
-def catalog() -> tuple[dict[str, str], tuple]:
-    from app.i18n_en import PATTERNS, TEXTS
+_PLACE = re.compile(r"\{(\d*)(t?)\}")
+_GROUP = re.compile(r"\\(\d)")
+_SENTENCES = re.compile(r"(?<=[.!?])\s+(?=[A-ZÄÖÜ0-9„“(])")
 
-    return TEXTS, PATTERNS
+
+def _compile(german: str, english: str) -> tuple[re.Pattern, str, frozenset[int]]:
+    """Eine Meldung mit wechselnden Teilen (app/i18n_en_programm.py): `{}` wird zur Gruppe, die Übersetzung nennt
+    die Gruppen der Reihe nach (`{}`), nach Nummer (`{2}`) oder lässt sie selbst übersetzen (`{t}`, `{2t}`)."""
+    pattern = re.compile("(.*)".join(re.escape(part) for part in german.split("{}")))
+    translated: set[int] = set()
+    count = 0
+
+    def number(match: re.Match) -> str:
+        nonlocal count
+        count += 1
+        index = int(match.group(1)) if match.group(1) else count
+        if match.group(2):
+            translated.add(index)
+        return f"\\{index}"
+
+    return pattern, _PLACE.sub(number, english), frozenset(translated)
+
+
+@lru_cache(maxsize=1)
+def catalog() -> tuple[dict[str, str], tuple]:
+    """Feste Texte und Muster (regulärer Ausdruck, Ersetzung mit \\1 …, Gruppen, die selbst übersetzt werden)."""
+    from app import i18n_en, i18n_en_programm
+
+    texts = {**i18n_en.TEXTS, **i18n_en_programm.TEXTS}
+    patterns = tuple((pattern, replacement, frozenset()) for pattern, replacement in i18n_en.PATTERNS)
+    return texts, patterns + tuple(_compile(german, english) for german, english in i18n_en_programm.PATTERNS)
 
 
 def lookup_en(text: str) -> str | None:
@@ -183,20 +211,69 @@ def lookup_en(text: str) -> str | None:
     return texts.get(text)
 
 
-def t(text, lang: str = "en"):
-    """Text aus dem Programm übersetzen (Seitenleiste, Meldungen): genau wie im Katalog oder nach einem Muster mit
-    Platzhaltern. Unbekanntes und alles, was kein Text ist, bleibt, wie es ist."""
-    if lang != "en" or not isinstance(text, str) or not text:
-        return text
+def _whole(text: str) -> str | None:
+    """Einen Text als Ganzes: genau wie im Katalog, ohne Satzzeichen am Rand oder nach einem Muster."""
     texts, patterns = catalog()
-    found = texts.get(" ".join(text.split()))
+    normal = " ".join(text.split())
+    found = texts.get(normal)
     if found is not None:
         return found
     piece = _piece(text, texts.get)  # „Gespeichert.“ steht im Katalog ohne den Punkt
     if piece != text:
         return piece
-    for pattern, replacement in patterns:
-        match = pattern.fullmatch(text)
+    for pattern, replacement, translated in patterns:
+        match = pattern.fullmatch(normal)
         if match:
-            return match.expand(replacement)
+            groups = [_translate(group) if index in translated else group
+                      for index, group in enumerate(match.groups(), 1)]
+            result = _GROUP.sub(lambda g, groups=groups: groups[int(g.group(1)) - 1], replacement)
+            if result != normal:  # ein allgemeines Muster, das nichts übersetzt hat, zählt nicht
+                return result
+    return None
+
+
+@lru_cache(maxsize=4096)
+def _translate(text: str) -> str:
+    texts, _patterns = catalog()
+    found = texts.get(" ".join(text.split()))
+    if found is not None:
+        return found
+    parts = _SENTENCES.split(text)  # zusammengesetzte Meldung: Satz für Satz
+    done = [_whole(part) for part in parts] if len(parts) > 1 else []
+    if done and all(part is not None for part in done):  # vor den Mustern: Die reichen sonst über Satzgrenzen
+        return " ".join(done)
+    found = _whole(text)
+    if found is not None:
+        return found
+    if any(part is not None for part in done):
+        return " ".join(part if new is None else new for part, new in zip(parts, done, strict=True))
     return text
+
+
+def known(text: str) -> bool:
+    """Ob der Katalog diesen Text kennt (für die Prüfung auf Lücken)."""
+    return _whole(text) is not None or all(_whole(part) is not None for part in _SENTENCES.split(text))
+
+
+def t(text, lang: str = "en"):
+    """Text aus dem Programm übersetzen (Seitenleiste, Meldungen): genau wie im Katalog oder nach einem Muster mit
+    Platzhaltern, eine zusammengesetzte Meldung Satz für Satz. Unbekanntes und alles, was kein Text ist, bleibt,
+    wie es ist."""
+    if lang != "en" or not isinstance(text, str) or not text:
+        return text
+    return _translate(text)
+
+
+def audit_key(key: str) -> str:
+    """Name einer Angabe in den Einzelheiten des Protokolls."""
+    from app.i18n_en_programm import AUDIT_KEYS
+
+    return AUDIT_KEYS.get(key, key)
+
+
+@lru_cache(maxsize=1)
+def js_texts() -> dict[str, str]:
+    """Texte, die das Skript der Seiten einsetzt (app.js, kcText), mit ihrer Übersetzung."""
+    from app.i18n_en_programm import JS
+
+    return {text: _translate(text) for text in JS}

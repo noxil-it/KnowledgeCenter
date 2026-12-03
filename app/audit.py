@@ -17,6 +17,8 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from app import i18n
+from app.csvsafe import cell
 from app.logsetup import client_ip_var
 
 log = logging.getLogger("kc.audit")
@@ -177,26 +179,32 @@ async def entries(conn: AsyncConnection, f: Filter, before: int | None = None, l
                                {**values, "lim": limit})).all()
 
 
-def describe(detail: dict) -> str:
-    """Einzelheiten lesbar, für Seite und CSV."""
+def describe(detail: dict, lang: str = "de") -> str:
+    """Einzelheiten lesbar, für Seite und CSV. Englisch: die Namen der Angaben und feste Werte; was jemand
+    eingegeben hat (Namen, Adressen), bleibt, wie es ist."""
     parts = []
     for key, value in (detail or {}).items():
         if isinstance(value, list):
             value = ", ".join(str(v) for v in value)
         elif isinstance(value, bool):
-            value = "ja" if value else "nein"
-        parts.append(f"{key}: {value}")
+            value = i18n.t("ja" if value else "nein", lang)
+        elif isinstance(value, str):
+            value = i18n.t(value, lang)
+        parts.append(f"{i18n.audit_key(key) if lang == 'en' else key}: {value}")
     return " · ".join(parts)
 
 
-async def as_csv(conn: AsyncConnection, f: Filter) -> str:
+async def as_csv(conn: AsyncConnection, f: Filter, lang: str = "de") -> str:
     rows = await entries(conn, f, limit=CSV_MAX)
     out = io.StringIO()
     writer = csv.writer(out, delimiter=";")
-    writer.writerow(["Zeitpunkt", "Person", "Ereignis", "Schlüssel", "Objekt", "Einzelheiten", "Adresse"])
+    writer.writerow([i18n.t(head, lang) for head in ("Zeitpunkt", "Person", "Ereignis", "Schlüssel", "Objekt",
+                                                     "Einzelheiten", "Adresse")])
     for r in rows:
-        writer.writerow([r.at.astimezone().isoformat(timespec="seconds"), r.actor, EVENTS.get(r.event, r.event),
-                         r.event, r.target, describe(r.detail), r.ip])
+        # Person und Objekt können von außen stammen (der Name eines abgewiesenen Anmeldeversuchs steht in beiden)
+        writer.writerow([r.at.astimezone().isoformat(timespec="seconds"), cell(r.actor),
+                         i18n.t(EVENTS.get(r.event, r.event), lang), r.event, cell(r.target),
+                         cell(describe(r.detail, lang)), cell(r.ip)])
     return "﻿" + out.getvalue()  # BOM: Excel erkennt sonst die Umlaute nicht
 
 

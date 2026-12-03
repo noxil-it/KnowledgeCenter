@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from starlette.concurrency import iterate_in_threadpool
 
+from app import i18n
 from app.ai.clients import Token, Usage
 from app.ai.prompt import build_messages
 from app.auth.deps import csrf_protect, current_session, require
@@ -26,7 +27,7 @@ from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
 from app.search.hybrid import ChunkRow, load_chunks
 from app.search.service import run_search
 from app.storage import UploadError, resolve
-from app.web.common import IntOrZero, OptInt, render
+from app.web.common import IntOrZero, OptInt, render, user_language
 from shared import smb
 
 router = APIRouter(include_in_schema=False)
@@ -123,7 +124,8 @@ async def api_search(request: Request, body: SearchRequest, user: User = Depends
         query_id=outcome.query_id, hits=[HitOut(**hit.__dict__) for hit in outcome.hits],
         t_search_ms=outcome.t_search_ms, t_rerank_ms=outcome.t_rerank_ms, mode=outcome.mode,
         answerable=with_answer, context_chunk_ids=outcome.context_chunk_ids,
-        message=NOTHING_FOUND if state.ai.llm is not None and not with_answer else None,
+        message=(i18n.t(NOTHING_FOUND, user_language(request, user))
+                 if state.ai.llm is not None and not with_answer else None),
         degraded=outcome.degraded,
     )
 

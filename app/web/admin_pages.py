@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -30,7 +29,7 @@ from app.files import enqueue_index
 from app.m365 import M365Error, import_users, tenant_of
 from app.notify import add_notification, mail_text, smtp_reason
 from app.status import cached_status, current_status, forget_status
-from app.web.common import IntOrZero, redirect, render, templates_for
+from app.web.common import IntOrZero, checks_response, redirect, render, templates_for
 from shared import smb
 
 router = APIRouter(include_in_schema=False)
@@ -453,7 +452,7 @@ async def test_smb(request: Request, user: User = ADMIN):
     except (smb.SmbError, ValueError) as exc:
         message, ok = str(exc), False
     log.info("Freigabe getestet", extra={"by": user.id, "ok": ok})
-    return JSONResponse({"checks": [{"label": "Freigabe", "ok": ok, "message": message}]})
+    return checks_response(request, user, [{"label": "Freigabe", "ok": ok, "message": message}])
 
 
 @router.post("/verwaltung/smb", dependencies=[Depends(csrf_protect)])
@@ -527,7 +526,8 @@ async def retry_all_documents(request: Request, user: User = ADMIN):
     """Alle Dokumente mit Fehler erneut lesen (nicht nur die angezeigten)."""
     async with request.app.state.engine.begin() as conn:
         ids = (await conn.execute(text(
-            "UPDATE documents SET status = 'pending', error = NULL WHERE status = 'error' RETURNING id"))).scalars().all()
+            "UPDATE documents SET status = 'pending', error = NULL, retries = 0, retry_at = NULL "
+            "WHERE status = 'error' RETURNING id"))).scalars().all()
         if ids:
             await conn.execute(
                 text("INSERT INTO jobs (kind, document_id, priority) SELECT 'index', d, :p "
@@ -545,7 +545,8 @@ async def retry_all_documents(request: Request, user: User = ADMIN):
 async def retry_document(request: Request, document_id: int, user: User = ADMIN):
     async with request.app.state.engine.begin() as conn:
         done = await conn.execute(
-            text("UPDATE documents SET status = 'pending', error = NULL WHERE id = :id AND status = 'error'"),
+            text("UPDATE documents SET status = 'pending', error = NULL, retries = 0, retry_at = NULL "
+                 "WHERE id = :id AND status = 'error'"),
             {"id": document_id})
         if done.rowcount:
             await enqueue_index(conn, document_id, priority=JOB_PRIORITY_SCAN)

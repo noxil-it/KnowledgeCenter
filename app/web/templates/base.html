@@ -32,7 +32,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token }}">
-  <title>{% block title %}Start{% endblock %} – NOXIL Knowledge Center</title>
+  <title>{% block title %}Start{% endblock %} – NOXIL KnowledgeCenter</title>
   <link rel="icon" href="/favicon.ico" sizes="48x48">
   <link rel="icon" type="image/png" sizes="32x32" href="/static/img/icon-32.png">
   <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
@@ -43,6 +43,7 @@
   <script src="/static/js/theme.js?v={{ v }}"></script>
   <link rel="stylesheet" href="/static/css/app.css?v={{ v }}">
   {% if design_css %}<style>{{ design_css }}</style>{% endif %}
+  {% if js_texts %}<script>window.kcTexte = {{ js_texts | tojson }};</script>{% endif %}
   <script defer src="/static/js/app.js?v={{ v }}"></script>
   <script defer src="/static/vendor/alpine-3.17.5.min.js"></script>
 </head>
@@ -52,7 +53,7 @@
 
     {# Seitenleiste: in beiden Farbmodi dunkel; auf Handybreite steht sie über dem Inhalt #}
     <aside class="flex flex-col gap-4 bg-sidebar p-4 print:hidden text-[#F1F5F9] md:sticky md:top-0 md:h-screen md:w-64 md:shrink-0 md:gap-5 md:px-4 md:py-6">
-      <a href="/" class="flex items-center gap-3 rounded px-2" aria-label="NOXIL Knowledge Center, Startseite">
+      <a href="/" class="flex items-center gap-3 rounded px-2" aria-label="NOXIL KnowledgeCenter, Startseite">
         <img src="/static/img/logo-96.png" alt="" width="36" height="36" class="h-9 w-9 shrink-0">
         <span class="flex flex-col font-brand text-[1.2rem] leading-[1.05]">
           <span class="font-bold text-[#F1F5F9]">Knowledge</span>
@@ -61,7 +62,7 @@
       </a>
 
       {% if user %}
-      <nav aria-label="Hauptnavigation" class="-mx-1 flex gap-1 overflow-x-auto px-1 md:mx-0 md:flex-col md:gap-1 md:overflow-y-auto md:px-0">
+      <nav aria-label="Hauptnavigation" data-hauptnavigation class="-mx-1 flex gap-1 overflow-x-auto px-1 md:mx-0 md:flex-col md:gap-1 md:overflow-y-auto md:px-0">
         {% if nav_groups %}
         {% for group, items in nav_groups %}
         <div class="contents md:flex md:flex-col md:gap-1">

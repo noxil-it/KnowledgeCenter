@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 
 from app import audit, backup, maintenance, offsite
 from app.admin_settings import (
@@ -21,7 +21,7 @@ from app.admin_settings import (
 )
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
-from app.web.common import format_filesize, redirect, render
+from app.web.common import checks_response, format_filesize, redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.maintenance")
@@ -139,7 +139,7 @@ async def test_target(request: Request, user: User = ADMIN):
         ok = True
     except (SettingsError, offsite.OffsiteError) as exc:
         ok, message = False, str(exc)
-    return JSONResponse({"checks": [{"label": "Externes Ziel", "ok": ok, "message": message}]})
+    return checks_response(request, user, [{"label": "Externes Ziel", "ok": ok, "message": message}])
 
 
 @router.post(PAGE + "/sicherung/{name}/uebertragen", dependencies=[Depends(csrf_protect)])

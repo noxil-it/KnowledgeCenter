@@ -883,7 +883,7 @@ async def add_matrix(request: Request, unit_id: int, target: str = Form(""), lab
     async with request.app.state.engine.begin() as conn:
         if (await conn.execute(text("SELECT 1 FROM org_units WHERE id = :u"), {"u": unit_id})).first() is None or (
                 await conn.execute(text(f"SELECT 1 FROM {table} WHERE id = :t"), {"t": int(number)})).first() is None:
-            raise HTTPException(404, "Nicht gefunden")
+            raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
         await conn.execute(text(
             "INSERT INTO org_matrix (unit_id, target_unit_id, target_company_id, label) VALUES (:u, :tu, :tc, :l)"),
             {"u": unit_id, "tu": int(number) if kind == "u" else None, "tc": int(number) if kind == "c" else None,
@@ -943,7 +943,7 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
     async with request.app.state.engine.begin() as conn:
         table = {"u": "org_units", "c": "org_companies"}.get(scope)
         if parent_id and (await conn.execute(text(f"SELECT 1 FROM {table} WHERE id = :id"), {"id": parent_id})).first() is None:
-            raise HTTPException(404, "Nicht gefunden")
+            raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
         if kind == "abteilung":
             unit_parent, company = (parent_id, None) if scope == "u" else (None, parent_id)
             for name, _ in _entries(lines.replace(":", " ")):
@@ -1212,12 +1212,12 @@ HIDDEN_TABLES = {"person": "org_people", "abteilung": "org_units", "gesellschaft
 async def show_again(request: Request, kind: str, ident: int, user: User = EDITOR):
     """Einen ausgeblendeten Eintrag aus dem Verzeichnis wieder zeigen."""
     if kind not in HIDDEN_TABLES:
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
     async with request.app.state.engine.begin() as conn:
         done = await conn.execute(text(f"UPDATE {HIDDEN_TABLES[kind]} SET hidden = false WHERE id = :id AND hidden"),
                                   {"id": ident})
     if not done.rowcount:
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
     log.info("Wieder eingeblendet", extra={"by": user.id, "art": kind, "id": ident})
     _resync(request)
     note = " Sie steht nach dem nächsten Abgleich wieder in ihrer Abteilung." if kind == "person" else ""

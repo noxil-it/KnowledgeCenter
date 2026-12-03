@@ -237,6 +237,18 @@ Was sich damit ändert:
   die Datei setzt sie selbst.
 - Unter Verwaltung › Übersicht steht bei „Sicherheit“ die Zeile „HTTPS-Zertifikat“ mit dem Ablauf. 30 Tage vorher
   wird daraus ein Hinweis, danach ein Fehler.
+- **HSTS** (`HSTS_MAX_AGE` in `.env`, Vorgabe 0 = aus): Mit einem Wert wie `31536000` (ein Jahr) merkt sich der
+  Browser, dass er die Anwendung nur noch über HTTPS aufruft. Vor dem Einschalten bedenken:
+  - Es gilt für den Namen des Servers auf allen Ports. Läuft unter demselben Namen noch etwas ohne HTTPS (ein
+    anderer Dienst auf einem anderen Port), erreichen die Browser es danach nicht mehr. Abhilfe: ein eigener Name
+    für die Anwendung.
+  - Läuft das Zertifikat ab oder wird es durch eines ersetzt, dem der Rechner nicht vertraut, gibt es kein
+    „Trotzdem fortfahren“ mehr, bis das Zertifikat erneuert ist. Die Zeile „HTTPS-Zertifikat“ in der Übersicht
+    warnt 30 Tage vorher.
+  - Der Weg zurück zu HTTP ist für Browser, die die Anwendung schon besucht haben, bis zum Ablauf der Zeit versperrt.
+  - Ohne Wirkung und ohne Schaden: bei Aufruf über die IP-Adresse (Browser merken sich HSTS nur für Namen) und auf
+    Rechnern, die der eigenen Zertifizierungsstelle nicht vertrauen (bei einem Zertifikatsfehler beachten Browser
+    die Angabe nicht).
 - Unter Verwaltung › Anbindungen › Anmeldung die Adresse der Anwendung mit `https://` eintragen, falls sie dort
   schon steht (der Eintrag gilt statt `APP_BASE_URL`).
 - Rechner der Domäne vertrauen der Zertifizierungsstelle von sich aus. Andere Geräte zeigen eine Warnung, bis das

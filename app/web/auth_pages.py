@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import json
 import logging
+import re
 import secrets
 import time
 from urllib.parse import quote, unquote
@@ -34,6 +35,7 @@ from app.web.common import redirect, render
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.auth")
 LOGIN_CSRF_COOKIE = "kc_login"
+LOGIN_TOKEN = re.compile(r"[A-Za-z0-9_-]{20,64}")
 OIDC_COOKIE = "kc_oidc"
 # Nach dem Abmelden und nach einer gescheiterten Anmeldung über den Anmeldedienst: die Anmeldeseite leitet nicht
 # von selbst dorthin weiter, bis sich der Benutzer wieder angemeldet hat.
@@ -54,8 +56,20 @@ def _safe_target(target: str | None) -> str:
     return "/"
 
 
+def _login_token(request: Request) -> str:
+    """Das Token der Anmeldeseite aus dem Cookie, sonst ein neues. Ein Cookie, der nicht wie eines unserer Token
+    aussieht, zählt nicht: Sein Wert steht in der Seite und darf nichts anderes sein als Buchstaben und Ziffern."""
+    token = request.cookies.get(LOGIN_CSRF_COOKIE) or ""
+    return token if LOGIN_TOKEN.fullmatch(token) else secrets.token_urlsafe(24)
+
+
+def _same_token(cookie_token: str | None, sent: str) -> bool:
+    return bool(cookie_token) and LOGIN_TOKEN.fullmatch(cookie_token) is not None \
+        and hmac.compare_digest(cookie_token.encode(), sent.encode())
+
+
 def _login_page(request: Request, *, target: str, error: str | None = None, username: str = "", status_code: int = 200):
-    token = request.cookies.get(LOGIN_CSRF_COOKIE) or secrets.token_urlsafe(24)
+    token = _login_token(request)
     response = render(
         request, "login.html",
         {"login_token": token, "target": target, "error": error, "username": username,
@@ -105,7 +119,7 @@ async def login(request: Request, username: str = Form(""), password: str = Form
     state = request.app.state
     target = _safe_target(weiter)
     cookie_token = request.cookies.get(LOGIN_CSRF_COOKIE, "")
-    if not cookie_token or not hmac.compare_digest(cookie_token, login_token):
+    if not _same_token(cookie_token, login_token):
         return _login_page(request, target=target, username=username, status_code=400,
                            error="Die Anmeldeseite war abgelaufen. Bitte versuchen Sie es noch einmal.")
     name = username.strip().lower()
@@ -171,7 +185,7 @@ async def _code_page(request: Request, user_id: int, error: str | None = None, s
     """Zweiter Schritt nach dem Kennwort: Code der App, Schlüssel, Ersatzcode oder Code per E-Mail, je nachdem,
     was das Konto hat."""
     user, email = await _code_user(request, user_id)
-    token = request.cookies.get(LOGIN_CSRF_COOKIE) or secrets.token_urlsafe(24)
+    token = _login_token(request)
     response = render(request, "login_code.html", {
         "login_token": token, "error": error, "notice": notice, "has_app": user is None or user.totp,
         "has_keys": user is not None and user.keys and _party(request).usable,
@@ -209,7 +223,7 @@ async def check_code(request: Request, code: str = Form(""), login_token: str = 
     cookie_token = request.cookies.get(LOGIN_CSRF_COOKIE, "")
     key = request.cookies.get(CODE_COOKIE, "")
     waiting = _pending(request).get(key)
-    if waiting is None or not cookie_token or not hmac.compare_digest(cookie_token, login_token):
+    if waiting is None or not _same_token(cookie_token, login_token):
         return RedirectResponse("/anmelden?lokal=1", status_code=303)
     user_id, target, _ = waiting
     throttle_key = f"code:{user_id}"
@@ -240,7 +254,7 @@ async def mail_code(request: Request, login_token: str = Form("")):
     cookie_token = request.cookies.get(LOGIN_CSRF_COOKIE, "")
     key = request.cookies.get(CODE_COOKIE, "")
     waiting = _pending(request).get(key)
-    if waiting is None or not cookie_token or not hmac.compare_digest(cookie_token, login_token):
+    if waiting is None or not _same_token(cookie_token, login_token):
         return RedirectResponse("/anmelden?lokal=1", status_code=303)
     user_id = waiting[0]
     user, email = await _code_user(request, user_id)
@@ -279,7 +293,7 @@ async def key_login_options(request: Request):
         body = None
     cookie_token = request.cookies.get(LOGIN_CSRF_COOKIE, "")
     if (not isinstance(body, dict) or not cookie_token
-            or not hmac.compare_digest(cookie_token, str(body.get("login_token", "")))):
+            or not _same_token(cookie_token, str(body.get("login_token", "")))):
         return _json({"detail": "Die Anmeldeseite war abgelaufen. Bitte laden Sie die Seite neu."}, 400)
     where = _party(request)
     if not where.usable:
@@ -312,7 +326,7 @@ async def key_login(request: Request, credential: str = Form(""), login_token: s
     state = request.app.state
     cookie_token = request.cookies.get(LOGIN_CSRF_COOKIE, "")
     task = state.challenges.pop(request.cookies.get(KEY_COOKIE, ""))
-    if task is None or not cookie_token or not hmac.compare_digest(cookie_token, login_token):
+    if task is None or not _same_token(cookie_token, login_token):
         return RedirectResponse("/anmelden?lokal=1", status_code=303)
     second = task["user_id"] is not None
     target = _safe_target(weiter)
@@ -396,7 +410,7 @@ async def oidc_callback(request: Request, code: str = "", state: str = "", error
     failure = None
     if not app_state.oidc.enabled or attempt is None or not code or error:
         failure = "Die Anmeldung wurde abgebrochen oder ist abgelaufen. Bitte versuchen Sie es noch einmal."
-    elif not hmac.compare_digest(state, attempt.state):
+    elif not hmac.compare_digest(state.encode(), attempt.state.encode()):
         failure = "Die Anmeldung konnte nicht zugeordnet werden. Bitte versuchen Sie es noch einmal."
     user = identity = None
     if failure is not None:
@@ -418,10 +432,10 @@ async def oidc_callback(request: Request, code: str = "", state: str = "", error
             failure = "Die Anmeldung über den Anmeldedienst ist fehlgeschlagen. Bitte versuchen Sie es noch einmal."
             await _refused(request, "", "Microsoft", f"Anmeldedienst: {type(exc).__name__}")
     if failure is not None:  # die Seite bleibt stehen, kein neuer Versuch von selbst
-        response = _no_sso(request, _login_page(request, target=attempt.target if attempt else "/", error=failure,
-                                                status_code=400))
-    else:
-        response = await _signed_in(request, user, attempt.target, "Microsoft")
+        response = _no_sso(request, _login_page(request, target=_safe_target(attempt.target if attempt else "/"),
+                                                error=failure, status_code=400))
+    else:  # das Ziel stammt aus einem Cookie: wie jedes andere nur innerhalb der Anwendung
+        response = await _signed_in(request, user, _safe_target(attempt.target), "Microsoft")
     response.delete_cookie(OIDC_COOKIE)
     return response
 

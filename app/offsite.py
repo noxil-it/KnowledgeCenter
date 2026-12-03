@@ -37,10 +37,18 @@ SUFFIX = ".enc"
 KINDS = (("", "aus"), ("smb", "SMB-Freigabe"), ("sftp", "SFTP-Server"), ("s3", "S3-Speicher"))
 REMOTE_NAME = re.compile(r"kc-sicherung-\d{8}-\d{6}-(hand|auto)\.zip(\.enc)?")
 TIMEOUT_S = 30
+# S3 nimmt in einer Anfrage höchstens 5 GB und je Datei höchstens 10.000 Teile: Größere Sicherungen gehen in Teilen.
+S3_PART = 64 << 20
+S3_MAX_PARTS = 10_000
+S3_ATTEMPTS = 3  # so oft wird ein Teil gesendet, bevor die Übertragung als fehlgeschlagen gilt
 
 
 class OffsiteError(RuntimeError):
     """Übertragung oder Verschlüsselung nicht möglich; der Text darf auf die Seite."""
+
+
+class OffsiteUnavailable(OffsiteError):
+    """Das Ziel antwortet gerade nicht oder mit einer Störung: Ein neuer Versuch kann gelingen."""
 
 
 # --- Verschlüsselung -------------------------------------------------------------------------------
@@ -280,6 +288,7 @@ class S3Store:
         self.base, self.host, self.bucket = f"https://{parts.netloc}", parts.netloc, segments[0]
         self.prefix = "/".join(segments[1:])
         self.target = target
+        self.part_size = S3_PART
         self._http = httpx.Client(transport=transport, verify=tls.context(),
                                   timeout=httpx.Timeout(TIMEOUT_S, write=600, read=600))
 
@@ -311,13 +320,14 @@ class S3Store:
         try:
             response = self._http.request(method, url, headers={**headers, **kwargs.pop("headers", {})}, **kwargs)
         except httpx.HTTPError as exc:
-            raise OffsiteError("Der S3-Speicher ist nicht erreichbar.") from exc
+            raise OffsiteUnavailable("Der S3-Speicher ist nicht erreichbar.") from exc
         if response.status_code in (401, 403):
             raise OffsiteError("Der S3-Speicher lehnt den Zugriff ab: Schlüssel, Region oder Rechte stimmen nicht.")
         if response.status_code == 404:
             raise OffsiteError("Den Bucket gibt es nicht.")
         if response.status_code >= 300:
-            raise OffsiteError(f"Der S3-Speicher antwortet mit einem Fehler ({response.status_code}).")
+            problem = OffsiteUnavailable if response.status_code >= 500 else OffsiteError
+            raise problem(f"Der S3-Speicher antwortet mit einem Fehler ({response.status_code}).")
         return response
 
     def names(self) -> list[str]:
@@ -333,12 +343,59 @@ class S3Store:
             token = html.unescape(more.group(1))
         return [name for name in found if name and "/" not in name]
 
+    @staticmethod
+    def _blocks(source: Path, start: int, length: int):
+        with source.open("rb") as plain:
+            plain.seek(start)
+            while length > 0 and (block := plain.read(min(BLOCK, length))):
+                length -= len(block)
+                yield block
+
     def put(self, source: Path, name: str) -> None:
-        def blocks():
-            with source.open("rb") as plain:
-                while block := plain.read(BLOCK):
-                    yield block
-        self._send("PUT", self._key(name), content=blocks(), headers={"content-length": str(source.stat().st_size)})
+        """Bis zur Größe eines Teils in einer Anfrage, sonst in Teilen (Multipart Upload): Die Datei erscheint am Ziel
+        erst, wenn alle Teile angekommen sind; ein einzelner Teil, der scheitert, wird erneut gesendet."""
+        size, key = source.stat().st_size, self._key(name)
+        if size <= self.part_size:
+            self._send("PUT", key, content=self._blocks(source, 0, size), headers={"content-length": str(size)})
+            return
+        part = max(self.part_size, -(-size // S3_MAX_PARTS))
+        started = re.search(r"<UploadId>([^<]+)</UploadId>", self._send("POST", key, {"uploads": ""}).text)
+        if not started:
+            raise OffsiteError("Der S3-Speicher nimmt keine Übertragung in Teilen an.")
+        upload = html.unescape(started.group(1))
+        try:
+            tags = [self._put_part(source, key, upload, number, start, min(part, size - start))
+                    for number, start in enumerate(range(0, size, part), 1)]
+            body = "".join(f"<Part><PartNumber>{number}</PartNumber><ETag>{html.escape(tag)}</ETag></Part>"
+                           for number, tag in enumerate(tags, 1))
+            done = self._send("POST", key, {"uploadId": upload}, content=f"<CompleteMultipartUpload>{body}"
+                              "</CompleteMultipartUpload>".encode(), headers={"content-type": "application/xml"})
+            if "<Error>" in done.text:  # S3 meldet einen Fehler beim Zusammensetzen mit dem Status 200
+                raise OffsiteError("Der S3-Speicher konnte die Teile der Sicherung nicht zusammensetzen.")
+        except BaseException:
+            try:  # angefangene Teile nicht liegen lassen: Sie belegen Platz, ohne in der Liste zu erscheinen
+                self._send("DELETE", key, {"uploadId": upload})
+            except OffsiteError:
+                log.warning("Angefangene Übertragung in Teilen ließ sich am S3-Speicher nicht abbrechen",
+                            extra={"datei": name})
+            raise
+
+    def _put_part(self, source: Path, key: str, upload: str, number: int, start: int, length: int) -> str:
+        for attempt in range(1, S3_ATTEMPTS + 1):
+            try:
+                response = self._send("PUT", key, {"partNumber": str(number), "uploadId": upload},
+                                      content=self._blocks(source, start, length),
+                                      headers={"content-length": str(length)})
+            except OffsiteUnavailable:
+                if attempt == S3_ATTEMPTS:
+                    raise
+                log.warning("Teil einer Sicherung nicht angekommen, neuer Versuch", extra={"teil": number})
+                continue
+            tag = response.headers.get("etag")
+            if not tag:
+                raise OffsiteError("Der S3-Speicher hat einen Teil der Sicherung nicht bestätigt.")
+            return tag
+        raise AssertionError("unerreichbar")
 
     def delete(self, name: str) -> None:
         self._send("DELETE", self._key(name))

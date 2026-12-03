@@ -81,8 +81,9 @@ sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|; s|^S
 ```
 
 Danach in `.env` von Hand `ADMIN_PASSWORD` setzen: das Startkennwort des ersten Administrators, mindestens zehn
-Zeichen. `SETTINGS_KEY` nicht verlieren und nicht ändern: Mit ihm sind die Kennwörter verschlüsselt, die später in
-der Verwaltung gespeichert werden.
+Zeichen (mit `$`, `#` oder Leerzeichen in einfachen Anführungszeichen: `ADMIN_PASSWORD='…'`). `SETTINGS_KEY` nicht
+verlieren und nicht ändern: Mit ihm sind die Kennwörter verschlüsselt, die später in der Verwaltung gespeichert
+werden.
 
 **A3. Ordner anlegen.** `data/uploads` muss dem Benutzer gehören, unter dem die Container laufen (`PUID`/`PGID` in
 `.env`, Vorgabe 1000):

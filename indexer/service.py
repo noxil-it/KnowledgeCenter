@@ -37,7 +37,7 @@ from indexer import m365
 from indexer.chunk import Chunk, chunk_blocks
 from indexer.config import IndexerSettings
 from indexer.parse import PLAIN_TEXT_EXTS, DoclingParser, markdown_to_blocks, read_text_file
-from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, scan, scan_smb, sha256_file
+from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, outside, scan, scan_smb, sha256_file
 from shared import license as lic
 from shared import ntacl, smb, tls
 from shared.overrides import apply, decode_rows
@@ -47,8 +47,12 @@ log = logging.getLogger("kc.indexer")
 
 PRIORITY_SCAN = 5
 PRIORITY_UPLOAD = 10  # wie app/files.py: ab hier nimmt die eigene Spur für Uploads den Auftrag
+PRIORITY_RETRY = -1  # erneute Versuche nach einem Fehler warten hinter allem, was neu oder geändert ist
+RETRY_CHECK_S = 60.0  # so oft sieht der Leitprozess nach Dokumenten, deren Wartezeit um ist
+RETRY_MAX_MINUTES = 1440  # der Abstand der Versuche verdoppelt sich bis höchstens einen Tag
 RESTART_PAUSE_S = 5.0  # ein Leseprozess, der gleich wieder endet, wird nicht im Kreis neu gestartet
 STUCK_CHECK_S = 30.0
+ORPHAN_CHECK_S = 60.0  # so oft sieht ein Leseprozess nach Aufträgen, deren Abschluss er nicht speichern konnte
 STEP_NOTE_S = 2.0  # so oft schreibt ein laufender Abgleich höchstens seinen Stand
 LICENSE_CHECK_S = 30.0  # so oft liest der Indexer den Lizenzschlüssel neu
 # Einstellungen, die der Indexer aus der Verwaltung übernimmt (Tabelle settings)
@@ -154,6 +158,10 @@ class Indexer:
         self._docling: DoclingParser | None = None
         self._docling_lock = threading.Lock()  # ein Konverter für beide Spuren, eine Datei zur Zeit
         self._last_schedule = 0.0
+        self._last_retry = float("-inf")
+        self._active: set[int] = set()  # Aufträge, an denen dieser Prozess gerade arbeitet (zwei Spuren)
+        self._claim_lock = threading.Lock()  # Übernehmen und Vermerken in _active gehören zusammen
+        self._last_release = time.monotonic()
         self._licensed: bool | None = None
         self._license_checked = 0.0
 
@@ -204,14 +212,17 @@ class Indexer:
         return True
 
     # --- Auftragsliste ------------------------------------------------------------------------------
-    def recover(self, worker: int | None = None) -> None:
+    def recover(self, worker: int | None = None, job_ids: list[int] | None = None) -> None:
         """Begonnene Aufträge noch einmal versuchen oder als fehlgeschlagen vermerken: nach einem Neustart des
-        Dienstes alle, nach dem Ende eines Leseprozesses (worker) nur seine."""
+        Dienstes alle, nach dem Ende eines Leseprozesses (worker) nur seine, mit job_ids nur diese."""
         mine = "" if worker is None else " AND worker = :w"
-        params = {} if worker is None else {"w": worker}
+        params: dict = {} if worker is None else {"w": worker}
+        if job_ids is not None:
+            mine += " AND id = ANY(:ids)"
+            params["ids"] = job_ids
         with self.engine.begin() as conn:
-            scans = "" if worker is None else (" AND source_id IN (SELECT source_id FROM jobs WHERE status = 'running' "
-                                               "AND kind = 'scan' AND worker = :w)")
+            scans = "" if not mine else (" AND source_id IN (SELECT source_id FROM jobs WHERE status = 'running' "
+                                         f"AND kind = 'scan'{mine})")
             conn.execute(text("UPDATE index_runs SET status = 'error', error = :e, finished_at = now() "
                               f"WHERE status = 'running'{scans}"), {"e": "Abgleich unterbrochen", **params})
             failed = conn.execute(
@@ -222,10 +233,26 @@ class Indexer:
             for row in failed:
                 if row.document_id is not None:
                     conn.execute(
-                        text("UPDATE documents SET status = 'error', error = :e, indexed_at = now() WHERE id = :id"),
+                        text("UPDATE documents SET status = 'error', error = :e, indexed_at = now(), retry_at = NULL "
+                             "WHERE id = :id"),  # woran ein Leseprozess abstürzt, das versucht er nicht von selbst wieder
                         {"e": UNFINISHED, "id": row.document_id},
                     )
             conn.execute(text(f"UPDATE jobs SET status = 'queued' WHERE status = 'running'{mine}"), params)
+
+    def release_orphans(self) -> None:
+        """Aufträge dieses Leseprozesses, die als laufend vermerkt sind, an denen er aber nicht mehr arbeitet: Der
+        Abschluss ließ sich nicht speichern, etwa weil die Datenbank kurz weg war. Ohne das bliebe ein Abgleich für
+        immer „laufend“, und für die Freigabe käme kein neuer mehr zustande."""
+        if self.worker is None or time.monotonic() - self._last_release < ORPHAN_CHECK_S:
+            return
+        self._last_release = time.monotonic()
+        with self._claim_lock, self.engine.connect() as conn:  # nicht, während die andere Spur gerade übernimmt
+            running = list(conn.execute(text("SELECT id FROM jobs WHERE status = 'running' AND worker = :w"),
+                                        {"w": self.worker}).scalars())
+            orphans = [job_id for job_id in running if job_id not in self._active]
+        if orphans:
+            log.warning("Aufträge ohne Abschluss werden wieder aufgenommen", extra={"leser": self.worker, "jobs": orphans})
+            self.recover(worker=self.worker, job_ids=orphans)
 
     def stuck_workers(self) -> list[int]:
         """Leseprozesse, die länger als job_timeout_s an einer Datei arbeiten."""
@@ -285,11 +312,42 @@ class Indexer:
                 {"p": PRIORITY_SCAN, "m": minutes, "kind": kind},
             )
 
+    def schedule_retries(self) -> int:
+        """Dokumente mit Fehler, deren Wartezeit um ist, erneut zum Lesen vormerken. Sie behalten bis zum Ergebnis
+        ihren Fehler in der Übersicht. Liefert die Zahl der vorgemerkten."""
+        if (self.settings.error_retry_minutes <= 0 or time.monotonic() - self._last_retry < RETRY_CHECK_S
+                or not self.licensed()):
+            return 0
+        self._last_retry = time.monotonic()
+        with self.engine.begin() as conn:
+            ids = list(conn.execute(text(
+                "UPDATE documents d SET retry_at = NULL, retries = d.retries + 1 FROM sources s "
+                "WHERE s.id = d.source_id AND s.enabled AND d.status = 'error' AND d.retry_at <= now() "
+                "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'index' AND j.document_id = d.id "
+                "                AND j.status IN ('queued', 'running')) RETURNING d.id")).scalars())
+            if ids:
+                conn.execute(text("INSERT INTO jobs (kind, document_id, priority) "
+                                  "SELECT 'index', d, :p FROM unnest(CAST(:ids AS bigint[])) AS d"),
+                             {"ids": ids, "p": PRIORITY_RETRY})
+        if ids:
+            log.info("Dokumente mit Fehler erneut vorgemerkt", extra={"anzahl": len(ids)})
+        return len(ids)
+
     def run_one(self, uploads_only: bool = False) -> bool:
         """Einen Auftrag abarbeiten. Liefert False, wenn keiner wartet."""
-        job = self.claim(uploads_only)
-        if job is None:
-            return False
+        self.release_orphans()
+        with self._claim_lock:
+            job = self.claim(uploads_only)
+            if job is None:
+                return False
+            self._active.add(job.id)
+        try:
+            self._run(job, uploads_only)
+        finally:
+            self._active.discard(job.id)
+        return True
+
+    def _run(self, job: Job, uploads_only: bool) -> None:
         started = time.monotonic()
         try:
             if job.kind == "index":
@@ -304,7 +362,6 @@ class Indexer:
         except Exception as exc:  # ein Auftrag darf den Dienst nicht beenden
             log.error("Auftrag fehlgeschlagen", extra={"job": job.id, "kind": job.kind}, exc_info=exc)
             self.finish(job, f"{type(exc).__name__}: {exc}"[:2000])
-        return True
 
     # --- Ein Dokument -------------------------------------------------------------------------------
     def _file_path(self, kind: str, root: str, path: str) -> Path:
@@ -360,7 +417,7 @@ class Indexer:
             return self._docling.parse(path)
 
     def _store(self, conn: Connection, document_id: int, chunks: list[Chunk], status: str, error: str | None,
-               seen: Seen | None = None) -> bool:
+               seen: Seen | None = None, unreachable: bool = False) -> bool:
         """Alte Abschnitte löschen, neue schreiben. Die Spalte für den Vektor bleibt leer (backfill_embeddings).
         Liefert False, wenn es das Dokument nicht mehr gibt (ein Abgleich hat es inzwischen entfernt)."""
         if conn.execute(text("SELECT 1 FROM documents WHERE id = :id FOR UPDATE"), {"id": document_id}).first() is None:
@@ -373,7 +430,7 @@ class Indexer:
                 [{"document_id": document_id, "ord": c.ord, "heading_path": c.heading_path, "page": c.page,
                   "text": c.text, "token_count": c.token_count} for c in chunks],
             )
-        self._mark(conn, document_id, status, error, seen)
+        self._mark(conn, document_id, status, error, seen, unreachable)
         return True
 
     @contextmanager
@@ -395,16 +452,24 @@ class Indexer:
                 except Exception:  # Verbindung weg: Die Sperre ist mit ihr gefallen; nicht in den Vorrat zurück
                     conn.invalidate()
 
-    @staticmethod
-    def _mark(conn: Connection, document_id: int, status: str, error: str | None, seen: Seen | None) -> None:
+    def _mark(self, conn: Connection, document_id: int, status: str, error: str | None, seen: Seen | None,
+              unreachable: bool = False) -> None:
         """Ergebnis am Dokument vermerken, in derselben Transaktion wie die Abschnitte. seen: der Stand der Datei,
-        zu dem sie gehören; der nächste Abgleich vergleicht damit."""
+        zu dem sie gehören; der nächste Abgleich vergleicht damit. Bei einem Fehler steht danach fest, wann der
+        Indexer es von selbst wieder versucht (schedule_retries): nach error_retry_minutes, dann jeweils doppelt so
+        spät, höchstens täglich. unreachable: Die Datei ließ sich gar nicht erst holen (Dateiserver, Microsoft 365);
+        das wird ohne Grenze wiederholt, ein Fehler am Inhalt höchstens error_retry_max-mal."""
         conn.execute(
             text("UPDATE documents SET status = :s, error = :e, indexed_at = now(), sha256 = COALESCE(:sha, sha256), "
-                 "size_bytes = COALESCE(:size, size_bytes), mtime = COALESCE(CAST(:mtime AS timestamptz), mtime) "
+                 "size_bytes = COALESCE(:size, size_bytes), mtime = COALESCE(CAST(:mtime AS timestamptz), mtime), "
+                 "retries = CASE WHEN :s = 'error' THEN retries ELSE 0 END, "
+                 "retry_at = CASE WHEN :s = 'error' AND :base > 0 AND (:unreachable OR retries < :max) "
+                 "THEN now() + make_interval(mins => LEAST(:base * CAST(power(2, LEAST(retries, 12)) AS int), :cap)) END "
                  "WHERE id = :id"),
             {"s": status, "e": error, "id": document_id, "sha": seen.sha256 if seen else None,
-             "size": seen.size_bytes if seen else None, "mtime": seen.mtime if seen else None},
+             "size": seen.size_bytes if seen else None, "mtime": seen.mtime if seen else None,
+             "base": self.settings.error_retry_minutes, "max": self.settings.error_retry_max,
+             "unreachable": unreachable, "cap": RETRY_MAX_MINUTES},
         )
 
     def _reuse_twin(self, conn: Connection, document_id: int, sha256: str, filename: str,
@@ -446,6 +511,7 @@ class Indexer:
         if not doc.enabled:
             return {"status": "quelle aus", "chunks": 0}
         seen: Seen | None = None
+        fetched = False  # bis dahin liegt ein Fehler am Weg zur Datei, nicht an ihrem Inhalt
         try:
             with ExitStack() as stack:
                 local = None
@@ -461,6 +527,7 @@ class Indexer:
                     local = self._file_path(doc.kind, doc.root, doc.path)
                     if not local.is_file():
                         raise FileNotFoundError("Datei am Speicherort nicht gefunden")
+                fetched = doc.kind != "m365"
                 sha256 = seen.sha256 if seen else doc.sha256
                 stack.enter_context(self._one_reader(sha256, doc.filename))
                 with self.engine.begin() as conn:
@@ -469,6 +536,7 @@ class Indexer:
                     return {"status": "ok", "chunks": copied, "uebernommen": True}
                 if doc.kind == "m365":
                     local = self._fetch_m365(stack, doc.path, doc.filename)
+                    fetched = True
                 blocks = self.parse(local)
                 s = self.settings
                 chunks = chunk_blocks(blocks, self.count_tokens, s.chunk_max_tokens, s.chunk_min_tokens,
@@ -487,8 +555,10 @@ class Indexer:
             log.error("Dokument fehlgeschlagen", extra={"document_id": document_id, "error_type": type(exc).__name__},
                       exc_info=exc)
             with self.engine.begin() as conn:
-                # seen: Eine Datei, die sich nicht lesen lässt, versucht der Abgleich erst wieder, wenn sie sich ändert
-                self._store(conn, document_id, [], "error", f"{type(exc).__name__}: {exc}"[:2000], seen)
+                # seen: Der Abgleich merkt eine Datei mit Fehler erst wieder vor, wenn sie sich ändert; bis dahin
+                # versucht der Indexer sie in wachsenden Abständen von selbst (siehe _mark).
+                self._store(conn, document_id, [], "error", f"{type(exc).__name__}: {exc}"[:2000], seen,
+                            unreachable=not fetched)
             return {"status": "error", "chunks": 0}
 
     # --- Vektoren nachrechnen -----------------------------------------------------------------------
@@ -594,17 +664,27 @@ class Indexer:
                 return summary
             excluded = frozenset(n.strip() for n in self.settings.scan_exclude_dirs.split(",") if n.strip())
             note("ordner", 0)
+            denied: list[str] = []  # Unterordner, die das Konto nicht lesen darf
             if source.access == "smb":
                 target = smb.target_from_stored(source.smb, self.box)
                 try:
-                    files, summary["files_skipped"] = scan_smb(target, excluded, progress=lambda n: note("ordner", n))
+                    files, summary["files_skipped"] = scan_smb(target, excluded, progress=lambda n: note("ordner", n),
+                                                               denied=denied)
                 except Exception as exc:
                     raise RuntimeError(smb.describe(exc)) from exc
             else:
                 root = Path(self.settings.shares_dir) / source.root
                 if not root.is_dir():
                     raise RuntimeError("Der Ordner der Freigabe ist nicht erreichbar")
-                files, summary["files_skipped"] = scan(root, excluded, progress=lambda n: note("ordner", n))
+                try:
+                    files, summary["files_skipped"] = scan(root, excluded, progress=lambda n: note("ordner", n),
+                                                           denied=denied)
+                except OSError as exc:
+                    raise RuntimeError(f"Ein Ordner der Freigabe ließ sich nicht lesen ({type(exc).__name__}). "
+                                       "Es wurde nichts geändert.") from exc
+            if denied:
+                log.warning("Ordner ohne Leserecht übersprungen",
+                            extra={"source_id": source_id, "ordner": len(denied), "beispiele": denied[:3]})
             summary["files_found"] = len(files)
             note("vergleich")
             with self.engine.connect() as conn:
@@ -612,7 +692,10 @@ class Indexer:
                     text("SELECT path, size_bytes, mtime, status FROM documents WHERE source_id = :s"),
                     {"s": source_id},
                 ).all()
-            known = {r.path: KnownDocument(r.size_bytes, r.mtime, r.status) for r in rows}
+            # Was unter einem Ordner ohne Leserecht liegt, gilt nicht als gelöscht: Es bleibt, wie es ist, bis der
+            # Ordner wieder lesbar ist.
+            visible = set(outside([r.path for r in rows], denied))
+            known = {r.path: KnownDocument(r.size_bytes, r.mtime, r.status) for r in rows if r.path in visible}
             # Der Abgleich liest keine Datei: Er vergleicht Größe und Änderungsdatum und merkt vor. Die Prüfsumme
             # rechnet der Auftrag, der die Datei ohnehin liest. So stehen die Aufträge nach dem Durchlaufen der
             # Ordner bereit, und jede Datei geht nur einmal über das Netz.
@@ -663,6 +746,10 @@ class Indexer:
                     {"s": source_id,
                      "changed": [info.path for info in plan.changed] + [info.path for _, info in plan.moved]},
                 )
+                # Eine geänderte Datei ist ein neuer Anlauf: Die erneuten Versuche nach einem Fehler zählen von vorn.
+                conn.execute(text("UPDATE documents SET retries = 0, retry_at = NULL "
+                                  "WHERE source_id = :s AND path = ANY(:changed) AND (retries > 0 OR retry_at IS NOT NULL)"),
+                             {"s": source_id, "changed": [info.path for info in plan.changed]})
             summary["files_queued"] = len(plan.new) + len(plan.changed)
             summary["files_deleted"] = len(plan.deleted)
             summary["files_moved"] = len(plan.moved)
@@ -802,10 +889,19 @@ class Indexer:
             except m365.GraphError as exc:
                 failures.append(str(exc))
                 with self.engine.begin() as conn:
-                    conn.execute(text("UPDATE m365_drives SET last_error = :e WHERE drive_id = :d"),
-                                 {"e": str(exc)[:500], "d": drive.drive_id})
+                    # 410: Microsoft kennt den gemerkten Stand nicht mehr. Ohne ihn liest der nächste Abgleich das
+                    # Laufwerk ganz; mit ihm scheiterte jeder weitere bis zum nächsten vollen Abgleich.
+                    conn.execute(text("UPDATE m365_drives SET last_error = :e, "
+                                      "delta_link = CASE WHEN :gone THEN NULL ELSE delta_link END WHERE drive_id = :d"),
+                                 {"e": str(exc)[:500], "d": drive.drive_id, "gone": exc.status == 410})
                 if exc.status in (401, 403):  # fehlende Rechte gelten für alle Laufwerke: abbrechen
                     raise RuntimeError(str(exc)) from exc
+            except Exception as exc:  # z. B. Zeitüberschreitung: Die übrigen Laufwerke werden trotzdem abgeglichen
+                log.warning("Laufwerk nicht abgeglichen", extra={"source_id": source.id, "error_type": type(exc).__name__})
+                failures.append(f"{drive.name}: {type(exc).__name__}")
+                with self.engine.begin() as conn:
+                    conn.execute(text("UPDATE m365_drives SET last_error = :e WHERE drive_id = :d"),
+                                 {"e": f"{type(exc).__name__}: {exc}"[:500], "d": drive.drive_id})
         # Laufwerke, die es nicht mehr gibt oder die jetzt ausgenommen sind: Dokumente entfernen
         current = [d.drive_id for d in drives]
         with self.engine.begin() as conn:
@@ -1016,7 +1112,7 @@ def reader_main(number: int) -> None:
     settings = IndexerSettings()
     setup_logging(settings)
     stop = Stop()
-    engine = create_engine(settings.database_url, pool_pre_ping=True)
+    engine = create_engine(settings.database_url, pool_pre_ping=True, hide_parameters=True)
     indexer = Indexer(settings, engine, load_token_counter(settings.tokenizer_file), worker=number, vectors=False)
     indexer.refresh_settings(force=True)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
 
@@ -1101,7 +1197,7 @@ def main() -> None:
     settings = IndexerSettings()
     setup_logging(settings)
     stop = Stop()
-    engine = create_engine(settings.database_url, pool_pre_ping=True)
+    engine = create_engine(settings.database_url, pool_pre_ping=True, hide_parameters=True)
     wait_for_schema(engine)
     embedder = Embedder(settings) if settings.embed_base_url else None
     indexer = Indexer(settings, engine, None, embedder=embedder)  # der Leitprozess liest keine Dateien
@@ -1140,6 +1236,7 @@ def main() -> None:
             try:
                 indexer.refresh_settings()
                 indexer.schedule_scans()
+                indexer.schedule_retries()
                 readers.check()
             except Exception as exc:  # z. B. Datenbank kurz nicht erreichbar
                 log.error("Fehler in der Schleife des Indexers", exc_info=exc)
