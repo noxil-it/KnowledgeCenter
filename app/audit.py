@@ -30,6 +30,7 @@ EVENTS = {
     "kennwort.geaendert": "Eigenes Kennwort geändert",
     "benutzer.angelegt": "Benutzer angelegt",
     "benutzer.geaendert": "Benutzer geändert",
+    "benutzer.geloescht": "Dienstkonto gelöscht",
     "benutzer.kennwort": "Kennwort zurückgesetzt",
     "benutzer.uebernommen": "Benutzer aus Microsoft 365 übernommen",
     "benutzer.gesperrt": "Vom Verzeichnis gesperrt",

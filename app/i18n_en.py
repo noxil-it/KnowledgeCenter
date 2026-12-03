@@ -786,6 +786,7 @@ TEXTS = {
     'Mitglieder unter Benutzer zuordnen': 'Assign members under Users',
     'Mitglieder von Hand': 'Members by hand',
     'Mitteilungen': 'Notifications',
+    'Mitteilungen an alle': 'Notifications to everyone',
     'Mobil': 'Mobile',
     'Mobil (optional': 'Mobile (optional',
     'Modell': 'Model',
@@ -917,6 +918,7 @@ TEXTS = {
     'ohne Herkunft': 'without origin',
     'ohne lesbare Rechte': 'without readable rights',
     'ohne Maßnahme': 'without a measure',
+    'Ohne E-Mail: nur in der Anwendung': 'Without e-mail: in the application only',
     'Ohne Ordner': 'Without folder',
     'Ohne passende Verzeichnisgruppe': 'Without a matching directory group',
     'Ohne Standort': 'Without location',
@@ -1445,6 +1447,9 @@ TEXTS = {
     'Mit Windows-Sitzung anmelden': 'Sign in with the Windows session',
     'Braucht die Anmeldung über Active Directory und die Schlüsseltabelle data/kerberos/krb5.keytab.': 'Needs the sign-in via Active Directory and the keytab data/kerberos/krb5.keytab.',
     'Ohne Eingabe (Kerberos)': 'Without typing (Kerberos)',
+    'An: in der Anwendung und per E-Mail': 'On: in the application and by e-mail',
+    'Aus: keine Mitteilungen, E-Mails und Teams-Karten': 'Off: no notifications, e-mails or Teams cards',
+    'Für die Einrichtung. Anmeldecodes und die Testmitteilung gehen immer.': 'For the setup. Sign-in codes and the test notification are always sent.',
 }
 
 PATTERNS = (

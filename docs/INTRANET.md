@@ -561,4 +561,5 @@ Protokoll. „Testnachricht“ prüft sie sofort.
 
 Versand: Die Karte wird nach dem Speichern im Hintergrund verschickt; ein Fehler in Teams hält nichts auf.
 Schlägt der Versand fehl, versucht es die Anwendung noch zweimal im Abstand von zehn Minuten. Der letzte Fehler
-steht am Kanal. Die Anwendung muss dafür ins Internet dürfen (wie für Microsoft Graph).
+steht am Kanal. Die Anwendung muss dafür ins Internet dürfen (wie für Microsoft Graph). Sind die Mitteilungen für alle
+abgeschaltet („Mitteilungen an alle: Aus“, [WISSEN.md](WISSEN.md)), entstehen auch keine Karten.

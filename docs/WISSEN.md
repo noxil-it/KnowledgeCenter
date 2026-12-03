@@ -326,6 +326,19 @@ Recht hat, sieht alle, nach Termin geordnet.
   kommt bei Konten aus Microsoft 365 oder Active Directory aus dem Verzeichnis; sonst trägt die Verwaltung sie
   unter Benutzer ein, oder jeder selbst unter „Mein Konto“ (dort nur Adressen, die zu keinem anderen Konto und zu
   keiner Person in Organigramm oder Telefonliste gehören).
+- Für die Einrichtung lassen sich Mitteilungen für alle abschalten (Verwaltung › Anbindungen › Mitteilungen ›
+  „Mitteilungen an alle“ oder `NOTIFY_MODE` in `.env`):
+  - **An** (Vorgabe): in der Anwendung und per E-Mail.
+  - **Ohne E-Mail**: Mitteilungen entstehen nur in der Anwendung. Zu ihnen geht auch später keine E-Mail hinaus.
+  - **Aus**: Es entstehen keine Mitteilungen, keine E-Mails und keine Karten in Teams-Kanälen, gleich wodurch
+    (Nachrichten, Störungen, Kenntnisnahmen, Formulare, Maßnahmen, Überprüfungen, Hinweise an Administratoren).
+    Was in dieser Zeit angefallen wäre, wird nicht nachgeholt. Die Erinnerungen nach Termin (fällige
+    Überprüfungen, offene Kenntnisnahmen und Formulare, Maßnahmen, Rezertifizierung, Ablauf von Lizenz und
+    Microsoft-Schlüssel) ruhen nur: Was beim Einschalten noch fällig ist, meldet der nächste Durchlauf.
+
+  Immer verschickt werden der Anmeldecode per E-Mail und die „Testmitteilung an mich“; auch „Verbindung testen“
+  und die Testnachricht an einen Teams-Kanal gehen. Solange nicht „An“ gewählt ist, steht in der Verwaltung ›
+  Übersicht unter Mitteilungen ein Hinweis.
 - „Testmitteilung an mich“ (Verwaltung › Anbindungen › Mitteilungen) schickt sofort eine E-Mail an die eigene Adresse und zeigt das
   Ergebnis: verschickt, keine Adresse am Konto, oder warum der Server ablehnt (Anmeldung, Absender,
   Empfänger, nicht erreichbar).

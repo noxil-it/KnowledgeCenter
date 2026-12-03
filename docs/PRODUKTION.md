@@ -99,7 +99,7 @@ Alles Weitere wird in der Oberfläche eingerichtet. Die **Verwaltung** in der Se
   ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)).
 - **Anbindungen** in Reitern, jeweils mit „Verbindung testen“: Quellen (Freigaben über SMB, Dateien aus
   Microsoft 365; [QUELLEN.md](QUELLEN.md)), Anmeldung (Adresse der Anwendung, Microsoft 365, Active Directory;
-  [ANMELDUNG.md](ANMELDUNG.md)), Organigramm, Telefonliste, Dateneigentümer, Mitteilungen (E-Mail-Versand, Teams-Kanäle), KI
+  [ANMELDUNG.md](ANMELDUNG.md)), Organigramm, Telefonliste, Dateneigentümer, Mitteilungen (für die Einrichtung abschaltbar, E-Mail-Versand, Teams-Kanäle; [WISSEN.md](WISSEN.md)), KI
   ([KI.md](KI.md)), Sicherheit (Virenprüfung). Was dort gespeichert ist, gilt sofort und statt der Werte in `.env`;
   „Werte aus .env“ nimmt es zurück.
 - **Design**: Farben und Schriften.
@@ -116,7 +116,7 @@ docker compose up -d
 ```
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
-bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.71.0`); im Produktivbetrieb ist das zu empfehlen, damit
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.72.0`); im Produktivbetrieb ist das zu empfehlen, damit
 ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt.
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit

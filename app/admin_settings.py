@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from app import audit, design, phones
+from app import audit, design, notify, phones
 from app.ai.clients import AiClients
 from app.ai.queue import LlmQueue
 from app.auth.kerberos import KEYTAB_NAME, KerberosLogin
@@ -134,6 +134,9 @@ AREAS: tuple[Area, ...] = (
     Area("kerberos", "Anmeldung ohne Eingabe (Kerberos)",
          (Field("kerberos_enabled", "Mit der Windows-Sitzung anmelden", "bool",
                 help=f"Braucht die Anmeldung über Active Directory und die Schlüsseltabelle {KEYTAB_NAME}."),)),
+    Area("mitteilungen", "Mitteilungen",
+         (Field("notify_mode", "Mitteilungen an alle", "select", options=notify.MODES,
+                help="Für die Einrichtung. Anmeldecodes und die Testmitteilung gehen immer."),), testable=False),
     Area("email", "E-Mail-Versand",
          (Field("smtp_host", "Server", placeholder="smtp.firma.de"),
           Field("smtp_port", "Port", "int"),
@@ -272,6 +275,7 @@ def rebuild_services(app: FastAPI, settings: Settings) -> None:
     state.settings = settings
     state.status_cache = None  # die Übersicht prüft die Dienste mit den neuen Werten neu (app.status)
     state.mailer = Mailer(settings)
+    notify.set_mode(settings.notify_mode)
     state.ai = AiClients.from_settings(state.http, settings)
     state.oidc = OidcClient(state.http, settings)
     state.ldap = LdapAuthenticator(settings)

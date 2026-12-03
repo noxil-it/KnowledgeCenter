@@ -158,7 +158,8 @@ async def set_limits(conn: AsyncConnection, key_id: int, rate_limit: int | None,
 
 async def delete(conn: AsyncConnection, key_id: int) -> str | None:
     """Schlüssel löschen. Ein Dienstkonto ohne weiteren Schlüssel wird gesperrt; es bleibt als Verfasser dessen
-    stehen, was über die Schnittstelle angelegt wurde. Liefert den Namen, None: Den Schlüssel gibt es nicht."""
+    stehen, was über die Schnittstelle angelegt wurde, bis es jemand löscht (delete_account). Liefert den Namen,
+    None: Den Schlüssel gibt es nicht."""
     row = (await conn.execute(text("DELETE FROM api_keys WHERE id = :k RETURNING name, user_id"),
                               {"k": key_id})).one_or_none()
     if row is None:
@@ -167,3 +168,24 @@ async def delete(conn: AsyncConnection, key_id: int) -> str | None:
         f"UPDATE users u SET active = false WHERE u.id = :u AND u.auth_provider = '{SERVICE}' "
         "AND NOT EXISTS (SELECT 1 FROM api_keys k WHERE k.user_id = u.id)"), {"u": row.user_id})
     return row.name
+
+
+# Wo ein Konto ohne Fremdschlüssel eingetragen ist: als einzelner Benutzer in Rechten und Zielgruppen
+_BY_NAME = ("right_grants", "space_access", "ack_audience", "form_recipients")
+
+
+async def delete_account(conn: AsyncConnection, user_id: int) -> str:
+    """Dienstkonto löschen, das keinen Schlüssel mehr hat. Was es über die Schnittstelle angelegt hat, bleibt und
+    steht danach ohne Verfasser da; seine Rechte und Einträge in Zielgruppen entfallen. Liefert den Benutzernamen."""
+    row = (await conn.execute(text(
+        "SELECT u.username, u.auth_provider, EXISTS (SELECT 1 FROM api_keys k WHERE k.user_id = u.id) AS has_keys "
+        "FROM users u WHERE u.id = :u FOR UPDATE OF u"), {"u": user_id})).one_or_none()
+    if row is None or row.auth_provider != SERVICE:
+        raise ApiKeyError("Dieses Dienstkonto gibt es nicht.")
+    if row.has_keys:
+        raise ApiKeyError("Zuerst die API-Schlüssel dieses Dienstkontos löschen.")
+    for table in _BY_NAME:
+        await conn.execute(text(f"DELETE FROM {table} WHERE kind = 'benutzer' AND value = :v"), {"v": str(user_id)})
+    await conn.execute(text("DELETE FROM users WHERE id = :u"), {"u": user_id})
+    return row.username
+

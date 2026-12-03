@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from app import licensing
+from app import licensing, notify
 from app.auth.kerberos import KerberosLogin
 from app.auth.ldap import LdapAuthenticator
 from app.auth.oidc import OidcClient
@@ -206,6 +206,15 @@ def _ca_status() -> list[Status]:
         [Status("Sicherheit", "Eigene Zertifizierungsstellen", *own)] if own else [])
 
 
+async def _notify_status() -> list[Status]:
+    """Nur solange Mitteilungen für alle abgeschaltet sind (NOTIFY_MODE): damit es nach der Einrichtung auffällt."""
+    if not notify.mail_off():
+        return []
+    message = ("abgeschaltet: Es entstehen keine Mitteilungen, E-Mails und Teams-Karten" if notify.muted()
+               else "ohne E-Mail: Mitteilungen erscheinen nur in der Anwendung")
+    return [Status("Mitteilungen", "Mitteilungen an alle", "hinweis", message, connection_url("mitteilungen"))]
+
+
 async def _mail_status(app: FastAPI, s: Settings) -> Status:
     link = connection_url("email")
     if not app.state.mailer.enabled:
@@ -234,7 +243,8 @@ async def service_status(app: FastAPI) -> list[Status]:
     results = await asyncio.gather(
         *(_source_status(app, source) for source in sources),
         _m365_files_status(app),
-        _ai_status(app, s), _oidc_status(app, s), _ldap_status(s), _kerberos_status(s), _mail_status(app, s),
+        _ai_status(app, s), _oidc_status(app, s), _ldap_status(s), _kerberos_status(s),
+        _notify_status(), _mail_status(app, s),
         virus_status(s),
     )
     flat: list[Status] = []

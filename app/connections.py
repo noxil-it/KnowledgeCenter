@@ -29,7 +29,7 @@ TABS: tuple[Tab, ...] = (
     Tab("organigramm", "Organigramm", ("organigramm",)),
     Tab("telefonliste", "Telefonliste", href="/verwaltung/telefonliste"),
     Tab("dateneigentuemer", "Dateneigentümer", ("dateneigentuemer",)),
-    Tab("mitteilungen", "Mitteilungen", ("email",), ("teams",)),
+    Tab("mitteilungen", "Mitteilungen", ("mitteilungen", "email"), ("teams",)),
     Tab("ki", "KI", ("ki",)),
     Tab("sicherheit", "Sicherheit", ("virenschutz", "zweifaktor")),
 )

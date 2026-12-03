@@ -19,6 +19,8 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app import notify
+
 log = logging.getLogger("kc.teams")
 
 TOPICS = {
@@ -110,7 +112,9 @@ async def post(conn: AsyncConnection, topics: str | list[str], title: str, body:
                restricted: bool = False) -> int:
     """Karte für alle Kanäle einreihen, die eines der Themen gewählt haben (je Kanal höchstens einmal).
     restricted: Inhalt hat eine eingeschränkte Zielgruppe; dann nur Kanäle, die das ausdrücklich erlauben.
-    Liefert die Zahl der Kanäle."""
+    Liefert die Zahl der Kanäle (0, wenn Mitteilungen abgeschaltet sind)."""
+    if notify.muted():
+        return 0
     topics = [topics] if isinstance(topics, str) else list(topics)
     return (await conn.execute(text(
         "INSERT INTO teams_outbox (channel_id, topic, title, body, link) SELECT id, :topic, :t, :b, :l "

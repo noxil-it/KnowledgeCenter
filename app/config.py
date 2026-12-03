@@ -150,6 +150,7 @@ class Settings(BaseSettings):
     review_notice_days: int = 14  # so viele Tage vor dem Termin kommt die Vorankündigung
     review_overdue_repeat_days: int = 7  # Erinnerung an Überfälliges alle so viele Tage; 0: nur einmal
     notify_interval_minutes: int = 15  # so oft werden Termine geprüft und E-Mails verschickt
+    notify_mode: str = "an"  # an | ohne_mail (nur in der Anwendung) | aus (keine Mitteilungen, E-Mails, Teams-Karten)
     app_base_url: str = ""  # z. B. https://wissen.example.de; steht als Link in den E-Mails
     smtp_host: str = ""  # leer: kein E-Mail-Versand, Mitteilungen nur in der Anwendung
     smtp_port: int = 587

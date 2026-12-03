@@ -3,6 +3,9 @@
 Eine Mitteilung entsteht immer in der Datenbank. Der E-Mail-Versand läuft danach getrennt
 (deliver_pending_mails) und vermerkt sein Ergebnis an der Mitteilung; schlägt er fehl, bleibt die
 Mitteilung in der Anwendung sichtbar.
+
+Für die Einrichtung lässt sich beides für alle abschalten (NOTIFY_MODE, Verwaltung › Anbindungen › Mitteilungen):
+ohne E-Mail oder ganz aus. Der Stand gilt für den Prozess und wird mit den Einstellungen gesetzt (set_mode).
 """
 
 import asyncio
@@ -18,9 +21,35 @@ from shared import tls
 
 log = logging.getLogger("kc.notify")
 
+# Schalter für alle: an | ohne_mail (Mitteilungen nur in der Anwendung) | aus (nichts entsteht, nichts geht hinaus)
+ON, NO_MAIL, OFF = "an", "ohne_mail", "aus"
+MODES = ((ON, "An: in der Anwendung und per E-Mail"), (NO_MAIL, "Ohne E-Mail: nur in der Anwendung"),
+         (OFF, "Aus: keine Mitteilungen, E-Mails und Teams-Karten"))
+_mode = ON
+
+
+def set_mode(mode: str) -> None:
+    """Beim Laden der Einstellungen (app.admin_settings.rebuild_services). Unbekanntes gilt als an."""
+    global _mode
+    _mode = mode if mode in (NO_MAIL, OFF) else ON
+
+
+def muted() -> bool:
+    """Ganz aus: Es entstehen keine Mitteilungen und keine Teams-Karten."""
+    return _mode == OFF
+
+
+def mail_off() -> bool:
+    """Zu Mitteilungen geht keine E-Mail hinaus (ohne E-Mail oder ganz aus)."""
+    return _mode != ON
+
 
 async def add_notification(conn: AsyncConnection, user_id: int, kind: str, title: str, body: str = "",
-                           link: str | None = None) -> int:
+                           link: str | None = None, *, always: bool = False) -> int | None:
+    """Mitteilung anlegen; liefert ihre Nummer. Sind Mitteilungen abgeschaltet, entsteht keine (None), außer mit
+    always (Testmitteilung der Verwaltung)."""
+    if muted() and not always:
+        return None
     return (
         await conn.execute(
             text("INSERT INTO notifications (user_id, kind, title, body, link) VALUES (:u, :k, :t, :b, :l) RETURNING id"),
@@ -126,7 +155,8 @@ RESERVED_DOMAINS = (".invalid", ".example", ".test", ".localhost")
 
 
 async def deliver_pending_mails(engine: AsyncEngine, mailer: Mailer, settings: Settings) -> dict[str, int]:
-    """Für Mitteilungen ohne Versandvermerk eine E-Mail schicken. Liefert die Zahl je Ergebnis."""
+    """Für Mitteilungen ohne Versandvermerk eine E-Mail schicken. Liefert die Zahl je Ergebnis. Ist der Versand
+    abgeschaltet, bekommen sie den Vermerk „übersprungen“: Nach dem Einschalten wird nichts nachgeschickt."""
     counts = {"sent": 0, "failed": 0, "skipped": 0}
     async with engine.connect() as conn:
         pending = (
@@ -136,7 +166,8 @@ async def deliver_pending_mails(engine: AsyncEngine, mailer: Mailer, settings: S
             )
         ).all()
     for row in pending:
-        if not mailer.enabled or not row.email or not row.active or row.email.lower().endswith(RESERVED_DOMAINS):
+        if (mail_off() or not mailer.enabled or not row.email or not row.active
+                or row.email.lower().endswith(RESERVED_DOMAINS)):
             status = "skipped"
         else:
             try:

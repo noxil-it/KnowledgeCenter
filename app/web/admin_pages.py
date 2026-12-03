@@ -152,7 +152,8 @@ async def users_page(request: Request, user: User = ADMIN, session: Session = De
             "SELECT id, username, display_name, email, role, role_fixed, active, must_change_password, auth_provider, "
             "groups, last_login_at, dir_locked_at, external_id IS NULL AND m365_oid IS NOT NULL AS waiting, "
             "totp_enabled_at IS NOT NULL OR EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = users.id) "
-            "AS totp FROM users ORDER BY lower(username)"))).mappings().all()
+            "AS totp, EXISTS (SELECT 1 FROM api_keys k WHERE k.user_id = users.id) AS has_keys "
+            "FROM users ORDER BY lower(username)"))).mappings().all()
         account_sync = await syncjobs.state(conn, accounts.JOB)
     account_sync_on = accounts.next_due(settings, account_sync, datetime.now(UTC)) is not None
     return render(
@@ -252,6 +253,19 @@ async def update_user(request: Request, user_id: int, role: str = Form(""), acti
         return redirect("/verwaltung/benutzer", error="Diesen Benutzer gibt es nicht mehr.")
     log.info("Benutzer geändert", extra={"by": user.id, "user_id": user_id, "role": role, "active": is_active})
     return redirect("/verwaltung/benutzer", ok="Benutzer gespeichert.")
+
+
+@router.post("/verwaltung/benutzer/{user_id}/loeschen", dependencies=[Depends(csrf_protect)])
+async def delete_service_account(request: Request, user_id: int, user: User = ADMIN):
+    """Ein Dienstkonto der Schnittstelle löschen, das keinen Schlüssel mehr hat. Andere Konten werden nur gesperrt."""
+    async with request.app.state.engine.begin() as conn:
+        try:
+            name = await apikeys.delete_account(conn, user_id)
+        except apikeys.ApiKeyError as exc:
+            return redirect("/verwaltung/benutzer", error=str(exc))
+        await audit.record(conn, "benutzer.geloescht", user, name)
+    log.info("Dienstkonto gelöscht", extra={"by": user.id, "user_id": user_id})
+    return redirect("/verwaltung/benutzer", ok="Dienstkonto gelöscht.")
 
 
 @router.post("/verwaltung/benutzer/{user_id}/kennwort", dependencies=[Depends(csrf_protect)])
@@ -593,7 +607,8 @@ async def test_mail(request: Request, user: User = ADMIN):
         email = (await conn.execute(text("SELECT email FROM users WHERE id = :id"), {"id": user.id})).scalar_one()
         notification_id = await add_notification(
             conn, user.id, "test", "Testmitteilung",
-            "Wenn Sie diese Nachricht auch per E-Mail bekommen, ist der Versand richtig eingerichtet.", "/mitteilungen")
+            "Wenn Sie diese Nachricht auch per E-Mail bekommen, ist der Versand richtig eingerichtet.", "/mitteilungen",
+            always=True)  # auch wenn Mitteilungen abgeschaltet sind: Sie dient der Einrichtung
     if not mailer.enabled:
         status, result = "skipped", ("error", "Testmitteilung angelegt, aber der Versand ist nicht eingerichtet "
                                               "(Server und Absender speichern).")

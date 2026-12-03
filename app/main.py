@@ -24,6 +24,7 @@ from app import (
     itcheck,
     licensing,
     maintenance,
+    notify,
     org,
     owners,
     phones,
@@ -85,6 +86,24 @@ ENGINE_ARGS = {"options": "-c jit=off"}
 SYNC_JOBS = (phones.JOB, org.JOB, accounts.JOB, owners.JOB)  # Abgleiche mit den Verzeichnissen, im Hintergrund nach Plan (app/syncjobs.py)
 
 
+async def due_reminders(app: FastAPI, licensed, today: date) -> int:
+    """Mitteilungen zu allem, was nach Termin fällig ist; liefert ihre Zahl. Sind Mitteilungen abgeschaltet, wird
+    nichts geprüft und nichts als erinnert vermerkt: Fälliges kommt nach dem Einschalten."""
+    if notify.muted():
+        return 0
+    settings: Settings = app.state.settings
+    async with app.state.engine.begin() as conn:
+        created = await licensing.remind(conn, licensed, today)
+        created += await create_due_notifications(
+            conn, today=today, notice_days=settings.review_notice_days, repeat_days=settings.review_overdue_repeat_days)
+        created += await remind_secret_expiry(conn, settings, today)
+        created += await forms.send_due_reminders(conn, today)
+        created += await acks.send_due_reminders(conn, today)
+        created += await actions.send_due_reminders(conn, today)
+        created += await recert.send_due_reminders(conn, settings.owners_recert_months, today)
+    return created
+
+
 async def notifier_loop(app: FastAPI) -> None:
     """Im Hintergrund: fällige Überprüfungen melden und wartende E-Mails verschicken."""
     await asyncio.sleep(20)
@@ -95,16 +114,7 @@ async def notifier_loop(app: FastAPI) -> None:
             if not licensed.valid:  # ohne Lizenz arbeitet auch im Hintergrund nichts
                 await asyncio.sleep(60)
                 continue
-            async with app.state.engine.begin() as conn:
-                created = await licensing.remind(conn, licensed, date.today())
-                created += await create_due_notifications(
-                    conn, today=date.today(), notice_days=settings.review_notice_days,
-                    repeat_days=settings.review_overdue_repeat_days)
-                created += await remind_secret_expiry(conn, settings, date.today())
-                created += await forms.send_due_reminders(conn, date.today())
-                created += await acks.send_due_reminders(conn, date.today())
-                created += await actions.send_due_reminders(conn, date.today())
-                created += await recert.send_due_reminders(conn, settings.owners_recert_months, date.today())
+            created = await due_reminders(app, licensed, date.today())
             mails = await deliver_pending_mails(app.state.engine, app.state.mailer, settings)
             await teams.deliver_pending(app)  # auch Wiederholungen und Karten der fälligen Überprüfungen
             await maintenance.run_if_due(app)

@@ -27,11 +27,11 @@
   {% elif f.kind == "bool" %}
   <label class="flex items-center gap-2"><input type="checkbox" name="{{ f.key }}" id="{{ fid }}" {{ "checked" if st.value == "true" }}> {{ f.label | t }}</label>
   {% else %}
-  <label class="field-label" for="{{ fid }}">{{ f.short if in_group else f.label }}</label>
+  <label class="field-label" for="{{ fid }}">{{ (f.short if in_group else f.label) | t }}</label>
   {% if f.kind == "select" %}
   <select class="input" id="{{ fid }}" name="{{ f.key }}">
     {# Auswahl einer Standardgruppe (…_default_role): mit dem Namen, den die Gruppe heute trägt #}
-    {% for value, label in f.options %}<option value="{{ value }}" {{ "selected" if value == st.value }}>{{ role_labels.get(value, label) if f.key.endswith("_default_role") else label }}</option>{% endfor %}
+    {% for value, label in f.options %}<option value="{{ value }}" {{ "selected" if value == st.value }}>{{ role_labels.get(value, label) if f.key.endswith("_default_role") else label | t }}</option>{% endfor %}
   </select>
   {% elif f.kind == "password" %}
   <input class="input" id="{{ fid }}" name="{{ f.key }}" type="password" autocomplete="new-password" spellcheck="false"

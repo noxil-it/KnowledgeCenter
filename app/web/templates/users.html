@@ -40,6 +40,12 @@
           <td class="whitespace-nowrap">{{ row.last_login_at | dt }}</td>
           <td>
             {% if row.auth_provider == "api" %}<a class="text-link hover:underline" href="/verwaltung/api-schluessel">API-Schlüssel</a>
+            {% if not row.has_keys %}
+            <form method="post" action="/verwaltung/benutzer/{{ row.id }}/loeschen" class="mt-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-danger btn-small" data-frage="Dienstkonto {{ row.username }} löschen?" onclick="return confirm(this.dataset.frage)">Löschen</button>
+            </form>
+            {% endif %}
             {% elif row.auth_provider != "local" %}<span class="text-muted">im Verzeichnis</span>{% else %}
             <details>
               <summary class="cursor-pointer text-link">Zurücksetzen</summary>

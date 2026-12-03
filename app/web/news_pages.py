@@ -10,6 +10,7 @@ from sqlalchemy import text
 from app import audience, news, richtext, teams, virus
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.notify import muted
 from app.storage import UploadError
 from app.web.common import OptInt, redirect, render
 from app.web.org_pages import logo_type as image_type
@@ -191,7 +192,7 @@ async def save_news(request: Request, news_id: int | None = None, title: str = F
             await conn.execute(text("INSERT INTO news_images (news_id, media_type, data) VALUES (:n, :m, :d)"),
                                {"n": news_id, "m": media_type, "d": data})
         sent = posted = 0
-        if notify == "on" and not template:
+        if notify == "on" and not template and not muted():
             sent = await audience.notify(conn, [(kind, value)], "news", f"Neue Nachricht: {values['t']}",
                                          richtext.plain(values["b"], 300), f"{PAGE}/{news_id}", skip=user.id)
             await conn.execute(text("UPDATE news SET notified_at = now() WHERE id = :n"), {"n": news_id})
@@ -207,7 +208,8 @@ async def save_news(request: Request, news_id: int | None = None, title: str = F
                                              "benachrichtigt": sent})
     if template:
         return redirect(f"{PAGE}?ansicht=vorlagen", ok="Vorlage gespeichert.")
-    note = f" {sent} {'Person' if sent == 1 else 'Personen'} benachrichtigt." if notify == "on" else ""
+    note = "" if notify != "on" else " Niemand benachrichtigt: Mitteilungen sind abgeschaltet." if muted() else \
+        f" {sent} {'Person' if sent == 1 else 'Personen'} benachrichtigt."
     if skipped:
         note += f" {skipped} {'Bild' if skipped == 1 else 'Bilder'} nicht übernommen: höchstens {news.IMAGES_PER_NEWS} je Nachricht."
     return redirect(f"{PAGE}/{news_id}", ok="Nachricht gespeichert." + note)

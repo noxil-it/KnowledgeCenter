@@ -26,6 +26,11 @@ Adresse er zuletzt benutzt wurde. Zum Wechseln legt man einen zweiten Schlüssel
 als“ das Dienstkonto), stellt das Programm um und löscht den alten. Mit dem letzten Schlüssel eines Dienstkontos
 wird das Konto gesperrt; es bleibt als Verfasser dessen stehen, was es angelegt hat.
 
+Ein Dienstkonto ohne Schlüssel lässt sich unter Benutzer und Rechte › Benutzer **löschen**. Was es angelegt hat,
+bleibt und steht danach ohne Verfasser da; seine Rechte und seine Einträge in Zielgruppen entfallen. Im Protokoll
+bleiben seine Einträge mit dem Namen stehen. Solange ein Schlüssel besteht, gibt es den Knopf nicht. Andere Konten
+werden nicht gelöscht, nur gesperrt.
+
 ## Was ein Schlüssel darf
 
 Dasselbe wie sein Konto, nach denselben Regeln wie für Benutzer ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)):
