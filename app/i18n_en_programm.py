@@ -198,6 +198,7 @@ TEXTS = {
     'Diese Seite hat keine Datei.': 'This page has no file.',
     'Diese Sicherung gibt es nicht.': 'This backup does not exist.',
     'Diese Störung gibt es nicht.': 'This incident does not exist.',
+    'Diese Störung gibt es nicht mehr.': 'This incident no longer exists.',
     'Diese Störung läuft nicht mehr.': 'This incident is no longer ongoing.',
     'Diese Verknüpfung gibt es nicht.': 'This link does not exist.',
     'Diese Version gibt es nicht.': 'This version does not exist.',

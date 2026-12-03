@@ -442,6 +442,9 @@ System beschränkt den Verlauf darunter auf dieses System. Die Seite lässt sich
 Abteilung oder ein Standort benachrichtigen. Sie bekommen eine Mitteilung in der Anwendung; ist der
 E-Mail-Versand eingerichtet und im Konto eine Adresse hinterlegt, geht sie auch per E-Mail. An Adressen mit den
 reservierten Endungen `.invalid`, `.example`, `.test` und `.localhost` verschickt die Anwendung nie etwas.
+„Öffnen“ an der Mitteilung zeigt die Störung mit System, Beginn, Ende und Hinweis. Diese Ansicht sieht, wer die
+Mitteilung bekommen hat, auch ohne das Recht „IT-Infrastruktur ansehen“; die Übersicht mit den Ausfallzeiten
+bleibt denen mit diesem Recht.
 
 **Störung melden**: Jede angemeldete Person meldet über „Störung melden“ (Karte „Systemstatus“ der Startseite und
 Reiter IT-Infrastruktur), was nicht geht, wahlweise mit System und Beschreibung, und sieht dort den Stand ihrer

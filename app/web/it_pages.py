@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app import audience, it, itcheck, teams
-from app.auth.deps import csrf_protect, current_session, require
+from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.web.common import OptInt, redirect, render
 
@@ -18,6 +18,7 @@ PAGE = "/it-infrastruktur"
 READER = Depends(require("it.view"))
 ADMIN = Depends(require("it.manage"))
 PRESETS = (("30", "30 Tage", 30), ("90", "90 Tage", 90), ("365", "12 Monate", 365))
+NOTICE = "it_incident"  # Art der Mitteilung an die Benutzer
 NOTIFY_KINDS = (("", "niemanden"), ("alle", "alle"), ("abteilung", "eine Abteilung"), ("standort", "einen Standort"))
 
 
@@ -192,6 +193,11 @@ async def delete_system(request: Request, system_id: int, user: User = ADMIN):
 
 # --- Störungen und Wartungen --------------------------------------------------------------------------
 
+def view_link(incident_id: int) -> str:
+    """Wohin eine Mitteilung zu einer Störung führt: zur Ansicht, die auch ohne das Recht „it.view“ offen ist."""
+    return f"{PAGE}/stoerung/{incident_id}/ansehen"
+
+
 async def _message(conn, incident_id: int, resolved: bool) -> tuple[str, str]:
     """Titel und Text einer Meldung zu einer Störung oder ihrem Ende."""
     row = (await conn.execute(text(
@@ -211,13 +217,36 @@ async def _announce(conn, incident_id: int, notify: str, department: str, locati
     if notify not in ("alle", "abteilung", "standort") or (notify != "alle" and not value):
         return 0
     title, body = await _message(conn, incident_id, resolved)
-    return await audience.notify(conn, [(notify, value)], "it_incident", title, body, PAGE, skip=user.id)
+    return await audience.notify(conn, [(notify, value)], NOTICE, title, body, view_link(incident_id), skip=user.id)
 
 
 async def _to_teams(conn, incident_id: int, resolved: bool = False) -> int:
     """Neue Störung oder Wartung und ihr Ende in die Teams-Kanäle mit Thema „it“ (C-32)."""
     title, body = await _message(conn, incident_id, resolved)
-    return await teams.post(conn, "it", title, body, PAGE)
+    return await teams.post(conn, "it", title, body, view_link(incident_id))
+
+
+@router.get(PAGE + "/stoerung/{incident_id:int}/ansehen")
+async def incident_view(request: Request, incident_id: int, user: User = Depends(require("leser")),
+                        session: Session = Depends(current_session)):
+    """Eine Störung oder Wartung zum Lesen. Offen für alle mit dem Recht „it.view“ und für jede Person, die dazu
+    eine Mitteilung bekommen hat: Sie kennt den Inhalt schon und sieht hier, ob die Störung noch läuft."""
+    async with request.app.state.engine.connect() as conn:
+        if not user.can("it.view") and not (await conn.execute(text(
+                "SELECT 1 FROM notifications WHERE user_id = :u AND kind = :k AND link = :l LIMIT 1"),
+                {"u": user.id, "k": NOTICE, "l": view_link(incident_id)})).first():
+            raise Forbidden
+        incident = (await conn.execute(text(
+            "SELECT i.id, i.kind, i.title, i.description, i.started_at, i.ended_at, s.name AS system "
+            "FROM it_incidents i JOIN it_systems s ON s.id = i.system_id WHERE i.id = :i"),
+            {"i": incident_id})).mappings().one_or_none()
+    if incident is None:
+        raise HTTPException(404, "Diese Störung gibt es nicht mehr.")
+    now = datetime.now().astimezone()
+    return render(request, "it_notice.html", {
+        "incident": incident, "kind_label": it.KIND_LABELS[incident["kind"]],
+        "planned": incident["started_at"] > now, "can_view": user.can("it.view"), "can_edit": user.can("it.manage"),
+    }, session=session, active="it" if user.can("it.view") else "notifications")
 
 
 @router.get(PAGE + "/stoerung")

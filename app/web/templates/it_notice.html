@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ incident.title }}{% endblock %}
+{% block content %}
+{% set kind_badges = {"ausfall": "badge-pdf", "beeintraechtigung": "badge-slide", "wartung": "badge-doc"} %}
+<p class="text-sm">{% if can_view %}<a class="text-link hover:underline" href="/it-infrastruktur">← IT-Infrastruktur</a>{% else %}<a class="text-link hover:underline" href="/mitteilungen">← Mitteilungen</a>{% endif %}</p>
+<h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ incident.title }}</h1>
+<section class="card mt-6 max-w-3xl p-6">
+  <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="badge {{ kind_badges[incident.kind] }}">{{ kind_label | t }}</span><span class="font-semibold [overflow-wrap:anywhere]">{{ incident.system }}</span></p>
+  <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+    <dt class="text-muted">Beginn</dt><dd>{{ incident.started_at | dt }}</dd>
+    <dt class="text-muted">Ende</dt><dd>{{ incident.ended_at | dt if incident.ended_at else ("offen" if planned else "läuft") }}</dd>
+  </dl>
+  {% if incident.description %}<p class="mt-4 whitespace-pre-line [overflow-wrap:anywhere]">{{ incident.description }}</p>{% endif %}
+  {% if can_edit %}<p class="mt-5"><a class="btn btn-quiet btn-small" href="/it-infrastruktur/stoerung/{{ incident.id }}">Bearbeiten</a></p>{% endif %}
+</section>
+{% endblock %}
