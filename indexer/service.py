@@ -85,6 +85,7 @@ class Job:
     document_id: int | None
     source_id: int | None
     attempts: int
+    mass_delete_limit: int = 0  # Abgleich: so viele fehlende Dateien hat jemand bestätigt
 
 
 @dataclass(frozen=True)
@@ -275,7 +276,7 @@ class Indexer:
                      f"WHERE id = (SELECT j.id FROM jobs j WHERE j.status = 'queued' {only}"
                      "AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.status = 'running' AND r.document_id = j.document_id) "
                      "ORDER BY j.priority DESC, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED) "
-                     "RETURNING id, kind, document_id, source_id, attempts"),
+                     "RETURNING id, kind, document_id, source_id, attempts, mass_delete_limit"),
                 {"w": self.worker, **({"min": PRIORITY_UPLOAD} if uploads_only else {})},
             ).one_or_none()
         return Job(*row) if row else None
@@ -353,7 +354,7 @@ class Indexer:
             if job.kind == "index":
                 result = self.index_document(job.document_id)
             else:
-                result = self.scan_source(job.source_id)
+                result = self.scan_source(job.source_id, job.mass_delete_limit)
             self.finish(job)
             log.info("Auftrag erledigt", extra={"job": job.id, "kind": job.kind, "document_id": job.document_id,
                                                "source_id": job.source_id, "sekunden": round(time.monotonic() - started, 1),
@@ -641,7 +642,9 @@ class Indexer:
 
         return note
 
-    def scan_source(self, source_id: int, allow_mass_delete: bool = False) -> dict:
+    def scan_source(self, source_id: int, mass_delete_limit: int = 0) -> dict:
+        """Freigabe mit dem Index abgleichen. mass_delete_limit: So viele fehlende Dateien darf der Abgleich löschen,
+        auch wenn die Sperre gegen einen leeren Mount greift (in der Verwaltung bestätigt, „Trotzdem abgleichen“)."""
         with self.engine.begin() as conn:
             source = conn.execute(
                 text("SELECT id, kind, root, enabled, access, smb, acl FROM sources "
@@ -656,6 +659,7 @@ class Indexer:
         summary = {"files_found": 0, "files_skipped": 0, "files_unchanged": 0, "files_queued": 0, "files_deleted": 0,
                    "files_moved": 0}
         status, error = "error", None
+        missing = None  # Zahl der fehlenden Dateien, wenn der Abgleich ihretwegen nichts gelöscht hat
         note = self._step_notes(run_id)
         try:
             if source.kind == "m365":
@@ -700,7 +704,13 @@ class Indexer:
             # rechnet der Auftrag, der die Datei ohnehin liest. So stehen die Aufträge nach dem Durchlaufen der
             # Ordner bereit, und jede Datei geht nur einmal über das Netz.
             plan = make_plan(files, known)
-            if mass_delete_blocked(len(plan.deleted), len(known)) and not allow_mass_delete:
+            if mass_delete_blocked(len(plan.deleted), len(known)):
+                if len(plan.deleted) <= mass_delete_limit:
+                    log.warning("Abgleich löscht viele Dateien, in der Verwaltung bestätigt",
+                                extra={"source_id": source_id, "fehlend": len(plan.deleted), "bekannt": len(known)})
+                else:
+                    missing = len(plan.deleted)
+            if missing is not None:
                 raise RuntimeError(f"{len(plan.deleted)} von {len(known)} bekannten Dateien fehlen. Ist die Freigabe "
                                    "eingehängt? Es wurde nichts gelöscht.")
             summary["files_unchanged"] = plan.unchanged
@@ -772,8 +782,8 @@ class Indexer:
                     text("UPDATE index_runs SET finished_at = now(), status = :status, error = :error, "
                          "files_found = :files_found, files_skipped = :files_skipped, files_unchanged = :files_unchanged, "
                          "files_queued = :files_queued, files_deleted = :files_deleted, files_moved = :files_moved, "
-                         "step = NULL, step_done = NULL, step_total = NULL WHERE id = :id"),
-                    {**summary, "status": status, "error": error, "id": run_id},
+                         "files_missing = :missing, step = NULL, step_done = NULL, step_total = NULL WHERE id = :id"),
+                    {**summary, "status": status, "error": error, "missing": missing, "id": run_id},
                 )
         return summary
 

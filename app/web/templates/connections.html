@@ -236,7 +236,10 @@
             {{ source.documents | thousands }}
             <p class="text-xs text-muted">{{ source.ok | thousands }} durchsuchbar{% if source.pending %} · {{ source.pending | thousands }} in Arbeit{% endif %}{% if source.empty %} · {{ source.empty | thousands }} ohne Text{% endif %}{% if source.errors %} · <span class="text-danger">{{ source.errors | thousands }} Fehler</span>{% endif %}</p>
           </td>
-          <td class="whitespace-nowrap">{% if source.kind == "share" %}{{ "läuft gerade" if source.scanning else (source.last_scan | dt) }}{% else %}–{% endif %}</td>
+          <td class="whitespace-nowrap">
+            {% if source.kind == "share" %}{{ "läuft gerade" if source.scanning else (source.last_scan | dt) }}{% else %}–{% endif %}
+            {% if source.missing and not source.scanning %}<p class="text-xs text-danger">angehalten: {{ source.missing | thousands }} Dateien fehlen</p>{% endif %}
+          </td>
           <td>
             {% if source.kind in ("upload", "prozess") %}
             <span class="text-sm">alle Angemeldeten</span>
@@ -268,6 +271,14 @@
           {# Aktionen: in einer Zeile, rechtsbündig, immer in dieser Reihenfolge; „Entfernen“ steht in jeder Zeile an derselben Stelle #}
           <td>
             <div class="flex justify-end gap-2 max-sm:flex-col max-sm:items-stretch">
+              {# nur nach einem Abgleich, der wegen vieler fehlender Dateien nichts gelöscht hat #}
+              {% if source.kind == "share" and source.enabled and source.missing %}
+              <form method="post" action="/verwaltung/quellen/{{ source.id }}/abgleich-trotzdem" class="flex">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="fehlend" value="{{ source.missing }}">
+                <button type="submit" class="btn btn-quiet btn-small flex-1 whitespace-nowrap" {{ "disabled" if source.scanning }} data-frage="Freigabe „{{ source.name }}“: {{ source.missing }} Dateien fehlen. Trotzdem abgleichen? Die fehlenden Dokumente verschwinden aus Suche und Index." onclick="return confirm(this.dataset.frage)">Trotzdem abgleichen</button>
+              </form>
+              {% endif %}
               {% if source.kind in ("share", "m365") and source.enabled %}
               <form method="post" action="/verwaltung/quellen/{{ source.id }}/abgleich" class="flex">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

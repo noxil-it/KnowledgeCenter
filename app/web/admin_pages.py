@@ -76,6 +76,9 @@ async def load_sources(conn) -> list[dict]:
         "count(d.id) FILTER (WHERE d.status = 'error') AS errors, "
         "count(d.id) FILTER (WHERE d.status = 'skipped') AS empty, "
         "(SELECT max(r.finished_at) FROM index_runs r WHERE r.source_id = s.id AND r.status = 'ok') AS last_scan, "
+        # der letzte Abgleich hat nichts gelöscht, weil so viele Dateien fehlten („Trotzdem abgleichen“)
+        "(SELECT r.files_missing FROM index_runs r WHERE r.source_id = s.id AND r.status <> 'running' "
+        " ORDER BY r.id DESC LIMIT 1) AS missing, "
         "EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'scan' AND j.source_id = s.id AND j.status IN ('queued', 'running')) AS scanning "
         "FROM sources s LEFT JOIN documents d ON d.source_id = s.id GROUP BY s.id ORDER BY s.kind DESC, lower(s.name)"
     ))).mappings().all()
@@ -352,6 +355,32 @@ async def scan_source(request: Request, source_id: int, user: User = ADMIN):
                  "(SELECT 1 FROM jobs j WHERE j.kind = 'scan' AND j.source_id = s.id AND j.status IN ('queued', 'running'))"),
             {"s": source_id, "p": JOB_PRIORITY_SCAN},
         )
+    return redirect(SOURCES, ok="Der Abgleich ist vorgemerkt.")
+
+
+@router.post("/verwaltung/quellen/{source_id}/abgleich-trotzdem", dependencies=[Depends(csrf_protect)])
+async def scan_source_anyway(request: Request, source_id: int, fehlend: int = Form(...), user: User = ADMIN):
+    """Der letzte Abgleich hat nichts gelöscht, weil plötzlich viele Dateien fehlten. Der nächste darf es einmal:
+    höchstens so viele, wie gemeldet und in der Rückfrage bestätigt. Fehlen dann mehr, hält er wieder an."""
+    async with request.app.state.engine.begin() as conn:
+        source = (await conn.execute(text(
+            "SELECT s.name, (SELECT r.files_missing FROM index_runs r WHERE r.source_id = s.id AND r.status <> 'running' "
+            "ORDER BY r.id DESC LIMIT 1) AS missing FROM sources s WHERE s.id = :s AND s.kind = 'share' AND s.enabled"),
+            {"s": source_id})).one_or_none()
+        if source is None or source.missing is None or source.missing != fehlend:
+            return redirect(SOURCES, error="Der Stand hat sich geändert. Bitte erneut prüfen.")
+        # ein Abgleich, der schon wartet, bekommt die Erlaubnis; läuft gerade einer, kommt sie zu spät
+        queued = (await conn.execute(
+            text("UPDATE jobs SET mass_delete_limit = :n WHERE kind = 'scan' AND source_id = :s AND status = 'queued'"),
+            {"n": fehlend, "s": source_id})).rowcount
+        if not queued and (await conn.execute(
+            text("INSERT INTO jobs (kind, source_id, priority, mass_delete_limit) SELECT 'scan', :s, :p, :n "
+                 "WHERE NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'scan' AND j.source_id = :s "
+                 "AND j.status = 'running') RETURNING id"),
+                {"s": source_id, "p": JOB_PRIORITY_SCAN, "n": fehlend})).first() is None:
+            return redirect(SOURCES, error="Gerade läuft ein Abgleich. Danach erneut versuchen.")
+        await audit.record(conn, "quelle.abgleich_trotzdem", user, source.name, fehlend=fehlend)
+    log.info("Abgleich trotz fehlender Dateien vorgemerkt", extra={"by": user.id, "source_id": source_id, "fehlend": fehlend})
     return redirect(SOURCES, ok="Der Abgleich ist vorgemerkt.")
 
 

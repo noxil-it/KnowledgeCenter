@@ -46,6 +46,7 @@ EVENTS = {
     "quelle.angelegt": "Quelle aufgenommen",
     "quelle.geaendert": "Quelle geändert",
     "quelle.entfernt": "Quelle entfernt",
+    "quelle.abgleich_trotzdem": "Abgleich trotz fehlender Dateien",
     "dokument.geloescht": "Dokument gelöscht",
     "dokument.verschoben": "Dokument verschoben",
     "ordner.geloescht": "Ordner gelöscht",

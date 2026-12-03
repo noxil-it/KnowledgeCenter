@@ -71,6 +71,14 @@ Fehlen bei einem Abgleich plötzlich mehr als 20 % der bekannten Dateien (und me
 meldet einen Fehler: So räumt eine nicht eingehängte Freigabe den Index nicht leer. Ist der Dateiserver nicht
 erreichbar oder das Kennwort falsch, endet der Abgleich mit einer Meldung und ändert ebenfalls nichts.
 
+Sind die Dateien mit Absicht weg (aufgeräumt, archiviert, verschoben auf einen anderen Server), steht unter
+Verwaltung → Anbindungen an der Freigabe „angehalten: … Dateien fehlen“ und daneben **Trotzdem abgleichen**. Nach
+einer Rückfrage mit der Zahl löscht der nächste Abgleich diese Dokumente aus Suche und Index. Die Erlaubnis gilt für
+diesen einen Abgleich und höchstens für die bestätigte Zahl: Fehlen inzwischen mehr Dateien, hält er wieder an und
+nennt die neue Zahl. Sind die Dateien inzwischen zurück, löscht er nichts. Wer bestätigt hat, steht im Protokoll.
+Vorher prüfen, ob die Freigabe wirklich erreichbar ist: Ein leerer Ordner sieht für den Abgleich aus wie gelöschte
+Dateien.
+
 Darf das Lesekonto einen einzelnen Unterordner nicht lesen, läuft der Abgleich für alles Übrige weiter. Der Ordner
 wird übergangen und im Log des Indexers genannt („Ordner ohne Leserecht übersprungen“); was aus ihm schon im Index
 steht, bleibt, bis er wieder lesbar ist. Soll sein Inhalt gefunden werden, braucht das Lesekonto dort Leserecht.
