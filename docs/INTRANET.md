@@ -108,8 +108,8 @@ Einträge kommen aus drei Quellen, erkennbar an der Marke in der Liste:
 
 | Quelle | Felder | Pflege |
 |---|---|---|
-| Microsoft 365 (M365) | `businessPhones`, `mobilePhone` | im Benutzerkonto |
-| Active Directory (AD) | `telephoneNumber`, `mobile`, `ipPhone` | im Active Directory |
+| Microsoft 365 (M365) | `businessPhones`, `mobilePhone`, `faxNumber` | im Benutzerkonto |
+| Active Directory (AD) | `telephoneNumber`, `mobile`, `ipPhone`, `facsimileTelephoneNumber` | im Active Directory |
 | Manuell | Person ohne Konto, Raum oder Funktionsnummer | in der Anwendung, mit dem Recht „Telefonliste bearbeiten“ (Vorgabe: Redakteure) |
 
 Aus beiden Verzeichnissen kommen außerdem Name, Position, Firma, Abteilung, Standort und E-Mail-Adresse.
@@ -126,7 +126,7 @@ nächste Versuch kommt mit dem nächsten Abstand. Nach einem Neustart läuft der
 
 ### Felder aus dem Verzeichnis
 
-Position, Firma, Abteilung und Standort liest der Abgleich aus den üblichen Feldern. Wer diese Angaben woanders
+Position, Firma, Abteilung, Standort und Fax liest der Abgleich aus den üblichen Feldern. Wer diese Angaben woanders
 pflegt, trägt unter **Verwaltung › Anbindungen › Telefonliste › Felder aus dem Verzeichnis** je Quelle ein anderes
 Feld ein. Ein leeres Feld heißt: das übliche.
 
@@ -136,6 +136,14 @@ Feld ein. Ein leeres Feld heißt: das übliche.
 | Abteilung | `department` | `department` |
 | Standort | `officeLocation` | `physicalDeliveryOfficeName`, sonst `l` |
 | Firma | `companyName` | `company` |
+| Fax | `faxNumber` | `facsimileTelephoneNumber` |
+| Kurzwahl | – | – |
+
+**Kurzwahl**: Die Verzeichnisse kennen dafür kein eigenes Feld (im Active Directory gibt es auf dem Reiter
+„Rufnummern“ nur Privat, Pager, Mobil, Fax, IP-Telefon und ihre „Weitere“-Felder). Die Kurzwahl kommt deshalb nur
+aus einem eingetragenen Feld, zum Beispiel `extensionAttribute5`, `pager` oder einem eigenen Attribut; ohne
+Eintrag liest der Abgleich keine. `ipPhone` eignet sich nur, wenn es nicht schon die Durchwahl liefert
+(Einstellung „Durchwahl“).
 
 - Eingetragen wird der Name des Feldes, wie das Verzeichnis ihn führt, zum Beispiel `city`, `employeeType`,
   `extensionAttribute3` oder `msDS-cloudExtensionAttribute1`. Groß- und Kleinschreibung spielt keine Rolle.
@@ -149,18 +157,20 @@ Feld ein. Ein leeres Feld heißt: das übliche.
   Angabe leer.
 - Private Angaben und Kennwörter (`homePhone`, `homePostalAddress`, `userPassword` und ähnliche) lassen sich
   nicht eintragen.
-- Die Änderung wirkt mit dem nächsten Abgleich. Einträge von Hand haben die Firma als eigenes Feld.
+- Die Änderung wirkt mit dem nächsten Abgleich. Einträge von Hand haben Firma, Fax und Kurzwahl als eigene
+  Felder; als Nummer genügt dort auch ein Fax allein.
 
 ### Spalten und leere Angaben
 
 Welche Spalten die Liste zeigt und in welcher Reihenfolge, legt **Verwaltung › Anbindungen › Telefonliste ›
-Spalten der Liste** für alle fest: ankreuzen und mit den Pfeilen ordnen. Zur Wahl stehen Durchwahl, Name,
-Position, Firma, Abteilung, Standort, Festnetz, Mobil, E-Mail und Quelle; der Name steht immer in der Liste.
-Vorgabe: Durchwahl, Name, Firma, Abteilung, Standort, Mobil, Quelle. Ist die Position keine eigene Spalte, steht
-sie klein unter dem Namen.
+Spalten der Liste** für alle fest: ankreuzen und mit den Pfeilen ordnen. Zur Wahl stehen Durchwahl, Kurzwahl,
+Name, Position, Firma, Abteilung, Standort, Festnetz, Mobil, Fax, E-Mail und Quelle; der Name steht immer in der
+Liste. Vorgabe: Durchwahl, Kurzwahl, Name, Firma, Abteilung, Standort, Mobil, Fax, Quelle. Ist die Position keine
+eigene Spalte, steht sie klein unter dem Namen. Wer die Spalten schon selbst gewählt hat, kreuzt Kurzwahl und Fax
+dort an.
 
 Leere Angaben erscheinen nicht: Eine gewählte Spalte, in der bei keinem Eintrag etwas steht, fehlt in der Liste
-(zum Beispiel die Firma, solange sie nirgends gepflegt ist), leere Zellen bleiben leer, und die Details rechts
+(zum Beispiel Firma, Kurzwahl oder Fax, solange sie nirgends gepflegt sind), leere Zellen bleiben leer, und die Details rechts
 zeigen nur, was es zum Eintrag gibt. Im Ausdruck steht die Festnetznummer auch dann, wenn sie keine Spalte der
 Liste ist; die Quelle wird nicht gedruckt.
 

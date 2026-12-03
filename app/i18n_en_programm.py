@@ -52,7 +52,7 @@ TEXTS = {
     'Bitte ein System wählen.': 'Please choose a system.',
     'Bitte eine andere Abteilung oder eine Gesellschaft wählen.': 'Please choose another department or a company.',
     'Bitte eine Datei wählen (PDF, Word oder Excel).': 'Please choose a file (PDF, Word or Excel).',
-    'Bitte eine Festnetz- oder Mobilnummer angeben.': 'Please enter a landline or mobile number.',
+    'Bitte eine Festnetz-, Mobil- oder Faxnummer angeben.': 'Please enter a landline, mobile or fax number.',
     'Bitte eine Gruppe oder Person wählen.': 'Please choose a group or a person.',
     'Bitte eine Sicherungsdatei wählen.': 'Please choose a backup file.',
     'Bitte eine verantwortliche Person angeben.': 'Please name a responsible person.',

@@ -51,6 +51,14 @@
       <input class="input font-mono" id="t-mobil" name="mobile" type="tel" value="{{ entry.mobile if entry }}" maxlength="40">
     </div>
     <div>
+      <label class="field-label" for="t-fax">Fax (optional)</label>
+      <input class="input font-mono" id="t-fax" name="fax" type="tel" value="{{ entry.fax if entry }}" maxlength="40">
+    </div>
+    <div>
+      <label class="field-label" for="t-kurz">Kurzwahl (optional)</label>
+      <input class="input font-mono" id="t-kurz" name="speed_dial" type="text" inputmode="tel" value="{{ entry.speed_dial if entry }}" maxlength="40">
+    </div>
+    <div>
       <label class="field-label" for="t-mail">E-Mail (optional)</label>
       <input class="input" id="t-mail" name="email" type="email" value="{{ entry.email if entry }}" maxlength="200">
     </div>

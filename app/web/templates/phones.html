@@ -64,6 +64,7 @@
           {% if print_landline and c.key == print_before %}<td class="hidden whitespace-nowrap font-mono text-xs print:table-cell">{{ r.landline }}</td>{% endif %}
           {% if c.key == "durchwahl" %}
           <td class="whitespace-nowrap font-mono text-lg font-semibold text-link">{{ r.ext }}</td>
+          {% elif c.key == "kurzwahl" %}<td class="whitespace-nowrap font-mono font-semibold">{{ r.speed_dial }}</td>
           {% elif c.key == "name" %}
           <td>
             <button type="button" class="flex items-center gap-3 text-left" :aria-pressed="(sel === {{ r.id }}).toString()">
@@ -77,6 +78,7 @@
           {% elif c.key == "standort" %}<td>{{ r.location }}</td>
           {% elif c.key == "festnetz" %}<td class="whitespace-nowrap font-mono text-xs">{{ r.landline }}</td>
           {% elif c.key == "mobil" %}<td class="whitespace-nowrap font-mono text-xs">{{ r.mobile }}</td>
+          {% elif c.key == "fax" %}<td class="whitespace-nowrap font-mono text-xs">{{ r.fax }}</td>
           {% elif c.key == "email" %}<td class="[overflow-wrap:anywhere]">{% if r.email %}<a class="hover:underline" href="mailto:{{ r.email }}">{{ r.email }}</a>{% endif %}</td>
           {% elif c.key == "quelle" %}<td class="print:hidden"><span class="badge {{ badges[r.source] }}">{{ r.source_label | t }}</span></td>
           {% endif %}
@@ -106,7 +108,7 @@
       </div>
     </div>
     <dl class="mt-5 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-      {% for field, label, mono in (("company", "Firma", false), ("department", "Abteilung", false), ("location", "Standort", false), ("landline", "Festnetz", true), ("mobile", "Mobil", true)) %}
+      {% for field, label, mono in (("company", "Firma", false), ("department", "Abteilung", false), ("location", "Standort", false), ("speed_dial", "Kurzwahl", true), ("landline", "Festnetz", true), ("mobile", "Mobil", true), ("fax", "Fax", true)) %}
       <div class="contents" x-show="cur.{{ field }}" {% if not selected[field] %}x-cloak{% endif %}>
         <dt class="text-muted">{{ label | t }}</dt><dd {% if mono %}class="font-mono"{% endif %} x-text="cur.{{ field }}">{{ selected[field] }}</dd>
       </div>
