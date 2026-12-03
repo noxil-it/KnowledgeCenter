@@ -5,6 +5,7 @@ Kennwort anmelden. Das Kennwort wird nie gespeichert.
 """
 
 import logging
+import math
 
 from app.auth.external import ExternalIdentity
 from app.config import Settings
@@ -41,9 +42,11 @@ class LdapAuthenticator:
         trust = Tls(validate=ssl.CERT_REQUIRED if s.ldap_tls_verify else ssl.CERT_NONE,
                     ca_certs_file=s.ldap_ca_file or None,
                     ca_certs_data=None if s.ldap_ca_file else tls.ldap_bundle())
+        # ganze Sekunden: ldap3 setzt die Zeitgrenze fürs Empfangen als Ganzzahl am Socket und scheitert an 8.0
+        timeout = max(1, math.ceil(s.ldap_timeout_s))
         server = Server(s.ldap_url, use_ssl=s.ldap_url.lower().startswith("ldaps://"), tls=trust,
-                        connect_timeout=s.ldap_timeout_s)
-        return Connection(server, user=user, password=password, receive_timeout=s.ldap_timeout_s, raise_exceptions=False)
+                        connect_timeout=timeout)
+        return Connection(server, user=user, password=password, receive_timeout=timeout, raise_exceptions=False)
 
     def check(self) -> str:
         """Verbindungstest: mit dem Dienstkonto anmelden und die Suchbasis lesen. Blockiert (Netzwerk)."""

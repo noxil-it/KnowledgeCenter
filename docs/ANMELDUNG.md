@@ -185,7 +185,8 @@ LDAP_EDITOR_GROUPS=KC-Redaktion
 - `ldaps://` ist dringend empfohlen: Über `ldap://` geht das Kennwort unverschlüsselt durchs Netz. Hat der
   Domänencontroller ein Zertifikat der eigenen Zertifizierungsstelle, deren Zertifikat nach `data/ca` legen und
   die App neu starten ([ZERTIFIKATE.md](ZERTIFIKATE.md)). `LDAP_TLS_VERIFY=false` schaltet die Prüfung ab und ist
-  nur zum Testen gedacht.
+  nur zum Testen gedacht. Als Adresse den Namen des Servers eintragen, wie er in seinem Zertifikat steht, nicht
+  die IP-Adresse.
 - Gibt es zu einem Benutzernamen ein lokales Konto, wird immer dieses geprüft und nie das Verzeichnis.
 - Die Sperre nach Fehlversuchen gilt auch hier, damit die Anwendung nicht zum Sperren von Windows-Konten
   taugt: Nach `LOGIN_MAX_FAILURES` falschen Kennwörtern fragt sie das Verzeichnis für diesen Namen einige
