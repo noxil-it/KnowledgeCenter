@@ -75,8 +75,8 @@ Die Schritte stehen in der [README](../README.md#installation): Repository holen
 auf einem oder zwei Servern führt [INSTALLATION.md](INSTALLATION.md) durch alle Schritte. Hier, was dabei zu
 beachten ist:
 
-- **Registry**: `docker login ghcr.io` mit Benutzername und einem Token, das Pakete nur lesen darf. Wer nicht aus
-  der Registry laden will, baut auf dem Server selbst: `docker compose up -d --build`.
+- **Registry**: Die Images sind öffentlich, `docker compose pull` braucht keine Anmeldung. Wer nicht aus der
+  Registry laden will oder sie nicht erreicht, baut auf dem Server selbst: `docker compose up -d --build`.
 - **`SETTINGS_KEY`** (`openssl rand -hex 32`): Kennwörter und Schlüssel aus der Oberfläche liegen damit
   verschlüsselt in der Datenbank. Ohne ihn lassen sich Kennwörter nicht speichern; geht er verloren oder wird er
   geändert, müssen sie neu eingegeben werden.
@@ -116,7 +116,7 @@ docker compose up -d
 ```
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
-bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.68.1`); im Produktivbetrieb ist das zu empfehlen, damit
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.69.0`); im Produktivbetrieb ist das zu empfehlen, damit
 ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt.
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
@@ -198,7 +198,9 @@ Hand die Images für App und Indexer und legt sie in der Registry ab, angemeldet
 | Push auf `main` | `latest`, `<Version aus VERSION>`, `main` |
 | Git-Tag `vX.Y.Z` | `X.Y.Z`, `X.Y` |
 
-Images: `ghcr.io/noxil-it/knowledgecenter-app` und `ghcr.io/noxil-it/knowledgecenter-indexer`.
+Images: `ghcr.io/noxil-it/knowledgecenter-app` und `ghcr.io/noxil-it/knowledgecenter-indexer`. Beide Pakete
+sind in der Registry öffentlich. Die Sichtbarkeit eines Pakets ist dort eine eigene Einstellung, unabhängig von
+der des Repositorys; ein neues Paket ist zunächst privat, und `docker compose pull` meldet dann „unauthorized“.
 Datenbank (`pgvector/pgvector`), Virenprüfung (`clamav/clamav`) und der Proxy für HTTPS (`caddy`, nur mit
 `compose.https.yml`) kommen fertig von Docker Hub.
 
@@ -214,7 +216,8 @@ des Active Directory. In Kürze:
   Haus): ihr Zertifikat nach `data/ca` legen, App und Indexer neu starten.
 - Unter Verwaltung › Übersicht steht bei „Sicherheit“, bis wann die Zertifikate gelten; 30 Tage vor dem Ablauf wird
   daraus ein Hinweis.
-- `data/tls` und `data/ca` werden nicht mit der Anwendung gesichert: eine Kopie aufbewahren.
+- `data/tls`, `data/ca` und `data/kerberos` (Schlüsseltabelle der Anmeldung ohne Eingabe,
+  [ANMELDUNG.md](ANMELDUNG.md)) werden nicht mit der Anwendung gesichert: eine Kopie aufbewahren.
 
 ## Lizenz
 

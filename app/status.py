@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 
 from app import licensing
+from app.auth.kerberos import KerberosLogin
 from app.auth.ldap import LdapAuthenticator
 from app.auth.oidc import OidcClient
 from app.config import Settings
@@ -168,6 +169,15 @@ async def _ldap_status(s: Settings) -> Status:
     return Status("Anmeldung", "Active Directory", "ok" if ok else "fehler", result if ok else f"{result}", link)
 
 
+async def _kerberos_status(s: Settings) -> list[Status]:
+    """Anmeldung ohne Eingabe: eine Zeile nur, wenn sie eingeschaltet ist."""
+    if not s.kerberos_enabled:
+        return []
+    ok, result = await _timed(asyncio.to_thread(KerberosLogin(s).check))
+    state = "fehler" if not ok else "hinweis" if "Achtung:" in result else "ok"
+    return [Status("Anmeldung", "Ohne Eingabe (Kerberos)", state, f"{result}", connection_url("kerberos"))]
+
+
 async def virus_status(s: Settings) -> Status:
     from app import virus
 
@@ -224,7 +234,8 @@ async def service_status(app: FastAPI) -> list[Status]:
     results = await asyncio.gather(
         *(_source_status(app, source) for source in sources),
         _m365_files_status(app),
-        _ai_status(app, s), _oidc_status(app, s), _ldap_status(s), _mail_status(app, s), virus_status(s),
+        _ai_status(app, s), _oidc_status(app, s), _ldap_status(s), _kerberos_status(s), _mail_status(app, s),
+        virus_status(s),
     )
     flat: list[Status] = []
     for item in results:

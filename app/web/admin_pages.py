@@ -159,6 +159,7 @@ async def users_page(request: Request, user: User = ADMIN, session: Session = De
         request, "users.html",
         {"users": users, "min_length": settings.password_min_length, "service_roles": apikeys.SERVICE_ROLES,
          "signin": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
+                    "kerberos": request.app.state.kerberos.enabled,
                     "oidc_label": settings.oidc_label,
                     "m365_import": bool(tenant_of(settings) and settings.oidc_client_id and settings.oidc_client_secret)},
          "account_sync": account_sync, "account_sync_on": account_sync_on,

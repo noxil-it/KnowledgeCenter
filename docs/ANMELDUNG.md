@@ -1,30 +1,33 @@
 # Anmeldung über das Unternehmensverzeichnis
 
-Neben lokalen Benutzern kennt das KnowledgeCenter zwei Wege zur Anmeldung mit dem Firmenkonto. Beide lassen
+Neben lokalen Benutzern kennt das KnowledgeCenter drei Wege zur Anmeldung mit dem Firmenkonto. Sie lassen
 sich einzeln einschalten und gleichzeitig mit lokalen Konten betreiben; ein lokaler Administrator bleibt
 als Zugang für den Notfall sinnvoll.
 
 Alle Angaben unten lassen sich in der Verwaltung unter **Anbindungen › Anmeldung** eintragen und mit „Verbindung testen“
 prüfen; sie gelten dann sofort, ohne Neustart. Die Einträge in `.env` sind die Alternative für eine Einrichtung
-ohne Oberfläche. Was in der Verwaltung gespeichert ist, gilt statt `.env`. Nur `COOKIE_SECURE` und
-`LDAP_CA_FILE` stehen ausschließlich in `.env`.
+ohne Oberfläche. Was in der Verwaltung gespeichert ist, gilt statt `.env`. Nur `COOKIE_SECURE`,
+`LDAP_CA_FILE` und `KERBEROS_DIR` stehen ausschließlich in `.env`.
 
 | Weg | Anmeldung | Einsatz |
 |---|---|---|
 | OpenID Connect | Die Anmeldeseite leitet von selbst zum Anbieter weiter (Schaltfläche als Rückfall) | Microsoft 365 (Entra ID) und andere OpenID-Anbieter |
 | LDAP | Benutzername und Kennwort im Formular der Anwendung | Active Directory im eigenen Netz |
+| Kerberos | Ohne Eingabe: Der Browser weist sich mit der Windows-Sitzung aus | Rechner der Domäne, zusätzlich zu LDAP |
 
-**Automatische Anmeldung:** Ist OpenID Connect eingerichtet, leitet die Anmeldeseite beim Aufruf sofort zum
-Anbieter weiter. Wer dort schon angemeldet ist, landet ohne Klick in der Anwendung. Die Seite mit Schaltfläche und
-Formular bleibt stehen
+**Automatische Anmeldung:** Ist Kerberos oder OpenID Connect eingerichtet, geht die Anmeldeseite beim Aufruf
+sofort diesen Weg. Wer an Windows oder beim Anbieter schon angemeldet ist, landet ohne Klick in der Anwendung.
+Ist beides eingerichtet, kommt Kerberos zuerst; hat das Gerät kein Ticket, zeigt die Seite beide Schaltflächen
+und das Formular. Die Seite mit Schaltflächen und Formular bleibt stehen
 
 - mit `/anmelden?lokal=1` (Anmeldung mit Benutzername und Kennwort, etwa für den lokalen Administrator, wenn der
   Anbieter ausfällt),
 - nach dem Abmelden, damit man nicht sofort wieder angemeldet ist,
-- nach einer abgebrochenen oder fehlgeschlagenen Anmeldung beim Anbieter, mit der Fehlermeldung.
+- nach einer abgebrochenen oder fehlgeschlagenen Anmeldung, mit der Fehlermeldung,
+- auf einem Gerät, das für Kerberos kein Ticket hat.
 
-In den letzten beiden Fällen gilt das acht Stunden lang oder bis zur nächsten erfolgreichen Anmeldung. Ohne
-OpenID Connect verhält sich die Anmeldeseite wie bisher.
+In den letzten drei Fällen gilt das acht Stunden lang oder bis zur nächsten erfolgreichen Anmeldung. Ohne
+Kerberos und OpenID Connect verhält sich die Anmeldeseite wie bisher.
 
 Benutzer aus dem Verzeichnis entstehen bei der ersten Anmeldung; aus Microsoft 365 lassen sie sich auch vorab
 übernehmen (siehe unten). Name, E-Mail und Gruppen folgen dem Verzeichnis bei jeder Anmeldung, die Standardgruppe
@@ -191,6 +194,143 @@ LDAP_EDITOR_GROUPS=KC-Redaktion
 - Die Sperre nach Fehlversuchen gilt auch hier, damit die Anwendung nicht zum Sperren von Windows-Konten
   taugt: Nach `LOGIN_MAX_FAILURES` falschen Kennwörtern fragt sie das Verzeichnis für diesen Namen einige
   Minuten nicht mehr.
+
+## Anmeldung ohne Eingabe (Kerberos)
+
+Auf Rechnern der Domäne meldet der Browser die Benutzer mit ihrer Windows-Sitzung an, ohne Benutzername und
+Kennwort („integrierte Windows-Authentifizierung“). Er holt dazu beim Domänencontroller ein Ticket für die
+Anwendung und schickt es mit. Die Anwendung prüft das Ticket mit einem Schlüssel aus einer Datei, der
+Schlüsseltabelle (Keytab), und fragt dabei den Domänencontroller nicht. Name, Gruppen und Standardgruppe kommen
+wie bei der Anmeldung mit Kennwort aus dem Verzeichnis: **Die Anmeldung über Active Directory (LDAP) muss
+eingerichtet sein** (Abschnitt oben). Es entsteht dasselbe Konto, gleich auf welchem der beiden Wege.
+
+Zur Schreibweise: `wissen.firma.example` steht für den Namen, unter dem die Anwendung aufgerufen wird,
+`FIRMA.LOCAL` für die Domäne in Großbuchstaben, `FIRMA` für ihren Kurznamen. Blöcke mit `# Windows, PowerShell`
+laufen als Administrator der Domäne auf einem Domänencontroller oder einem Rechner mit den Verwaltungswerkzeugen,
+die anderen auf dem Server der Anwendung im Ordner `knowledgecenter`.
+
+### 1. Voraussetzungen
+
+- Die Anwendung wird unter einem **Namen** aufgerufen, nicht über die IP-Adresse; mit einer IP-Adresse gibt es
+  kein Ticket. Der Name steht im DNS als eigener Eintrag (A), nicht als Alias (CNAME): Bei einem Alias fragen
+  Browser das Ticket für den Namen dahinter an.
+- Die Uhr des Servers geht richtig (Zeitabgleich): Tickets gelten nur bei höchstens fünf Minuten Abweichung.
+- HTTPS ist empfohlen ([ZERTIFIKATE.md](ZERTIFIKATE.md)), aber keine Bedingung.
+
+### 2. Dienstkonto und Schlüsseltabelle
+
+Ein eigenes Benutzerkonto in der Domäne anlegen, zum Beispiel `svc-kc-web`, mit „Kennwort läuft nie ab“. Es
+dient nur als Träger des Dienstnamens und meldet sich nirgends an. Nicht das Dienstkonto der LDAP-Anmeldung
+nehmen: Der nächste Schritt setzt Kennwort und Anmeldenamen des Kontos neu.
+
+AES für das Konto einschalten, sonst stellt der Domänencontroller Tickets mit einem veralteten Verfahren aus:
+
+```powershell
+# Windows, PowerShell
+Set-ADUser svc-kc-web -KerberosEncryptionType AES256
+```
+
+Schlüsseltabelle erzeugen. `ktpass` trägt dabei den Dienstnamen `HTTP/wissen.firma.example` am Konto ein, fragt
+nach einem neuen Kennwort für das Konto und schreibt den Schlüssel dazu in die Datei:
+
+```powershell
+# Windows, PowerShell
+ktpass -princ HTTP/wissen.firma.example@FIRMA.LOCAL -mapuser FIRMA\svc-kc-web -crypto AES256-SHA1 -ptype KRB5_NT_PRINCIPAL -pass * -out krb5.keytab
+setspn -L svc-kc-web
+setspn -X
+```
+
+`setspn -L` zeigt den eingetragenen Dienstnamen. `setspn -X` sucht doppelte Einträge: Steht derselbe Dienstname
+an zwei Konten, stellt der Domänencontroller kein Ticket aus.
+
+Die Datei ist so geheim wie ein Kennwort: Wer sie hat, kann sich gegenüber der Anwendung als jeder Benutzer
+ausgeben. Auf den Server kopieren, die Kopie unter Windows löschen:
+
+```powershell
+# Windows, PowerShell
+scp krb5.keytab <Benutzer>@<App-Server>:knowledgecenter/
+```
+
+```bash
+mkdir -p data/kerberos
+mv krb5.keytab data/kerberos/krb5.keytab
+sudo chown 1000:1000 data/kerberos/krb5.keytab
+sudo chmod 600 data/kerberos/krb5.keytab
+docker compose up -d
+```
+
+Die Datei gehört dem Benutzer aus `PUID`/`PGID` in `.env` (Vorgabe 1000), nur er liest sie. Der Ordner lässt
+sich mit `KERBEROS_DIR` verlegen. `docker compose up -d` bindet ihn beim ersten Mal ein.
+
+### 3. Einschalten
+
+Unter Verwaltung › Anbindungen › Anmeldung im Abschnitt „Anmeldung ohne Eingabe (Kerberos)“ den Haken setzen
+und speichern, oder in `.env`:
+
+```
+KERBEROS_ENABLED=true
+```
+
+„Verbindung testen“ liest die Schlüsseltabelle und nennt den Dienstnamen und das Verfahren darin, zum Beispiel
+`HTTP/wissen.firma.example@FIRMA.LOCAL (aes256)`. Es warnt, wenn die Adresse der Anwendung nicht dazu passt.
+Dieselbe Angabe steht unter Verwaltung › Übersicht in der Zeile „Ohne Eingabe (Kerberos)“. Ein Ticket prüft der
+Test nicht; das zeigt erst die Anmeldung von einem Rechner der Domäne.
+
+### 4. Browser
+
+Browser schicken ein Ticket nur an Adressen, die zum Intranet zählen.
+
+- **Edge und Chrome** (Windows) richten sich nach der Zone „Lokales Intranet“ von Windows. Namen ohne Punkt
+  zählen in der Regel von selbst dazu. Für einen Namen mit Punkten die Adresse per Gruppenrichtlinie eintragen:
+  Administrative Vorlagen › Windows-Komponenten › Internet Explorer › Internetsystemsteuerung › Sicherheitsseite ›
+  „Liste der Site zu Zonenzuweisungen“, Name `https://wissen.firma.example`, Wert `1`. Stattdessen geht auch die
+  Richtlinie `AuthServerAllowlist` von Edge oder Chrome mit dem Wert `wissen.firma.example`.
+- **Firefox:** Einstellung `network.negotiate-auth.trusted-uris` mit dem Wert `https://wissen.firma.example`
+  (als Richtlinie: Authentication › SPNEGO).
+
+### 5. Prüfen
+
+Auf einem Rechner der Domäne, als gewöhnlicher Benutzer:
+
+```powershell
+# Windows, PowerShell
+klist get HTTP/wissen.firma.example
+```
+
+Die Ausgabe nennt ein Ticket für den Dienst mit dem Verfahren AES-256. Kommt stattdessen ein Fehler, fehlt der
+Dienstname oder er ist doppelt vergeben (Schritt 2). Danach die Anwendung im Browser aufrufen: Sie öffnet sich
+ohne Anmeldeseite. Unter Verwaltung › Protokoll steht die Anmeldung mit dem Weg „Kerberos“.
+
+### Was gilt
+
+- Angenommen werden Konten der eigenen Domäne. Konten aus vertrauten Domänen werden abgelehnt: Ihr Anmeldename
+  könnte im eigenen Verzeichnis jemand anderem gehören.
+- Gesucht wird das Konto im Verzeichnis mit dem Anmeldenamen aus dem Ticket (`sAMAccountName`, Filter und
+  Suchbasis der LDAP-Anmeldung). Ein Konto, das im Verzeichnis deaktiviert ist, wird abgelehnt, auch wenn sein
+  Ticket noch gilt.
+- Gibt es zu dem Anmeldenamen ein lokales Konto der Anwendung, wird die Anmeldung abgelehnt. Das lokale Konto
+  meldet sich weiter mit seinem Kennwort an.
+- Geräte ohne Ticket (nicht in der Domäne, Browser nicht eingerichtet) bekommen die Anmeldeseite. Zählt die
+  Adresse dort zum Intranet, fragt der Browser vorher mit einem eigenen Fenster nach Benutzername und Kennwort;
+  „Abbrechen“ führt zur Anmeldeseite.
+- Jedes Ticket gilt einmal. Die Anwendung weist sich auch gegenüber dem Browser aus.
+- Wird das Kennwort des Dienstkontos geändert oder `ktpass` erneut ausgeführt, ist die alte Schlüsseltabelle
+  ungültig: die neue Datei ablegen. Ein Neustart ist nicht nötig, sie wird bei jeder Anmeldung gelesen.
+- Die Schlüsseltabelle wird nicht mit der Anwendung gesichert.
+
+### Fehlersuche
+
+| Bild | Ursache |
+|---|---|
+| Die Anmeldeseite erscheint, im Protokoll steht nichts | Der Browser hat kein Ticket geschickt: Die Adresse zählt nicht zum Intranet (Schritt 4), oder die Anwendung wurde über einen anderen Namen oder die IP-Adresse aufgerufen |
+| Der Browser fragt mit einem eigenen Fenster nach Benutzername und Kennwort | Der Rechner hat für die Anwendung kein Ticket bekommen: nicht in der Domäne, Dienstname fehlt oder ist doppelt (`klist get …`, `setspn -X`) |
+| „Die Anmeldung mit der Windows-Sitzung hat nicht geklappt“ | Das Ticket wurde nicht anerkannt. Der Grund steht unter Verwaltung › Protokoll bei der fehlgeschlagenen Anmeldung, in den Worten der Kerberos-Bibliothek |
+| … Grund nennt einen fehlenden oder falschen Schlüssel („key“, „Decrypt integrity check failed“) | Die Schlüsseltabelle passt nicht mehr zum Konto (Kennwort geändert, `ktpass` erneut ausgeführt), oder das Konto stellt keine AES-Tickets aus (Schritt 2) |
+| … Grund „Clock skew too great“ | Die Uhr des Servers weicht um mehr als fünf Minuten ab |
+| … Grund „Konto aus einer anderen Domäne“ | Das Konto gehört zu einer vertrauten Domäne; es meldet sich nicht ohne Eingabe an |
+| „Ihr Konto wurde im Verzeichnis nicht gefunden“ | Suchbasis oder Filter der LDAP-Anmeldung erfassen das Konto nicht, oder es ist im Verzeichnis deaktiviert |
+| „Verbindung testen“: „Die Schlüsseltabelle fehlt“ oder „nicht lesbar“ | Die Datei liegt nicht in `data/kerberos`, heißt anders als `krb5.keytab`, oder sie gehört nicht dem Benutzer aus `PUID` |
+| „Verbindung testen“: „Achtung: Die Adresse der Anwendung … steht nicht darin“ | Die Schlüsseltabelle wurde für einen anderen Namen erzeugt, oder unter Anbindungen › Anmeldung steht eine andere Adresse der Anwendung |
 
 ## Zwei-Faktor-Anmeldung für lokale Konten
 

@@ -82,6 +82,7 @@ services:
       LDAP_DEFAULT_ROLE: ${LDAP_DEFAULT_ROLE:-leser}
       LDAP_TLS_VERIFY: ${LDAP_TLS_VERIFY:-true}
       LDAP_CA_FILE: ${LDAP_CA_FILE:-}
+      KERBEROS_ENABLED: ${KERBEROS_ENABLED:-false}
       EMBED_BASE_URL: ${EMBED_BASE_URL:-}
       EMBED_API: ${EMBED_API:-tei}
       EMBED_MODEL: ${EMBED_MODEL:-bge-m3-int8}
@@ -116,6 +117,8 @@ services:
       - ${BACKUP_DIR:-./data/backups}:/data/backups
       # eigene Zertifizierungsstellen für ausgehende Verbindungen (docs/ZERTIFIKATE.md)
       - ${CA_DIR:-./data/ca}:/data/ca:ro
+      # Schlüsseltabelle krb5.keytab für die Anmeldung ohne Eingabe über Kerberos (docs/ANMELDUNG.md)
+      - ${KERBEROS_DIR:-./data/kerberos}:/data/kerberos:ro
       # rslave: Freigaben, die erst nach dem Start unterhalb von SHARES_DIR eingehängt werden, sind sichtbar
       - type: bind
         source: ${SHARES_DIR:-./data/shares}

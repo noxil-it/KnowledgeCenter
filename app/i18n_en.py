@@ -1417,6 +1417,12 @@ TEXTS = {
     'Die Lizenz läuft heute ab. Danach ist die Anwendung gesperrt': 'The licence expires today. After that the application is locked',
     'Die Lizenz läuft morgen ab. Danach ist die Anwendung gesperrt': 'The licence expires tomorrow. After that the application is locked',
     'Lizenzschlüssel eingetragen': 'Licence key entered',
+    # Anmeldung ohne Eingabe über Kerberos (C-90)
+    'Anmeldung ohne Eingabe (Kerberos)': 'Sign-in without typing (Kerberos)',
+    'Mit der Windows-Sitzung anmelden': 'Sign in with the Windows session',
+    'Mit Windows-Sitzung anmelden': 'Sign in with the Windows session',
+    'Braucht die Anmeldung über Active Directory und die Schlüsseltabelle data/kerberos/krb5.keytab.': 'Needs the sign-in via Active Directory and the keytab data/kerberos/krb5.keytab.',
+    'Ohne Eingabe (Kerberos)': 'Without typing (Kerberos)',
 }
 
 PATTERNS = (

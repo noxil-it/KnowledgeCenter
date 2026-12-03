@@ -25,7 +25,7 @@ class Tab:
 
 TABS: tuple[Tab, ...] = (
     Tab("quellen", "Quellen", ("m365dateien",), ("freigaben", "freigabe-neu")),
-    Tab("anmeldung", "Anmeldung", ("allgemein", "oidc", "ldap"), ("m365einrichten",)),
+    Tab("anmeldung", "Anmeldung", ("allgemein", "oidc", "ldap", "kerberos"), ("m365einrichten",)),
     Tab("organigramm", "Organigramm", ("organigramm",)),
     Tab("telefonliste", "Telefonliste", href="/verwaltung/telefonliste"),
     Tab("dateneigentuemer", "Dateneigentümer", ("dateneigentuemer",)),

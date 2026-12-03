@@ -1,6 +1,7 @@
-"""Anmelden (lokal, über OpenID Connect oder LDAP), Abmelden und das eigene Konto."""
+"""Anmelden (lokal, über OpenID Connect, LDAP oder Kerberos), Abmelden und das eigene Konto."""
 
 import asyncio
+import base64
 import hmac
 import json
 import logging
@@ -16,6 +17,7 @@ from sqlalchemy import text
 from app import audit, i18n, mailcode, passkeys, totp
 from app.auth.deps import SESSION_COOKIE, csrf_protect, current_session
 from app.auth.external import ExternalIdentity, LoginRefused, map_role, provision
+from app.auth.kerberos import SCHEME, KerberosError, NoTicket, header_token
 from app.auth.oidc import LoginAttempt, OidcError
 from app.auth.service import (
     Session,
@@ -75,6 +77,7 @@ def _login_page(request: Request, *, target: str, error: str | None = None, user
         {"login_token": token, "target": target, "error": error, "username": username,
          "has_users": request.app.state.has_users, "oidc_enabled": request.app.state.oidc.enabled,
          "oidc_label": request.app.state.settings.oidc_label, "ldap_enabled": request.app.state.ldap.enabled,
+         "kerberos_enabled": request.app.state.kerberos.enabled,
          # „Mit Passkey anmelden“ nur, wenn es Schlüssel gibt und die Adresse sie zulässt
          "passkeys": bool(request.app.state.passkeys_exist) and _party(request).usable},
         status_code=status_code,
@@ -98,8 +101,9 @@ def _no_sso(request: Request, response):
 
 @router.get("/anmelden")
 async def login_page(request: Request, weiter: str = "/", lokal: str = "", local: str = ""):
-    """Ist der Anmeldedienst (OpenID Connect) eingerichtet, geht es von hier gleich dorthin: wer dort schon
-    angemeldet ist, landet ohne Klick in der Anwendung. Die Seite selbst zeigt sich mit ?lokal=1 (Anmeldung mit
+    """Ist die Anmeldung ohne Eingabe (Kerberos) oder der Anmeldedienst (OpenID Connect) eingerichtet, geht es von
+    hier gleich dorthin: wer dort schon angemeldet ist, landet ohne Klick in der Anwendung. Kerberos geht vor, weil
+    es ohne Umweg über einen anderen Dienst auskommt. Die Seite selbst zeigt sich mit ?lokal=1 (Anmeldung mit
     Benutzername und Kennwort, falls der Anmeldedienst ausfällt), nach dem Abmelden und nach einem Fehlschlag."""
     token = request.cookies.get(SESSION_COOKIE)
     target = _safe_target(weiter)
@@ -108,7 +112,10 @@ async def login_page(request: Request, weiter: str = "/", lokal: str = "", local
             return RedirectResponse(target, status_code=303)
         if request.app.state.passkeys_exist is None:  # gemerkt, bis ein Schlüssel dazukommt oder entfernt wird
             request.app.state.passkeys_exist = await passkeys.any_exist(conn)
-    if request.app.state.oidc.enabled and not (lokal or local) and not request.cookies.get(NO_SSO_COOKIE):
+    automatic = not (lokal or local) and not request.cookies.get(NO_SSO_COOKIE)
+    if automatic and request.app.state.kerberos.enabled:
+        return RedirectResponse(f"/anmelden/kerberos?weiter={quote(target, safe='')}", status_code=303)
+    if automatic and request.app.state.oidc.enabled:
         return RedirectResponse(f"/anmelden/oidc?weiter={quote(target, safe='')}", status_code=303)
     return _login_page(request, target=target)
 
@@ -377,6 +384,64 @@ async def _signed_in(request: Request, user, target: str, how: str) -> RedirectR
     response.set_cookie(SESSION_COOKIE, token, max_age=settings.session_hours * 3600, httponly=True,
                         samesite="lax", secure=settings.cookie_secure)
     response.delete_cookie(NO_SSO_COOKIE)
+    return response
+
+
+@router.get("/anmelden/kerberos")
+async def kerberos_login(request: Request, weiter: str = "/"):
+    """Anmeldung mit der Windows-Sitzung. Ohne Ticket antwortet die Seite mit 401 und „Negotiate“: Ein Browser, der
+    die Anwendung zum Intranet zählt, kommt darauf mit dem Ticket wieder. Jeder andere zeigt, was mitgeschickt
+    wird: die Anmeldeseite. Sie bleibt danach stehen (wie nach dem Abmelden), damit ein Gerät ohne Ticket nicht bei
+    jedem Aufruf neu gefragt wird."""
+    state = request.app.state
+    target = _safe_target(weiter)
+    if not state.kerberos.enabled:
+        return RedirectResponse(f"/anmelden?weiter={quote(target, safe='')}", status_code=303)
+    session_token = request.cookies.get(SESSION_COOKIE)
+    if session_token:
+        async with state.engine.begin() as conn:
+            if await load_session(conn, session_token, state.settings.session_hours):
+                return RedirectResponse(target, status_code=303)
+    token = header_token(request.headers.get("authorization"))
+    if token is None:
+        response = _no_sso(request, _login_page(request, target=target, status_code=401))
+        response.headers["WWW-Authenticate"] = SCHEME
+        return response
+
+    def failed(message: str | None, status_code: int):
+        return _no_sso(request, _login_page(request, target=target, error=message, status_code=status_code))
+
+    try:
+        ticket = await asyncio.to_thread(state.kerberos.accept, token)
+    except NoTicket:
+        # kein Fehler des Benutzers und keiner fürs Protokoll: Das Gerät hat für die Anwendung kein Ticket
+        log.info("Kerberos: Der Browser hat NTLM statt eines Tickets geschickt")
+        return failed(None, 200)
+    except KerberosError as exc:
+        log.warning("Kerberos: Ticket nicht anerkannt", extra={"grund": str(exc)[:200]})
+        await _refused(request, "", "Kerberos", f"Ticket nicht anerkannt: {str(exc)[:160]}")
+        return failed("Die Anmeldung mit der Windows-Sitzung hat nicht geklappt. Bitte melden Sie sich mit "
+                      "Benutzername und Kennwort an.", 401)
+    name = ticket.username.lower()
+    try:
+        identity = await asyncio.to_thread(state.ldap.lookup, ticket.username)
+    except Exception as exc:
+        log.error("Verzeichnis nicht erreichbar", extra={"error_type": type(exc).__name__})
+        return failed("Das Verzeichnis ist gerade nicht erreichbar. Bitte versuchen Sie es später noch einmal.", 503)
+    if identity is None:
+        await _refused(request, name, "Kerberos", "Konto im Verzeichnis nicht gefunden oder deaktiviert")
+        return failed("Ihr Konto wurde im Verzeichnis nicht gefunden.", 403)
+    s = state.settings
+    try:
+        user = await _provision(request, identity, map_role(identity.groups, s.ldap_admin_groups, s.ldap_editor_groups,
+                                                            s.ldap_default_role))
+    except LoginRefused as exc:
+        await _refused(request, name, "Kerberos", str(exc))
+        return failed(str(exc), 403)
+    response = await _signed_in(request, user, target, "Kerberos")
+    if ticket.reply:  # damit prüft der Browser, dass die Anwendung die echte ist
+        response.headers["WWW-Authenticate"] = f"{SCHEME} {base64.b64encode(ticket.reply).decode()}"
+    response.delete_cookie(LOGIN_CSRF_COOKIE)
     return response
 
 

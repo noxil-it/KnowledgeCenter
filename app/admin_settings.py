@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from app import audit, design
 from app.ai.clients import AiClients
 from app.ai.queue import LlmQueue
+from app.auth.kerberos import KEYTAB_NAME, KerberosLogin
 from app.auth.ldap import LdapAuthenticator
 from app.auth.oidc import OidcClient
 from app.config import Settings
@@ -130,6 +131,9 @@ AREAS: tuple[Area, ...] = (
           Field("ldap_default_role", "Ohne passende Verzeichnisgruppe", "select", options=ROLE_CHOICES),
           Field("ldap_tls_verify", "Zertifikat des Servers prüfen", "bool",
                 help="Nur zum Testen ausschalten.", advanced=True))),
+    Area("kerberos", "Anmeldung ohne Eingabe (Kerberos)",
+         (Field("kerberos_enabled", "Mit der Windows-Sitzung anmelden", "bool",
+                help=f"Braucht die Anmeldung über Active Directory und die Schlüsseltabelle {KEYTAB_NAME}."),)),
     Area("email", "E-Mail-Versand",
          (Field("smtp_host", "Server", placeholder="smtp.firma.de"),
           Field("smtp_port", "Port", "int"),
@@ -267,6 +271,7 @@ def rebuild_services(app: FastAPI, settings: Settings) -> None:
     state.ai = AiClients.from_settings(state.http, settings)
     state.oidc = OidcClient(state.http, settings)
     state.ldap = LdapAuthenticator(settings)
+    state.kerberos = KerberosLogin(settings)
     if previous is None or previous.llm_parallel != settings.llm_parallel or not hasattr(state, "llm_queue"):
         state.llm_queue = LlmQueue(settings.llm_parallel)
 
@@ -449,6 +454,8 @@ async def check_area(area: Area, s: Settings, http) -> list[Check]:
         return [await _test_oidc(s, http)]
     if area.key == "ldap":
         return [await _test_ldap(s)]
+    if area.key == "kerberos":
+        return [await _test_kerberos(s)]
     if area.key == "email":
         return [await _test_smtp(s)]
     if area.key == "ki":
@@ -598,6 +605,15 @@ async def _test_ldap(s: Settings) -> Check:
         message = await asyncio.to_thread(LdapAuthenticator(s).check)
     except Exception as exc:
         return Check(label, False, str(exc)[:240] or type(exc).__name__)
+    return Check(label, True, message)
+
+
+async def _test_kerberos(s: Settings) -> Check:
+    label = "Kerberos"
+    try:
+        message = await asyncio.to_thread(KerberosLogin(s).check)
+    except Exception as exc:
+        return Check(label, False, str(exc)[:300] or type(exc).__name__)
     return Check(label, True, message)
 
 

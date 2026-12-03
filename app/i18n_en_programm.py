@@ -696,3 +696,27 @@ TEXTS.update({
     'Die Suche ist fehlgeschlagen.': 'The search failed.',
     'Die KI-Antwort konnte nicht erzeugt werden.': 'The AI answer could not be generated.',
 })
+
+# Anmeldung ohne Eingabe über Kerberos (C-90)
+TEXTS.update({
+    'Die Anmeldung mit der Windows-Sitzung hat nicht geklappt. Bitte melden Sie sich mit Benutzername und Kennwort an.': 'Signing in with the Windows session did not work. Please sign in with user name and password.',
+    'Ihr Konto wurde im Verzeichnis nicht gefunden.': 'Your account was not found in the directory.',
+    'Zuerst die Anmeldung über Active Directory (LDAP) einrichten: Von dort kommen Name und Gruppen.': 'First set up the sign-in via Active Directory (LDAP): name and groups come from there.',
+    'In der Schlüsseltabelle steht kein Dienst HTTP/…': 'The keytab contains no service HTTP/…',
+    'NTLM statt Kerberos': 'NTLM instead of Kerberos',
+    'keine Schlüsseltabelle': 'not a keytab',
+    'Schlüsseltabelle beschädigt': 'keytab damaged',
+    'Ohne Eingabe (Kerberos)': 'Without typing (Kerberos)',
+})
+PATTERNS += (
+    ('Schlüsseltabelle gelesen: {} ({}). Achtung: Die Adresse der Anwendung ({}) steht nicht darin; Browser holen das Ticket für diesen Namen. Achtung: nur veraltete Verschlüsselung, die Tabelle mit AES256 neu erzeugen.', 'Keytab read: {} ({}). Note: the address of the application ({}) is not in it; browsers fetch the ticket for this name. Note: outdated encryption only, create the keytab again with AES256.'),
+    ('Schlüsseltabelle gelesen: {} ({}). Achtung: Die Adresse der Anwendung ({}) steht nicht darin; Browser holen das Ticket für diesen Namen.', 'Keytab read: {} ({}). Note: the address of the application ({}) is not in it; browsers fetch the ticket for this name.'),
+    ('Schlüsseltabelle gelesen: {} ({}). Achtung: nur veraltete Verschlüsselung, die Tabelle mit AES256 neu erzeugen.', 'Keytab read: {} ({}). Note: outdated encryption only, create the keytab again with AES256.'),
+    ('Schlüsseltabelle gelesen: {} ({}).', 'Keytab read: {} ({}).'),
+    ('Die Schlüsseltabelle fehlt: {}.', 'The keytab is missing: {}.'),
+    ('Die Schlüsseltabelle {} ist für die Anwendung nicht lesbar ({}).', 'The application cannot read the keytab {} ({}).'),
+    ('{} ist keine Schlüsseltabelle.', '{} is not a keytab.'),
+    ('Die Schlüsseltabelle wird nicht angenommen: {}', 'The keytab is not accepted: {}'),
+    ('kein Benutzername: {}', 'not a user name: {}'),
+    ('Konto aus einer anderen Domäne ({})', 'account from another domain ({})'),
+)

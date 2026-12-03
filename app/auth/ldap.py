@@ -14,7 +14,9 @@ from shared.ntacl import account_sids
 
 log = logging.getLogger("kc.auth")
 
-ATTRIBUTES = ["displayName", "mail", "memberOf", "objectGUID", "sAMAccountName", "userPrincipalName", "cn"]
+ATTRIBUTES = ["displayName", "mail", "memberOf", "objectGUID", "sAMAccountName", "userPrincipalName", "cn",
+              "userAccountControl"]
+ACCOUNT_DISABLED = 2  # Bit in userAccountControl (Active Directory)
 
 
 def group_name(dn: str) -> str:
@@ -64,12 +66,37 @@ class LdapAuthenticator:
 
     def authenticate(self, username: str, password: str) -> ExternalIdentity | None:
         """Liefert den Benutzer, wenn Name und Kennwort stimmen, sonst None. Blockiert (Netzwerk)."""
-        from ldap3.utils.conv import escape_filter_chars
-
-        s = self.settings
         # Ohne Kennwort meldet LDAP "anonym" an und hätte Erfolg; das darf nie als Anmeldung gelten
         if not username.strip() or not password:
             return None
+        found = self._find(username)
+        if found is None:
+            return None
+        identity, dn, _ = found
+        check = self._connect(dn, password)
+        try:
+            if not check.bind():
+                return None
+        finally:
+            check.unbind()
+        return identity
+
+    def lookup(self, username: str) -> ExternalIdentity | None:
+        """Der Benutzer zu einem Anmeldenamen, ohne Kennwort: für die Anmeldung über Kerberos, wo das Ticket den
+        Namen schon bewiesen hat. None, wenn unbekannt, nicht eindeutig oder im Verzeichnis deaktiviert (ein
+        Ticket gilt noch Stunden, nachdem das Konto gesperrt wurde). Blockiert (Netzwerk)."""
+        if not username.strip():
+            return None
+        found = self._find(username)
+        if found is None or found[2]:
+            return None
+        return found[0]
+
+    def _find(self, username: str) -> tuple[ExternalIdentity, str, bool] | None:
+        """(Benutzer, Eintrag im Verzeichnis, deaktiviert) zum Anmeldenamen, gesucht mit dem Dienstkonto."""
+        from ldap3.utils.conv import escape_filter_chars
+
+        s = self.settings
         search = self._connect(s.ldap_bind_dn, s.ldap_bind_password)
         try:
             if not search.bind():
@@ -85,17 +112,14 @@ class LdapAuthenticator:
         finally:
             search.unbind()
 
-        check = self._connect(dn, password)
-        try:
-            if not check.bind():
-                return None
-        finally:
-            check.unbind()
-
         def first(name: str) -> str | None:
             value = attributes.get(name) or []
             return str(value[0]) if value else None
 
+        try:
+            disabled = bool(int(first("userAccountControl") or 0) & ACCOUNT_DISABLED)
+        except ValueError:
+            disabled = False
         return ExternalIdentity(
             provider="ldap",
             external_id=first("objectGUID") or dn.lower(),
@@ -104,7 +128,7 @@ class LdapAuthenticator:
             email=first("mail"),
             groups=tuple(sorted({group_name(str(g)) for g in attributes.get("memberOf") or []})),
             sids=sids,
-        )
+        ), dn, disabled
 
     @staticmethod
     def _sids(conn, dn: str) -> tuple[str, ...]:

@@ -57,8 +57,8 @@ eigenen Server.
 - Linux auf x86-64 mit Docker Engine und Docker Compose v2
 - ohne KI 2 bis 4 Kerne, 6 bis 8 GB Arbeitsspeicher und 20 GB Platte, dazu Platz für die Dokumente; mit KI mehr
   (Tabelle in [PRODUKTION.md](docs/PRODUKTION.md))
-- zum Laden der fertigen Images ein Zugang zur Registry `ghcr.io` (Token, das Pakete lesen darf); ohne Zugang
-  lassen sich die Images auf dem Server selbst bauen
+- Verbindung nach außen zu `github.com` und zur Registry `ghcr.io`: Die fertigen Images sind öffentlich, eine
+  Anmeldung dort ist nicht nötig
 - für die Anmeldung mit Microsoft 365 und für den Zugriff von außerhalb des eigenen Netzes HTTPS: mit einem
   eigenen Zertifikat ([ZERTIFIKATE.md](docs/ZERTIFIKATE.md)) oder einem eigenen Reverse-Proxy
 
@@ -95,7 +95,6 @@ eigenen Server.
 4. Images laden und starten:
 
    ```bash
-   docker login ghcr.io
    docker compose pull
    docker compose up -d
    ```
@@ -134,7 +133,7 @@ Alles Weitere wird in der Oberfläche unter **Verwaltung** eingerichtet:
 |---|---|---|
 | Benutzer anlegen, Gruppen und Rechte vergeben | Benutzer und Rechte | [BERECHTIGUNGEN.md](docs/BERECHTIGUNGEN.md) |
 | Zugang für andere Programme (Monitoring, Personalsystem …) | Benutzer und Rechte › API-Schlüssel | [API.md](docs/API.md) |
-| Anmeldung über Microsoft 365 oder Active Directory | Anbindungen › Anmeldung | [ANMELDUNG.md](docs/ANMELDUNG.md) |
+| Anmeldung über Microsoft 365 oder Active Directory, auch ohne Eingabe mit der Windows-Sitzung (Kerberos) | Anbindungen › Anmeldung | [ANMELDUNG.md](docs/ANMELDUNG.md) |
 | Freigaben des Dateiservers und Dateien aus Microsoft 365 | Anbindungen › Quellen | [QUELLEN.md](docs/QUELLEN.md) |
 | E-Mail-Versand und Teams-Kanäle | Anbindungen › Mitteilungen | [INTRANET.md](docs/INTRANET.md) |
 | KI-Suche | Anbindungen › KI | [INSTALLATION.md](docs/INSTALLATION.md), [KI.md](docs/KI.md) |
@@ -166,7 +165,7 @@ Die Anleitungen liegen im Ordner [docs](docs).
 | [PRODUKTION.md](docs/PRODUKTION.md) | Betrieb: Serverausstattung, Installation und Update im Einzelnen, Lizenz, Sicherung, Wartung, Virenprüfung, Sicherheit |
 | [ZERTIFIKATE.md](docs/ZERTIFIKATE.md) | HTTPS mit einem eigenen Zertifikat, Vertrauen in die eigene Zertifizierungsstelle; Befehle für die Zertifizierungsstelle des Active Directory |
 | [BERECHTIGUNGEN.md](docs/BERECHTIGUNGEN.md) | Gruppen, Rechte, Module, Protokoll; was ein Anwender ohne weiteres Recht darf |
-| [ANMELDUNG.md](docs/ANMELDUNG.md) | Anmeldung über Microsoft 365 und Active Directory |
+| [ANMELDUNG.md](docs/ANMELDUNG.md) | Anmeldung über Microsoft 365 und Active Directory, Anmeldung ohne Eingabe über Kerberos |
 | [QUELLEN.md](docs/QUELLEN.md) | Ablage, Freigaben, Dateien aus Microsoft 365, Indexer und wer welche Quelle sieht |
 | [INTRANET.md](docs/INTRANET.md) | Start, Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur, Design, Teams-Kanäle |
 | [WISSEN.md](docs/WISSEN.md) | Suche, Dokumente, Organigramm, Prozesse, Überprüfungen |

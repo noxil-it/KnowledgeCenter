@@ -80,6 +80,7 @@
     <ul class="mt-2 space-y-1">
       <li>{{ signin.oidc_label }} (OpenID Connect): <span class="{{ 'text-success' if signin.oidc else 'text-muted' }}">{{ "eingerichtet" if signin.oidc else "nicht eingerichtet" }}</span>{% if signin.redirect_uri %} · Rückkehradresse für die App-Registrierung: <span class="font-mono">{{ signin.redirect_uri }}</span>{% endif %}</li>
       <li>Active Directory (LDAP): <span class="{{ 'text-success' if signin.ldap else 'text-muted' }}">{{ "eingerichtet" if signin.ldap else "nicht eingerichtet" }}</span></li>
+      <li>Ohne Eingabe (Kerberos): <span class="{{ 'text-success' if signin.kerberos else 'text-muted' }}">{{ "eingerichtet" if signin.kerberos else "nicht eingerichtet" }}</span></li>
     </ul>
     {% if account_sync_on %}
     <form method="post" action="/verwaltung/benutzer/abgleich" class="mt-3 flex flex-wrap items-center gap-3">

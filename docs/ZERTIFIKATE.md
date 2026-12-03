@@ -9,11 +9,22 @@ Es geht um zwei Dinge, die unabhängig voneinander sind:
 
 Am Ende liegen diese Dateien auf dem Server der Anwendung, im Ordner `knowledgecenter`:
 
-| Datei | Inhalt | Wofür |
-|---|---|---|
-| `data/tls/cert.pem` | Zertifikat der Anwendung, dahinter die Zwischenstellen (PEM) | HTTPS |
-| `data/tls/key.pem` | privater Schlüssel dazu, ohne Kennwort (PEM) | HTTPS |
-| `data/ca/firmen-ca.cer` | Zertifikat der Stammzertifizierungsstelle (PEM oder binär) | Vertrauen |
+| Datei | Inhalt | Wofür | Rechte |
+|---|---|---|---|
+| `data/tls/cert.pem` | Zertifikat der Anwendung, dahinter die Zwischenstellen (PEM) | HTTPS | gehört dem Benutzer aus `PUID` |
+| `data/tls/key.pem` | privater Schlüssel dazu, ohne Kennwort (PEM) | HTTPS | gehört dem Benutzer aus `PUID`, nur er liest (600) |
+| `data/ca/firmen-ca.cer` | Zertifikat der Stammzertifizierungsstelle (PEM oder binär) | Vertrauen | für alle lesbar (644) |
+
+Gelesen werden nur diese beiden Ordner. Was im Ordner `knowledgecenter` selbst liegt (die kopierten Dateien aus
+Schritt 2, `firmen-ca.pem` aus Schritt 4), beachtet die Anwendung nicht.
+
+**Lesbar für die Container:** App, Indexer und Proxy laufen nicht als `root`, sondern als der Benutzer aus
+`PUID`/`PGID` in `.env` (Vorgabe 1000). Dateien, die `root` angelegt oder kopiert hat, kann er oft nicht lesen;
+dann fehlt das Zertifikat, ohne dass der Start scheitert. Die Rechte stehen in Schritt 3 (`data/tls`) und
+Schritt 5 (`data/ca`), dort auch die Kontrolle.
+
+Bei einem zweistufigen Aufbau gehört das Zertifikat der ausstellenden Stelle (Zwischenstelle) hinter das
+Zertifikat der Anwendung in `data/tls/cert.pem` und bei Bedarf zusätzlich nach `data/ca` (Schritt 5).
 
 Nichts davon wird mit der Anwendung gesichert: eine Kopie aufbewahren. `data/` liegt nicht im Repository.
 
@@ -43,13 +54,18 @@ Namen statt `WebServer` einsetzen.
 ## 2. Zertifikat der Zertifizierungsstelle holen
 
 Jeder Rechner der Domäne hat es im Speicher „Vertrauenswürdige Stammzertifizierungsstellen“. Die Stelle
-heraussuchen und mit ihrem Fingerabdruck exportieren:
+heraussuchen und mit ihrem Fingerabdruck („Thumbprint“) exportieren:
 
 ```powershell
 # Windows, PowerShell
-Get-ChildItem Cert:\LocalMachine\Root | Sort-Object Subject | Format-Table Subject, NotAfter, Thumbprint
+Get-ChildItem Cert:\LocalMachine\Root | Sort-Object Subject | Format-List Subject, NotAfter, Thumbprint
 Get-ChildItem Cert:\LocalMachine\Root\<Fingerabdruck> | Export-Certificate -FilePath firmen-ca.cer
 ```
+
+Die Liste nennt auch die öffentlichen Stellen, die Windows mitbringt; die eigene trägt meist den Namen der Firma
+oder der Domäne (`CN=…, DC=firma, DC=local`). Stehen dort mehrere eigene Stammstellen, zählt die, von der das
+Zertifikat des jeweiligen Servers stammt (Kontrolle in Schritt 5). Im Zweifel alle exportieren, jede in eine
+eigene Datei.
 
 Auf der Zertifizierungsstelle selbst oder mit `-config` geht auch `certutil -ca.cert firmen-ca.cer`. Bei einem
 zweistufigen Aufbau (Stammstelle und ausstellende Stelle) liefert das die ausstellende Stelle; gebraucht wird hier
@@ -69,7 +85,11 @@ Auf den Server kopieren (`scp` ist ab Windows 10 und Windows Server 2019 dabei):
 ```powershell
 # Windows, PowerShell
 scp firmen-ca.cer <Benutzer>@<App-Server>:knowledgecenter/
+scp zwischenstelle.cer <Benutzer>@<App-Server>:knowledgecenter/    # nur bei einem zweistufigen Aufbau
 ```
+
+Dort liegen die Dateien erst einmal nur bereit. An ihren Platz kommen sie in Schritt 3 (Zwischenstelle) und
+Schritt 5 (Stammstelle).
 
 ## 3. Zertifikat für die Anwendung ausstellen
 
@@ -261,27 +281,74 @@ Wer schon einen eigenen Reverse-Proxy betreibt, braucht `compose.https.yml` nich
 
 Für Verbindungen, die App und Indexer selbst aufbauen: zum Domänencontroller (`ldaps://`), zum Mailserver, zu
 KI-Diensten über `https://`, zum S3-Ziel der Sicherung, zu einem Anmeldedienst im Haus (OpenID Connect). Das
-Zertifikat der Stammstelle aus Schritt 2 nach `data/ca` legen (`CA_DIR`) und neu starten:
+Zertifikat der Stammstelle aus Schritt 2 nach `data/ca` legen (`CA_DIR`), für alle lesbar machen und neu starten:
 
 ```bash
 mkdir -p data/ca
 cp firmen-ca.cer data/ca/
+chmod 755 data/ca
+chmod 644 data/ca/*
 docker compose up -d
 docker compose restart app indexer
 ```
+
+Die Zertifikate von Zertifizierungsstellen sind nicht geheim; jeder darf sie lesen.
 
 - Gelesen wird jede Datei mit der Endung `.pem`, `.crt` oder `.cer`, als PEM („Base-64-codiert“) oder binär
   (DER): Der Export aus Windows passt, wie er ist. Mehrere Dateien und mehrere Zertifikate in einer Datei gehen.
 - Die bekannten öffentlichen Zertifizierungsstellen gelten weiter.
 - Gelesen wird beim Start: nach einer neuen Datei App und Indexer neu starten.
-- Unter Verwaltung › Übersicht steht bei „Sicherheit“ die Zeile „Eigene Zertifizierungsstellen“ mit jeder
-  geladenen Stelle und ihrem Ablauf. Eine Datei, die kein Zertifikat ist, steht dort als Fehler.
-- Schickt ein Server im Haus seine Zwischenstelle nicht mit, deren Zertifikat ebenfalls nach `data/ca` legen.
+- Jede Stelle nur einmal ablegen: `firmen-ca.pem` aus Schritt 4 ist dieselbe wie `firmen-ca.cer`.
+- Schickt ein Server im Haus seine Zwischenstelle nicht mit, deren Zertifikat ebenfalls nach `data/ca` legen. Es
+  schadet nicht, sie von vornherein dazuzulegen.
 - `LDAP_CA_FILE` aus älteren Einrichtungen gilt weiter und dann für das Verzeichnis allein.
 - Nicht betroffen: die Prüfung der Systeme unter IT-Infrastruktur (prüft kein Zertifikat), Freigaben über SMB und
   Sicherungen über SFTP (der Server weist sich dort mit seinem Fingerabdruck aus).
 
+### Kontrolle
+
+**Liest die Anwendung die Dateien?** Der Befehl liest sie so, wie es die Anwendung tut. Er antwortet mit
+`lesbar` oder nennt die Datei mit „Permission denied“; dann fehlen die Rechte von oben:
+
+```bash
+docker compose exec app sh -c 'cat /data/ca/* > /dev/null && echo lesbar'
+```
+
+**Was hat sie geladen?** Unter Verwaltung › Übersicht steht bei „Sicherheit“ die Zeile „Eigene
+Zertifizierungsstellen“ mit jeder geladenen Stelle und ihrem Ablauf. Eine Datei, die nicht lesbar oder kein
+Zertifikat ist, steht dort als Fehler, ebenso ein Ordner, den die Anwendung nicht lesen darf. Fehlt die Zeile, hat
+die Anwendung beim Start keine Datei gefunden.
+
+**Von welcher Stelle stammt das Zertifikat eines Servers?** Der erste Befehl zeigt, was der Server vorzeigt (`s:`
+ist der Inhaber, `i:` der Aussteller), der zweite, welche Stellen in `data/ca` liegen. Der Aussteller in der
+letzten Zeile `i:` muss darunter sein:
+
+```bash
+openssl s_client -connect dc01.firma.example:636 -showcerts </dev/null 2>/dev/null | grep -E "^ *[0-9]+ s:|^ +i:"
+for f in data/ca/*; do openssl x509 -in "$f" -noout -subject; done
+```
+
+Für einen Mailserver mit STARTTLS: `-connect mail.firma.example:587 -starttls smtp`.
+
 Danach unter Verwaltung › Anbindungen die betroffene Verbindung mit „Verbindung testen“ prüfen.
+
+### Server mit selbst signiertem Zertifikat
+
+Meldet „Verbindung testen“ `self-signed certificate`, zeigt der Server ein Zertifikat vor, das von keiner Stelle
+stammt (bei Mailservern häufig das der Erstinstallation). Die Stammstelle hilft dann nicht. Am besten bekommt der
+Server ein Zertifikat der eigenen Stelle. Bis dahin lässt sich sein Zertifikat selbst nach `data/ca` legen:
+
+```bash
+openssl s_client -connect mail.firma.example:587 -starttls smtp </dev/null 2>/dev/null | openssl x509 -noout -subject -enddate -ext subjectAltName
+openssl s_client -connect mail.firma.example:587 -starttls smtp </dev/null 2>/dev/null | openssl x509 -out data/ca/mailserver.pem
+chmod 644 data/ca/mailserver.pem
+docker compose restart app indexer
+```
+
+Die erste Zeile zeigt Inhaber, Ablauf und die Namen im Zertifikat. Der Name, der in der Anwendung als Server
+eingetragen ist, muss darunter sein, sonst folgt die Meldung `Hostname mismatch`. Die zweite Zeile vertraut dem,
+was der Server in diesem Augenblick über das Netz liefert: den Fingerabdruck mit dem Betreuer des Servers
+abgleichen. Erneuert der Server sein Zertifikat, die Datei ersetzen.
 
 ## Erneuern
 
@@ -306,6 +373,11 @@ Indexer neu starten.
 | `docker compose logs proxy`: „encrypted private keys are not supported“ | `key.pem` hat ein Kennwort: mit `openssl pkey -in … -out …` entfernen |
 | `docker compose logs proxy`: „private key … does not match public key“ | Schlüssel und Zertifikat gehören nicht zusammen (Kontrolle in Schritt 3) |
 | Browser warnt trotz Rechner der Domäne | der aufgerufene Name steht nicht im Zertifikat (alternative Namen), oder die Zwischenstelle fehlt in `cert.pem` |
-| „Verbindung testen“ meldet „CERTIFICATE_VERIFY_FAILED“ | die Stammstelle fehlt in `data/ca`, oder App und Indexer wurden danach nicht neu gestartet |
+| „Verbindung testen“ meldet „CERTIFICATE_VERIFY_FAILED … unable to get local issuer certificate“ | die Stammstelle fehlt in `data/ca`, die Dateien dort sind für die Anwendung nicht lesbar, App und Indexer wurden danach nicht neu gestartet, oder der Server hat sein Zertifikat von einer anderen Stelle (Kontrolle in Schritt 5) |
+| „Verbindung testen“ meldet „… self-signed certificate“ | der Server zeigt ein selbst signiertes Zertifikat vor (Schritt 5, „Server mit selbst signiertem Zertifikat“) |
+| „Verbindung testen“ meldet „… Hostname mismatch“ oder „doesn't match any name“ | der eingetragene Name des Servers steht nicht in seinem Zertifikat; bei der Anmeldung über LDAP den Namen eintragen, nicht die IP-Adresse |
+| Übersicht: „Eigene Zertifizierungsstellen“ nennt „nicht lesbar (Permission denied)“ | der Datei in `data/ca` fehlt das Leserecht: `chmod 644 data/ca/*`, dann App und Indexer neu starten |
+| Übersicht: „Eigene Zertifizierungsstellen“ nennt „CA_DIR: Ordner nicht lesbar“ | der Ordner `data/ca` selbst ist für die Anwendung gesperrt: `chmod 755 data/ca`, dann App und Indexer neu starten |
+| Übersicht: die Zeile „Eigene Zertifizierungsstellen“ fehlt | `data/ca` ist leer, oder die Dateien haben eine andere Endung als `.pem`, `.crt` oder `.cer` |
 | `certreq` lehnt den Antrag ab (Vorlage verweigert oder nicht unterstützt) | dem Konto fehlt „Registrieren“ auf der Vorlage, oder die Stelle stellt die Vorlage nicht aus |
 | `openssl pkcs12`: „unsupported“ | älterer PFX-Export: `-legacy` anhängen |

@@ -39,10 +39,10 @@ Auf jedem beteiligten Server:
 - Läuft Docker in einem Linux-Container (LXC, etwa unter Proxmox), muss dort die Verschachtelung („nesting“)
   eingeschaltet sein.
 
+Die Images von App und Indexer sind öffentlich; eine Anmeldung an der Registry ist nicht nötig.
+
 Nur auf dem Server der Anwendung:
 
-- ein Zugang zur Registry `ghcr.io` (Benutzername und ein Token, das Pakete lesen darf) für die Images von App und
-  Indexer. Ohne Zugang lassen sie sich auf dem Server bauen (Schritt A4).
 - für die Anmeldung mit Microsoft 365 und für den Zugriff von außerhalb des eigenen Netzes HTTPS: mit einem
   eigenen Zertifikat oder einem eigenen Reverse-Proxy ([ZERTIFIKATE.md](ZERTIFIKATE.md)).
 
@@ -96,13 +96,12 @@ sudo chown -R 1000:1000 data/uploads
 **A4. Images laden und starten**
 
 ```bash
-docker login ghcr.io
 docker compose pull
 docker compose up -d
 ```
 
-Ohne Zugang zur Registry stattdessen auf dem Server bauen (dauert beim ersten Mal deutlich länger, das Image des
-Indexers ist rund 4 GB groß): `docker compose up -d --build`.
+Erreicht der Server die Registry `ghcr.io` nicht, stattdessen auf dem Server bauen (dauert beim ersten Mal
+deutlich länger, das Image des Indexers ist rund 4 GB groß): `docker compose up -d --build`.
 
 **A5. Prüfen**
 

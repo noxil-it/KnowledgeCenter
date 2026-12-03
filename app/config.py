@@ -129,6 +129,8 @@ class Settings(BaseSettings):
     ldap_tls_verify: bool = True
     ldap_ca_file: str = ""  # Zertifikat der eigenen Zertifizierungsstelle, falls der Server keins von einer bekannten hat
     ldap_timeout_s: float = 8.0
+    # Anmeldung ohne Eingabe über Kerberos (app/auth/kerberos.py): braucht LDAP und die Schlüsseltabelle in KERBEROS_DIR
+    kerberos_enabled: bool = False
 
     # Überprüfungen und Mitteilungen
     review_notice_days: int = 14  # so viele Tage vor dem Termin kommt die Vorankündigung

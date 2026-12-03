@@ -46,8 +46,14 @@ def read_folder(folder: Path = CA_FOLDER) -> tuple[CaFile, ...]:
     """Die Dateien des Ordners in fester Reihenfolge. Eine Datei, die sich nicht lesen lässt, hält die anderen nicht auf."""
     if not folder.is_dir():
         return ()
+    try:
+        paths = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in SUFFIXES)
+    except OSError as exc:  # der Ordner selbst ist nicht lesbar: melden; die bekannten Stellen gelten weiter
+        error = f"Ordner nicht lesbar ({exc.strerror or type(exc).__name__})"
+        log.warning("Eigene Zertifizierungsstellen (CA_DIR): %s", error)
+        return (CaFile("CA_DIR", error=error),)
     files = []
-    for path in sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in SUFFIXES):
+    for path in paths:
         try:
             data = path.read_bytes()
             pem = _blocks(data) if b"-----BEGIN CERTIFICATE-----" in data else ssl.DER_cert_to_PEM_cert(data)

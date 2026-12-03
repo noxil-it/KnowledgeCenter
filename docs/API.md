@@ -373,7 +373,7 @@ Was die Oberfläche schützt, gilt auch hier: Der letzte aktive Administrator bl
 umbenennen, aber nicht löschen, und ihre Mitglieder stehen am Konto (`group`). Tester eines Moduls im Testbetrieb
 bekommen das Recht `modul.<modul>`.
 
-Einstellungen: Die Bereiche sind die der Verwaltung (Anbindungen wie `allgemein`, `oidc`, `ldap`, `email`, `ki`,
+Einstellungen: Die Bereiche sind die der Verwaltung (Anbindungen wie `allgemein`, `oidc`, `ldap`, `kerberos`, `email`, `ki`,
 `m365dateien`, `organigramm`, `dateneigentuemer`, `virenschutz`, dazu `telefonliste`, `design`, `wartung`,
 `protokoll`, `schnittstelle`); `GET /admin/settings` nennt Felder und zulässige Werte. Kennwörter und Schlüssel
 gibt die Schnittstelle nie aus (`value` ist `null`, `is_set` sagt, ob etwas gespeichert ist); `null` löscht einen
