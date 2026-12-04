@@ -269,7 +269,7 @@ Was sich damit ändert:
   - Ohne Wirkung und ohne Schaden: bei Aufruf über die IP-Adresse (Browser merken sich HSTS nur für Namen) und auf
     Rechnern, die der eigenen Zertifizierungsstelle nicht vertrauen (bei einem Zertifikatsfehler beachten Browser
     die Angabe nicht).
-- Unter Verwaltung › Anbindungen › Anmeldung die Adresse der Anwendung mit `https://` eintragen, falls sie dort
+- Unter Verwaltung › Anbindungen › Allgemein die Adresse der Anwendung mit `https://` eintragen, falls sie dort
   schon steht (der Eintrag gilt statt `APP_BASE_URL`).
 - Rechner der Domäne vertrauen der Zertifizierungsstelle von sich aus. Andere Geräte zeigen eine Warnung, bis das
   Zertifikat der Stelle dort eingespielt ist.

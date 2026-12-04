@@ -84,7 +84,7 @@ beachten ist:
   die Dateien von Seiten der Bereiche und, solange `BACKUP_DIR` nichts anderes sagt, die Sicherungen.
 - **HTTPS**: mit einem eigenen Zertifikat über `compose.https.yml` ([ZERTIFIKATE.md](ZERTIFIKATE.md)). Hinter einem
   eigenen Reverse-Proxy stattdessen `APP_BIND=127.0.0.1`, `COOKIE_SECURE=true` und `FORWARDED_ALLOW_IPS` mit der
-  Adresse des Proxys setzen. In beiden Fällen die Adresse der Anwendung unter Verwaltung › Anbindungen › Anmeldung
+  Adresse des Proxys setzen. In beiden Fällen die Adresse der Anwendung unter Verwaltung › Anbindungen › Allgemein
   eintragen.
 - **Virenprüfung**: in der Vorgabe an, siehe unten.
 - **Lizenz**: Beim ersten Aufruf fragt die Anwendung nach dem Lizenzschlüssel, siehe [Lizenz](#lizenz).
@@ -97,10 +97,11 @@ Alles Weitere wird in der Oberfläche eingerichtet. Die **Verwaltung** in der Se
 - **Benutzer und Rechte**: Benutzer anlegen und sperren, Kennwörter zurücksetzen, Benutzer aus Microsoft 365
   übernehmen; Gruppen (auch die Standardgruppen Leser, Redakteure, Administratoren), Rechte und Module
   ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)).
-- **Anbindungen** in Reitern, jeweils mit „Verbindung testen“: Quellen (Freigaben über SMB, Dateien aus
-  Microsoft 365; [QUELLEN.md](QUELLEN.md)), Anmeldung (Adresse der Anwendung, Microsoft 365, Active Directory;
-  [ANMELDUNG.md](ANMELDUNG.md)), Organigramm, Telefonliste, Dateneigentümer, Mitteilungen (für die Einrichtung abschaltbar, E-Mail-Versand, Teams-Kanäle; [WISSEN.md](WISSEN.md)), KI
-  ([KI.md](KI.md)), Sicherheit (Virenprüfung). Was dort gespeichert ist, gilt sofort und statt der Werte in `.env`;
+- **Anbindungen** in Reitern, jeweils mit „Verbindung testen“: Allgemein (Adresse der Anwendung, E-Mail-Versand,
+  Virenprüfung), Quellen (Freigaben über SMB, Dateien aus Microsoft 365; [QUELLEN.md](QUELLEN.md)), Anmeldung
+  (Microsoft 365, Active Directory, Kerberos, Zwei-Faktor-Anmeldung; [ANMELDUNG.md](ANMELDUNG.md)), Organigramm,
+  Telefonliste, Dateneigentümer, Mitteilungen (für die Einrichtung abschaltbar, E-Mail-Vorlagen, Teams-Kanäle;
+  [WISSEN.md](WISSEN.md)), KI ([KI.md](KI.md)). Was dort gespeichert ist, gilt sofort und statt der Werte in `.env`;
   „Werte aus .env“ nimmt es zurück.
 - **Design**: Farben und Schriften.
 - **Wartung**: Sicherung, Wiederherstellung, Optimierung der Datenbank (siehe unten).
@@ -116,7 +117,7 @@ docker compose up -d
 ```
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
-bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.72.0`); im Produktivbetrieb ist das zu empfehlen, damit
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.73.0`); im Produktivbetrieb ist das zu empfehlen, damit
 ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt.
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
@@ -400,7 +401,7 @@ Start dauert es ein bis zwei Minuten, bis er antwortet; in dieser Zeit werden Up
   drei Tage, steht dort ein Hinweis; dann kommt `clamav` meist nicht ins Internet.
 - Größe: ClamAV nimmt Dateien bis 100 MB an, so viel wie `UPLOAD_MAX_MB` als Vorgabe erlaubt. Wer größere
   Uploads zulässt, muss in einer eigenen `clamd.conf` `StreamMaxLength` erhöhen und sie in den Dienst einhängen.
-- **Ein- und ausschalten in der Oberfläche**: Verwaltung › Anbindungen › Sicherheit. Der Haken „Uploads auf
+- **Ein- und ausschalten in der Oberfläche**: Verwaltung › Anbindungen › Allgemein. Der Haken „Uploads auf
   Schadsoftware prüfen“ gilt sofort und statt `VIRUS_SCAN` aus `.env`; unter „Erweitert“ stehen Server, Port und
   die Höchstdauer je Datei (für ein ClamAV auf einem anderen Rechner). „Verbindung testen“ fragt ClamAV nach Version
   und Signaturen und schickt eine harmlose Testdatei (EICAR), die als Schadsoftware erkannt werden muss.

@@ -58,6 +58,8 @@ EVENTS = {
     "kanal.angelegt": "Teams-Kanal angelegt",
     "kanal.geaendert": "Teams-Kanal geändert",
     "kanal.geloescht": "Teams-Kanal gelöscht",
+    "mailvorlage.geaendert": "E-Mail-Vorlage geändert",
+    "mailvorlage.zurueckgesetzt": "E-Mail-Vorlage zurückgesetzt",
     "dateneigentuemer.bestaetigt": "Zugriffe vom Dateneigentümer bestätigt",
     "massnahme.angelegt": "Maßnahme angelegt",
     "massnahme.stand": "Stand einer Maßnahme geändert",

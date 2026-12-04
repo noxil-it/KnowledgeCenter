@@ -23,15 +23,17 @@ class Tab:
         return self.href or f"{CONNECTIONS}?tab={self.key}"
 
 
+# Der erste Reiter öffnet sich ohne Angabe. „Allgemein“ trägt, was mehrere Funktionen brauchen (Adresse in Verweisen,
+# E-Mail für Mitteilungen und Anmeldecodes, Virenprüfung aller Uploads).
 TABS: tuple[Tab, ...] = (
+    Tab("allgemein", "Allgemein", ("allgemein", "email", "virenschutz")),
     Tab("quellen", "Quellen", ("m365dateien",), ("freigaben", "freigabe-neu")),
-    Tab("anmeldung", "Anmeldung", ("allgemein", "oidc", "ldap", "kerberos"), ("m365einrichten",)),
+    Tab("anmeldung", "Anmeldung", ("oidc", "ldap", "kerberos", "zweifaktor"), ("m365einrichten",)),
     Tab("organigramm", "Organigramm", ("organigramm",)),
     Tab("telefonliste", "Telefonliste", href="/verwaltung/telefonliste"),
     Tab("dateneigentuemer", "Dateneigentümer", ("dateneigentuemer",)),
-    Tab("mitteilungen", "Mitteilungen", ("mitteilungen", "email"), ("teams",)),
+    Tab("mitteilungen", "Mitteilungen", ("mitteilungen",), ("vorlagen", "teams")),
     Tab("ki", "KI", ("ki",)),
-    Tab("sicherheit", "Sicherheit", ("virenschutz", "zweifaktor")),
 )
 TABS_BY_KEY = {tab.key: tab for tab in TABS}
 # Sprungmarke -> Reiter, auf dem sie steht

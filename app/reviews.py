@@ -268,7 +268,8 @@ async def create_due_notifications(conn: AsyncConnection, *, today: date, notice
     for row in due.all():
         for user_id in await _recipients(conn, row.responsible_id, row.document_id):
             await add_notification(conn, user_id, "review_due", f"Überprüfung fällig: „{row.filename}“",
-                                   f"Fällig am {german_date(row.next_due)}.", LINK)
+                                   f"Fällig am {german_date(row.next_due)}.", LINK,
+                                   data={"dokument": row.filename, "faellig": german_date(row.next_due)})
             created += 1
         await teams.post(conn, "ueberpruefungen", f"Überprüfung fällig: „{row.filename}“",
                          f"Fällig am {german_date(row.next_due)}.", LINK)
@@ -284,7 +285,8 @@ async def create_due_notifications(conn: AsyncConnection, *, today: date, notice
     for row in overdue.all():
         for user_id in await _recipients(conn, row.responsible_id, row.document_id):
             await add_notification(conn, user_id, "review_overdue", f"Überprüfung überfällig: „{row.filename}“",
-                                   f"War fällig am {german_date(row.next_due)}.", LINK)
+                                   f"War fällig am {german_date(row.next_due)}.", LINK,
+                                   data={"dokument": row.filename, "faellig": german_date(row.next_due)})
             created += 1
         await teams.post(conn, "ueberpruefungen", f"Überprüfung überfällig: „{row.filename}“",
                          f"War fällig am {german_date(row.next_due)}.", LINK)

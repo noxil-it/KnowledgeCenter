@@ -128,7 +128,9 @@ async def notify_recipients(conn: AsyncConnection, form, *, reminder: bool) -> i
     for user_id in targets:
         await add_notification(conn, user_id, "form_reminder" if reminder else "form_new",
                                ("Erinnerung: " if reminder else "Neues Formular: ") + form["title"],
-                               (form["description"][:300] + until).strip(), f"/formulare/{form['id']}")
+                               (form["description"][:300] + until).strip(), f"/formulare/{form['id']}",
+                               data={"formular": form["title"], "beschreibung": form["description"][:300],
+                                     "frist": f"{form['deadline']:%d.%m.%Y}" if form["deadline"] else ""})
     return len(targets)
 
 

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import accounts, apikeys, audit, syncjobs
+from app import accounts, apikeys, audit, mailtemplates, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import (
     LAST_ADMIN_MESSAGE,
@@ -27,7 +27,7 @@ from app.auth.service import (
 from app.connections import connection_url
 from app.files import enqueue_index
 from app.m365 import M365Error, import_users, tenant_of
-from app.notify import add_notification, mail_text, smtp_reason
+from app.notify import add_notification, smtp_reason
 from app.status import cached_status, current_status, forget_status
 from app.web.common import IntOrZero, checks_response, redirect, render, templates_for
 from shared import smb
@@ -605,6 +605,7 @@ async def test_mail(request: Request, user: User = ADMIN):
     mailer = request.app.state.mailer
     async with request.app.state.engine.begin() as conn:
         email = (await conn.execute(text("SELECT email FROM users WHERE id = :id"), {"id": user.id})).scalar_one()
+        stored = await mailtemplates.stored_templates(conn)
         notification_id = await add_notification(
             conn, user.id, "test", "Testmitteilung",
             "Wenn Sie diese Nachricht auch per E-Mail bekommen, ist der Versand richtig eingerichtet.", "/mitteilungen",
@@ -617,10 +618,11 @@ async def test_mail(request: Request, user: User = ADMIN):
                                               "hinterlegt. Eintragen unter Konto oder Verwaltung › Benutzer.")
     else:
         try:
-            await asyncio.to_thread(mailer.send, email, "KnowledgeCenter: Testmitteilung",
-                                    mail_text(request.app.state.settings, "Testmitteilung",
-                                              "Wenn Sie diese Nachricht bekommen, ist der Versand richtig eingerichtet.",
-                                              "/mitteilungen"))
+            subject, content = mailtemplates.render(  # mit der Vorlage, wie sie für alle E-Mails gilt (C-100)
+                stored, request.app.state.settings.app_base_url, kind="test", title="Testmitteilung",
+                body="Wenn Sie diese Nachricht bekommen, ist der Versand richtig eingerichtet.", link="/mitteilungen",
+                recipient=user.display_name)
+            await asyncio.to_thread(mailer.send, email, subject, content)
             status, result = "sent", ("ok", f"E-Mail an {email} verschickt. Kommt sie nicht an, den Spam-Ordner "
                                             "prüfen; der Server hat sie angenommen.")
         except Exception as exc:

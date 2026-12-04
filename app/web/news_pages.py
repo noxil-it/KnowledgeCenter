@@ -194,7 +194,8 @@ async def save_news(request: Request, news_id: int | None = None, title: str = F
         sent = posted = 0
         if notify == "on" and not template and not muted():
             sent = await audience.notify(conn, [(kind, value)], "news", f"Neue Nachricht: {values['t']}",
-                                         richtext.plain(values["b"], 300), f"{PAGE}/{news_id}", skip=user.id)
+                                         richtext.plain(values["b"], 300), f"{PAGE}/{news_id}", skip=user.id,
+                                         data={"titel": values["t"], "autor": user.display_name})
             await conn.execute(text("UPDATE news SET notified_at = now() WHERE id = :n"), {"n": news_id})
             # Teams (C-32): wichtige Nachrichten und Nachrichten an alle; eingeschränkte nur, wo der Kanal es erlaubt
             topics = (["wichtig"] if values["i"] else []) + (["nachrichten"] if kind == "alle" else [])

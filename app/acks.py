@@ -84,7 +84,9 @@ async def create(conn: AsyncConnection, kind: str, ref_id: int, entries: list[tu
     await conn.execute(text("INSERT INTO ack_audience (request_id, kind, value) VALUES (:q, :k, :v)"),
                        [{"q": request_id, "k": k, "v": v} for k, v in entries])
     await audience.notify(conn, entries, "kenntnisnahme", f"Bitte zur Kenntnis nehmen: {title}",
-                          (f"Bis {due_on:%d.%m.%Y}. " if due_on else "") + note.strip()[:300], PAGE)
+                          (f"Bis {due_on:%d.%m.%Y}. " if due_on else "") + note.strip()[:300], PAGE,
+                          data={"titel": title, "frist": f"{due_on:%d.%m.%Y}" if due_on else "",
+                                "hinweis": note.strip()[:300]})
     return request_id
 
 
@@ -214,7 +216,9 @@ async def remind(conn: AsyncConnection, request_id: int) -> int:
     missing = [p["id"] for p in await people(conn, item.kind, request_id) if not p["confirmed_at"]]
     for user_id in missing:
         await add_notification(conn, user_id, "kenntnisnahme", f"Kenntnisnahme offen: {item.title}",
-                                        f"Fällig war der {item.due_on:%d.%m.%Y}." if item.due_on else "", PAGE)
+                                        f"Fällig war der {item.due_on:%d.%m.%Y}." if item.due_on else "", PAGE,
+                               template="kenntnisnahme_erinnerung",
+                               data={"titel": item.title, "frist": f"{item.due_on:%d.%m.%Y}" if item.due_on else ""})
     await conn.execute(text("UPDATE ack_requests SET reminded_at = now() WHERE id = :id"), {"id": request_id})
     return len(missing)
 

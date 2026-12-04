@@ -9,6 +9,7 @@ ohne E-Mail oder ganz aus. Der Stand gilt für den Prozess und wird mit den Eins
 """
 
 import asyncio
+import json
 import logging
 import smtplib
 from email.message import EmailMessage
@@ -16,6 +17,7 @@ from email.message import EmailMessage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from app import mailtemplates
 from app.config import Settings
 from shared import tls
 
@@ -45,15 +47,19 @@ def mail_off() -> bool:
 
 
 async def add_notification(conn: AsyncConnection, user_id: int, kind: str, title: str, body: str = "",
-                           link: str | None = None, *, always: bool = False) -> int | None:
+                           link: str | None = None, *, always: bool = False, template: str = "",
+                           data: dict[str, str] | None = None) -> int | None:
     """Mitteilung anlegen; liefert ihre Nummer. Sind Mitteilungen abgeschaltet, entsteht keine (None), außer mit
-    always (Testmitteilung der Verwaltung)."""
+    always (Testmitteilung der Verwaltung). template: Ereignis für die E-Mail-Vorlage, wenn die Art mehrere deckt;
+    data: Werte der eigenen Platzhalter des Ereignisses (app.mailtemplates)."""
     if muted() and not always:
         return None
     return (
         await conn.execute(
-            text("INSERT INTO notifications (user_id, kind, title, body, link) VALUES (:u, :k, :t, :b, :l) RETURNING id"),
-            {"u": user_id, "k": kind, "t": title, "b": body, "l": link},
+            text("INSERT INTO notifications (user_id, kind, title, body, link, template, data) "
+                 "VALUES (:u, :k, :t, :b, :l, :tpl, CAST(:d AS jsonb)) RETURNING id"),
+            {"u": user_id, "k": kind, "t": title, "b": body, "l": link, "tpl": template,
+             "d": json.dumps(data or {}, ensure_ascii=False)},
         )
     ).scalar_one()
 
@@ -140,14 +146,9 @@ def _text(value) -> str:
 
 
 def mail_text(settings: Settings, title: str, body: str, link: str | None) -> str:
-    lines = [title, ""]
-    if body:
-        lines += [body, ""]
-    if link:
-        base = settings.app_base_url.rstrip("/")
-        lines += [f"Zur Anwendung: {base}{link}" if base else f"In der Anwendung unter: {link}", ""]
-    lines.append("Diese Nachricht kommt vom NOXIL KnowledgeCenter.")
-    return "\n".join(lines)
+    """Text der E-Mail nach der eingebauten Vorgabe (ohne angepasste Vorlagen)."""
+    return mailtemplates.render({}, settings.app_base_url, kind=mailtemplates.GENERAL, title=title, body=body,
+                                link=link)[1]
 
 
 # Für Tests und Beispiele reservierte Endungen (RFC 2606): dorthin geht nie eine E-Mail
@@ -161,18 +162,22 @@ async def deliver_pending_mails(engine: AsyncEngine, mailer: Mailer, settings: S
     async with engine.connect() as conn:
         pending = (
             await conn.execute(
-                text("SELECT n.id, n.title, n.body, n.link, u.email, u.active FROM notifications n "
-                     "JOIN users u ON u.id = n.user_id WHERE n.mail_status IS NULL ORDER BY n.id LIMIT 200")
+                text("SELECT n.id, n.kind, n.template, n.data, n.title, n.body, n.link, u.email, u.active, "
+                     "u.display_name FROM notifications n JOIN users u ON u.id = n.user_id "
+                     "WHERE n.mail_status IS NULL ORDER BY n.id LIMIT 200")
             )
         ).all()
+        templates = await mailtemplates.stored_templates(conn) if pending else {}
     for row in pending:
         if (mail_off() or not mailer.enabled or not row.email or not row.active
                 or row.email.lower().endswith(RESERVED_DOMAINS)):
             status = "skipped"
         else:
             try:
-                await asyncio.to_thread(mailer.send, row.email, f"KnowledgeCenter: {row.title}",
-                                        mail_text(settings, row.title, row.body, row.link))
+                subject, content = mailtemplates.render(
+                    templates, settings.app_base_url, kind=row.kind, template=row.template, title=row.title,
+                    body=row.body, link=row.link, recipient=row.display_name or "", data=row.data)
+                await asyncio.to_thread(mailer.send, row.email, subject, content)
                 status = "sent"
             except Exception as exc:  # Empfänger und Inhalt gehören nicht ins Log
                 log.warning("E-Mail nicht verschickt", extra={"notification_id": row.id, "error_type": type(exc).__name__})

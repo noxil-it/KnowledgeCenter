@@ -60,6 +60,7 @@ from app.web.form_pages import router as form_router
 from app.web.intranet_pages import router as intranet_router
 from app.web.it_pages import router as it_router
 from app.web.license_pages import router as license_router
+from app.web.mail_template_pages import router as mail_template_router
 from app.web.maintenance_pages import router as maintenance_router
 from app.web.news_pages import router as news_router
 from app.web.org_pages import router as org_router
@@ -313,5 +314,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(maintenance_router)
     app.include_router(audit_router)
     app.include_router(teams_router)
+    app.include_router(mail_template_router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

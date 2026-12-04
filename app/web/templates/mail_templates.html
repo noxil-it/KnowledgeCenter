@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}E-Mail-Vorlagen{% endblock %}
+
+{% macro row(event) %}
+<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+  <a class="mr-auto text-link hover:underline" href="/verwaltung/mailvorlagen/{{ event.key }}">{{ event.label | t }}</a>
+  {% if event.key in own %}<span class="badge badge-doc">angepasst</span>{% endif %}
+</li>
+{% endmacro %}
+
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="{{ back }}">← Mitteilungen</a></p>
+<h1 class="page-title mt-2">E-Mail-Vorlagen</h1>
+<section class="mt-6 max-w-3xl">
+  <ul class="card px-6 py-2">{{ row(general) }}</ul>
+  <p class="mt-2 text-sm text-muted">Gilt für jedes Ereignis ohne eigene Vorlage.</p>
+</section>
+{% for group, events in groups.items() %}
+<section class="mt-8 max-w-3xl" aria-labelledby="gruppe-{{ loop.index }}">
+  <h2 id="gruppe-{{ loop.index }}" class="heading text-2xl">{{ group | t }}</h2>
+  <ul class="card mt-4 divide-y divide-line px-6 py-2">
+    {% for event in events %}{{ row(event) }}{% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% endblock %}

@@ -457,6 +457,47 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Verwaltung: E-Mail-Vorlage bearbeiten (C-100). Platzhalter an der Schreibmarke einfügen; die Vorschau mit
+  // Beispielwerten rechnet der Server nach jeder Eingabe neu, damit sie dem Versand genau entspricht.
+  Alpine.data("kcMailTemplate", (url) => ({
+    error: "",
+    last: null,
+    timer: null,
+    round: 0,
+    insert(name) {
+      const field = this.last || this.$refs.body;
+      const start = field.selectionStart ?? field.value.length;
+      field.setRangeText(name, start, field.selectionEnd ?? start, "end");
+      field.focus();
+      this.changed();
+    },
+    changed() {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.refresh(), 300);
+    },
+    async refresh() {
+      const round = ++this.round;
+      let data = null;
+      try {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content },
+          body: new FormData(this.$refs.form),
+        });
+        data = await response.json();
+        if (!response.ok) data = { error: data.detail || kcText("Keine Antwort von der Anwendung.") };
+      } catch (error) {
+        data = { error: kcText("Keine Antwort von der Anwendung.") };
+      }
+      if (round !== this.round) return; // eine neuere Eingabe ist schon unterwegs
+      this.error = data.error || "";
+      if (!data.error) {
+        this.$refs.outSubject.textContent = data.subject;
+        this.$refs.outBody.textContent = data.body;
+      }
+    },
+  }));
+
   // Verwaltung: Einrichtung von Microsoft 365 verfolgen, solange der Gerätecode gilt
   Alpine.data("kcM365Setup", (url, flow) => ({
     flow,

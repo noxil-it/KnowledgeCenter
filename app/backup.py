@@ -74,7 +74,7 @@ PARTS = (
          ("users", "user_groups", "user_group_members", "right_grants", "modules", "api_keys",
           "webauthn_credentials")),
     Part("einstellungen", "Einstellungen", "Anbindungen, Design, Startseite, Zeitplan",
-         ("settings", "teams_channels")),
+         ("settings", "teams_channels", "mail_templates")),
     Part("dokumente", "Dokumente und Suche", "Ablage mit Dateien, Quellen, Suchindex",
          ("sources", "folders", "documents", "document_versions", "document_access", "chunks", "m365_drives", "jobs",
           "index_runs"), files=UPLOAD_FILES, meta=("embed_model",)),

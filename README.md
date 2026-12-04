@@ -133,9 +133,10 @@ Alles Weitere wird in der Oberfläche unter **Verwaltung** eingerichtet:
 |---|---|---|
 | Benutzer anlegen, Gruppen und Rechte vergeben | Benutzer und Rechte | [BERECHTIGUNGEN.md](docs/BERECHTIGUNGEN.md) |
 | Zugang für andere Programme (Monitoring, Personalsystem …) | Benutzer und Rechte › API-Schlüssel | [API.md](docs/API.md) |
-| Anmeldung über Microsoft 365 oder Active Directory, auch ohne Eingabe mit der Windows-Sitzung (Kerberos) | Anbindungen › Anmeldung | [ANMELDUNG.md](docs/ANMELDUNG.md) |
+| Adresse der Anwendung, E-Mail-Versand, Virenprüfung der Uploads | Anbindungen › Allgemein | [PRODUKTION.md](docs/PRODUKTION.md), [WISSEN.md](docs/WISSEN.md) |
+| Anmeldung über Microsoft 365 oder Active Directory, auch ohne Eingabe mit der Windows-Sitzung (Kerberos), Zwei-Faktor-Anmeldung | Anbindungen › Anmeldung | [ANMELDUNG.md](docs/ANMELDUNG.md) |
 | Freigaben des Dateiservers und Dateien aus Microsoft 365 | Anbindungen › Quellen | [QUELLEN.md](docs/QUELLEN.md) |
-| E-Mail-Versand und Teams-Kanäle | Anbindungen › Mitteilungen | [INTRANET.md](docs/INTRANET.md) |
+| Mitteilungen abschalten, E-Mail-Vorlagen und Teams-Kanäle | Anbindungen › Mitteilungen | [WISSEN.md](docs/WISSEN.md), [INTRANET.md](docs/INTRANET.md) |
 | KI-Suche | Anbindungen › KI | [INSTALLATION.md](docs/INSTALLATION.md), [KI.md](docs/KI.md) |
 | Organigramm und Telefonliste aus dem Verzeichnis | Anbindungen › Organigramm, Telefonliste | [WISSEN.md](docs/WISSEN.md), [INTRANET.md](docs/INTRANET.md) |
 | Dateneigentümer aus Microsoft 365 | Anbindungen › Dateneigentümer | [INTRANET.md](docs/INTRANET.md) |

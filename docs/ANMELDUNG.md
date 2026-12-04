@@ -330,7 +330,7 @@ ohne Anmeldeseite. Unter Verwaltung › Protokoll steht die Anmeldung mit dem We
 | … Grund „Konto aus einer anderen Domäne“ | Das Konto gehört zu einer vertrauten Domäne; es meldet sich nicht ohne Eingabe an |
 | „Ihr Konto wurde im Verzeichnis nicht gefunden“ | Suchbasis oder Filter der LDAP-Anmeldung erfassen das Konto nicht, oder es ist im Verzeichnis deaktiviert |
 | „Verbindung testen“: „Die Schlüsseltabelle fehlt“ oder „nicht lesbar“ | Die Datei liegt nicht in `data/kerberos`, heißt anders als `krb5.keytab`, oder sie gehört nicht dem Benutzer aus `PUID` |
-| „Verbindung testen“: „Achtung: Die Adresse der Anwendung … steht nicht darin“ | Die Schlüsseltabelle wurde für einen anderen Namen erzeugt, oder unter Anbindungen › Anmeldung steht eine andere Adresse der Anwendung |
+| „Verbindung testen“: „Achtung: Die Adresse der Anwendung … steht nicht darin“ | Die Schlüsseltabelle wurde für einen anderen Namen erzeugt, oder unter Anbindungen › Allgemein steht eine andere Adresse der Anwendung |
 
 ## Zwei-Faktor-Anmeldung für lokale Konten
 
@@ -359,14 +359,14 @@ der Anmeldedienst verlangt.
   Schritt einen sechsstelligen Code an die E-Mail-Adresse des Kontos. Er gilt zehn Minuten, einmal und nur für
   diese Anmeldung; höchstens drei Codes in einer Viertelstunde. Den Knopf gibt es, wenn der E-Mail-Versand
   eingerichtet ist und am Konto eine Adresse steht (Mein Konto oder Verwaltung › Benutzer). Das Konto ist damit so
-  gut geschützt wie das Postfach; abschalten unter Verwaltung › Anbindungen › Sicherheit › „Code per E-Mail als
+  gut geschützt wie das Postfach; abschalten unter Verwaltung › Anbindungen › Anmeldung › „Code per E-Mail als
   Ersatz erlauben“ (`TOTP_MAIL_FALLBACK`). Jeder gesendete Code steht im Protokoll.
 - **Mit Passkey anmelden**: Die Anmeldeseite zeigt den Knopf, sobald ein Schlüssel hinterlegt ist. Er meldet ohne
   Benutzername und Kennwort an, wenn der Schlüssel den Benutzer selbst prüft (PIN, Fingerabdruck, Gesicht) und
   das Konto auf sich gespeichert hat; in der Liste steht er dann als „Passkey“. Besitz und Prüfung sind die zwei
   Faktoren. Ein Schlüssel ohne beides steht als „Sicherheitsschlüssel“ in der Liste und gilt nur nach dem
   Kennwort.
-- **Pflicht**: Verwaltung › Anbindungen › Sicherheit › „Pflicht für lokale Konten“. Lokale Konten ohne zweiten
+- **Pflicht**: Verwaltung › Anbindungen › Anmeldung › „Pflicht für lokale Konten“. Lokale Konten ohne zweiten
   Faktor kommen dann nach der Anmeldung nur auf „Mein Konto“, bis App oder Schlüssel eingerichtet sind. Der
   letzte zweite Faktor lässt sich dann nicht mehr entfernen.
 - **Telefon oder Schlüssel verloren**: Ein Administrator wählt unter Benutzer und Rechte › Benutzer beim Konto

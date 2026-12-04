@@ -120,12 +120,12 @@ async def user_ids(conn: AsyncConnection, entries: list[tuple[str, str]]) -> lis
 
 
 async def notify(conn: AsyncConnection, entries: list[tuple[str, str]], kind: str, title: str, body: str, link: str,
-                 *, skip: int | None = None) -> int:
+                 *, skip: int | None = None, template: str = "", data: dict[str, str] | None = None) -> int:
     """Mitteilung an eine Zielgruppe; mit eingerichtetem Versand geht sie auch per E-Mail. Liefert die Anzahl
-    (0, wenn Mitteilungen abgeschaltet sind)."""
+    (0, wenn Mitteilungen abgeschaltet sind). template und data: für die E-Mail-Vorlage (app.mailtemplates)."""
     if muted():
         return 0
     targets = [u for u in await user_ids(conn, entries) if u != skip]
     for user_id in targets:
-        await add_notification(conn, user_id, kind, title[:300], body[:1000], link)
+        await add_notification(conn, user_id, kind, title[:300], body[:1000], link, template=template, data=data)
     return len(targets)

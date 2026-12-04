@@ -65,7 +65,7 @@
 
     {% if area.key == "oidc" %}
     <p class="mt-2 text-sm">Rückkehradresse für die App-Registrierung:
-      {% if redirect_uri %}<span class="font-mono [overflow-wrap:anywhere]">{{ redirect_uri }}</span>{% else %}<span class="text-muted">entsteht, sobald oben die Adresse der Anwendung steht.</span>{% endif %}</p>
+      {% if redirect_uri %}<span class="font-mono [overflow-wrap:anywhere]">{{ redirect_uri }}</span>{% else %}<span class="text-muted">entsteht, sobald unter Allgemein die Adresse der Anwendung steht.</span>{% endif %}</p>
     {% include "m365_setup.html" %}
     {% endif %}
 
@@ -348,6 +348,15 @@
 {% for area in areas %}{{ area_section(area) }}{% endfor %}
 
 {% if tab.key == "mitteilungen" %}
+{# --- E-Mail-Vorlagen (C-100): eigene Seite ------------------------------------------------------- #}
+<section id="vorlagen" aria-labelledby="vorlagen-titel" class="mt-8 scroll-mt-6">
+  <h2 id="vorlagen-titel" class="heading text-2xl">E-Mail-Vorlagen</h2>
+  <div class="card mt-4 flex flex-wrap items-center gap-3 p-6">
+    <p class="mr-auto">Betreff und Text je Ereignis, mit Platzhaltern{% if own_templates %} · <span class="text-muted">{{ own_templates }} angepasst</span>{% endif %}</p>
+    <a class="btn btn-quiet" href="/verwaltung/mailvorlagen">Vorlagen bearbeiten</a>
+  </div>
+</section>
+
 {# --- Teams-Kanäle (C-32) ------------------------------------------------------------------------- #}
 <section id="teams" aria-labelledby="teams-titel" class="mt-8 scroll-mt-6">
   <h2 id="teams-titel" class="heading text-2xl">Teams-Kanäle</h2>

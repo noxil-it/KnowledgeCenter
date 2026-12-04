@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app import org, owners, syncjobs, teams, virus
+from app import mailtemplates, org, owners, syncjobs, teams, virus
 from app.admin_settings import (
     AREAS_BY_KEY,
     SettingsError,
@@ -75,7 +75,8 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
                 "state": owner_state, "on": settings.owners_m365, "now": datetime.now(UTC),
                 "next": owners.next_due(settings, owner_state, datetime.now(UTC))}
         elif current.key == "mitteilungen":
-            context |= {"channels": await teams.channels(conn), "topics": teams.TOPICS}
+            context |= {"channels": await teams.channels(conn), "topics": teams.TOPICS,
+                        "own_templates": len(await mailtemplates.stored_templates(conn))}
     if current.key == "anmeldung":
         flow = getattr(request.app.state, "m365_flow", None)
         context["m365"] = {
@@ -85,7 +86,7 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
             "groups": await list_groups(request.app),
             "groups_problem": getattr(request.app.state, "m365_groups_problem", None)}
         context["redirect_uri"] = settings.app_base_url.rstrip("/") + CALLBACK_PATH if settings.app_base_url else ""
-    if current.key == "sicherheit" and settings.virus_scan:
+    if current.key == "allgemein" and settings.virus_scan:
         context["virus"] = await virus_status(settings)  # Version und Stand der Signaturen, oder warum es nicht geht
     values = state["values"]
     return render(

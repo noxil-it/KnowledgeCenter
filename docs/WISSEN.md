@@ -321,7 +321,7 @@ Recht hat, sieht alle, nach Termin geordnet.
   vermerkt ein Prüfer seine Prüfung samt Bemerkung; die verantwortliche Person erfährt es und trägt am Ende
   „Überprüft“ ein. Damit beginnt der nächste Turnus, und die Vermerke der Prüfer sind wieder offen.
 - Mitteilungen erscheinen immer in der Anwendung. Ist ein Mailserver eingetragen (Verwaltung › Anbindungen ›
-  Mitteilungen oder `SMTP_HOST`/`SMTP_FROM` in `.env`) und hat der Benutzer eine E-Mail-Adresse, gehen sie
+  Allgemein oder `SMTP_HOST`/`SMTP_FROM` in `.env`) und hat der Benutzer eine E-Mail-Adresse, gehen sie
   zusätzlich per E-Mail hinaus, gesammelt alle `NOTIFY_INTERVAL_MINUTES` Minuten (Standard 15). Die Adresse
   kommt bei Konten aus Microsoft 365 oder Active Directory aus dem Verzeichnis; sonst trägt die Verwaltung sie
   unter Benutzer ein, oder jeder selbst unter „Mein Konto“ (dort nur Adressen, die zu keinem anderen Konto und zu
@@ -339,9 +339,47 @@ Recht hat, sieht alle, nach Termin geordnet.
   Immer verschickt werden der Anmeldecode per E-Mail und die „Testmitteilung an mich“; auch „Verbindung testen“
   und die Testnachricht an einen Teams-Kanal gehen. Solange nicht „An“ gewählt ist, steht in der Verwaltung ›
   Übersicht unter Mitteilungen ein Hinweis.
-- „Testmitteilung an mich“ (Verwaltung › Anbindungen › Mitteilungen) schickt sofort eine E-Mail an die eigene Adresse und zeigt das
-  Ergebnis: verschickt, keine Adresse am Konto, oder warum der Server ablehnt (Anmeldung, Absender,
+- „Testmitteilung an mich“ (Verwaltung › Anbindungen › Allgemein › E-Mail-Versand) schickt sofort eine E-Mail an die
+  eigene Adresse und zeigt das Ergebnis: verschickt, keine Adresse am Konto, oder warum der Server ablehnt (Anmeldung, Absender,
   Empfänger, nicht erreichbar).
+- **E-Mail-Vorlagen** (Verwaltung › Anbindungen › Mitteilungen › „Vorlagen bearbeiten“): Betreff und Text der
+  E-Mail lassen sich je Ereignis anpassen, zum Beispiel für eine angekündigte Wartung, eine Störung oder eine
+  fällige Überprüfung. Die Mitteilung in der Anwendung und die Karten in Teams-Kanälen bleiben, wie sie sind.
+  - Es gilt die eigene Vorlage des Ereignisses, sonst die **allgemeine Vorlage**, sonst die eingebaute Vorgabe.
+    Wer nur Betreff-Vorsatz und Schlusszeile aller E-Mails ändern will, passt die allgemeine Vorlage an.
+  - **Platzhalter** stehen in geschweiften Klammern und werden beim Versand ersetzt. Die Seite der Vorlage
+    listet, was das Ereignis kennt; ein Klick setzt den Platzhalter an der Schreibmarke ein. Unbekannte
+    Platzhalter weist das Speichern ab.
+
+    | Platzhalter | Bedeutung | bei |
+    |---|---|---|
+    | `{mitteilung}`, `{text}` | Titel und Text der Mitteilung, wie sie in der Anwendung stehen | allen |
+    | `{link}` | Adresse in der Anwendung (mit der Adresse aus Anbindungen › Allgemein, sonst nur der Weg) | allen |
+    | `{empfaenger}` | Name der Person, die die E-Mail bekommt | allen |
+    | `{system}`, `{kategorie}`, `{art}`, `{titel}`, `{beschreibung}`, `{beginn}`, `{ende}`, `{dauer}` | System, seine Kategorie, Ausfall/Beeinträchtigung/Wartung, Titel, Hinweis für die Benutzer, Zeiten | Störung: Ausfall, Störung: Beeinträchtigung, Wartung angekündigt, Störung behoben, Wartung beendet |
+    | `{titel}`, `{autor}` | Titel der Nachricht, wer sie veröffentlicht hat | Neue Nachricht |
+    | `{dokument}`, `{faellig}` | Name des Dokuments, Termin | Überprüfung fällig, Überprüfung überfällig |
+    | `{formular}`, `{beschreibung}`, `{frist}` | Titel, Beschreibung, Frist | Neues Formular, Erinnerung an ein Formular |
+    | `{titel}`, `{frist}`, `{hinweis}` | Dokument oder Prozess, Frist, Hinweis (nicht in der Erinnerung) | Kenntnisnahme verlangt, Erinnerung an eine Kenntnisnahme |
+
+  - Eine Zeile, deren Platzhalter alle leer sind, entfällt: „Ende: {ende}“ steht bei einer Störung ohne Ende nicht
+    in der E-Mail. Bliebe der Betreff oder der ganze Text leer, gilt dafür die eingebaute Vorgabe.
+  - Die **Vorschau** rechnet nach jeder Eingabe mit Beispielwerten; „Probe an mich“ schickt die gespeicherte
+    Vorlage mit denselben Beispielwerten an die eigene Adresse. „Zurücksetzen“ entfernt die eigene Vorlage.
+  - Beispiel für „Wartung angekündigt“: Betreff `Wartung {system} am {beginn}`, Text
+
+    ```
+    Guten Tag {empfaenger},
+
+    {system} wird gewartet: {titel}
+    Beginn: {beginn}
+    Ende: {ende}
+
+    {beschreibung}
+
+    {link}
+    ```
+  - Die E-Mails sind reiner Text. Der Anmeldecode per E-Mail hat keine Vorlage. Änderungen stehen im Protokoll.
 
 Überprüfungen gibt es für Dokumente der Ablage, nicht für Dateien aus Freigaben.
 

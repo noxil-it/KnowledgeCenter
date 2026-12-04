@@ -452,6 +452,9 @@ System beschränkt den Verlauf darunter auf dieses System. Die Seite lässt sich
 Abteilung oder ein Standort benachrichtigen. Sie bekommen eine Mitteilung in der Anwendung; ist der
 E-Mail-Versand eingerichtet und im Konto eine Adresse hinterlegt, geht sie auch per E-Mail. An Adressen mit den
 reservierten Endungen `.invalid`, `.example`, `.test` und `.localhost` verschickt die Anwendung nie etwas.
+Betreff und Text dieser E-Mails lassen sich je Ereignis (Ausfall, Beeinträchtigung, Wartung angekündigt, behoben,
+Wartung beendet) anpassen, mit Platzhaltern wie `{system}`, `{beginn}` und `{ende}`
+([WISSEN.md](WISSEN.md), „E-Mail-Vorlagen“).
 „Öffnen“ an der Mitteilung zeigt die Störung mit System, Beginn, Ende und Hinweis. Diese Ansicht sieht, wer die
 Mitteilung bekommen hat, auch ohne das Recht „IT-Infrastruktur ansehen“; die Übersicht mit den Ausfallzeiten
 bleibt denen mit diesem Recht.
@@ -550,7 +553,7 @@ zu den Mitteilungen in der App und per E-Mail eine Karte schickt. Je Kanal wird 
 Nachrichten mit eingeschränkter Zielgruppe (Abteilung, Standort, Gruppe) gehen nur in Kanäle, bei denen „auch
 Inhalte mit eingeschränkter Zielgruppe“ angekreuzt ist; wer den Kanal liest, ist dem KnowledgeCenter nicht
 bekannt. Eine Karte zeigt Titel, kurzen Text und den Knopf „Im KnowledgeCenter öffnen“ (nur wenn unter
-Anbindungen › Anmeldung die Adresse der Anwendung steht).
+Anbindungen › Allgemein die Adresse der Anwendung steht).
 
 Einrichten in Teams: im Kanal „…“ › Workflows, die Vorlage zum Posten in einen Kanal bei Empfang einer
 Webhook-Anforderung wählen (der genaue Name hängt von Sprache und Version ab), die erzeugte Adresse kopieren und

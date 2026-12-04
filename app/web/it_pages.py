@@ -198,16 +198,24 @@ def view_link(incident_id: int) -> str:
     return f"{PAGE}/stoerung/{incident_id}/ansehen"
 
 
-async def _message(conn, incident_id: int, resolved: bool) -> tuple[str, str]:
-    """Titel und Text einer Meldung zu einer Störung oder ihrem Ende."""
+async def _message(conn, incident_id: int, resolved: bool) -> tuple[str, str, str, dict[str, str]]:
+    """Titel und Text einer Meldung zu einer Störung oder ihrem Ende; dazu für die E-Mail-Vorlage (C-100) das
+    Ereignis und die Werte seiner Platzhalter."""
     row = (await conn.execute(text(
-        "SELECT i.kind, i.title, i.description, i.started_at, i.ended_at, s.name FROM it_incidents i "
+        "SELECT i.kind, i.title, i.description, i.started_at, i.ended_at, s.name, s.category FROM it_incidents i "
         "JOIN it_systems s ON s.id = i.system_id WHERE i.id = :i"), {"i": incident_id})).one()
     head = "Behoben" if resolved else it.KIND_LABELS[row.kind]
-    when = f"Beginn {row.started_at.astimezone():%d.%m.%Y %H:%M}"
-    if row.ended_at:
-        when += f", Ende {row.ended_at.astimezone():%d.%m.%Y %H:%M}"
-    return f"{head}: {row.name} – {row.title}", f"{when}. {row.description}".strip()
+    start = f"{row.started_at.astimezone():%d.%m.%Y %H:%M}"
+    end = f"{row.ended_at.astimezone():%d.%m.%Y %H:%M}" if row.ended_at else ""
+    when = f"Beginn {start}" + (f", Ende {end}" if end else "")
+    if resolved:
+        template = "it_wartung_beendet" if row.kind == "wartung" else "it_behoben"
+    else:
+        template = f"it_{row.kind}"
+    data = {"system": row.name, "kategorie": row.category, "art": it.KIND_LABELS[row.kind], "titel": row.title,
+            "beschreibung": row.description, "beginn": start, "ende": end,
+            "dauer": it.duration_text((row.ended_at - row.started_at).total_seconds()) if row.ended_at else ""}
+    return f"{head}: {row.name} – {row.title}", f"{when}. {row.description}".strip(), template, data
 
 
 async def _announce(conn, incident_id: int, notify: str, department: str, location: str, user: User, *,
@@ -216,13 +224,14 @@ async def _announce(conn, incident_id: int, notify: str, department: str, locati
     value = {"abteilung": department, "standort": location}.get(notify, "").strip()
     if notify not in ("alle", "abteilung", "standort") or (notify != "alle" and not value):
         return 0
-    title, body = await _message(conn, incident_id, resolved)
-    return await audience.notify(conn, [(notify, value)], NOTICE, title, body, view_link(incident_id), skip=user.id)
+    title, body, template, data = await _message(conn, incident_id, resolved)
+    return await audience.notify(conn, [(notify, value)], NOTICE, title, body, view_link(incident_id), skip=user.id,
+                                 template=template, data=data)
 
 
 async def _to_teams(conn, incident_id: int, resolved: bool = False) -> int:
     """Neue Störung oder Wartung und ihr Ende in die Teams-Kanäle mit Thema „it“ (C-32)."""
-    title, body = await _message(conn, incident_id, resolved)
+    title, body, _template, _data = await _message(conn, incident_id, resolved)
     return await teams.post(conn, "it", title, body, view_link(incident_id))
 
 

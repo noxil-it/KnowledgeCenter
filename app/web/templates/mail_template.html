@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ event.label | t }} – E-Mail-Vorlagen{% endblock %}
+{% block content %}
+{% set url = "/verwaltung/mailvorlagen/" ~ event.key %}
+<p class="text-sm"><a class="text-link hover:underline" href="/verwaltung/mailvorlagen">← E-Mail-Vorlagen</a></p>
+<h1 class="page-title mt-2">{{ event.label | t }}</h1>
+<p class="mt-2 text-sm text-muted">
+  {% if origin == "eigen" %}Eigene Vorlage.
+  {% elif general %}Eingebaute Vorgabe.
+  {% elif origin == "allgemein" %}Keine eigene Vorlage: Es gilt die allgemeine Vorlage.
+  {% else %}Keine eigene Vorlage: Es gilt die eingebaute Vorgabe.{% endif %}
+</p>
+<div class="mt-6 grid gap-5 xl:grid-cols-2" x-data="kcMailTemplate('{{ url }}/vorschau')">
+  <form method="post" action="{{ url }}" class="card grid content-start gap-4 p-6" autocomplete="off" x-ref="form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label class="field-label" for="v-betreff">Betreff</label>
+      <input class="input" id="v-betreff" name="subject" type="text" value="{{ subject }}" maxlength="{{ limits.subject }}" required x-ref="subject" @focus="last = $el" @input="changed()">
+    </div>
+    <div>
+      <label class="field-label" for="v-text">Text</label>
+      <textarea class="input min-h-64 py-2 font-mono text-sm" id="v-text" name="body" maxlength="{{ limits.body }}" required spellcheck="false" x-ref="body" @focus="last = $el" @input="changed()">{{ body }}</textarea>
+    </div>
+    <div>
+      <p class="field-label">Platzhalter</p>
+      <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
+        {% for name, meaning in placeholders %}
+        <dt><button type="button" class="btn btn-quiet btn-small font-mono text-xs" title="Einfügen" @click="insert($el.textContent.trim())">{{ name }}</button></dt>
+        <dd class="text-muted">{{ meaning | t }}</dd>
+        {% endfor %}
+      </dl>
+      <p class="mt-3 text-sm text-muted">Eine Zeile, deren Platzhalter leer sind, entfällt.</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button type="submit" class="btn btn-primary">Speichern</button>
+      {% if origin == "eigen" %}<button type="submit" class="btn btn-quiet" formaction="{{ url }}/zuruecksetzen" formnovalidate data-frage="Eigene Vorlage entfernen?" onclick="return confirm(this.dataset.frage)">Zurücksetzen</button>{% endif %}
+      {% if mail_ready %}<button type="submit" class="btn btn-quiet ml-auto" formaction="{{ url }}/probe" formnovalidate title="Schickt die gespeicherte Vorlage mit Beispielwerten an die eigene Adresse">Probe an mich</button>{% endif %}
+    </div>
+  </form>
+  <section class="card p-6" aria-labelledby="vorschau-titel">
+    <h2 id="vorschau-titel" class="label-caps">Vorschau mit Beispielwerten</h2>
+    <p class="notice notice-error mt-3" role="status" x-show="error" x-text="error" x-cloak></p>
+    <p class="mt-4 font-semibold [overflow-wrap:anywhere]" x-ref="outSubject">{{ sample.subject }}</p>
+    <pre class="mt-3 whitespace-pre-wrap font-sans text-sm [overflow-wrap:anywhere]" x-ref="outBody">{{ sample.body }}</pre>
+  </section>
+</div>
+{% endblock %}
