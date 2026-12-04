@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     session_hours: int = 12
     audit_retention_days: int = 365  # Protokoll (Verwaltung › Protokoll) so lange aufbewahren; 0: unbegrenzt
     account_sync_minutes: int = 15  # in M365/AD gesperrte Konten alle … Minuten auch hier sperren; 0: aus (B-12)
+    account_import: bool = True  # derselbe Abgleich legt neue Konten aus M365/AD an, vor der ersten Anmeldung (C-103)
     cookie_secure: bool = False  # true, sobald die Anwendung hinter HTTPS läuft
     csp_enabled: bool = True  # Content-Security-Policy an den Seiten; false nur, falls eine Seite daran scheitert
     # Strict-Transport-Security in Sekunden; 0: aus. Der Browser merkt sich dann für den Namen (alle Ports), dass er

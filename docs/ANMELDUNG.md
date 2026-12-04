@@ -29,8 +29,8 @@ und das Formular. Die Seite mit Schaltflächen und Formular bleibt stehen
 In den letzten drei Fällen gilt das acht Stunden lang oder bis zur nächsten erfolgreichen Anmeldung. Ohne
 Kerberos und OpenID Connect verhält sich die Anmeldeseite wie bisher.
 
-Benutzer aus dem Verzeichnis entstehen bei der ersten Anmeldung; aus Microsoft 365 lassen sie sich auch vorab
-übernehmen (siehe unten). Name, E-Mail und Gruppen folgen dem Verzeichnis bei jeder Anmeldung, die Standardgruppe
+Benutzer aus dem Verzeichnis legt der Abgleich der Konten von selbst an, bevor sie sich angemeldet haben (siehe
+„Neue Benutzer aus dem Verzeichnis“); sonst entstehen sie bei der ersten Anmeldung. Name, E-Mail und Gruppen folgen dem Verzeichnis bei jeder Anmeldung, die Standardgruppe
 (Leser, Redakteure, Administratoren) ebenso, solange sie nicht in der Verwaltung fest vergeben ist. Sperren lassen sie sich in der Verwaltung; ihr
 Kennwort kennt die Anwendung nie.
 
@@ -110,8 +110,9 @@ Geht etwas schief, steht der Grund in der Karte, bei Fehlern von Microsoft mit d
 
 ### Benutzer und Gruppen
 
-- **Benutzer aus Microsoft 365 übernehmen** (Verwaltung › Benutzer und Rechte) legt alle aktiven Mitglieder des Mandanten
-  an, mit Name und E-Mail-Adresse, ohne Gäste und deaktivierte Konten. So stehen sie schon vor der ersten
+- **Benutzer aus Microsoft 365 übernehmen** (Verwaltung › Benutzer und Rechte; der Knopf erscheint nur, wenn der
+  Abgleich der Konten nicht selbst anlegt, siehe „Neue Benutzer aus dem Verzeichnis“) legt alle aktiven Mitglieder
+  des Mandanten an, mit Name und E-Mail-Adresse, ohne Gäste und deaktivierte Konten. So stehen sie schon vor der ersten
   Anmeldung in der Liste („noch nicht angemeldet“) und können einer Standardgruppe zugeordnet werden; die erste Anmeldung findet
   sie über ihre Objekt-ID. Mehrfach ausführbar; vorhandene Benutzer bleiben, wie sie sind. Gibt es den
   Benutzernamen schon als lokales Konto, wird er nicht übernommen.
@@ -389,6 +390,38 @@ der Anmeldedienst verlangt.
 - Ein Schlüssel gilt nur unter dem Namen, unter dem er hinterlegt wurde. Ändert sich der Name der Anwendung
   (andere Domain), müssen alle neu hinterlegt werden; bis dahin melden Kennwort und App oder ein Ersatzcode an.
   Der Browser gibt einen Schlüssel keiner anderen Adresse heraus: Das schützt vor nachgebauten Anmeldeseiten.
+
+## Neue Benutzer aus dem Verzeichnis
+
+Damit sich bei der Einrichtung schon auf Personen verweisen lässt (Verantwortliche, Prüfende, Gruppen,
+Zielgruppen), legt der Abgleich der Konten neue Benutzer von selbst an, bevor sie sich angemeldet haben. Er läuft
+im Hintergrund alle `ACCOUNT_SYNC_MINUTES` Minuten (Vorgabe 15) und mit „Jetzt abgleichen“ unter Verwaltung ›
+Benutzer und Rechte. In der Liste stehen diese Benutzer mit „noch nicht angemeldet“; die erste Anmeldung findet
+das Konto über die Kennung des Verzeichnisses, es entsteht kein zweites.
+
+- **Microsoft 365:** alle aktiven Mitglieder des Mandanten, ohne Gäste und gesperrte Konten. Voraussetzung: die
+  Anmeldung über Microsoft 365 ist eingerichtet, und die App-Registrierung darf Benutzer und Gruppen lesen
+  (`User.Read.All`, `Group.Read.All`; „Schlüssel erneuern“ trägt sie nach).
+- **Active Directory:** alle nicht gesperrten Personen unter der Suchbasis, die der Filter für Benutzer findet
+  (`{username}` durch `*` ersetzt), ohne Computerkonten. Voraussetzung: ein Dienstkonto.
+
+Angelegt wird nur, wer sich auch anmelden dürfte: Die Standardgruppe folgt den Verzeichnisgruppen für
+Administratoren und Redakteure, sonst gilt „Ohne passende Verzeichnisgruppe“; steht dort „keine – Anmeldung ablehnen“,
+bekommen nur Mitglieder dieser Gruppen ein Konto. Bei Microsoft 365 zählen dafür die als Objekt-ID eingetragenen
+Gruppen, auch über mehrere Stufen; im Active Directory die direkten Gruppen wie bei der Anmeldung.
+
+Sind beide Verzeichnisse angebunden, bekommt eine Person (gleiche E-Mail-Adresse) ein Konto: aus dem Active
+Directory, wenn die Anmeldung ohne Eingabe (Kerberos) eingeschaltet ist, sonst aus Microsoft 365. Gibt es den
+Benutzernamen schon als anderes Konto (zum Beispiel lokal), wird niemand angelegt; die Meldung nennt die Zahl.
+Vorhandene Konten bleiben, wie sie sind, auch von Hand gesperrte.
+
+Zu beachten: Auch wer sich noch nie angemeldet hat, zählt damit zu „alle“ und bekommt zum Beispiel Mitteilungen
+und E-Mails zu Nachrichten. Dienst- und Funktionskonten des Verzeichnisses kommen mit in die Liste; im Active
+Directory hält sie ein engerer Filter für Benutzer draußen, sonst lassen sie sich in der Verwaltung sperren.
+
+Abschalten: **Verwaltung › Anbindungen › Anmeldung › Benutzer aus dem Verzeichnis** („Neue Benutzer automatisch
+anlegen“) oder `ACCOUNT_IMPORT=false` in `.env`. Dann entstehen Benutzer wieder bei der ersten Anmeldung, und für
+Microsoft 365 gibt es den Knopf „Benutzer aus Microsoft 365 übernehmen“.
 
 ## Gesperrte und gelöschte Konten
 

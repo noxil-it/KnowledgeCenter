@@ -150,7 +150,8 @@ async def users_page(request: Request, user: User = ADMIN, session: Session = De
     async with request.app.state.engine.connect() as conn:
         users = (await conn.execute(text(
             "SELECT id, username, display_name, email, role, role_fixed, active, must_change_password, auth_provider, "
-            "groups, last_login_at, dir_locked_at, external_id IS NULL AND m365_oid IS NOT NULL AS waiting, "
+            "groups, last_login_at, dir_locked_at, (external_id IS NULL AND m365_oid IS NOT NULL) "
+            "OR (auth_provider = 'ldap' AND last_login_at IS NULL) AS waiting, "
             "totp_enabled_at IS NOT NULL OR EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = users.id) "
             "AS totp, EXISTS (SELECT 1 FROM api_keys k WHERE k.user_id = users.id) AS has_keys "
             "FROM users ORDER BY lower(username)"))).mappings().all()
@@ -162,7 +163,9 @@ async def users_page(request: Request, user: User = ADMIN, session: Session = De
          "signin": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
                     "kerberos": request.app.state.kerberos.enabled,
                     "oidc_label": settings.oidc_label,
-                    "m365_import": bool(tenant_of(settings) and settings.oidc_client_id and settings.oidc_client_secret)},
+                    # von Hand nur, solange der Abgleich nicht selbst anlegt
+                    "m365_import": bool(tenant_of(settings) and settings.oidc_client_id and settings.oidc_client_secret)
+                                   and not (settings.account_import and account_sync_on)},
          "account_sync": account_sync, "account_sync_on": account_sync_on,
          "account_sync_running": syncjobs.running(request.app, accounts.JOB)},
         session=session, active="admin-users",
@@ -211,8 +214,13 @@ async def sync_accounts(request: Request, user: User = ADMIN):
     if done.status == "failed":
         return redirect("/verwaltung/benutzer", error=done.error)
     c = done.counts
-    return redirect("/verwaltung/benutzer", ok=f"Abgeglichen: {c.get('geprueft', 0)} Konten geprüft, "
-                                               f"{c.get('gesperrt', 0)} gesperrt, {c.get('freigegeben', 0)} freigegeben.")
+    message = (f"Abgeglichen: {c.get('geprueft', 0)} Konten geprüft, {c.get('gesperrt', 0)} gesperrt, "
+               f"{c.get('freigegeben', 0)} freigegeben")
+    if "neu" in c:
+        message += f", {c['neu']} neu angelegt"
+    if c.get("belegt"):
+        message += (f". {c['belegt']} nicht angelegt, weil es den Benutzernamen schon als anderes Konto gibt")
+    return redirect("/verwaltung/benutzer", ok=message + ".")
 
 
 @router.post("/verwaltung/benutzer/{user_id}", dependencies=[Depends(csrf_protect)])

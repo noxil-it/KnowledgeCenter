@@ -91,7 +91,7 @@
     {% if account_sync_on %}
     <form method="post" action="/verwaltung/benutzer/abgleich" class="mt-3 flex flex-wrap items-center gap-3">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <span>Gesperrte Konten abgeglichen: {{ account_sync.synced_at | dt if account_sync.synced_at else "noch nie" }}{% if account_sync_running %} · läuft{% endif %}</span>
+      <span>Konten abgeglichen: {{ account_sync.synced_at | dt if account_sync.synced_at else "noch nie" }}{% if account_sync_running %} · läuft{% endif %}</span>
       <button type="submit" class="btn btn-quiet btn-small">Jetzt abgleichen</button>
     </form>
     {% if account_sync.failed %}<p class="mt-1 text-danger">Letzter Versuch {{ account_sync.tried_at | dt }}: {{ account_sync.error }}</p>{% endif %}

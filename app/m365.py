@@ -472,12 +472,42 @@ async def with_m365_principals(app, identity):
 
 # --- Benutzer vorab übernehmen ----------------------------------------------------------------------
 
-async def import_users(app) -> dict[str, int]:
+_OBJECT_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+async def group_members(app, groups: str) -> set[str]:
+    """Objekt-IDs der Mitglieder der genannten Gruppen (kommagetrennte Objekt-IDs), auch über mehrere Stufen. Was
+    keine Objekt-ID ist (Rollen aus dem Token) oder was es nicht mehr gibt, zählt nicht."""
+    headers = {"Authorization": f"Bearer {await app_token(app)}"}
+    members: set[str] = set()
+    for group in sorted({g.strip().lower() for g in groups.split(",") if _OBJECT_ID.fullmatch(g.strip().lower())}):
+        url = f"{GRAPH}/groups/{group}/transitiveMembers?$select=id&$top=999"
+        for _ in range(100):
+            page = await app.state.http.get(url, headers=headers, timeout=15)
+            if page.status_code == 404:
+                break
+            if page.status_code == 403:
+                raise M365Error("Microsoft verweigert das Lesen der Gruppen: unter Anbindungen › Microsoft 365 "
+                                "„Schlüssel erneuern“ wählen, das trägt das Recht nach.")
+            page.raise_for_status()
+            data = page.json()
+            members |= {m["id"].lower() for m in data.get("value", []) if m.get("id")}
+            url = data.get("@odata.nextLink")
+            if not url:
+                break
+    return members
+
+
+async def import_users(app, automatic: bool = False) -> dict[str, int]:
     """Alle aktiven Mitglieder des Mandanten als Benutzer anlegen, damit die Verwaltung sie vor der ersten Anmeldung
     sieht und ihnen eine Rolle geben kann. Gäste und deaktivierte Konten bleiben draußen. Angelegt wird ohne Kennung
-    beim Anbieter; die erste Anmeldung findet den Benutzer über seine Objekt-ID. Liefert die Zahlen."""
-    from app.auth.external import clean_username
-    from app.auth.service import ROLES
+    beim Anbieter; die erste Anmeldung findet den Benutzer über seine Objekt-ID. Liefert die Zahlen.
+
+    Die Standardgruppe folgt den Verzeichnisgruppen für Administratoren und Redakteure, sonst gilt die Vorgabe.
+    automatic (Abgleich der Konten, C-103): Wer sich nach den Gruppen nicht anmelden dürfte, wird nicht angelegt
+    (von Hand übernommen kommt er als Leser in die Liste, damit die Verwaltung ihm eine feste Gruppe geben kann),
+    und wen es mit derselben E-Mail-Adresse schon aus dem Active Directory gibt, auch nicht."""
+    from app.auth.external import clean_username, map_role
 
     s: Settings = app.state.settings
     headers = {"Authorization": f"Bearer {await app_token(app)}"}
@@ -491,18 +521,23 @@ async def import_users(app) -> dict[str, int]:
         page.raise_for_status()
         data = page.json()
         members += [u for u in data.get("value", []) if u.get("accountEnabled") is not False
-                    and u.get("userType") != "Guest" and u.get("userPrincipalName")]
+                    and u.get("userType") != "Guest" and u.get("userPrincipalName") and u.get("id")]
         url = data.get("@odata.nextLink")
         if not url:
             break
-    default_role = s.oidc_default_role.strip().lower()
-    role = default_role if default_role in ROLES else "leser"  # gilt erst, wenn die Gruppen nichts anderes sagen
+    admins = await group_members(app, s.oidc_admin_groups) if members else set()
+    editors = await group_members(app, s.oidc_editor_groups) if members else set()
     counts = {"neu": 0, "vorhanden": 0, "belegt": 0}
     async with app.state.engine.begin() as conn:
+        elsewhere = set((await conn.execute(text(
+            "SELECT lower(email) FROM users WHERE auth_provider = 'ldap' AND email IS NOT NULL"))).scalars()) \
+            if automatic else set()
         for member in members:
             oid, upn = member["id"].lower(), member["userPrincipalName"]
+            role = ("admin" if oid in admins else "redakteur" if oid in editors
+                    else map_role((), "", "", s.oidc_default_role))
             values = {"oid": oid, "u": clean_username(upn), "n": member.get("displayName") or upn,
-                      "e": member.get("mail"), "r": role}
+                      "e": member.get("mail"), "r": role or "leser"}  # gilt, bis die erste Anmeldung die Gruppen kennt
             found = (await conn.execute(text(
                 "UPDATE users SET display_name = :n, email = COALESCE(email, :e) WHERE m365_oid = :oid RETURNING id"),
                 values)).first()
@@ -510,14 +545,17 @@ async def import_users(app) -> dict[str, int]:
                 found = (await conn.execute(text(
                     "UPDATE users SET m365_oid = :oid WHERE username = :u AND auth_provider = 'oidc' "
                     "AND m365_oid IS NULL RETURNING id"), values)).first()
-            if found is not None:
+            if found is not None or (member.get("mail") or "").lower() in elsewhere:
                 counts["vorhanden"] += 1
+                continue
+            if automatic and role is None:
                 continue
             created = (await conn.execute(text(
                 "INSERT INTO users (username, display_name, email, role, auth_provider, m365_oid) "
                 "VALUES (:u, :n, :e, :r, 'oidc', :oid) ON CONFLICT (username) DO NOTHING RETURNING id"), values)).first()
             counts["neu" if created else "belegt"] += 1
-    log.info("Benutzer aus Microsoft 365 übernommen", extra=counts)
+    if counts["neu"] or counts["belegt"] or not automatic:
+        log.info("Benutzer aus Microsoft 365 übernommen", extra=counts)
     return counts
 
 

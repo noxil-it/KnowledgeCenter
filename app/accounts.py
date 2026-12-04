@@ -12,6 +12,10 @@ Gesperrt wird mit Vermerk (users.dir_locked_at); nur so gesperrte Konten gibt de
 Verzeichnis sie wieder freigibt. Von Hand gesperrte Konten und lokale Konten fasst er nicht an. Antwortet ein
 Verzeichnis nicht, liefert es niemanden oder würde auf einmal ein großer Teil gesperrt, bricht der Abgleich ab und
 ändert nichts: Eine Störung oder ein falscher Filter darf nicht alle aussperren.
+
+Derselbe Abgleich legt neue Konten an (C-103, abschaltbar: account_import): Wer im Verzeichnis aktiv ist und sich
+nach den Gruppen anmelden dürfte, steht schon vor seiner ersten Anmeldung in der Benutzerliste, damit man bei der
+Einrichtung auf ihn verweisen kann. Die erste Anmeldung findet das Konto über die Kennung des Verzeichnisses.
 """
 
 import asyncio
@@ -21,8 +25,10 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import text
 
 from app import audit, syncjobs
+from app.auth.external import clean_username, map_role
+from app.auth.ldap import group_name
 from app.config import Settings
-from app.m365 import GRAPH, M365Error, app_token, tenant_of
+from app.m365 import GRAPH, M365Error, app_token, import_users, tenant_of
 
 log = logging.getLogger("kc.auth")
 
@@ -111,6 +117,106 @@ def enabled_ldap(authenticator) -> set[str]:
     return enabled
 
 
+# --- Neue Konten anlegen ------------------------------------------------------------------------------
+
+LDAP_PEOPLE = ["objectGUID", "userAccountControl", "sAMAccountName", "userPrincipalName", "cn", "displayName", "mail",
+               "memberOf"]
+
+
+def ldap_people(authenticator) -> list[dict]:
+    """Nicht gesperrte Personen unter der Suchbasis, wie die Anmeldung sie fände: Kennung (objectGUID, sonst der
+    Eintrag klein geschrieben), Anmeldename, Name, E-Mail, Gruppen. Gesucht wird mit dem Filter für Benutzer;
+    Computerkonten zählen nicht. Seitenweise. Blockiert (Netzwerk)."""
+    s = authenticator.settings
+    query = f"(&(objectCategory=person){s.ldap_user_filter.replace('{username}', '*')})"
+    conn = authenticator._connect(s.ldap_bind_dn, s.ldap_bind_password)
+    people = []
+    try:
+        if not conn.bind():
+            raise AccountsError("Das Dienstkonto wurde vom Active Directory abgelehnt; es wurde niemand angelegt.")
+        cookie = None
+        for _ in range(1000):
+            if not conn.search(s.ldap_base_dn, query, attributes=LDAP_PEOPLE, paged_size=500,
+                               paged_cookie=cookie) and (conn.result or {}).get("result") not in (0, None):
+                raise AccountsError("Die Suche im Active Directory ist fehlgeschlagen; es wurde niemand angelegt.")
+            for entry in conn.entries:
+                a = entry.entry_attributes_as_dict
+
+                def first(name: str, a: dict = a) -> str:
+                    value = a.get(name) or []
+                    return str(value[0]).strip() if value and value[0] not in (None, b"") else ""
+
+                try:
+                    disabled = int(first("userAccountControl") or 0) & LDAP_DISABLED
+                except ValueError:
+                    disabled = 0
+                username = first("sAMAccountName") or first("userPrincipalName") or first("cn")
+                if disabled or not username or username.endswith("$"):
+                    continue
+                people.append({"key": first("objectGUID") or entry.entry_dn.lower(), "dn": entry.entry_dn.lower(),
+                               "username": username, "name": first("displayName") or first("cn") or username,
+                               "email": first("mail") or None,
+                               "groups": sorted({group_name(str(g)) for g in a.get("memberOf") or []})})
+            controls = (conn.result or {}).get("controls") or {}
+            cookie = ((controls.get("1.2.840.113556.1.4.319") or {}).get("value") or {}).get("cookie")
+            if not cookie:
+                break
+    finally:
+        conn.unbind()
+    return people
+
+
+async def import_ldap(app) -> dict[str, int]:
+    """Personen aus dem Active Directory als Benutzer anlegen, mit der Kennung, die auch die Anmeldung speichert.
+    Wer sich nach den Gruppen nicht anmelden dürfte, bleibt draußen; wen es mit derselben E-Mail-Adresse schon aus
+    Microsoft 365 gibt, auch (dieselbe Person, nicht zweimal in der Liste). Vorhandene Konten bleiben, wie sie sind."""
+    s: Settings = app.state.settings
+    people = await asyncio.to_thread(ldap_people, app.state.ldap)
+    counts = {"neu": 0, "vorhanden": 0, "belegt": 0}
+    async with app.state.engine.begin() as conn:
+        known = set((await conn.execute(text(
+            "SELECT external_id FROM users WHERE auth_provider = 'ldap' AND external_id IS NOT NULL"))).scalars())
+        elsewhere = set((await conn.execute(text(
+            "SELECT lower(email) FROM users WHERE auth_provider = 'oidc' AND email IS NOT NULL"))).scalars())
+        for p in people:
+            if p["key"] in known or p["dn"] in known or (p["email"] or "").lower() in elsewhere:
+                counts["vorhanden"] += 1
+                continue
+            role = map_role(tuple(p["groups"]), s.ldap_admin_groups, s.ldap_editor_groups, s.ldap_default_role)
+            if role is None:
+                continue
+            created = (await conn.execute(text(
+                "INSERT INTO users (username, display_name, email, role, auth_provider, external_id, groups) "
+                "VALUES (:u, :n, :e, :r, 'ldap', :x, :g) ON CONFLICT (username) DO NOTHING RETURNING id"),
+                {"u": clean_username(p["username"]), "n": p["name"], "e": p["email"], "r": role, "x": p["key"],
+                 "g": p["groups"]})).first()
+            counts["neu" if created else "belegt"] += 1
+    return counts
+
+
+async def import_new(app) -> dict[str, int]:
+    """Neue Konten aus den angebundenen Verzeichnissen anlegen. Sind beide angebunden, kommt zuerst das, über das
+    die Anmeldung von selbst läuft (mit Kerberos das Active Directory, sonst Microsoft 365); das andere ergänzt
+    nur, wen es dort nicht gibt."""
+    s: Settings = app.state.settings
+    sources = []
+    if m365_ready(s) and app.state.oidc.enabled:
+        sources.append(("Microsoft 365", lambda: import_users(app, automatic=True)))
+    if ldap_ready(s) and app.state.ldap.enabled and s.ldap_bind_dn:
+        sources.append(("Active Directory", lambda: import_ldap(app)))
+    if app.state.kerberos.enabled:
+        sources.reverse()
+    total = {"neu": 0, "belegt": 0}
+    for label, run in sources:
+        counts = await run()
+        total = {key: total[key] + counts[key] for key in total}
+        if counts["neu"] or counts["belegt"]:
+            await audit.record_now(app.state.engine, "benutzer.uebernommen", None, label, neu=counts["neu"],
+                                   belegt=counts["belegt"])
+            log.info("Neue Konten aus dem Verzeichnis angelegt", extra={"quelle": label, **counts})
+    return total
+
+
 # --- Abgleichen ---------------------------------------------------------------------------------------
 
 def _plan(rows, enabled: set[str], label: str) -> tuple[list[int], list[int]]:
@@ -172,6 +278,8 @@ async def sync(app) -> dict[str, int]:
     counts = {"geprueft": len(m365_rows) + len(ldap_rows), "gesperrt": len(lock), "freigegeben": len(unlock)}
     if lock or unlock:
         log.info("Konten mit dem Verzeichnis abgeglichen", extra=counts)
+    if s.account_import:  # erst nach dem Sperren: Scheitert das Anlegen, gelten die Sperren trotzdem
+        counts.update(await import_new(app))
     return counts
 
 
