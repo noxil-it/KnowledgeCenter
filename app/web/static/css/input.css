@@ -150,6 +150,17 @@
   .app-link {
     @apply flex h-full min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-accent-surface;
   }
+  /* Gruppe: ihre Verlinkungen stehen an einer Linie unter dem Kürzel, bündig mit dem Namen. Ist eine Gruppe
+     offen, richten sich die Zeilen daneben oben aus statt sich auf ihre Höhe zu strecken. */
+  .app-list:has(details[open]) {
+    align-items: start;
+  }
+  .app-sub {
+    @apply mb-1.5 ml-6 border-l border-line pl-1;
+  }
+  .app-sublink {
+    @apply flex min-h-9 items-center rounded-lg py-1 pr-2 pl-[1.4375rem] hover:bg-accent-surface;
+  }
   /* Startseite: ein Raster für die obere Kartenreihe und die beiden Spalten darunter. Die Seitenspalte ist so
      breit wie eine Karte oben; data-top/-main/-side an .start nennen die Zahl der Felder je Zone. */
   .start-top {

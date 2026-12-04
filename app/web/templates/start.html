@@ -93,12 +93,30 @@
         {% if can_apps %}<a class="text-sm text-link hover:underline" href="/anwendungen">Anpassen</a>{% endif %}
       </div>
       {# Liste statt Kästen: so viele Spalten, wie Namen in eine Zeile passen (.app-list) #}
-      <ul class="app-list">
+      {# Eine Gruppe klappt ihre Verlinkungen unter sich auf; was offen ist, merkt sich der Browser (kcTree). #}
+      <ul class="app-list" x-data="kcTree('kc-apps')">
         {% for t in tiles %}
+        {% if t.is_group %}
+        <li><details class="group" data-tree-key="{{ t.id }}">
+          <summary class="app-link cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+            <span class="badge {{ t.color }} flex h-8 w-8 items-center justify-center rounded-lg px-0" aria-hidden="true">{{ t.short | t }}</span>
+            <span class="min-w-0 break-words"><span class="block text-sm leading-snug font-medium">{{ t.name }}</span>{% if t.hint %}<span class="block text-xs text-muted">{{ t.hint | t }}</span>{% endif %}</span>
+            <svg class="ml-auto h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <ul class="app-sub">
+            {% for l in t.links %}
+            <li><a class="app-sublink" href="{{ l.url }}" target="_blank" rel="noopener noreferrer">
+              <span class="min-w-0 break-words"><span class="block text-sm leading-snug">{{ l.name }}</span>{% if l.hint %}<span class="block text-xs text-muted">{{ l.hint | t }}</span>{% endif %}</span>
+            </a></li>
+            {% endfor %}
+          </ul>
+        </details></li>
+        {% else %}
         <li><a class="app-link" href="{{ t.url }}" target="_blank" rel="noopener noreferrer">
           <span class="badge {{ t.color }} flex h-8 w-8 items-center justify-center rounded-lg px-0" aria-hidden="true">{{ t.short | t }}</span>
           <span class="min-w-0 break-words"><span class="block text-sm leading-snug font-medium">{{ t.name }}</span>{% if t.hint %}<span class="block text-xs text-muted">{{ t.hint | t }}</span>{% endif %}</span>
         </a></li>
+        {% endif %}
         {% else %}
         <li class="col-span-full px-2 text-sm text-muted">Noch keine Kacheln.</li>
         {% endfor %}

@@ -107,7 +107,9 @@ def tile_color(name: str) -> str:
 
 
 # Kacheln gelten für alle oder für eine Abteilung. Eigene Kacheln je Person gibt es seit 0.63.0 nicht mehr
-# (Migration 0056 hat sie samt der Spalte user_id entfernt).
+# (Migration 0056 hat sie samt der Spalte user_id entfernt). Seit 0.78.0 gibt es Gruppen: ein Eintrag ohne Adresse
+# (is_group), dessen Verlinkungen mit group_id auf ihn zeigen. Gruppen stehen nur ganz oben, nie in einer Gruppe.
+# position ordnet unter Geschwistern: die Einträge ganz oben untereinander, die Verlinkungen je Gruppe.
 TILE_ORDER = "position, lower(name), id"
 
 
@@ -115,34 +117,89 @@ def tile_look(row) -> dict:
     return {**row, "short": tile_short(row["name"]), "color": tile_color(row["name"])}
 
 
+def tile_tree(rows, keep_empty: bool) -> list[dict]:
+    """Die Einträge ganz oben in ihrer Reihenfolge; eine Gruppe trägt ihre Verlinkungen unter `links`. Fehlt die
+    Gruppe einer Verlinkung unter den Zeilen (für diese Person nicht sichtbar), fehlt auch die Verlinkung."""
+    tiles = [tile_look(r) for r in rows]
+    groups = {t["id"]: t for t in tiles if t["is_group"]}
+    for group in groups.values():
+        group["links"] = []
+    top = []
+    for tile in tiles:
+        if tile["group_id"] is None:
+            top.append(tile)
+        elif tile["group_id"] in groups:
+            groups[tile["group_id"]]["links"].append(tile)
+    return [t for t in top if keep_empty or not t["is_group"] or t["links"]]
+
+
 async def list_tiles(conn: AsyncConnection, profile: Profile) -> list[dict]:
-    """Die Kacheln einer Person: die für alle und die für ihre Abteilung, in der eingestellten Reihenfolge."""
+    """Die Kacheln einer Person: die für alle und die für ihre Abteilung, in der eingestellten Reihenfolge. Eine
+    Verlinkung in einer Gruppe sieht, wer die Gruppe und die Verlinkung sehen darf; Gruppen ohne sichtbare
+    Verlinkung fehlen."""
     rows = (await conn.execute(text(
-        "SELECT id, name, hint, url FROM app_tiles WHERE "
+        "SELECT id, name, hint, url, is_group, group_id FROM app_tiles WHERE "
         "(department = '' OR (:dep <> '' AND lower(department) = lower(:dep))) "
         f"ORDER BY {TILE_ORDER}"), profile.params)).mappings().all()
-    return [tile_look(r) for r in rows]
+    return tile_tree(rows, keep_empty=False)
 
 
 async def all_tiles(conn: AsyncConnection) -> list[dict]:
-    """Alle Kacheln zum Bearbeiten, in der Reihenfolge der Startseite."""
+    """Alle Kacheln zum Bearbeiten, in der Reihenfolge der Startseite, Gruppen mit ihren Verlinkungen."""
     rows = (await conn.execute(text(
-        f"SELECT id, name, hint, url, department FROM app_tiles ORDER BY {TILE_ORDER}"))).mappings().all()
-    return [tile_look(r) for r in rows]
+        f"SELECT id, name, hint, url, department, is_group, group_id FROM app_tiles ORDER BY {TILE_ORDER}"))).mappings().all()
+    return tile_tree(rows, keep_empty=True)
+
+
+def find_tile(tiles: list[dict], tile_id: int | None) -> dict | None:
+    """Sucht einen Eintrag im Baum von `all_tiles`, auch unter den Verlinkungen der Gruppen."""
+    for tile in tiles:
+        for one in (tile, *tile.get("links", ())):
+            if one["id"] == tile_id:
+                return one
+    return None
+
+
+async def _siblings(conn: AsyncConnection, group_id: int | None) -> list[int]:
+    return list((await conn.execute(text(
+        f"SELECT id FROM app_tiles WHERE group_id IS NOT DISTINCT FROM :g ORDER BY {TILE_ORDER}"),
+        {"g": group_id})).scalars())
+
+
+async def _renumber(conn: AsyncConnection, ids: list[int]) -> None:
+    for position, one in enumerate(ids, start=1):
+        await conn.execute(text("UPDATE app_tiles SET position = :p WHERE id = :t"), {"p": position, "t": one})
 
 
 async def move_tile(conn: AsyncConnection, tile_id: int, step: int) -> bool:
-    """Schiebt eine Kachel um einen Platz nach oben (-1) oder unten (1) und zählt die Plätze dabei neu durch."""
-    ids = [t["id"] for t in await all_tiles(conn)]
-    if tile_id not in ids:
+    """Schiebt einen Eintrag unter seinen Geschwistern um einen Platz nach oben (-1) oder unten (1) und zählt
+    deren Plätze dabei neu durch. Geschwister sind die Einträge ganz oben oder die Verlinkungen derselben Gruppe."""
+    row = (await conn.execute(text("SELECT group_id FROM app_tiles WHERE id = :t"), {"t": tile_id})).first()
+    if row is None:
         return False
+    ids = await _siblings(conn, row.group_id)
     at = ids.index(tile_id)
     to = at + step
     if 0 <= to < len(ids):
         ids[at], ids[to] = ids[to], ids[at]
-    for position, one in enumerate(ids, start=1):
-        await conn.execute(text("UPDATE app_tiles SET position = :p WHERE id = :t"), {"p": position, "t": one})
+    await _renumber(conn, ids)
     return True
+
+
+async def remove_tile(conn: AsyncConnection, tile_id: int) -> str | None:
+    """Entfernt einen Eintrag und sagt, was er war ("gruppe" oder "kachel"). Die Verlinkungen einer Gruppe bleiben
+    als einzelne Kacheln an der Stelle stehen, an der die Gruppe stand."""
+    row = (await conn.execute(text("SELECT is_group FROM app_tiles WHERE id = :t"), {"t": tile_id})).first()
+    if row is None:
+        return None
+    if not row.is_group:
+        await conn.execute(text("DELETE FROM app_tiles WHERE id = :t"), {"t": tile_id})
+        return "kachel"
+    top, links = await _siblings(conn, None), await _siblings(conn, tile_id)
+    await conn.execute(text("DELETE FROM app_tiles WHERE id = :t"), {"t": tile_id})  # group_id der Verlinkungen wird leer
+    at = top.index(tile_id)
+    await _renumber(conn, top[:at] + links + top[at + 1:])
+    return "gruppe"
 
 
 async def new_colleagues(conn: AsyncConnection, days: int = 30) -> list:

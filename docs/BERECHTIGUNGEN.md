@@ -77,7 +77,7 @@ einzelne Benutzer. Es genügt ein Treffer.
 
 | Modul | Recht | Vorgabe |
 |---|---|---|
-| Start | Anwendungen der Startseite bearbeiten (Kacheln für alle oder eine Abteilung: hinzufügen, ändern, ordnen, entfernen) | nur Administratoren |
+| Start | Anwendungen der Startseite bearbeiten (Kacheln und Gruppen für alle oder eine Abteilung: hinzufügen, ändern, ordnen, entfernen) | nur Administratoren |
 | Nachrichten | Nachrichten erstellen, veröffentlichen und bearbeiten (auch die anderer), Vorlagen pflegen | Redakteure |
 | Bereiche | Bereiche anlegen und verwalten (Name, Lesen/Bearbeiten, Löschen), und zwar die Bereiche, die man bearbeiten darf; wer anlegt, darf seinen Bereich bearbeiten | nur Administratoren |
 | Formulare | Formulare erstellen und veröffentlichen; Antworten sieht nur, wem das Formular gehört | Redakteure |

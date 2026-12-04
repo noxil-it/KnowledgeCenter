@@ -19,6 +19,7 @@ READER = Depends(require("leser"))
 ADMIN = Depends(require("admin"))
 APPS = Depends(require("apps.edit"))
 TILE_PROBLEM = "Bitte einen Namen und eine Adresse mit https:// angeben."
+GROUP_PROBLEM = "Bitte einen Namen angeben."
 
 
 @router.get("/")
@@ -108,53 +109,82 @@ async def _audience_choices(conn) -> dict:
 
 # --- Anwendungs-Kacheln -------------------------------------------------------------------------------
 # Kacheln gelten für alle oder für eine Abteilung; pflegen darf sie, wer das Recht „Anwendungen bearbeiten“ hat.
+# Eine Gruppe fasst mehrere Verlinkungen zusammen: ein Eintrag ohne Adresse, immer ganz oben.
 
-def _tile_values(name: str, hint: str, url: str, department: str) -> dict | None:
-    url = url.strip()[:500]
-    if not name.strip() or not url.startswith(("https://", "http://")):
+def _tile_values(name: str, hint: str, url: str, department: str, is_group: bool = False) -> dict | None:
+    url = "" if is_group else url.strip()[:500]
+    if not name.strip() or not (is_group or url.startswith(("https://", "http://"))):
         return None
     return {"n": name.strip()[:60], "h": hint.strip()[:80], "url": url, "d": " ".join(department.split())[:120]}
 
 
+async def _tile_group(conn, group: str) -> int | None:
+    """Die gewählte Gruppe einer Kachel: None für „ohne Gruppe“, 0, wenn es die Gruppe nicht gibt."""
+    if not group.strip():
+        return None
+    if not group.strip().isdecimal():
+        return 0
+    found = (await conn.execute(text("SELECT id FROM app_tiles WHERE id = :g AND is_group"),
+                                {"g": int(group)})).scalar_one_or_none()
+    return found or 0
+
+
 @router.get("/anwendungen")
-async def tiles_page(request: Request, kachel: OptInt = None, user: User = APPS,
+async def tiles_page(request: Request, kachel: OptInt = None, gruppe: OptInt = None, user: User = APPS,
                      session: Session = Depends(current_session)):
     async with request.app.state.engine.connect() as conn:
         tiles = await intranet.all_tiles(conn)
         choices = await _audience_choices(conn)
-    return render(request, "tiles.html", {"tiles": tiles, "editing": next((t for t in tiles if t["id"] == kachel), None),
-                                          "departments": choices["departments"]},
-                  session=session, active="start")
+    editing = intranet.find_tile(tiles, kachel)
+    return render(request, "tiles.html", {
+        "tiles": tiles, "editing": editing, "groups": [t for t in tiles if t["is_group"]],
+        "into": editing["group_id"] if editing else gruppe,  # die im Formular vorgewählte Gruppe
+        "departments": choices["departments"]}, session=session, active="start")
 
 
 @router.post("/anwendungen", dependencies=[Depends(csrf_protect)])
 async def add_tile(request: Request, name: str = Form(""), hint: str = Form(""), url: str = Form(""),
-                   department: str = Form(""), user: User = APPS):
-    values = _tile_values(name, hint, url, department)
+                   department: str = Form(""), kind: str = Form(""), group: str = Form(""), user: User = APPS):
+    is_group = kind == "gruppe"
+    values = _tile_values(name, hint, url, department, is_group)
     if values is None:
-        return redirect("/anwendungen", error=TILE_PROBLEM)
+        return redirect("/anwendungen", error=GROUP_PROBLEM if is_group else TILE_PROBLEM)
     async with request.app.state.engine.begin() as conn:
+        group_id = None if is_group else await _tile_group(conn, group)
+        if group_id == 0:
+            return redirect("/anwendungen", error="Diese Gruppe gibt es nicht.")
         tile_id = (await conn.execute(text(
-            "INSERT INTO app_tiles (name, hint, url, department, position) VALUES (:n, :h, :url, :d, "
-            "(SELECT coalesce(max(position), 0) + 1 FROM app_tiles)) RETURNING id"), values)).scalar_one()
-    log.info("Kachel hinzugefügt", extra={"by": user.id, "tile_id": tile_id})
-    return redirect("/anwendungen", ok="Kachel hinzugefügt.")
+            "INSERT INTO app_tiles (name, hint, url, department, is_group, group_id, position) "
+            "VALUES (:n, :h, :url, :d, :is_group, :g, (SELECT coalesce(max(position), 0) + 1 FROM app_tiles)) "
+            "RETURNING id"), {**values, "is_group": is_group, "g": group_id})).scalar_one()
+    log.info("Gruppe hinzugefügt" if is_group else "Kachel hinzugefügt", extra={"by": user.id, "tile_id": tile_id})
+    return redirect("/anwendungen", ok="Gruppe hinzugefügt." if is_group else "Kachel hinzugefügt.")
 
 
 @router.post("/anwendungen/{tile_id}", dependencies=[Depends(csrf_protect)])
 async def save_tile(request: Request, tile_id: int, name: str = Form(""), hint: str = Form(""), url: str = Form(""),
-                    department: str = Form(""), user: User = APPS):
-    values = _tile_values(name, hint, url, department)
-    if values is None:
-        return redirect(f"/anwendungen?kachel={tile_id}", error=TILE_PROBLEM)
+                    department: str = Form(""), group: str = Form(""), user: User = APPS):
+    back = f"/anwendungen?kachel={tile_id}"
     async with request.app.state.engine.begin() as conn:
-        saved = (await conn.execute(text(
-            "UPDATE app_tiles SET name = :n, hint = :h, url = :url, department = :d WHERE id = :t"),
-            {**values, "t": tile_id})).rowcount
-    if not saved:
-        raise HTTPException(404, "Diese Kachel gibt es nicht.")
-    log.info("Kachel geändert", extra={"by": user.id, "tile_id": tile_id})
-    return redirect("/anwendungen", ok="Kachel gespeichert.")
+        row = (await conn.execute(text("SELECT is_group, group_id FROM app_tiles WHERE id = :t FOR UPDATE"),
+                                  {"t": tile_id})).first()
+        if row is None:
+            raise HTTPException(404, "Diese Kachel gibt es nicht.")
+        values = _tile_values(name, hint, url, department, row.is_group)
+        if values is None:
+            return redirect(back, error=GROUP_PROBLEM if row.is_group else TILE_PROBLEM)
+        group_id = None if row.is_group else await _tile_group(conn, group)
+        if group_id == 0:
+            return redirect(back, error="Diese Gruppe gibt es nicht.")
+        await conn.execute(text(
+            "UPDATE app_tiles SET name = :n, hint = :h, url = :url, department = :d, group_id = :g WHERE id = :t"),
+            {**values, "g": group_id, "t": tile_id})
+        if group_id != row.group_id:  # in eine andere Gruppe oder heraus: dort ans Ende
+            await conn.execute(text(
+                "UPDATE app_tiles SET position = (SELECT coalesce(max(position), 0) + 1 FROM app_tiles) WHERE id = :t"),
+                {"t": tile_id})
+    log.info("Gruppe geändert" if row.is_group else "Kachel geändert", extra={"by": user.id, "tile_id": tile_id})
+    return redirect("/anwendungen", ok="Gruppe gespeichert." if row.is_group else "Kachel gespeichert.")
 
 
 @router.post("/anwendungen/{tile_id}/verschieben", dependencies=[Depends(csrf_protect)])
@@ -168,8 +198,8 @@ async def move_tile(request: Request, tile_id: int, richtung: str = Form(""), us
 @router.post("/anwendungen/{tile_id}/loeschen", dependencies=[Depends(csrf_protect)])
 async def delete_tile(request: Request, tile_id: int, user: User = APPS):
     async with request.app.state.engine.begin() as conn:
-        gone = (await conn.execute(text("DELETE FROM app_tiles WHERE id = :t"), {"t": tile_id})).rowcount
-    if not gone:
+        gone = await intranet.remove_tile(conn, tile_id)
+    if gone is None:
         raise HTTPException(404, "Diese Kachel gibt es nicht.")
-    log.info("Kachel entfernt", extra={"by": user.id, "tile_id": tile_id})
-    return redirect("/anwendungen", ok="Kachel entfernt.")
+    log.info("Gruppe entfernt" if gone == "gruppe" else "Kachel entfernt", extra={"by": user.id, "tile_id": tile_id})
+    return redirect("/anwendungen", ok="Gruppe entfernt." if gone == "gruppe" else "Kachel entfernt.")

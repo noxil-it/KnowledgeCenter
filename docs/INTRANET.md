@@ -62,6 +62,14 @@ Welche Felder die Startseite zeigt und wo sie stehen, legt ein Administrator dir
   Abteilung; eigene Kacheln je Person gibt es nicht. Wer das Recht „Anwendungen der Startseite bearbeiten“ hat
   (Vorgabe: nur Administratoren), sieht „Anpassen“ und pflegt dort die Kacheln: hinzufügen, bearbeiten (Name,
   Hinweis, Adresse, Abteilung), mit den Pfeilen ordnen, entfernen. Die Reihenfolge gilt für alle.
+  **Gruppen** fassen mehrere Verlinkungen zu einem Eintrag zusammen (zum Beispiel ein System mit Portal und
+  Abnahme): Die Gruppe steht wie eine Kachel in der Liste und klappt mit einem Klick ihre Verlinkungen unter
+  sich auf; was offen ist, merkt sich der Browser. Unter „Anpassen“ legt „Gruppe hinzufügen“ sie an (Name,
+  Hinweis, Abteilung – keine Adresse); eine Kachel kommt über das Feld „Gruppe“ oder „+ Verlinkung“ an der
+  Gruppe hinein und über „Keine“ wieder heraus. Gruppen stehen nur ganz oben, nicht in einer Gruppe; die Pfeile
+  ordnen die Verlinkungen innerhalb ihrer Gruppe. Eine Verlinkung sieht, wer die Gruppe und die Verlinkung
+  sehen darf (Abteilung an beiden); eine Gruppe ohne sichtbare Verlinkung erscheint auf der Startseite nicht.
+  Wird eine Gruppe entfernt, bleiben ihre Verlinkungen als einzelne Kacheln an ihrer Stelle stehen.
 - **Telefonliste**: Suchfeld und die eigenen Favoriten.
 - **Neu im Team**: Personen aus der Telefonliste, deren Eintrittsdatum höchstens 30 Tage zurückliegt. Liegt es in
   der Zukunft, erscheint die Person ab diesem Tag. Ohne Eintrittsdatum gilt niemand als neu: Wann das Konto
