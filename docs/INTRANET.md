@@ -63,8 +63,10 @@ Welche Felder die Startseite zeigt und wo sie stehen, legt ein Administrator dir
   (Vorgabe: nur Administratoren), sieht „Anpassen“ und pflegt dort die Kacheln: hinzufügen, bearbeiten (Name,
   Hinweis, Adresse, Abteilung), mit den Pfeilen ordnen, entfernen. Die Reihenfolge gilt für alle.
 - **Telefonliste**: Suchfeld und die eigenen Favoriten.
-- **Neu im Team**: Personen, die in den letzten 30 Tagen neu in die Telefonliste gekommen sind (nicht beim
-  ersten Abgleich).
+- **Neu im Team**: Personen aus der Telefonliste, die es im Verzeichnis erst seit höchstens 30 Tagen gibt. Es zählt
+  das Eintrittsdatum (Microsoft 365: `employeeHireDate`), sonst der Tag, an dem das Konto angelegt wurde
+  (`createdDateTime`, im Active Directory `whenCreated`). Wer nach Jahren eine Telefonnummer bekommt, ist nicht neu.
+  Liegt das Eintrittsdatum in der Zukunft, erscheint die Person ab diesem Tag. Einträge von Hand zählen nicht.
   Gibt es zu einer Person eine Nachricht mit ihrem Namen im Titel (so legt die Vorlage „Neueintritt: [Name]“ sie
   an), führt der Name dorthin; es zählt die neueste, die der Leser sehen darf.
 
@@ -114,6 +116,8 @@ Einträge kommen aus drei Quellen, erkennbar an der Marke in der Liste:
 | Manuell | Person ohne Konto, Raum oder Funktionsnummer | in der Anwendung, mit dem Recht „Telefonliste bearbeiten“ (Vorgabe: Redakteure) |
 
 Aus beiden Verzeichnissen kommen außerdem Name, Position, Firma, Abteilung, Standort und E-Mail-Adresse.
+Dazu liest der Abgleich, seit wann es die Person gibt (für „Neu im Team“ auf der Startseite); steht ein Konto in
+beiden Verzeichnissen, gilt die frühere Angabe.
 Eingeschaltet werden die Quellen unter **Verwaltung › Anbindungen › Telefonliste**; die Verbindungen selbst stehen
 auf dem Reiter Anmeldung (Microsoft 365, Active Directory). Beide Quellen können gleichzeitig laufen. Steht ein Konto in
 beiden (gleiche E-Mail-Adresse), erscheint es einmal: Es gilt der Eintrag der bevorzugten Quelle, leere Felder

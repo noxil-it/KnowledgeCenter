@@ -146,12 +146,13 @@ async def move_tile(conn: AsyncConnection, tile_id: int, step: int) -> bool:
 
 
 async def new_colleagues(conn: AsyncConnection, days: int = 30) -> list:
-    """Personen, die seit dem ersten Abgleich der Telefonliste dazugekommen sind."""
+    """Personen, die es im Verzeichnis erst seit Kurzem gibt (Eintrittsdatum, sonst Anlage des Kontos; der Abgleich
+    der Telefonliste merkt es in `joined_at`). Wann jemand in die Telefonliste kam, zählt nicht: Wer nach Jahren
+    eine Nummer bekommt, ist nicht neu (B-29). Ohne Angabe aus dem Verzeichnis gilt niemand als neu."""
     return (await conn.execute(text(
-        "SELECT name, title, department, location, created_at FROM phone_entries WHERE source <> 'hand' "
-        "AND kind = 'person' AND created_at > now() - make_interval(days => :d) "
-        "AND created_at > (SELECT min(created_at) + interval '1 day' FROM phone_entries WHERE source <> 'hand') "
-        "ORDER BY created_at DESC LIMIT 5"), {"d": days})).mappings().all()
+        "SELECT name, title, department, location, joined_at FROM phone_entries WHERE source <> 'hand' "
+        "AND kind = 'person' AND joined_at > now() - make_interval(days => :d) AND joined_at <= now() "
+        "ORDER BY joined_at DESC, id LIMIT 5"), {"d": days})).mappings().all()
 
 
 def welcome_news(name: str, items: list[dict]) -> int | None:

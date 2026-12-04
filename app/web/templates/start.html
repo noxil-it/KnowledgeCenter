@@ -133,7 +133,7 @@
       <ul class="mt-3 space-y-3">
         {% for c in colleagues %}
         <li class="text-sm">{% if c.news_id %}<a class="group block" href="/nachrichten/{{ c.news_id }}">{% endif %}<span class="font-semibold {{ 'text-link group-hover:underline' if c.news_id }}">{{ c.name }}</span>
-          <span class="block text-xs text-muted">{{ [c.title, c.department, c.location] | select | join(" · ") }} · seit {{ c.created_at.strftime("%d.%m.") }}</span>{% if c.news_id %}</a>{% endif %}</li>
+          <span class="block text-xs text-muted">{{ [c.title, c.department, c.location] | select | join(" · ") }} · seit {{ c.joined_at.astimezone().strftime("%d.%m.") }}</span>{% if c.news_id %}</a>{% endif %}</li>
         {% endfor %}
       </ul>
     </section>
