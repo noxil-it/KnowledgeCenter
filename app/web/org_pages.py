@@ -569,6 +569,8 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         # focus: welcher Knoten gewählt ist (leer: keiner); mode: Zahl der Ebenen bzw. "edit"
         "chart_options": {"focus": f"{focus[0]}:{focus[1]}:{stelle}" if focus else "", "mode": "edit" if editing else str(shown),
                           "depth": depth, "levelUrl": url("EBENEN", False),
+                          # ohne gewählte Zahl klappt der Browser so viele Ebenen auf, wie in das Fenster passen
+                          "auto": ebenen is None and not editing,
                           "detail": bool(detail or company_detail or post)},
         "position": stelle_chosen, "link": link, "post": post, "top_posts": [o for o in posts.values() if o.above is None],
         "anchor_key": f"{anchor[0]}:{anchor[1]}" if anchor else "", "anchor_name": anchor_name,

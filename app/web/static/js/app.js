@@ -1087,6 +1087,7 @@ document.addEventListener("alpine:init", () => {
     const PAPER = { a4: [277, 190], a3: [400, 277] }; // bedruckbare Fläche quer in mm (Rand 10 mm)
     const PRINT_HEAD = 120; // Platz für die Überschrift auf der Druckseite in px
     const FOCUS = ".org-box-on, .org-company-on, .org-stelle-on, .org-position-on";
+    const AUTO_FROM = 2; // so viele Ebenen stehen immer offen, auch wenn sie nicht in den Ausschnitt passen
     const clamp = (z) => Math.min(MAX, Math.max(MIN, z));
     const read = (area, key) => {
       try {
@@ -1108,6 +1109,7 @@ document.addEventListener("alpine:init", () => {
     const size = { w: 0, h: 0 }; // natürliche Größe des Diagramms
     const offset = { x: PAD, y: PAD }; // wo es im Rollbereich liegt
     let opened = {}; // vom Benutzer auf- oder zugeklappt: Schlüssel -> offen
+    let foldable = []; // Knoten, die autoLevels() auf- und zuklappt (alle ab der zweiten Ebene)
     let drag = null;
     let pinch = null;
     let dragged = false; // der letzte Mausklick war ein Ziehen
@@ -1136,7 +1138,6 @@ document.addEventListener("alpine:init", () => {
           const link = e.target.closest("a[href]");
           if (link && !link.getAttribute("href").startsWith("/organigramm")) write("sessionStorage", "kc-org-full", null);
         });
-        this.restoreOpen();
         // wer einen Knoten wählt oder die Ebenen ändert, sieht das Diagramm danach so, wie der Server es zeigt:
         // eigene Klappzustände gelten dafür nicht mehr (außer beim Bearbeiten)
         document.addEventListener("click", (e) => {
@@ -1145,13 +1146,18 @@ document.addEventListener("alpine:init", () => {
           this.saveOpen();
         });
         this.resize();
-        this.measure();
         const saved = read("localStorage", "kc-org-zoom");
         const kept = read("sessionStorage", "kc-org-view"); // Klick im Diagramm: der Kasten bleibt, wo er war
         write("sessionStorage", "kc-org-view", null);
+        this.fitted = typeof saved !== "number";
+        if (!this.fitted) this.zoom = clamp(saved);
+        // erst die Ebenen nach dem Platz, dann was der Benutzer in dieser Ansicht selbst auf- oder zugeklappt hat
+        foldable = [...chart.querySelectorAll("li[data-key]")].filter((li) => Number(li.dataset.depth) >= AUTO_FROM);
+        this.autoLevels();
+        this.restoreOpen();
+        this.measure();
         let focus = options.focus ? chart.querySelector(FOCUS) : null;
         if (focus && !focus.offsetParent) focus = null; // liegt in einem eingeklappten Zweig („Ebenen“)
-        this.fitted = typeof saved !== "number";
         if (kept && focus) {
           this.zoom = clamp(kept.z);
           this.apply();
@@ -1183,6 +1189,7 @@ document.addEventListener("alpine:init", () => {
         }).observe(chart);
         window.addEventListener("resize", () => {
           this.resize();
+          this.autoLevels();
           if (this.fitted) this.fit();
           else this.apply();
         });
@@ -1252,6 +1259,7 @@ document.addEventListener("alpine:init", () => {
       toggleDetails() {
         this.details = !this.details;
         this.$nextTick(() => {
+          this.autoLevels();
           if (this.fitted) this.fit();
           else this.apply();
         });
@@ -1317,6 +1325,7 @@ document.addEventListener("alpine:init", () => {
         document.documentElement.style.overflow = this.full ? "hidden" : "";
         this.$nextTick(() => {
           this.resize();
+          this.autoLevels();
           if (this.fitted) this.fit();
           else this.apply();
         });
@@ -1353,6 +1362,28 @@ document.addEventListener("alpine:init", () => {
       },
       levelUrl(levels) {
         return options.levelUrl.replace("EBENEN", Math.max(1, levels));
+      },
+      // Ohne gewählte Zahl (options.auto) klappt das Diagramm so viele Ebenen auf, wie in den Ausschnitt passen:
+      // beim Einpassen noch lesbar verkleinert, sonst in der gewählten Zoomstufe; mindestens AUTO_FROM. Das gilt
+      // für jeden Ausschnitt, auch für eine gewählte Abteilung. Wer selbst auf- oder zuklappt oder die Ebenen
+      // wählt, behält seine Ansicht.
+      autoLevels() {
+        if (!options.auto || !foldable.length || Object.keys(opened).length) return;
+        const z = this.fitted ? READABLE : this.zoom;
+        const width = pane.clientWidth - this.covered() - 2 * PAD;
+        const height = pane.clientHeight - 2 * PAD;
+        const show = (levels) => {
+          for (const li of foldable) this.setOpen(li, Number(li.dataset.depth) < levels);
+        };
+        let best = Math.min(AUTO_FROM, this.depth);
+        for (let levels = best + 1; levels <= this.depth; levels++) {
+          show(levels);
+          if (chart.offsetWidth * z > width || chart.offsetHeight * z > height) break;
+          best = levels;
+        }
+        show(best);
+        this.countLevels();
+        this.measure();
       },
       toggle(button) {
         const li = button.closest("li");

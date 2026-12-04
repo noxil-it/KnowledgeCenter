@@ -64,13 +64,19 @@ des Diagramms (Klick im Baum, auf einen Suchtreffer, im Pfad oder auf einen Kast
 
 | Gewählt | Das Diagramm zeigt |
 |---|---|
-| nichts („Gesamt“) | den ganzen Aufbau, zunächst zwei Ebenen |
-| eine Gesellschaft | nur diese Gesellschaft mit dem, was unter ihr steht, zunächst zwei Ebenen |
-| eine Abteilung | nur diese Abteilung und alles darunter, ganz aufgeklappt |
+| nichts („Gesamt“) | den ganzen Aufbau |
+| eine Gesellschaft | nur diese Gesellschaft mit dem, was unter ihr steht |
+| eine Abteilung | nur diese Abteilung und alles darunter |
 | eine Stelle oder Position | die Abteilung bzw. Gesellschaft darüber und darunter nur diese Stelle mit ihren Personen |
 
+Aufgeklappt sind so viele Ebenen, wie in den Ausschnitt passen (beim Einpassen noch lesbar verkleinert, sonst in
+der gewählten Zoomstufe), mindestens zwei. Das richtet sich nach dem Fenster: Wird es größer oder kleiner, wechselt
+ins Vollbild oder schließt den Steckbrief, klappt das Bild entsprechend weiter auf oder zu. Wer die Ebenen mit „−“
+und „+“ wählt oder im Bild selbst auf- oder zuklappt, behält seine Ansicht, bis er einen anderen Ausschnitt wählt.
+Ohne JavaScript und in der Schnittstelle bleibt es bei zwei Ebenen (bei einer Abteilung: allen).
+
 Der Pfad über dem Diagramm führt nach oben bis „Gesamt“. „Ebenen“ oben rechts nennt, wie viele Ebenen gerade zu
-sehen sind, gezählt ab der Spitze des Ausschnitts (bei einer Abteilung also gleich alle); die Zahl geht mit, wenn
+sehen sind, gezählt ab der Spitze des Ausschnitts; die Zahl geht mit, wenn
 man im Bild auf- oder zuklappt. „−“ zeigt eine Ebene weniger, „+“ eine mehr, bis nichts Tieferes mehr da ist. Jeder
 neu gewählte Knoten beginnt wieder mit seiner Vorgabe. Die Angaben zum gewählten Knoten (Leitung, Stellvertretung, Mitarbeitende, Standort, Gesellschaft, Aufgaben,
 fachliche Zuständigkeiten, Dokumente und Prozesse, dazu „KI fragen“ und beim Bearbeiten die Formulare) stehen als
