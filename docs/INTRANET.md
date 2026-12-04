@@ -57,7 +57,8 @@ Welche Felder die Startseite zeigt und wo sie stehen, legt ein Administrator dir
   Wartungen. Der Stand kommt aus der IT-Infrastruktur.
 - **Nachrichten**: bis zu fünf Nachrichten; zuerst, was nicht untergehen darf (Wichtiges, Neues, offene
   Lesebestätigungen), dann das Neueste. Alles Weitere steht unter „Nachrichten“.
-- **Ihre Anwendungen**: Kacheln öffnen eine Adresse in einem neuen Tab. Sie gelten für alle oder für eine
+- **Ihre Anwendungen**: Kacheln öffnen eine Adresse in einem neuen Tab. Sie stehen als Liste aus Kürzel und Name,
+  in der Seitenspalte untereinander, bei mehr Platz in mehreren Spalten. Sie gelten für alle oder für eine
   Abteilung; eigene Kacheln je Person gibt es nicht. Wer das Recht „Anwendungen der Startseite bearbeiten“ hat
   (Vorgabe: nur Administratoren), sieht „Anpassen“ und pflegt dort die Kacheln: hinzufügen, bearbeiten (Name,
   Hinweis, Adresse, Abteilung), mit den Pfeilen ordnen, entfernen. Die Reihenfolge gilt für alle.
@@ -445,8 +446,9 @@ zählt aber nicht mehr in die Gesamtverfügbarkeit.
 **Ausfallzeiten**: Für einen frei wählbaren Zeitraum (Vorgabe: die letzten 30 Tage) zeigt die Tabelle je System
 die Zahl der Störungen, die Ausfallzeit, die Wartungszeit und die Verfügbarkeit, darunter die Summe. Die
 Verfügbarkeit ist der Anteil der vergangenen Zeit des Zeitraums ohne Ausfall; überlappende Ausfälle eines
-Systems zählen einmal. Die Gesamtverfügbarkeit ist der Mittelwert der Systeme in Betrieb. Ein Klick auf ein
-System beschränkt den Verlauf darunter auf dieses System. Die Seite lässt sich drucken.
+Systems zählen einmal. Die Gesamtverfügbarkeit ist der Mittelwert der Systeme in Betrieb. Das Feld „System“
+neben dem Zeitraum oder ein Klick auf ein System in der Tabelle beschränkt den Verlauf darunter auf dieses System;
+„Alle Systeme“ im Feld oder neben der Überschrift „Verlauf“ zeigt wieder alle. Die Seite lässt sich drucken.
 
 **Benachrichtigen**: Beim Speichern einer Störung oder Wartung und bei „Behoben“ lassen sich alle Benutzer, eine
 Abteilung oder ein Standort benachrichtigen. Sie bekommen eine Mitteilung in der Anwendung; ist der

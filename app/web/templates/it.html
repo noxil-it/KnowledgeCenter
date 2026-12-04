@@ -65,9 +65,17 @@
 
 <h2 class="heading mt-10 text-2xl">Ausfallzeiten</h2>
 <form method="get" action="/it-infrastruktur" class="mt-4 flex flex-wrap items-end gap-3 print:hidden">
-  {% if chosen %}<input type="hidden" name="system" value="{{ chosen.id }}">{% endif %}
   <div><label class="field-label" for="it-von">Von</label><input class="input w-auto" id="it-von" name="von" type="date" value="{{ von }}" required></div>
   <div><label class="field-label" for="it-bis">Bis</label><input class="input w-auto" id="it-bis" name="bis" type="date" value="{{ bis }}" required></div>
+  {# Auswahl des Systems sichtbar und abwählbar: Ein Klick auf den Namen in der Tabelle setzt dasselbe #}
+  {% if stats %}
+  <div><label class="field-label" for="it-system">System</label>
+    <select class="input w-auto {{ 'border-accent' if chosen }}" id="it-system" name="system" onchange="this.form.submit()">
+      <option value="">Alle Systeme</option>
+      {% for s in stats %}<option value="{{ s.id }}" {{ "selected" if chosen and chosen.id == s.id }}>{{ s.name }}</option>{% endfor %}
+    </select>
+  </div>
+  {% endif %}
   <button type="submit" class="btn btn-quiet">Anzeigen</button>
   <div class="flex flex-wrap gap-2" role="group" aria-label="Zeitraum">
     {% for label, a, b in presets %}
@@ -108,7 +116,10 @@
   {% endif %}
 </section>
 
-<h2 class="heading mt-10 text-2xl">Verlauf{% if chosen %} · {{ chosen.name }}{% endif %}</h2>
+<div class="mt-10 flex flex-wrap items-center gap-x-4 gap-y-2">
+  <h2 class="heading text-2xl">Verlauf{% if chosen %} · {{ chosen.name }}{% endif %}</h2>
+  {% if chosen %}<a class="text-sm text-link hover:underline print:hidden" href="/it-infrastruktur?von={{ von }}&amp;bis={{ bis }}">Alle Systeme</a>{% endif %}
+</div>
 <section class="card relative mt-4 overflow-x-auto" aria-label="Verlauf">
   {% if history %}
   <table class="data-table">

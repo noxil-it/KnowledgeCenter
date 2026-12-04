@@ -87,19 +87,20 @@
     <a class="mt-4 inline-block text-sm text-link hover:underline" href="/nachrichten">Alle Nachrichten{% if news_more > 0 %} · {{ news_more }} weitere{% endif %} →</a>
   </section>
 {% elif key == "anwendungen" %}
-    <section class="card @container p-6" aria-labelledby="apps-titel">
+    <section class="card p-6" aria-labelledby="apps-titel">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 id="apps-titel" class="heading text-lg">Ihre Anwendungen</h2>
         {% if can_apps %}<a class="text-sm text-link hover:underline" href="/anwendungen">Anpassen</a>{% endif %}
       </div>
-      <ul class="mt-4 grid grid-cols-1 gap-2.5 @[18.5rem]:grid-cols-2 @[44rem]:grid-cols-4">
+      {# Liste statt Kästen: so viele Spalten, wie Namen in eine Zeile passen (.app-list) #}
+      <ul class="app-list">
         {% for t in tiles %}
-        <li><a class="flex h-full items-center gap-3 rounded-xl border border-line bg-bg p-3 hover:border-link" href="{{ t.url }}" target="_blank" rel="noopener noreferrer">
-          <span class="badge {{ t.color }} flex h-9 w-9 items-center justify-center px-0" aria-hidden="true">{{ t.short | t }}</span>
-          <span class="min-w-0 hyphens-auto break-words"><span class="block text-sm font-semibold">{{ t.name }}</span>{% if t.hint %}<span class="block text-xs text-muted">{{ t.hint | t }}</span>{% endif %}</span>
+        <li><a class="app-link" href="{{ t.url }}" target="_blank" rel="noopener noreferrer">
+          <span class="badge {{ t.color }} flex h-8 w-8 items-center justify-center rounded-lg px-0" aria-hidden="true">{{ t.short | t }}</span>
+          <span class="min-w-0 break-words"><span class="block text-sm leading-snug font-medium">{{ t.name }}</span>{% if t.hint %}<span class="block text-xs text-muted">{{ t.hint | t }}</span>{% endif %}</span>
         </a></li>
         {% else %}
-        <li class="col-span-full text-sm text-muted">Noch keine Kacheln.</li>
+        <li class="col-span-full px-2 text-sm text-muted">Noch keine Kacheln.</li>
         {% endfor %}
       </ul>
     </section>

@@ -81,6 +81,7 @@ TEXTS = {
     'Alle Kategorien': 'All categories',
     'Alle Nachrichten': 'All news',
     'Alle Quellen': 'All sources',
+    'Alle Systeme': 'All systems',
     'Alle Systeme verfügbar': 'All systems available',
     'Alle übrigen Einstellungen lassen sich schon speichern': 'All other settings can already be saved',
     'Alles': 'Everything',

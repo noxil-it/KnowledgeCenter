@@ -139,6 +139,17 @@
   .card-stack > :nth-last-child(1 of :not([hidden], .start-add)) {
     @apply grow;
   }
+  /* Startseite, „Ihre Anwendungen“: Zeilen ohne eigenen Rahmen, alle gleich hoch. Eine Spalte ist mindestens
+     17rem breit, damit ein Name in eine Zeile passt; die schmale Seitenspalte zeigt deshalb eine Liste, die
+     Hauptspalte zwei bis vier Spalten. Die Zeile ragt um ihren Innenabstand heraus: Das Kürzel steht bündig
+     unter der Überschrift. */
+  .app-list {
+    @apply -mx-2 mt-3 grid gap-x-4 gap-y-0.5;
+    grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  }
+  .app-link {
+    @apply flex h-full min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-accent-surface;
+  }
   /* Startseite: ein Raster für die obere Kartenreihe und die beiden Spalten darunter. Die Seitenspalte ist so
      breit wie eine Karte oben; data-top/-main/-side an .start nennen die Zahl der Felder je Zone. */
   .start-top {
