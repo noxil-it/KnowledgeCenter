@@ -143,6 +143,16 @@ Gesellschaft mit Treffern zum Anklicken.
   zur Gesellschaft, die bei ihr eingetragen ist, sonst zu der ihrer Oberabteilung. Ein Klick auf eine
   Gesellschaft zeigt Beteiligungen, Abteilungen, die Prozesse nur für diese Gesellschaft und den Weg zu ihrer
   Prozesslandkarte. Ohne Gesellschaften sieht das Organigramm aus wie bisher.
+- **Gruppe**: Ein Kasten über mehreren Gesellschaften, zum Beispiel „Beispiel Gruppe“ über Firma 1, Firma 2 und
+  Firma 3. Anlegen beim Bearbeiten in der Leiste „Hinzufügen“ (Gruppe), ganz oben oder unter einer anderen Gruppe.
+  Im Feld der Gruppe unter „Bearbeiten › Gesellschaften der Gruppe“ ankreuzen, welche Gesellschaften dazugehören;
+  abgewählte stehen wieder ganz oben. Die Gesellschaften bleiben, was sie sind: Kommen sie aus dem Verzeichnis,
+  füllt der Abgleich sie weiter mit Abteilungen und Personen, und die Zuordnung zur Gruppe übersteht ihn. Dasselbe
+  geht von der Gesellschaft aus („Gruppe / Muttergesellschaft“) oder in der Leiste unter der Gruppe: Trägt man dort
+  den Namen einer vorhandenen Gesellschaft ein, die ganz oben steht, zieht sie unter die Gruppe. Eine neue
+  Gesellschaft aus dem Verzeichnis erscheint zuerst ganz oben, bis man sie ankreuzt. Eine Gruppe hat keine
+  Beteiligungsquote und keine E-Mail-Domains; Geschäftsführung, Positionen, Logo und Beschreibung gehen wie bei
+  einer Gesellschaft. Eine von Hand angelegte Gesellschaft wird über das Häkchen „Gruppe“ zur Gruppe und zurück.
 - **Logo**: Beim Bearbeiten einer Gesellschaft lässt sich ein Logo hochladen (PNG, JPEG, GIF oder WebP, höchstens
   1 MB; SVG wird nicht angenommen, weil es Skripte tragen kann). Es steht im Kasten der Gesellschaft, in ihrer
   Detailansicht, in der Prozessübersicht und über ihrer Landkarte.

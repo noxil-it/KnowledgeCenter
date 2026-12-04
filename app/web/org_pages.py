@@ -85,6 +85,7 @@ class Company:
     above: int | None = None
     total: int = 0
     logo: int = 0  # Version des Logos, 0: keins
+    group: bool = False  # Gruppe: fasst Gesellschaften zusammen (von Hand angelegt), siehe set_members
 
     @property
     def logo_url(self) -> str:
@@ -121,6 +122,7 @@ class Node:
     matrix: int = 0
     lead: bool = False
     logo: str = ""
+    group: bool = False  # Kasten einer Gruppe statt einer Gesellschaft
     leaf: bool = False  # hat nie etwas unter sich (Stelle, Position, Abteilung ohne Stellen und Unterabteilungen)
     open: bool = True  # aufgeklappt
     depth: int = 0  # Ebene im Baum, die Spitze ist 1 (für „Ebenen“ im Browser)
@@ -169,10 +171,10 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
         "FROM org_units u LEFT JOIN org_people l ON l.id = u.lead_id WHERE NOT u.hidden ORDER BY u.position, lower(u.name)"))
     by_id = {r.id: Unit(r.id, r.name, r.source, r.parent_id, r.lead, r.lead_title, r.staff, r.location, r.company_id,
                         r.matrix, r.lead_id) for r in rows}
-    companies = {r.id: Company(r.id, r.name, r.source, r.parent_id, r.share, r.location, logo=r.logo)
+    companies = {r.id: Company(r.id, r.name, r.source, r.parent_id, r.share, r.location, logo=r.logo, group=r.is_group)
                  for r in await conn.execute(text(
                      "SELECT id, name, source, parent_id, share, location, CASE WHEN logo IS NULL THEN 0 ELSE logo_version "
-                     "END AS logo FROM org_companies WHERE NOT hidden ORDER BY position, lower(name)"))}
+                     "END AS logo, is_group FROM org_companies WHERE NOT hidden ORDER BY position, lower(name)"))}
     staff: dict[int, list] = defaultdict(list)
     for p in (await conn.execute(text(
             "SELECT id, name, title, unit_id, source, vacant, placed, email, phone, location FROM org_people "
@@ -267,6 +269,7 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
 HINTS = {  # Platzhalter im Feld „Schnell anlegen“
     "abteilung": "eine je Zeile, z. B.\nFinanzen\nIT",
     "gesellschaft": "eine je Zeile, Quote optional:\nBeispiel Service GmbH | 51",
+    "gruppe": "eine je Zeile, z. B.\nBeispiel Gruppe",
     "stelle": "Bezeichnung: Personen, z. B.\nLeitung IT: A. Muster\nSystemadministration: B. Beispiel, C. Kurz\nAusbildung",
     "leitung": "ein Name je Zeile, oder\nGeschäftsführung: A. Muster, B. Beispiel",
     "position": "Bezeichnung: Person, z. B.\nDatenschutz: A. Muster\nStabsstelle Recht",
@@ -348,7 +351,7 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
         node = Node("gesellschaft", f"c:{c.id}", c.name, link(gesellschaft=c.id),
                     lines=[p["name"] for s in c.positions for p in s.people][:6],
                     meta=" · ".join(x for x in (c.location, f"{c.total} MA" if c.total else "") if x),
-                    share=share_text(c.share), on=focus == ("c", c.id) and not stelle, logo=c.logo_url)
+                    share=share_text(c.share), on=focus == ("c", c.id) and not stelle, logo=c.logo_url, group=c.group)
         children = only if only is not None else (
             stellen(c.positions, "c", c.id, gesellschaft=c.id) + [post_node(o) for o in c.posts]
             + [company_node(k, depth + 1) for k in c.children] + [unit_node(u, depth + 1) for u in c.units])
@@ -483,13 +486,15 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         elif gesellschaft in companies:
             row = (await conn.execute(text(
                 "SELECT c.id, c.name, c.source, c.parent_id, c.share, c.location, c.description, c.position, c.domains, "
-                "m.name AS parent_name FROM org_companies c LEFT JOIN org_companies m ON m.id = c.parent_id "
+                "c.is_group, m.name AS parent_name, COALESCE(m.is_group, false) AS parent_group "
+                "FROM org_companies c LEFT JOIN org_companies m ON m.id = c.parent_id "
                 "WHERE c.id = :id"), {"id": gesellschaft})).mappings().one()
             scoped = (await conn.execute(text(
                 "SELECT p.id, p.title, p.variant_of FROM process_companies pc JOIN processes p ON p.id = pc.process_id "
                 f"WHERE pc.company_id = :c AND {proc.RELEASED_SQL} ORDER BY lower(p.title)"),
                 {"c": gesellschaft, "drafts": drafts})).mappings().all()
             company_detail = {"company": row, "node": companies[gesellschaft], "processes": scoped,
+                              "choices": _member_choices(companies, gesellschaft) if row["is_group"] else [],
                               **await _matrix(conn, company_id=gesellschaft)}
         hidden = []
         if editing:  # was aus dem Verzeichnis kommt und ausgeblendet ist, zum Wiederanzeigen
@@ -506,7 +511,8 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
     owner = by_id[einheit] if detail else companies[gesellschaft] if company_detail else None
     hits = []
     if q:  # Treffer der Suche zum Anklicken
-        hits = [("Gesellschaft", c.name, "", link(gesellschaft=c.id)) for c in companies.values() if q.lower() in c.name.lower()]
+        hits = [("Gruppe" if c.group else "Gesellschaft", c.name, "", link(gesellschaft=c.id))
+                for c in companies.values() if q.lower() in c.name.lower()]
         hits += [("Abteilung", u.name, u.lead or "", link(einheit=u.id)) for u in by_id.values()
                  if q.lower() in f"{u.name} {u.lead or ''}".lower()]
         hits += [("Position", o.name, o.person_name or "unbesetzt", link(position=o.id)) for o in posts.values()
@@ -543,7 +549,12 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
     kinds = {"u": (("abteilung", "Abteilung"), ("stelle", "Stelle / Person"), ("position", "Position")),
              "c": (("abteilung", "Abteilung"), ("gesellschaft", "Tochtergesellschaft"), ("leitung", "Geschäftsführung"),
                    ("position", "Position")),
-             "": (("gesellschaft", "Gesellschaft"), ("abteilung", "Abteilung"), ("position", "Position"))}[anchor[0] if anchor else ""]
+             # unter einer Gruppe: zuerst ihre Gesellschaften (eine vorhandene gleichen Namens zieht darunter)
+             "g": (("gesellschaft", "Gesellschaft"), ("gruppe", "Gruppe"), ("leitung", "Geschäftsführung"),
+                   ("position", "Position"), ("abteilung", "Abteilung")),
+             "": (("gesellschaft", "Gesellschaft"), ("gruppe", "Gruppe"), ("abteilung", "Abteilung"),
+                  ("position", "Position"))}[
+        "" if not anchor else "g" if anchor[0] == "c" and companies[anchor[1]].group else anchor[0]]
     if stelle_chosen and detail:
         kinds = (("stelle", "Person"),)  # eine Stelle ist gewählt: weitere Person für sie
     art = art if art in dict(kinds) else kinds[0][0]
@@ -740,6 +751,18 @@ def _domains(value: str) -> list[str]:
     return found[:20]
 
 
+def _member_choices(companies: dict[int, Company], group_id: int) -> list[dict]:
+    """Was sich unter die Gruppe hängen lässt: jede andere Gesellschaft oder Gruppe, nur nicht, was über ihr steht.
+    Je Eintrag: gehört er schon dazu, und worunter steht er sonst."""
+    above, current = set(), companies[group_id]
+    while current is not None and current.id not in above:
+        above.add(current.id)
+        current = companies.get(current.above) if current.above else None
+    return [{"id": c.id, "name": c.name, "group": c.group, "member": c.parent_id == group_id,
+             "elsewhere": companies[c.above].name if c.above and c.above != group_id else ""}
+            for c in sorted(companies.values(), key=lambda c: c.name.lower()) if c.id not in above]
+
+
 async def _company_parent(conn, company_id: int | None, parent_id: str) -> int | None:
     parent = int(parent_id) if parent_id.isdigit() else None
     if parent is None:
@@ -755,7 +778,7 @@ async def _company_parent(conn, company_id: int | None, parent_id: str) -> int |
 
 @router.post(PAGE + "/gesellschaften", dependencies=[Depends(csrf_protect)])
 async def add_company(request: Request, name: str = Form(""), parent_id: str = Form(""), share: str = Form(""),
-                      user: User = EDITOR):
+                      is_group: str = Form(""), user: User = EDITOR):
     name = _name(name, "Name der Gesellschaft")
     try:
         quota = _share(share)
@@ -765,18 +788,21 @@ async def add_company(request: Request, name: str = Form(""), parent_id: str = F
         if (await conn.execute(text("SELECT 1 FROM org_companies WHERE lower(name) = lower(:n)"), {"n": name})).first():
             return _redirect(request, PAGE, error=f"Eine Gesellschaft „{name}“ gibt es schon.")
         company_id = (await conn.execute(text(
-            "INSERT INTO org_companies (name, source, parent_id, share) VALUES (:n, 'hand', :p, :s) RETURNING id"),
-            {"n": name, "p": await _company_parent(conn, None, parent_id), "s": quota})).scalar_one()
-    log.info("Gesellschaft angelegt", extra={"by": user.id, "company_id": company_id})
-    return _redirect(request, _company_url(company_id), ok="Gesellschaft angelegt.")
+            "INSERT INTO org_companies (name, source, parent_id, share, is_group) VALUES (:n, 'hand', :p, :s, :g) "
+            "RETURNING id"), {"n": name, "p": await _company_parent(conn, None, parent_id),
+                              "s": None if is_group else quota, "g": bool(is_group)})).scalar_one()
+    log.info("Gesellschaft angelegt", extra={"by": user.id, "company_id": company_id, "gruppe": bool(is_group)})
+    return _redirect(request, _company_url(company_id), ok="Gruppe angelegt." if is_group else "Gesellschaft angelegt.")
 
 
 @router.post(PAGE + "/gesellschaften/{company_id}", dependencies=[Depends(csrf_protect)])
 async def update_company(request: Request, company_id: int, name: str = Form(""), parent_id: str = Form(""),
                          share: str = Form(""), location: str = Form(""), description: str = Form(""),
-                         position: str = Form("0"), domains: str = Form(""), user: User = EDITOR):
+                         position: str = Form("0"), domains: str = Form(""), is_group: str = Form(""),
+                         user: User = EDITOR):
     """domains: E-Mail-Domains der Gesellschaft. Der Abgleich ordnet Personen mit so einer Adresse (und damit ihre
-    Abteilungen) dieser Gesellschaft zu; eine Domain gehört zu höchstens einer Gesellschaft."""
+    Abteilungen) dieser Gesellschaft zu; eine Domain gehört zu höchstens einer Gesellschaft.
+    is_group: Gruppe statt Gesellschaft (nur von Hand angelegte; eine Gruppe hat keine Quote und keine Domains)."""
     try:
         quota = _share(share)
         number = max(0, min(999, int(position or 0)))
@@ -793,6 +819,9 @@ async def update_company(request: Request, company_id: int, name: str = Form("")
             raise HTTPException(404, "Gesellschaft nicht gefunden")
         # Namen aus dem Verzeichnis bleiben, sonst legt der nächste Abgleich sie neu an
         new_name = _name(name, "Name der Gesellschaft") if company.source == "hand" else company.name
+        group = bool(is_group) and company.source == "hand"
+        if group:
+            quota, own = None, []
         if (await conn.execute(text("SELECT 1 FROM org_companies WHERE lower(name) = lower(:n) AND id <> :id"),
                                {"n": new_name, "id": company_id})).first():
             return _redirect(request, _company_url(company_id), error=f"Eine Gesellschaft „{new_name}“ gibt es schon.")
@@ -808,14 +837,38 @@ async def update_company(request: Request, company_id: int, name: str = Form("")
                                  error=f"Die Domain {taken[0]} ist schon der Gesellschaft „{other.name}“ zugeordnet.")
         await conn.execute(text(
             "UPDATE org_companies SET name = :n, parent_id = :p, share = :s, location = :l, description = :d, "
-            "position = :pos, domains = :dom WHERE id = :id"),
+            "position = :pos, domains = :dom, is_group = :g WHERE id = :id"),
             {"n": new_name, "p": parent, "s": quota, "l": " ".join(location.split())[:120],
-             "d": description.strip()[:2000], "pos": number, "dom": ",".join(own), "id": company_id})
+             "d": description.strip()[:2000], "pos": number, "dom": ",".join(own), "g": group, "id": company_id})
     note = ""
     if ",".join(own) != company.domains and request.app.state.settings.org_source:
         _resync(request)  # die Zuordnung gilt mit dem nächsten Abgleich; er läuft gleich an
         note = " Der Abgleich ordnet die Abteilungen gleich neu zu."
-    return _redirect(request, _company_url(company_id), ok="Gesellschaft gespeichert." + note)
+    return _redirect(request, _company_url(company_id), ok=("Gruppe gespeichert." if group else "Gesellschaft gespeichert.") + note)
+
+
+@router.post(PAGE + "/gesellschaften/{company_id}/mitglieder", dependencies=[Depends(csrf_protect)])
+async def set_members(request: Request, company_id: int, member: list[int] = Form(default=[]), user: User = EDITOR):
+    """Welche Gesellschaften zur Gruppe gehören: Die angekreuzten hängen danach unter ihr, die abgewählten stehen
+    wieder ganz oben. An den Gesellschaften selbst ändert sich nichts – die aus dem Verzeichnis pflegt weiter der
+    Abgleich (Abteilungen, Personen, Leitungen)."""
+    async with request.app.state.engine.begin() as conn:
+        _roots, _by_id, _company_roots, companies, _posts = await _units(conn)
+        group = companies.get(company_id)
+        if group is None:
+            raise HTTPException(404, "Gruppe nicht gefunden")
+        if not group.group:
+            raise HTTPException(400, "Das ist keine Gruppe.")
+        allowed = {c["id"] for c in _member_choices(companies, company_id)}
+        chosen = sorted(set(member) & allowed)
+        dropped = (await conn.execute(text(
+            "UPDATE org_companies SET parent_id = NULL WHERE parent_id = :g AND NOT hidden AND NOT (id = ANY(:ids))"),
+            {"g": company_id, "ids": chosen})).rowcount
+        added = (await conn.execute(text(
+            "UPDATE org_companies SET parent_id = :g WHERE id = ANY(:ids) AND parent_id IS DISTINCT FROM :g"),
+            {"g": company_id, "ids": chosen})).rowcount
+    log.info("Gruppe zusammengestellt", extra={"by": user.id, "company_id": company_id, "neu": added, "entfernt": dropped})
+    return _redirect(request, _company_url(company_id), ok="Gruppe gespeichert.")
 
 
 @router.get(PAGE + "/gesellschaften/{company_id}/logo")
@@ -919,7 +972,8 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
     """Unter dem gewählten Knoten anlegen. Entweder ein Eintrag über die Felder der Leiste „Hinzufügen“ (name, title,
     person, share) oder mehrere auf einmal über lines, einer je Zeile:
     abteilung – Abteilungen (unter einer Gesellschaft, einer Abteilung oder ganz oben);
-    gesellschaft – Gesellschaften, optional „Name | Quote“; stelle – „Bezeichnung: Name, Name“ in einer Abteilung
+    gesellschaft – Gesellschaften, optional „Name | Quote“ (gibt es die Gesellschaft schon ganz oben, zieht sie
+    unter den gewählten Knoten); gruppe – Gruppen, die Gesellschaften zusammenfassen; stelle – „Bezeichnung: Name, Name“ in einer Abteilung
     (ohne Namen: unbesetzt); leitung – Geschäftsführung einer Gesellschaft, „Name“ oder „Bezeichnung: Name, Name“;
     position – „Bezeichnung: Name“ (ohne Namen: unbesetzt), unter einer Gesellschaft, einer Abteilung oder ganz oben."""
     scope, _, number = parent.partition(":")
@@ -929,17 +983,18 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
         plain = {"name": name.replace("|", " ").replace(":", " "), "title": title.replace(":", " "),
                  "person": person.replace(",", " "), "leader": name.replace(",", " ")}
         lines = {"abteilung": plain["name"], "gesellschaft": f"{plain['name']} | {share}" if plain["name"].strip() else "",
+                 "gruppe": plain["name"],
                  "stelle": f"{plain['title']}: {plain['person']}" if plain["title"].strip() else "",
                  "leitung": f"{plain['title'].strip() or 'Geschäftsführung'}: {plain['leader']}" if name.strip() else "",
                  "position": f"{plain['name']}: {plain['person']}" if plain["name"].strip() else "",
                  }.get(kind, "")
         target += ("&" if "?" in target else "?") + urlencode(
             {"bearbeiten": 1, "art": kind, **({"stelle": " ".join(stelle.split())} if stelle.strip() else {})})
-    valid = {"abteilung": ("", "c", "u"), "gesellschaft": ("", "c"), "stelle": ("u",), "leitung": ("c",),
-             "position": ("", "c", "u")}
+    valid = {"abteilung": ("", "c", "u"), "gesellschaft": ("", "c"), "gruppe": ("", "c"), "stelle": ("u",),
+             "leitung": ("c",), "position": ("", "c", "u")}
     if kind not in valid or (scope if parent_id else "") not in valid[kind]:
         return _redirect(request, target, error="Das lässt sich hier nicht anlegen.")
-    created = skipped = 0
+    created = skipped = moved = 0
     async with request.app.state.engine.begin() as conn:
         table = {"u": "org_units", "c": "org_companies"}.get(scope)
         if parent_id and (await conn.execute(text(f"SELECT 1 FROM {table} WHERE id = :id"), {"id": parent_id})).first() is None:
@@ -956,22 +1011,39 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
                     "WHERE parent_id IS NOT DISTINCT FROM :p AND company_id IS NOT DISTINCT FROM :c"),
                     {"n": name, "p": unit_parent, "c": company})
                 created += 1
-        elif kind == "gesellschaft":
+        elif kind in ("gesellschaft", "gruppe"):
+            group = kind == "gruppe"
+            if group and parent_id and not (await conn.execute(text(
+                    "SELECT is_group FROM org_companies WHERE id = :id"), {"id": parent_id})).scalar_one():
+                return _redirect(request, target, error="Eine Gruppe steht ganz oben oder unter einer Gruppe.")
+            parents = dict((await conn.execute(text("SELECT id, parent_id FROM org_companies"))).all())
             for line in lines.splitlines()[:200]:
                 name, _, quota = line.partition("|")
                 name = " ".join(name.split())[:120]
                 if not name:
                     continue
                 try:
-                    share = _share(quota)
+                    share = None if group else _share(quota)
                 except ValueError:
                     share = None
-                if (await conn.execute(text("SELECT 1 FROM org_companies WHERE lower(name) = lower(:n)"), {"n": name})).first():
-                    skipped += 1
+                known = (await conn.execute(text(
+                    "SELECT id, parent_id, is_group FROM org_companies WHERE lower(name) = lower(:n)"), {"n": name})).first()
+                if known:
+                    # die Gesellschaft gibt es schon (etwa aus dem Verzeichnis) und sie steht ganz oben: Sie zieht
+                    # unter den gewählten Knoten und bleibt, was sie ist – der Abgleich pflegt sie weiter
+                    if (parent_id and not group and known.parent_id is None and known.id != parent_id
+                            and not org._cycle({**parents, known.id: parent_id}, known.id, parent_id)):
+                        await conn.execute(text("UPDATE org_companies SET parent_id = :p, share = COALESCE(:s, share) "
+                                                "WHERE id = :id"), {"p": parent_id, "s": share, "id": known.id})
+                        parents[known.id] = parent_id
+                        moved += 1
+                    else:
+                        skipped += 1
                     continue
                 await conn.execute(text(
-                    "INSERT INTO org_companies (name, source, parent_id, share, position) SELECT :n, 'hand', :p, :s, "
-                    "COALESCE(max(position), 0) + 1 FROM org_companies"), {"n": name, "p": parent_id, "s": share})
+                    "INSERT INTO org_companies (name, source, parent_id, share, is_group, position) "
+                    "SELECT :n, 'hand', :p, :s, :g, COALESCE(max(position), 0) + 1 FROM org_companies"),
+                    {"n": name, "p": parent_id, "s": share, "g": group})
                 created += 1
         elif kind == "stelle":
             for title, names in _entries(lines):
@@ -1025,10 +1097,11 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
                         "ON CONFLICT (company_id, person_id) DO UPDATE SET title = EXCLUDED.title"),
                         {"c": parent_id, "p": person, "t": title})
                     created += done.rowcount
-    if not created and not skipped:
+    if not created and not skipped and not moved:
         return _redirect(request, target, error="Bitte mindestens eine Zeile eintragen.")
-    log.info("Organigramm ergänzt", extra={"by": user.id, "art": kind, "anzahl": created})
-    return _redirect(request, target, ok=f"{created} angelegt." + (f" {skipped} gab es dort schon." if skipped else ""))
+    log.info("Organigramm ergänzt", extra={"by": user.id, "art": kind, "anzahl": created, "aufgenommen": moved})
+    return _redirect(request, target, ok=f"{created} angelegt." + (f" {moved} aufgenommen." if moved else "")
+                     + (f" {skipped} gab es dort schon." if skipped else ""))
 
 
 # --- Positionen -------------------------------------------------------------------------------------------

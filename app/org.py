@@ -11,6 +11,8 @@ Gesellschaft einer Abteilung ist die der meisten ihrer Personen. Die Gesellschaf
 Domain ihrer E-Mail-Adresse (ohne Postfach: ihres Anmeldenamens), wenn diese Domain bei einer Gesellschaft eingetragen
 ist (org_companies.domains, von Hand gepflegt), sonst aus dem Verzeichnis (Microsoft 365: companyName, Active Directory: company).
 Muttergesellschaft und Beteiligungsquote werden von Hand gepflegt.
+Über mehreren Gesellschaften kann eine von Hand angelegte Gruppe stehen (org_companies.is_group); die Gesellschaften
+darunter pflegt der Abgleich weiter, ihre Zuordnung zur Gruppe (parent_id) lässt er stehen.
 
 Was von Hand festgelegt ist (Leitung, Oberabteilung, Gesellschaft) oder nur hier gepflegt wird (Stellvertretung, Standort,
 Beschreibung, Zuständigkeiten, von Hand angelegte Abteilungen, Stellen und Positionen), lässt der Abgleich stehen.

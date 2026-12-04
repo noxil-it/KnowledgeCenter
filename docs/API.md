@@ -298,7 +298,7 @@ Gibt es im Ordner schon ein Dokument dieses Namens, lehnt die Ablage ab (400); e
 | POST | `/org/units` | Organigramm bearbeiten | Abteilung: `name`, `parent_id` oder `company_id` |
 | PATCH | `/org/units/{id}` | Organigramm bearbeiten | `name`, `parent_id`, `company_id`, `lead_id`, `deputy_id`, `location`, `description`, `position` |
 | DELETE | `/org/units/{id}` | Organigramm bearbeiten | |
-| POST | `/org/companies` | Organigramm bearbeiten | Gesellschaft: `name`, `parent_id`, `share`, `location`, `description`, `domains` |
+| POST | `/org/companies` | Organigramm bearbeiten | Gesellschaft: `name`, `parent_id`, `share`, `location`, `description`, `domains`; Gruppe über Gesellschaften: `is_group: true` (die Gesellschaften nennen sie als `parent_id`) |
 | PATCH | `/org/companies/{id}` | Organigramm bearbeiten | |
 | DELETE | `/org/companies/{id}` | Organigramm bearbeiten | |
 | POST | `/org/companies/{id}/leads` | Organigramm bearbeiten | Geschäftsführung: `name`, `title` |

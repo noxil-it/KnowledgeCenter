@@ -44,6 +44,7 @@ class CompanyIn(Body):
     location: str = ""
     description: str = ""
     domains: list[str] = []  # E-Mail-Domains: Der Abgleich ordnet Personen mit so einer Adresse hier ein
+    is_group: bool = False  # Gruppe: fasst Gesellschaften zusammen (diese nennen sie als parent_id)
 
 
 class CompanyChange(Body):
@@ -54,6 +55,7 @@ class CompanyChange(Body):
     description: str | None = None
     domains: list[str] | None = None
     position: int | None = None
+    is_group: bool | None = None
 
 
 class Lead(Body):
@@ -117,7 +119,7 @@ async def _structure(request: Request) -> dict:
 
     return {
         "companies": [{
-            "id": c.id, "name": c.name, "source": c.source, "parent_id": c.parent_id,
+            "id": c.id, "name": c.name, "source": c.source, "parent_id": c.parent_id, "is_group": c.group,
             "share": float(c.share) if c.share is not None else None, "location": c.location,
             "description": company_more[c.id].description, "position": company_more[c.id].position,
             "domains": [d for d in company_more[c.id].domains.split(",") if d], "leads": leads.get(c.id, []),
@@ -212,7 +214,7 @@ def _company_form(values: dict) -> dict:
     return {"name": values["name"], "parent_id": str(values["parent_id"] or ""),
             "share": "" if values["share"] is None else str(values["share"]), "location": values["location"],
             "description": values["description"], "position": str(values.get("position") or 0),
-            "domains": ",".join(values["domains"])}
+            "domains": ",".join(values["domains"]), "is_group": "1" if values.get("is_group") else ""}
 
 
 @router.post("/companies", status_code=201, summary="Gesellschaft anlegen")

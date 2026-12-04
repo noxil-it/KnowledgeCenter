@@ -124,12 +124,14 @@ class Settings(BaseSettings):
     phone_attr_m365_company: str = ""
     phone_attr_m365_fax: str = ""
     phone_attr_m365_speed_dial: str = ""  # Kurzwahl: ohne Feld liest der Abgleich keine
+    phone_attr_m365_joined: str = ""  # Eintrittsdatum für „Neu im Team“; leer: employeeHireDate
     phone_attr_ldap_title: str = ""
     phone_attr_ldap_department: str = ""
     phone_attr_ldap_location: str = ""
     phone_attr_ldap_company: str = ""
     phone_attr_ldap_fax: str = ""
     phone_attr_ldap_speed_dial: str = ""
+    phone_attr_ldap_joined: str = ""  # ohne Feld gilt aus dem Active Directory niemand als neu
     phone_columns: str = ""  # Spalten der Liste in ihrer Reihenfolge, mit Komma getrennt; leer: die Vorgabe
 
     # Anmeldung über Active Directory oder ein anderes LDAP-Verzeichnis. Leere Adresse = aus.

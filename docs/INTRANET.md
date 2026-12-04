@@ -63,10 +63,10 @@ Welche Felder die Startseite zeigt und wo sie stehen, legt ein Administrator dir
   (Vorgabe: nur Administratoren), sieht „Anpassen“ und pflegt dort die Kacheln: hinzufügen, bearbeiten (Name,
   Hinweis, Adresse, Abteilung), mit den Pfeilen ordnen, entfernen. Die Reihenfolge gilt für alle.
 - **Telefonliste**: Suchfeld und die eigenen Favoriten.
-- **Neu im Team**: Personen aus der Telefonliste, die es im Verzeichnis erst seit höchstens 30 Tagen gibt. Es zählt
-  das Eintrittsdatum (Microsoft 365: `employeeHireDate`), sonst der Tag, an dem das Konto angelegt wurde
-  (`createdDateTime`, im Active Directory `whenCreated`). Wer nach Jahren eine Telefonnummer bekommt, ist nicht neu.
-  Liegt das Eintrittsdatum in der Zukunft, erscheint die Person ab diesem Tag. Einträge von Hand zählen nicht.
+- **Neu im Team**: Personen aus der Telefonliste, deren Eintrittsdatum höchstens 30 Tage zurückliegt. Liegt es in
+  der Zukunft, erscheint die Person ab diesem Tag. Ohne Eintrittsdatum gilt niemand als neu: Wann das Konto
+  angelegt wurde oder wann jemand eine Telefonnummer bekam, zählt nicht. Woher das Datum kommt, steht unter
+  [Telefonliste](#telefonliste) (Eintrittsdatum). Einträge von Hand zählen nicht.
   Gibt es zu einer Person eine Nachricht mit ihrem Namen im Titel (so legt die Vorlage „Neueintritt: [Name]“ sie
   an), führt der Name dorthin; es zählt die neueste, die der Leser sehen darf.
 
@@ -116,8 +116,7 @@ Einträge kommen aus drei Quellen, erkennbar an der Marke in der Liste:
 | Manuell | Person ohne Konto, Raum oder Funktionsnummer | in der Anwendung, mit dem Recht „Telefonliste bearbeiten“ (Vorgabe: Redakteure) |
 
 Aus beiden Verzeichnissen kommen außerdem Name, Position, Firma, Abteilung, Standort und E-Mail-Adresse.
-Dazu liest der Abgleich, seit wann es die Person gibt (für „Neu im Team“ auf der Startseite); steht ein Konto in
-beiden Verzeichnissen, gilt die frühere Angabe.
+Dazu liest der Abgleich das Eintrittsdatum (für „Neu im Team“ auf der Startseite).
 Eingeschaltet werden die Quellen unter **Verwaltung › Anbindungen › Telefonliste**; die Verbindungen selbst stehen
 auf dem Reiter Anmeldung (Microsoft 365, Active Directory). Beide Quellen können gleichzeitig laufen. Steht ein Konto in
 beiden (gleiche E-Mail-Adresse), erscheint es einmal: Es gilt der Eintrag der bevorzugten Quelle, leere Felder
@@ -143,12 +142,20 @@ Feld ein. Ein leeres Feld heißt: das übliche.
 | Firma | `companyName` | `company` |
 | Fax | `faxNumber` | `facsimileTelephoneNumber` |
 | Kurzwahl | – | – |
+| Eintrittsdatum | `employeeHireDate` | – |
 
 **Kurzwahl**: Die Verzeichnisse kennen dafür kein eigenes Feld (im Active Directory gibt es auf dem Reiter
 „Rufnummern“ nur Privat, Pager, Mobil, Fax, IP-Telefon und ihre „Weitere“-Felder). Die Kurzwahl kommt deshalb nur
 aus einem eingetragenen Feld, zum Beispiel `extensionAttribute5`, `pager` oder einem eigenen Attribut; ohne
 Eintrag liest der Abgleich keine. `ipPhone` eignet sich nur, wenn es nicht schon die Durchwahl liefert
 (Einstellung „Durchwahl“).
+
+**Eintrittsdatum**: Ab diesem Tag steht die Person 30 Tage lang unter „Neu im Team“ auf der Startseite. Wann das
+Konto angelegt wurde, zählt nicht – Konten entstehen oft Wochen vor dem ersten Arbeitstag. Microsoft 365 hat dafür
+`employeeHireDate` (gepflegt im Entra Admin Center in den Eigenschaften des Benutzers oder vom Personalsystem). Das Active Directory kennt kein solches Feld: Dort liest der Abgleich das Datum nur aus
+einem eingetragenen Feld, zum Beispiel `extensionAttribute9`, als `04.01.2027` oder `2027-01-04`. Ohne Datum
+erscheint die Person nicht unter „Neu im Team“. Steht ein Konto in beiden Verzeichnissen, gilt das Datum der
+bevorzugten Quelle, sonst das der anderen.
 
 - Eingetragen wird der Name des Feldes, wie das Verzeichnis ihn führt, zum Beispiel `city`, `employeeType`,
   `extensionAttribute3` oder `msDS-cloudExtensionAttribute1`. Groß- und Kleinschreibung spielt keine Rolle.

@@ -146,9 +146,9 @@ async def move_tile(conn: AsyncConnection, tile_id: int, step: int) -> bool:
 
 
 async def new_colleagues(conn: AsyncConnection, days: int = 30) -> list:
-    """Personen, die es im Verzeichnis erst seit Kurzem gibt (Eintrittsdatum, sonst Anlage des Kontos; der Abgleich
-    der Telefonliste merkt es in `joined_at`). Wann jemand in die Telefonliste kam, zählt nicht: Wer nach Jahren
-    eine Nummer bekommt, ist nicht neu (B-29). Ohne Angabe aus dem Verzeichnis gilt niemand als neu."""
+    """Personen, deren Eintrittsdatum höchstens `days` Tage zurückliegt (der Abgleich der Telefonliste liest es
+    aus dem Verzeichnis nach `joined_at`). Wann jemand in die Telefonliste kam (B-29) oder wann sein Konto
+    angelegt wurde (B-30), zählt nicht. Ohne Eintrittsdatum gilt niemand als neu, ein künftiges zählt ab dem Tag."""
     return (await conn.execute(text(
         "SELECT name, title, department, location, joined_at FROM phone_entries WHERE source <> 'hand' "
         "AND kind = 'person' AND joined_at > now() - make_interval(days => :d) AND joined_at <= now() "

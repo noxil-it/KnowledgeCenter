@@ -35,19 +35,20 @@ SOURCE_LABELS = {"m365": "M365", "ldap": "AD", "hand": "Manuell"}
 SOURCE_NAMES = {"m365": "Microsoft 365", "ldap": "Active Directory", "hand": "Manuell"}
 SORTS = ("durchwahl", "name", "abteilung")
 LDAP_FILTER = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
-# createdDateTime, employeeHireDate und whenCreated sagen, seit wann es die Person gibt („Neu im Team“, B-29)
-LDAP_ATTRIBUTES = ["displayName", "cn", "mail", "telephoneNumber", "mobile", "ipPhone", "memberOf", "whenCreated"]
-M365_FIELDS = ["id", "displayName", "mail", "businessPhones", "mobilePhone", "accountEnabled", "userType",
-               "createdDateTime", "employeeHireDate"]
+LDAP_ATTRIBUTES = ["displayName", "cn", "mail", "telephoneNumber", "mobile", "ipPhone", "memberOf"]
+M365_FIELDS = ["id", "displayName", "mail", "businessPhones", "mobilePhone", "accountEnabled", "userType"]
 # Angaben, deren Feld im Verzeichnis sich einstellen lässt: (Feld des Eintrags, Beschriftung, Vorgabe Microsoft 365,
 # Vorgaben Active Directory – das erste gepflegte gilt). Einstellung: phone_attr_m365_<feld>, phone_attr_ldap_<feld>.
-# Ohne Vorgabe (Kurzwahl) liest der Abgleich die Angabe nur, wenn ein Feld eingetragen ist.
+# Ohne Vorgabe (Kurzwahl, Eintrittsdatum im Active Directory) liest der Abgleich die Angabe nur, wenn ein Feld
+# eingetragen ist. Das Eintrittsdatum (`joined`) sagt, ab wann jemand „Neu im Team“ ist. Wann das Konto angelegt
+# wurde, zählt dafür nicht: Konten entstehen oft Wochen vor dem ersten Arbeitstag (B-30).
 MAPPED = (("title", "Position", "jobTitle", ("title",)),
           ("department", "Abteilung", "department", ("department",)),
           ("location", "Standort", "officeLocation", ("physicalDeliveryOfficeName", "l")),
           ("company", "Firma", "companyName", ("company",)),
           ("fax", "Fax", "faxNumber", ("facsimileTelephoneNumber",)),
-          ("speed_dial", "Kurzwahl", "", ()))
+          ("speed_dial", "Kurzwahl", "", ()),
+          ("joined", "Eintrittsdatum", "employeeHireDate", ()))
 ATTRIBUTE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,79}(\.[A-Za-z][A-Za-z0-9_-]{0,79})?")
 # Private Angaben und Kennwörter liest der Abgleich nie, auch nicht über ein eingetragenes Feld
 PRIVATE_ATTRIBUTES = frozenset({"homephone", "otherhomephone", "homepostaladdress", "userpassword", "unicodepwd",
@@ -135,19 +136,25 @@ def _text(value) -> str:
 
 
 _AD_TIME = re.compile(r"(\d{14})(?:[.,]\d+)?Z")
+_DAY = re.compile(r"(?P<y>\d{4})-(?P<m>\d{1,2})-(?P<d>\d{1,2})|(?P<d2>\d{1,2})\.(?P<m2>\d{1,2})\.(?P<y2>\d{4})")
 
 
 def _when(value) -> datetime | None:
     """Zeitpunkt aus dem Verzeichnis: Microsoft 365 nennt ihn als ISO-Text, das Active Directory als
-    `20261120081530.0Z` oder schon als Zeitpunkt. Unlesbares und Leeres als None."""
+    `20261120081530.0Z` oder schon als Zeitpunkt. Ein von Hand gepflegtes Feld trägt oft nur den Tag (`2027-01-04`,
+    `04.01.2027`); er beginnt um Mitternacht nach der Uhr des Servers. Unlesbares und Leeres als None."""
     if isinstance(value, (list, tuple)):
         value = next((v for v in value if v not in (None, "", b"")), None)
     if isinstance(value, bytes):
         value = value.decode("ascii", "replace")
     if isinstance(value, str):
-        ad = _AD_TIME.fullmatch(value.strip())
+        value = value.strip()
+        ad, day = _AD_TIME.fullmatch(value), _DAY.fullmatch(value)
         try:
-            value = datetime.strptime(ad.group(1), "%Y%m%d%H%M%S") if ad else datetime.fromisoformat(value.strip())
+            if day:
+                return datetime(int(day["y"] or day["y2"]), int(day["m"] or day["m2"]),
+                                int(day["d"] or day["d2"])).astimezone()
+            value = datetime.strptime(ad.group(1), "%Y%m%d%H%M%S") if ad else datetime.fromisoformat(value)
         except ValueError:
             return None
     if not isinstance(value, datetime):
@@ -337,10 +344,10 @@ async def fetch_m365(app, exclude_group: str = "") -> tuple[list[Record], bool]:
         mobile = (u.get("mobilePhone") or "").strip()
         if not (landline or mobile):
             continue
+        values = {field: _graph_value(u, path) for field, path in mapped.items()}
         records.append(Record("m365", u["id"].lower(), u.get("displayName") or u.get("mail") or u["id"],
                               landline=landline, mobile=mobile, email=(u.get("mail") or "").strip(),
-                              joined=_when(u.get("employeeHireDate")) or _when(u.get("createdDateTime")),
-                              **{field: _graph_value(u, path) for field, path in mapped.items()}))
+                              **{**values, "joined": _when(values.get("joined"))}))
     return records, found
 
 
@@ -384,10 +391,10 @@ def fetch_ldap(authenticator, exclude_group: str = "") -> tuple[list[Record], bo
                 landline, mobile = first("telephoneNumber"), first("mobile")
                 if not (landline or mobile):
                     continue
+                values = {field: first(*names) for field, names in mapped.items()}
                 records.append(Record("ldap", entry.entry_dn.lower(), first("displayName", "cn"), landline=landline,
                                       mobile=mobile, extension=first("ipPhone"), email=first("mail"),
-                                      joined=_when(a.get("whencreated")),
-                                      **{field: first(*names) for field, names in mapped.items()}))
+                                      **{**values, "joined": _when(values.get("joined"))}))
             controls = (conn.result or {}).get("controls") or {}
             cookie = ((controls.get("1.2.840.113556.1.4.319") or {}).get("value") or {}).get("cookie")
             if not cookie:
@@ -399,8 +406,7 @@ def fetch_ldap(authenticator, exclude_group: str = "") -> tuple[list[Record], bo
 
 def merge(first: list[Record], second: list[Record]) -> list[Record]:
     """Zwei Quellen zusammenführen: gleiche E-Mail-Adresse = dasselbe Konto. `first` hat Vorrang, Lücken füllt
-    der Eintrag aus `second`. Seit wann es die Person gibt, sagt die frühere der beiden Angaben: Ein Konto, das
-    es im Active Directory lange gibt, ist nicht neu, weil es erst jetzt nach Microsoft 365 kam."""
+    der Eintrag aus `second` – auch beim Eintrittsdatum."""
     other = {r.email.lower(): r for r in second if r.email}
     used = set()
     merged = []
@@ -410,8 +416,7 @@ def merge(first: list[Record], second: list[Record]) -> list[Record]:
             used.add(twin.email.lower())
             r = replace(r, **{f: getattr(r, f) or getattr(twin, f)
                               for f in ("title", "department", "location", "company", "landline", "mobile", "extension",
-                                        "speed_dial", "fax")},
-                        joined=min((d for d in (r.joined, twin.joined) if d), default=None))
+                                        "speed_dial", "fax", "joined")})
         merged.append(r)
     return merged + [r for r in second if not r.email or r.email.lower() not in used]
 
