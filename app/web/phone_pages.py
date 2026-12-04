@@ -53,6 +53,9 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
         if place is None:
             place = by_name.get(r["name"].lower())
         r["org"] = "" if place is None else "/organigramm?" + urlencode(place or {"ansicht": "personen", "q": r["name"]})
+        # mit sich selbst chattet niemand
+        if own_email and r["email"].lower() == own_email:
+            r["teams"] = ""
     # beim Suchen ist der erste Treffer gewählt, sonst der eigene Eintrag
     words = [w for w in (phones.digits(w) if re.fullmatch(r"[\d+()/-]+", w) else w for w in q.lower().split()) if w]
     selected = (next((r for r in rows if r["id"] == eintrag), None)
@@ -242,6 +245,7 @@ async def admin_page(request: Request, user: User = ADMIN, session: Session = De
         "fields": {f.key: f for f in PHONE_AREA.fields}, "state": state["values"], "sync": sync, "hand": hand,
         "samples": samples or ["+49 123 45678-410", "+49 123 98765-535", "+49 123 45678-200"],
         "ready": {"phone_m365": bool(settings.m365_app_object_id), "phone_ldap": request.app.state.ldap.enabled},
+        "teams_possible": phones.teams_ready(settings.model_copy(update={"phone_teams": True})),
         "mapped": phones.MAPPED,
         "columns": {"all": [{"key": key, "label": label} for key, label, _field in phones.COLUMNS],
                     "chosen": phones.columns(settings), "default": list(phones.DEFAULT_COLUMNS)},

@@ -120,6 +120,7 @@
     <p class="mt-5 rounded-xl border border-line bg-bg px-3 py-2.5 text-xs text-muted" x-text="cur.note">{{ selected.note }}</p>
     <div class="mt-5 flex flex-wrap gap-2">
       <a class="btn btn-primary" href="{{ selected.tel }}" :href="cur.tel" x-show="cur.tel">Anrufen</a>
+      <a class="btn btn-quiet" href="{{ selected.teams }}" :href="cur.teams" x-show="cur.teams" {% if not selected.teams %}x-cloak{% endif %} target="_blank" rel="noopener noreferrer">Teams-Chat</a>
       {% if may_export %}<a class="btn btn-quiet" href="/telefonliste/{{ selected.id }}/vcard" :href="'/telefonliste/' + cur.id + '/vcard'">vCard</a>{% endif %}
       <a class="btn btn-quiet" href="{{ selected.org }}" :href="cur.org" x-show="cur.org" {% if not selected.org %}x-cloak{% endif %}>Im Organigramm</a>
       {% if can_edit %}<a class="btn btn-quiet" href="/telefonliste/eintrag/{{ selected.id }}" :href="'/telefonliste/eintrag/' + cur.id" x-show="cur.hand" {% if not selected.hand %}x-cloak{% endif %}>Bearbeiten</a>{% endif %}

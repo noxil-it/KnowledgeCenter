@@ -119,14 +119,50 @@ Aus beiden Verzeichnissen kommen außerdem Name, Position, Firma, Abteilung, Sta
 Dazu liest der Abgleich das Eintrittsdatum (für „Neu im Team“ auf der Startseite).
 Eingeschaltet werden die Quellen unter **Verwaltung › Anbindungen › Telefonliste**; die Verbindungen selbst stehen
 auf dem Reiter Anmeldung (Microsoft 365, Active Directory). Beide Quellen können gleichzeitig laufen. Steht ein Konto in
-beiden (gleiche E-Mail-Adresse), erscheint es einmal: Es gilt der Eintrag der bevorzugten Quelle, leere Felder
-füllt die andere. Abgeglichen wird im Hintergrund im eingestellten Abstand (Verwaltung › Anbindungen › Telefonliste, Vorgabe: alle 15 Minuten;
+beiden, erscheint es einmal: Es gilt der Eintrag der bevorzugten Quelle, leere Felder füllt die andere (siehe
+[Dieselbe Person in beiden Verzeichnissen](#dieselbe-person-in-beiden-verzeichnissen)). Abgeglichen wird im Hintergrund im eingestellten Abstand (Verwaltung › Anbindungen › Telefonliste, Vorgabe: alle 15 Minuten;
 0 schaltet das ab) und mit „Jetzt abgleichen“ sofort. Es läuft nie mehr als ein Abgleich zugleich: Der Knopf
 wartet auf einen laufenden, der Plan überspringt ihn. Die Zeit unter der Überschrift nennt den letzten
 erfolgreichen Abgleich. Schlägt einer fehl, bleibt die Liste, wie sie war; wer sie pflegen darf, sieht daneben
 „letzter Versuch … fehlgeschlagen“ (Administratoren mit dem Grund, wenn sie mit der Maus darauf zeigen), und der
 nächste Versuch kommt mit dem nächsten Abstand. Nach einem Neustart läuft der Plan von selbst weiter
 (`app/syncjobs.py`).
+
+### Dieselbe Person in beiden Verzeichnissen
+
+Sind Microsoft 365 und Active Directory beide Quelle, steht jede Person nur einmal in der Liste. Dasselbe Konto
+erkennt der Abgleich in dieser Reihenfolge:
+
+1. an der Kennung aus dem Active Directory (`objectSid`; Microsoft 365 nennt sie bei Konten, die von dort
+   kommen, als `onPremisesSecurityIdentifier`),
+2. an der E-Mail-Adresse,
+3. am Anmeldenamen (`userPrincipalName`), auch über Kreuz mit der E-Mail-Adresse.
+
+So findet er die Person auch, wenn im Active Directory keine E-Mail-Adresse steht oder der Anmeldename dort
+anders lautet (zum Beispiel auf `.local` endet). Nennen beide Verzeichnisse eine Kennung und sie ist verschieden,
+sind es zwei Konten, auch bei gleicher Adresse. Ein weiteres Konto der nicht bevorzugten Quelle, das nur die
+Adresse mit einer schon zusammengeführten Person teilt, kommt nicht in die Liste.
+
+### Chat in Teams
+
+Am Eintrag einer Person steht der Knopf **Teams-Chat**. Er öffnet in Teams den Chat mit ihr (in einem neuen
+Fenster; besteht der Chat schon, öffnet Teams ihn). Den Knopf gibt es, wenn
+
+- Microsoft 365 angebunden ist (Verwaltung › Anbindungen › Anmeldung) und
+- die Person dort ein aktives Konto hat. Die Adresse für den Chat ist ihr Anmeldename in Microsoft 365.
+
+| Quelle der Telefonliste | Knopf |
+|---|---|
+| Microsoft 365 | bei jedem Eintrag aus dem Verzeichnis |
+| Active Directory und Microsoft 365 | bei allen, die ein Konto in Microsoft 365 haben, gleich aus welcher Quelle der Eintrag stammt |
+| nur Active Directory, Microsoft 365 angebunden | wie oben: Der Abgleich liest dazu die Konten aus Microsoft 365 (ohne Nummern) und ordnet sie zu wie unter „Dieselbe Person in beiden Verzeichnissen“ |
+| nur Active Directory, Microsoft 365 nicht angebunden | nie |
+
+Einträge von Hand haben keinen Knopf, der eigene Eintrag auch nicht. Die Adresse trägt der Abgleich ein; nach
+einem Update oder dem Anbinden von Microsoft 365 erscheint der Knopf also mit dem nächsten Abgleich. Antwortet
+Microsoft bei „nur Active Directory“ nicht, läuft der Abgleich trotzdem und der Knopf bleibt, wie er war.
+Abschalten: Verwaltung › Anbindungen › Telefonliste › **Chat in Teams anbieten**. Ob jemand Teams wirklich
+nutzen darf (Lizenz), weiß die Anwendung nicht.
 
 ### Felder aus dem Verzeichnis
 

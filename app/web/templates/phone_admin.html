@@ -101,6 +101,10 @@
     {{ box("phone_hide_mobile") }}
     {{ box("phone_print") }}
     <div>
+      {{ box("phone_teams") }}
+      {% if not teams_possible %}<p class="mt-1 text-xs text-warning">Braucht Microsoft 365: <a class="underline" href="/verwaltung/anbindungen?tab=anmeldung#oidc">Anmeldung › Microsoft 365</a></p>{% endif %}
+    </div>
+    <div>
       <label class="field-label" for="e-phone_exclude_group">{{ fields.phone_exclude_group.label }}</label>
       <input class="input" id="e-phone_exclude_group" name="phone_exclude_group" type="text" value="{{ state.phone_exclude_group.value }}" placeholder="{{ fields.phone_exclude_group.placeholder }}" spellcheck="false">
     </div>

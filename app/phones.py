@@ -2,8 +2,14 @@
 
 Aus den Verzeichnissen kommen nur dienstliche Nummern (Microsoft 365: businessPhones, mobilePhone, faxNumber; Active
 Directory: telephoneNumber, mobile, ipPhone, facsimileTelephoneNumber). Private Nummern (homePhone) werden nie gelesen, deaktivierte Konten
-und Gäste nicht übernommen, Konten ohne Nummer auch nicht. Steht ein Konto in beiden Quellen (gleiche
-E-Mail-Adresse), gilt der Eintrag der bevorzugten Quelle; was dort leer ist, ergänzt die andere.
+und Gäste nicht übernommen, Konten ohne Nummer auch nicht. Steht ein Konto in beiden Quellen, erscheint es einmal:
+Es gilt der Eintrag der bevorzugten Quelle; was dort leer ist, ergänzt die andere. Dasselbe Konto erkennt der
+Abgleich an der Kennung aus dem Active Directory (objectSid, in Microsoft 365 onPremisesSecurityIdentifier), sonst
+an der E-Mail-Adresse oder am Anmeldenamen.
+
+Chat in Teams: Wer ein Konto in Microsoft 365 hat, bekommt dessen Anmeldenamen als Adresse für den Chat (`teams`).
+Einträge aus dem Active Directory bekommen sie von ihrem Konto in Microsoft 365; dazu muss Microsoft 365 angebunden
+sein. Einträge von Hand haben keine.
 
 Einträge von Hand (Personen ohne Konto, Räume, Funktionsnummern) fasst der Abgleich nicht an.
 
@@ -18,6 +24,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlencode
 
 import httpx
 from sqlalchemy import text
@@ -26,7 +33,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app import syncjobs
 from app.auth.ldap import group_name
 from app.config import Settings
-from app.m365 import GRAPH, M365Error, app_token
+from app.m365 import GRAPH, M365Error, app_token, tenant_of
+from shared.ntacl import sid_text
 
 log = logging.getLogger("kc.phones")
 
@@ -35,8 +43,14 @@ SOURCE_LABELS = {"m365": "M365", "ldap": "AD", "hand": "Manuell"}
 SOURCE_NAMES = {"m365": "Microsoft 365", "ldap": "Active Directory", "hand": "Manuell"}
 SORTS = ("durchwahl", "name", "abteilung")
 LDAP_FILTER = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
-LDAP_ATTRIBUTES = ["displayName", "cn", "mail", "telephoneNumber", "mobile", "ipPhone", "memberOf"]
-M365_FIELDS = ["id", "displayName", "mail", "businessPhones", "mobilePhone", "accountEnabled", "userType"]
+LDAP_ATTRIBUTES = ["displayName", "cn", "mail", "telephoneNumber", "mobile", "ipPhone", "memberOf",
+                   "userPrincipalName", "objectSid"]
+# was Microsoft 365 über ein Konto sagt, auch ohne Nummer: daran hängen der Chat in Teams und das Erkennen
+# derselben Person im Active Directory
+M365_ACCOUNT = ["id", "displayName", "mail", "userPrincipalName", "onPremisesSecurityIdentifier", "accountEnabled",
+                "userType"]
+M365_FIELDS = [*M365_ACCOUNT, "businessPhones", "mobilePhone"]
+TEAMS_CHAT = "https://teams.microsoft.com/l/chat/0/0"
 # Angaben, deren Feld im Verzeichnis sich einstellen lässt: (Feld des Eintrags, Beschriftung, Vorgabe Microsoft 365,
 # Vorgaben Active Directory – das erste gepflegte gilt). Einstellung: phone_attr_m365_<feld>, phone_attr_ldap_<feld>.
 # Ohne Vorgabe (Kurzwahl, Eintrittsdatum im Active Directory) liest der Abgleich die Angabe nur, wenn ein Feld
@@ -84,6 +98,13 @@ class Record:
     fax: str = ""
     # seit wann es die Person im Verzeichnis gibt: Eintrittsdatum, sonst Anlage des Kontos; None: unbekannt
     joined: datetime | None = None
+    # Anmeldename und Kennung aus dem Active Directory (Microsoft 365 nennt sie bei Konten, die von dort kommen):
+    # daran erkennt der Abgleich dieselbe Person in beiden Quellen. Gespeichert werden sie nicht.
+    upn: str = ""
+    sid: str = ""
+    # Adresse für den Chat in Teams: der Anmeldename in Microsoft 365, '' ohne Konto dort. None: ließ sich diesmal
+    # nicht ermitteln, der gespeicherte Stand bleibt
+    teams: str | None = ""
 
 
 # --- Felder und Spalten -------------------------------------------------------------------------------
@@ -162,6 +183,13 @@ def _when(value) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
+def _sid(value) -> str:
+    """Kennung eines Kontos (objectSid) als Text `S-1-5-…`; das Active Directory liefert sie auch als Bytes."""
+    if isinstance(value, (list, tuple)):
+        value = next(iter(value), None)
+    return sid_text(value) or ""
+
+
 def _graph_value(user: dict, path: str) -> str:
     value = user
     for part in path.split("."):
@@ -197,6 +225,19 @@ def extension_of(landline: str, extension: str, settings: Settings) -> str:
     if settings.phone_ext_source == "ipphone" and extension.strip():
         return extension.strip()
     return digits(landline)[-max(1, min(6, settings.phone_ext_digits)):]
+
+
+def teams_ready(settings: Settings) -> bool:
+    """Chat in Teams anbieten: eingeschaltet und Microsoft 365 angebunden."""
+    return bool(settings.phone_teams and tenant_of(settings) and settings.oidc_client_id
+                and settings.oidc_client_secret)
+
+
+def teams_link(settings: Settings, address: str) -> str:
+    """Verweis, der in Teams den Chat mit dieser Person öffnet; leer ohne Adresse oder ohne Microsoft 365."""
+    if not address or not teams_ready(settings):
+        return ""
+    return f"{TEAMS_CHAT}?{urlencode({'tenantId': tenant_of(settings), 'users': address})}"
 
 
 def tel_link(number: str) -> str:
@@ -254,7 +295,7 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int) -> 
     """Alle Einträge, wie die Liste sie zeigt: mit Durchwahl, Anruf-Verweis und ausgeblendeter Mobilnummer."""
     result = await conn.execute(text(
         "SELECT e.id, e.source, e.kind, e.name, e.title, e.department, e.location, e.landline, e.mobile, e.extension, "
-        "e.email, e.company, e.speed_dial, e.fax, e.updated_at, e.created_at, w.display_name AS updated_name, "
+        "e.email, e.company, e.speed_dial, e.fax, e.teams, e.updated_at, e.created_at, w.display_name AS updated_name, "
         "EXISTS (SELECT 1 FROM users u WHERE u.hide_mobile AND e.email <> '' AND lower(u.email) = lower(e.email)) "
         "AS hidden, EXISTS (SELECT 1 FROM phone_favorites f WHERE f.entry_id = e.id AND f.user_id = :u) AS fav "
         "FROM phone_entries e LEFT JOIN users w ON w.id = e.updated_by"), {"u": user_id})
@@ -268,6 +309,7 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int) -> 
             "company": r["company"], "landline": r["landline"], "mobile": mobile, "email": r["email"], "ext": ext,
             "speed_dial": r["speed_dial"], "fax": r["fax"], "fav": r["fav"],
             "ini": initials(r["name"], r["kind"]), "tel": tel_link(r["landline"] or mobile),
+            "teams": teams_link(settings, r["teams"]),
             "hand": r["source"] == "hand", "created_at": r["created_at"],
             "note": (f"Von Hand gepflegt · {r['updated_name'] or 'unbekannt'} · {r['updated_at']:%d.%m.%Y}"
                      if r["source"] == "hand" else f"Aus {SOURCE_NAMES[r['source']]} · Änderungen dort pflegen"),
@@ -312,8 +354,28 @@ async def _graph_pages(app, url: str, what: str) -> list[dict]:
     return items
 
 
-async def fetch_m365(app, exclude_group: str = "") -> tuple[list[Record], bool]:
-    """Aktive Mitglieder des Mandanten mit dienstlicher Nummer. Zweiter Wert: Ausschlussgruppe gefunden."""
+def _m365_account(user: dict, **values) -> Record:
+    upn = (user.get("userPrincipalName") or "").strip()
+    return Record("m365", user["id"].lower(), user.get("displayName") or user.get("mail") or user["id"],
+                  email=(user.get("mail") or "").strip(), upn=upn, sid=_sid(user.get("onPremisesSecurityIdentifier")),
+                  teams=upn, **values)
+
+
+def _is_member(user: dict) -> bool:
+    """Aktives Konto des Mandanten, kein Gast."""
+    return user.get("accountEnabled") is not False and user.get("userType") != "Guest"
+
+
+async def m365_accounts(app) -> list[Record]:
+    """Alle aktiven Mitglieder des Mandanten, auch ohne Nummer: Einträge aus dem Active Directory finden darin ihr
+    Konto in Microsoft 365."""
+    users = await _graph_pages(app, f"{GRAPH}/users?$select={','.join(M365_ACCOUNT)}&$top=999", "Benutzer")
+    return [_m365_account(u) for u in users if _is_member(u)]
+
+
+async def fetch_m365(app, exclude_group: str = "") -> tuple[list[Record], bool, list[Record]]:
+    """Aktive Mitglieder des Mandanten mit dienstlicher Nummer. Zweiter Wert: Ausschlussgruppe gefunden. Dritter:
+    alle aktiven Mitglieder, auch die ohne Nummer und die der Ausschlussgruppe (wie `m365_accounts`)."""
     settings: Settings = app.state.settings
     mapped = m365_attributes(settings)
     select = ",".join(dict.fromkeys([*M365_FIELDS, *(path.split(".")[0] for path in mapped.values())]))
@@ -337,18 +399,21 @@ async def fetch_m365(app, exclude_group: str = "") -> tuple[list[Record], bool]:
         raise PhoneError(f"Microsoft 365 kennt ein eingetragenes Feld nicht ({', '.join(custom)}); es wurde nichts "
                          "geändert. Bitte unter Anbindungen › Telefonliste prüfen.") from None
     records = []
+    accounts = []
     for u in users:
-        if u.get("accountEnabled") is False or u.get("userType") == "Guest" or u["id"].lower() in excluded:
+        if not _is_member(u):
+            continue
+        accounts.append(_m365_account(u))
+        if u["id"].lower() in excluded:
             continue
         landline = next((p.strip() for p in (u.get("businessPhones") or []) if p and p.strip()), "")
         mobile = (u.get("mobilePhone") or "").strip()
         if not (landline or mobile):
             continue
         values = {field: _graph_value(u, path) for field, path in mapped.items()}
-        records.append(Record("m365", u["id"].lower(), u.get("displayName") or u.get("mail") or u["id"],
-                              landline=landline, mobile=mobile, email=(u.get("mail") or "").strip(),
-                              **{**values, "joined": _when(values.get("joined"))}))
-    return records, found
+        records.append(_m365_account(u, landline=landline, mobile=mobile,
+                                     **{**values, "joined": _when(values.get("joined"))}))
+    return records, found, accounts
 
 
 def fetch_ldap(authenticator, exclude_group: str = "") -> tuple[list[Record], bool]:
@@ -394,6 +459,7 @@ def fetch_ldap(authenticator, exclude_group: str = "") -> tuple[list[Record], bo
                 values = {field: first(*names) for field, names in mapped.items()}
                 records.append(Record("ldap", entry.entry_dn.lower(), first("displayName", "cn"), landline=landline,
                                       mobile=mobile, extension=first("ipPhone"), email=first("mail"),
+                                      upn=first("userPrincipalName"), sid=_sid(a.get("objectsid")),
                                       **{**values, "joined": _when(values.get("joined"))}))
             controls = (conn.result or {}).get("controls") or {}
             cookie = ((controls.get("1.2.840.113556.1.4.319") or {}).get("value") or {}).get("cookie")
@@ -404,21 +470,62 @@ def fetch_ldap(authenticator, exclude_group: str = "") -> tuple[list[Record], bo
     return records, found
 
 
+def _keys(r: Record) -> list[str]:
+    """Woran sich dieselbe Person in der anderen Quelle erkennen lässt, das Verlässlichste zuerst."""
+    return [key for key in (r.sid and f"sid:{r.sid}", r.email and f"adresse:{r.email.lower()}",
+                            r.upn and f"adresse:{r.upn.lower()}") if key]
+
+
+def _addresses(r: Record) -> set[str]:
+    return {value.lower() for value in (r.email, r.upn) if value}
+
+
+def twin_index(records: list[Record]) -> dict[str, Record]:
+    index: dict[str, Record] = {}
+    for r in records:
+        for key in _keys(r):
+            index.setdefault(key, r)
+    return index
+
+
+def twin_of(r: Record, index: dict[str, Record]) -> Record | None:
+    """Dieselbe Person in der anderen Quelle: gleiche Kennung aus dem Active Directory, sonst gleiche E-Mail-Adresse
+    oder gleicher Anmeldename (auch über Kreuz). Nennen beide eine Kennung und sie ist verschieden, sind es zwei
+    Konten – auch bei gleicher Adresse."""
+    for key in _keys(r):
+        twin = index.get(key)
+        if twin is not None and not (r.sid and twin.sid and r.sid != twin.sid):
+            return twin
+    return None
+
+
 def merge(first: list[Record], second: list[Record]) -> list[Record]:
-    """Zwei Quellen zusammenführen: gleiche E-Mail-Adresse = dasselbe Konto. `first` hat Vorrang, Lücken füllt
-    der Eintrag aus `second` – auch beim Eintrittsdatum."""
-    other = {r.email.lower(): r for r in second if r.email}
-    used = set()
+    """Zwei Quellen zusammenführen, jede Person einmal. `first` hat Vorrang, Lücken füllt der Eintrag aus
+    `second` – auch beim Eintrittsdatum. Wer aus `second` übrig bleibt und eine Adresse mit einem zusammengeführten
+    Paar teilt (zweites Konto derselben Person), kommt nicht in die Liste."""
+    index = twin_index(second)
+    used: set[int] = set()
+    taken: set[str] = set()
     merged = []
     for r in first:
-        twin = other.get(r.email.lower()) if r.email else None
-        if twin:
-            used.add(twin.email.lower())
+        twin = twin_of(r, index)
+        if twin is not None:
+            used.add(id(twin))
+            taken |= _addresses(r) | _addresses(twin)
             r = replace(r, **{f: getattr(r, f) or getattr(twin, f)
                               for f in ("title", "department", "location", "company", "landline", "mobile", "extension",
-                                        "speed_dial", "fax", "joined")})
+                                        "speed_dial", "fax", "joined", "email", "teams")})
         merged.append(r)
-    return merged + [r for r in second if not r.email or r.email.lower() not in used]
+    return merged + [r for r in second if id(r) not in used and not (_addresses(r) & taken)]
+
+
+def with_teams(records: list[Record], accounts: list[Record] | None) -> list[Record]:
+    """Einträge aus dem Active Directory bekommen die Adresse für Teams von ihrem Konto in Microsoft 365. Ohne
+    Liste der Konten (None) ist offen, wer eines hat: Der gespeicherte Stand bleibt."""
+    if accounts is None:
+        return [replace(r, teams=None) for r in records]
+    index = twin_index(accounts)
+    return [replace(r, teams=twin.teams if (twin := twin_of(r, index)) else "") for r in records]
 
 
 async def fetch(app) -> tuple[list[Record], dict[str, int]]:
@@ -426,14 +533,25 @@ async def fetch(app) -> tuple[list[Record], dict[str, int]]:
     group = s.phone_exclude_group.strip()
     by_source: dict[str, list[Record]] = {}
     found = False
+    accounts: list[Record] | None = None
     if s.phone_m365:
-        by_source["m365"], hit = await fetch_m365(app, group)
+        by_source["m365"], hit, accounts = await fetch_m365(app, group)
         found |= hit
     if s.phone_ldap:
         if not app.state.ldap.enabled:
             raise PhoneError("Active Directory ist nicht eingerichtet (Anbindungen › Active Directory).")
         by_source["ldap"], hit = await asyncio.to_thread(fetch_ldap, app.state.ldap, group)
         found |= hit
+        if teams_ready(s):
+            if accounts is None:
+                # nur das Active Directory ist Quelle: Die Konten aus Microsoft 365 braucht allein der Chat in
+                # Teams. Antwortet Microsoft nicht, läuft der Abgleich trotzdem.
+                try:
+                    accounts = await m365_accounts(app)
+                except (M365Error, httpx.HTTPError) as exc:
+                    log.warning("Telefonliste: Konten aus Microsoft 365 für den Chat in Teams nicht gelesen",
+                                extra={"error": str(exc)})
+            by_source["ldap"] = with_teams(by_source["ldap"], accounts)
     if not by_source:
         raise PhoneError("Für die Telefonliste ist keine Quelle gewählt.")
     if group and not found:
@@ -449,17 +567,19 @@ async def store(conn: AsyncConnection, records: list[Record], counts: dict[str, 
     for r in records:
         await conn.execute(text(
             "INSERT INTO phone_entries (source, external_key, name, title, department, location, company, landline, "
-            "mobile, extension, speed_dial, fax, email, joined_at, synced_at, updated_at) "
-            "VALUES (:s, :k, :n, :t, :d, :l, :c, :f, :m, :x, :q, :fax, :e, :j, :now, :now) "
+            "mobile, extension, speed_dial, fax, email, teams, joined_at, synced_at, updated_at) "
+            "VALUES (:s, :k, :n, :t, :d, :l, :c, :f, :m, :x, :q, :fax, :e, COALESCE(CAST(:tm AS text), ''), :j, :now, "
+            ":now) "
             "ON CONFLICT (source, external_key) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, "
             "department = EXCLUDED.department, location = EXCLUDED.location, company = EXCLUDED.company, "
             "landline = EXCLUDED.landline, mobile = EXCLUDED.mobile, extension = EXCLUDED.extension, "
             "speed_dial = EXCLUDED.speed_dial, fax = EXCLUDED.fax, "
+            "teams = COALESCE(CAST(:tm AS text), phone_entries.teams), "
             "email = EXCLUDED.email, joined_at = EXCLUDED.joined_at, synced_at = EXCLUDED.synced_at, "
             "updated_at = EXCLUDED.updated_at"),
             {"s": r.source, "k": r.key, "n": r.name, "t": r.title, "d": r.department, "l": r.location, "c": r.company,
              "f": r.landline, "m": r.mobile, "x": r.extension, "q": r.speed_dial[:40], "fax": r.fax[:40],
-             "e": r.email, "j": r.joined, "now": now})
+             "e": r.email, "tm": None if r.teams is None else r.teams[:200], "j": r.joined, "now": now})
     removed = (await conn.execute(text(
         "DELETE FROM phone_entries WHERE source IN ('m365', 'ldap') AND (synced_at IS NULL OR synced_at < :now)"),
         {"now": now})).rowcount
