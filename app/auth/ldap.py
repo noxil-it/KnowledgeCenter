@@ -17,6 +17,10 @@ log = logging.getLogger("kc.auth")
 ATTRIBUTES = ["displayName", "mail", "memberOf", "objectGUID", "sAMAccountName", "userPrincipalName", "cn",
               "userAccountControl"]
 ACCOUNT_DISABLED = 2  # Bit in userAccountControl (Active Directory)
+# Gruppen zur Auswahl: Active Directory (objectCategory) und die üblichen Klassen anderer Verzeichnisse
+GROUP_FILTER = "(|(objectCategory=group)(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=posixGroup))"
+GROUP_PAGES = 20  # je 500: höchstens 10.000 Gruppen
+PAGED = "1.2.840.113556.1.4.319"
 
 
 def group_name(dn: str) -> str:
@@ -63,6 +67,30 @@ class LdapAuthenticator:
         finally:
             conn.unbind()
         return "Dienstkonto angemeldet, Suchbasis gefunden."
+
+    def groups(self) -> list[tuple[str, str]]:
+        """Gruppen unter der Suchbasis zur Auswahl: (Schlüssel, Name), gelesen mit dem Dienstkonto. Der Schlüssel ist
+        der Name klein geschrieben, so wie ihn die Anmeldung aus memberOf liest (group_name). Blockiert (Netzwerk)."""
+        s = self.settings
+        conn = self._connect(s.ldap_bind_dn, s.ldap_bind_password)
+        found: dict[str, str] = {}
+        try:
+            if not conn.bind():
+                raise RuntimeError("Anmeldung des Dienstkontos am Verzeichnis fehlgeschlagen")
+            cookie = None
+            for _ in range(GROUP_PAGES):
+                conn.search(s.ldap_base_dn, GROUP_FILTER, attributes=["cn"], paged_size=500, paged_cookie=cookie)
+                for entry in conn.entries:
+                    name = entry.entry_dn.split(",", 1)[0].split("=", 1)[-1].strip()
+                    if name:
+                        found.setdefault(name.lower(), name)
+                controls = (conn.result or {}).get("controls") or {}
+                cookie = ((controls.get(PAGED) or {}).get("value") or {}).get("cookie")
+                if not cookie:
+                    break
+        finally:
+            conn.unbind()
+        return sorted(found.items(), key=lambda group: group[1].lower())
 
     def authenticate(self, username: str, password: str) -> ExternalIdentity | None:
         """Liefert den Benutzer, wenn Name und Kennwort stimmen, sonst None. Blockiert (Netzwerk)."""

@@ -57,14 +57,31 @@ bearbeiten.
 
 ## Gruppen
 
-Eine Gruppe fasst Benutzer zusammen. Es gibt zwei Wege, die sich mischen lassen:
+Eine Gruppe fasst Benutzer zusammen. Es gibt drei Wege, die sich mischen lassen:
 
 - **von Hand**: Gruppe anlegen und Mitglieder ankreuzen.
-- **aus dem Verzeichnis**: eine Gruppe aus Microsoft 365 oder Active Directory übernehmen oder eine Gruppe damit
-  verknüpfen. Mitglied ist dann, wer diese Gruppe bei der Anmeldung mitbringt (Microsoft 365: Objekt-ID der
-  Gruppe, Active Directory: ihr Name). Zur Auswahl stehen die Gruppen aus Microsoft 365, wenn die Anbindung
-  eingerichtet ist, und alle Gruppen, die Benutzer bisher mitgebracht haben. Die Mitgliedschaft folgt dem
-  Verzeichnis jeweils bei der nächsten Anmeldung der Person.
+- **aus dem Verzeichnis**: der Gruppe unter „Bearbeiten“ Gruppen aus Microsoft 365 und Active Directory zuordnen,
+  beliebig gemischt und bis zu 50 je Gruppe. Mitglied ist, wer eine davon bei der Anmeldung mitbringt (Microsoft
+  365: Objekt-ID der Gruppe, Active Directory: ihr Name). Sind beide Verzeichnisse angebunden, ordnet man die
+  Gruppe aus jedem zu: Wer sich über das eine anmeldet, bringt nur dessen Gruppen mit. Das Feld sucht beim Tippen;
+  zur Auswahl stehen die Gruppen aus Microsoft 365 (wenn die Anbindung eingerichtet ist), die Gruppen aus dem
+  Active Directory (gelesen mit dem Dienstkonto unter der Suchbasis) und alle, die Benutzer bisher mitgebracht
+  haben. Tragen zwei Gruppen denselben Namen, steht die Herkunft dabei. Ein Name, der nicht in der Liste steht,
+  gilt als Name einer Gruppe aus dem Active Directory. „Gruppe aus Microsoft 365 oder Active Directory“ neben der
+  Liste legt eine Gruppe gleich mit Namen und Zuordnung an.
+
+  Die Mitgliedschaft folgt dem Verzeichnis jeweils bei der nächsten Anmeldung der Person. Aus dem Active Directory
+  zählen die Gruppen, in denen die Person direkt Mitglied ist (`memberOf`), nicht Gruppen in Gruppen. Die
+  Standardgruppen Redakteure und Administratoren bekommen ihre Verzeichnisgruppen weiter unter Anbindungen ›
+  Anmeldung ([ANMELDUNG.md](ANMELDUNG.md)).
+
+- **über die Abteilung**: der Gruppe unter „Bearbeiten“ Abteilungen zuordnen (bis zu 30). Mitglied ist, wer zu
+  einer davon gehört. Die Abteilung einer Person kommt aus dem Organigramm, sonst aus der Telefonliste, zugeordnet
+  über die E-Mail-Adresse des Kontos; es gilt der Stand von jetzt, ohne neue Anmeldung. Konten ohne Abteilung
+  (auch Dienstkonten der Schnittstelle) gehören über diesen Weg zu keiner Gruppe.
+
+Die Liste der Gruppen nennt unter „Herkunft“, woher die Mitglieder kommen, die Seite der Gruppe zeigt es je Person
+(„Verzeichnis“, „Abteilung“).
 
 Gruppen lassen sich an vier Stellen verwenden: für Rechte, als Tester eines Moduls, als Zielgruppe (Formulare,
 Bereiche: Art „Gruppe“ mit dem Namen der Gruppe) und als Prüfende bei Dokumenten. Wird eine Gruppe gelöscht, sind
@@ -72,8 +89,15 @@ ihre Rechte entzogen.
 
 ## Rechte
 
-Jedes Recht lässt sich beliebig oft vergeben: an Gruppen (auch an die Standardgruppen Leser und Redakteure) und an
-einzelne Benutzer. Es genügt ein Treffer.
+Jedes Recht lässt sich beliebig oft vergeben: an Gruppen (auch an die Standardgruppen Leser und Redakteure), an
+Abteilungen und an einzelne Benutzer. Es genügt ein Treffer. Zur Wahl stehen die Abteilungen aus Organigramm und
+Telefonliste. Für mehrere Rechte auf einmal ordnet man die Abteilung einer Gruppe zu und gibt der Gruppe die
+Rechte.
+
+**Wer die Abteilung bestimmt, bestimmt die Rechte mit.** Die Abteilung steht im Organigramm und in der
+Telefonliste. Wer eines von beiden bearbeiten darf (in der Vorgabe die Redakteure), kann eine Person in eine
+Abteilung setzen und ihr damit deren Gruppen und Rechte geben. Kommen beide aus dem Verzeichnis, folgt die
+Abteilung dem Abgleich. Die Gruppe Administratoren lässt sich über eine Abteilung nicht vergeben.
 
 | Modul | Recht | Vorgabe |
 |---|---|---|

@@ -1,13 +1,18 @@
 """Berechtigungen: Gruppen, einzeln vergebbare Rechte und Module.
 
-- **Gruppen** legt ein Administrator an. Mitglieder sind von Hand eingetragene Benutzer und, wenn die Gruppe mit
-  einer Gruppe aus dem Verzeichnis verknüpft ist (Microsoft 365: Objekt-ID, Active Directory: Name), alle, die
-  diese Gruppe bei der Anmeldung mitbringen.
+- **Gruppen** legt ein Administrator an. Mitglieder sind von Hand eingetragene Benutzer und alle, die bei der
+  Anmeldung eine der zugeordneten Gruppen aus dem Verzeichnis mitbringen (user_group_directory; Microsoft 365:
+  Objekt-ID, Active Directory: Name; beliebig viele je Gruppe), dazu alle, die zu einer der eingetragenen
+  Abteilungen gehören (user_group_departments).
 - **Standardgruppen** gibt es immer: Leser (alle Angemeldeten), Redakteure und Administratoren (STANDARD_GROUPS,
   Kennzeichen `system_key`). Sie lassen sich umbenennen, aber nicht löschen. Wer zu Redakteuren oder
   Administratoren gehört, steht am Konto (`users.role`, gesetzt unter Benutzer oder aus dem Verzeichnis); in der
   Oberfläche gibt es dafür nur Gruppen, keine Rollen.
-- **Rechte** werden an Gruppen oder einzelne Benutzer vergeben. Administratoren haben immer alle Rechte.
+- **Rechte** werden an Gruppen, Abteilungen oder einzelne Benutzer vergeben. Administratoren haben immer alle
+  Rechte.
+- **Abteilung** einer Person (DEPARTMENT_SQL): aus dem Organigramm, sonst aus der Telefonliste, zugeordnet über die
+  E-Mail-Adresse des Kontos. Wer Organigramm oder Telefonliste bearbeiten darf, bestimmt damit, wer zu einer
+  Abteilung gehört, und so auch, wer deren Gruppen und Rechte bekommt.
 - **Module** sind an, aus oder im Testbetrieb. Im Testbetrieb sieht ein Modul nur, wer dafür eingetragen ist
   (Recht `modul.<Schlüssel>`), und jeder Administrator. Ein ausgeschaltetes Modul sieht niemand.
 """
@@ -71,15 +76,35 @@ MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), (
 # Quellenarten der Suche, die zu einem Modul gehören: Ist es zu, erscheinen ihre Treffer nicht
 SOURCE_MODULES = {"seite": "bereiche", "prozess": "prozesse"}
 
+MAX_DIRECTORY = 50  # so viele Gruppen aus dem Verzeichnis lassen sich einer Gruppe zuordnen
+MAX_DEPARTMENTS = 30  # so viele Abteilungen lassen sich einer Gruppe zuordnen
+
+
+def profile_value(column: str) -> str:
+    """SQL: Abteilung (`department`) oder Standort (`location`) des Kontos `u`, leer, wenn unbekannt. Aus dem
+    Organigramm (bei der Abteilung die Einheit der Person), sonst aus der Telefonliste; zugeordnet über die
+    E-Mail-Adresse."""
+    org = "coalesce(un.name, p.department)" if column == "department" else "p.location"
+    return (f"coalesce((SELECT nullif({org}, '') FROM org_people p LEFT JOIN org_units un ON un.id = p.unit_id "
+            "WHERE p.email <> '' AND lower(p.email) = lower(u.email) ORDER BY p.id LIMIT 1), "
+            f"(SELECT nullif(e.{column}, '') FROM phone_entries e WHERE e.email <> '' AND lower(e.email) = lower(u.email) "
+            "ORDER BY e.id LIMIT 1), '')")
+
+
+DEPARTMENT_SQL = profile_value("department")
+
 # `u` ist die Zeile aus users, `g` die aus user_groups
 MEMBER = ("(EXISTS (SELECT 1 FROM user_group_members m WHERE m.group_id = g.id AND m.user_id = u.id) "
-          "OR (g.directory_key <> '' AND lower(g.directory_key) = ANY(u.groups)) "
+          "OR EXISTS (SELECT 1 FROM user_group_directory gd WHERE gd.group_id = g.id AND gd.directory_key = ANY(u.groups)) "
+          # Abteilungen der Gruppe; die Abteilung des Kontos wird nur gesucht, wenn die Gruppe welche hat
+          f"OR EXISTS (SELECT 1 FROM user_group_departments ga WHERE ga.group_id = g.id AND lower(ga.department) = lower({DEPARTMENT_SQL})) "
           # Standardgruppen: zu „Leser“ gehören alle, zu den anderen, wer am Konto so eingetragen ist
           "OR g.system_key = 'leser' OR (g.system_key <> '' AND g.system_key = u.role))")
 # Rechte eines Benutzers als text[] (ohne die, die Administratoren ohnehin haben)
 RIGHTS_SQL = (
     "(SELECT coalesce(array_agg(DISTINCT r.right_key), '{}') FROM right_grants r WHERE "
     "(r.kind = 'benutzer' AND r.value = CAST(u.id AS text)) "
+    f"OR (r.kind = 'abteilung' AND lower(r.value) = lower({DEPARTMENT_SQL})) "
     f"OR (r.kind = 'gruppe' AND EXISTS (SELECT 1 FROM user_groups g WHERE CAST(g.id AS text) = r.value AND {MEMBER})))")
 # Hat der Benutzer mit Überprüfungen zu tun: verantwortlich, als Prüfer eingetragen oder in einer prüfenden Gruppe
 HAS_REVIEWS_SQL = (
@@ -112,11 +137,62 @@ def closed_modules(states: dict[str, str], is_admin: bool, rights: frozenset[str
 
 async def groups(conn: AsyncConnection) -> list[dict]:
     rows = (await conn.execute(text(
-        "SELECT g.id, g.name, g.description, g.directory_key, g.system_key, "
+        "SELECT g.id, g.name, g.description, g.system_key, "
         f"(SELECT count(*) FROM users u WHERE u.active AND {MEMBER}) AS members FROM user_groups g "
         # zuerst die Standardgruppen (Leser, Redakteure, Administratoren), dann die eigenen nach Namen
         "ORDER BY array_position(ARRAY['leser', 'redakteur', 'admin'], g.system_key), lower(g.name)"))).mappings().all()
-    return [dict(r) for r in rows]
+    linked = await directory_links(conn)
+    departments = await group_departments(conn)
+    return [{**r, "directory": linked.get(r["id"], []), "departments": departments.get(r["id"], [])} for r in rows]
+
+
+async def group_departments(conn: AsyncConnection) -> dict[int, list[str]]:
+    """Abteilungen je Gruppe: Wer dazugehört, ist Mitglied."""
+    found: dict[int, list[str]] = {}
+    for r in await conn.execute(text("SELECT group_id, department FROM user_group_departments ORDER BY lower(department)")):
+        found.setdefault(r.group_id, []).append(r.department)
+    return found
+
+
+async def set_departments(conn: AsyncConnection, group_id: int, departments: list[str]) -> list[str]:
+    """Die Abteilungen einer Gruppe ersetzen. Doppelte (ohne Groß- und Kleinschreibung) und Leere fallen weg, es
+    bleiben höchstens MAX_DEPARTMENTS. Liefert die Namen, wie sie jetzt gelten."""
+    names: dict[str, str] = {}
+    for raw in departments:
+        name = " ".join((raw or "").split())[:120]
+        if name and len(names) < MAX_DEPARTMENTS:
+            names.setdefault(name.lower(), name)
+    await conn.execute(text("DELETE FROM user_group_departments WHERE group_id = :g"), {"g": group_id})
+    for name in names.values():
+        await conn.execute(text("INSERT INTO user_group_departments (group_id, department) VALUES (:g, :d)"),
+                           {"g": group_id, "d": name})
+    return sorted(names.values(), key=str.lower)
+
+
+async def directory_links(conn: AsyncConnection, group_id: int | None = None) -> dict[int, list[dict]]:
+    """Zugeordnete Gruppen aus dem Verzeichnis je Gruppe: Schlüssel (klein geschrieben) und Name zur Anzeige."""
+    found: dict[int, list[dict]] = {}
+    for r in await conn.execute(text(
+            "SELECT group_id, directory_key, coalesce(nullif(label, ''), directory_key) AS label FROM user_group_directory "
+            "WHERE CAST(:g AS integer) IS NULL OR group_id = :g ORDER BY lower(coalesce(nullif(label, ''), directory_key)), "
+            "directory_key"), {"g": group_id}):
+        found.setdefault(r.group_id, []).append({"key": r.directory_key, "label": r.label})
+    return found
+
+
+async def set_directory(conn: AsyncConnection, group_id: int, entries: list[tuple[str, str]]) -> list[str]:
+    """Die Gruppen aus dem Verzeichnis einer Gruppe ersetzen: (Schlüssel, Name). Doppelte und Leere fallen weg, es
+    bleiben höchstens MAX_DIRECTORY. Liefert die Namen, wie sie jetzt gelten."""
+    kept: dict[str, str] = {}
+    for key, label in entries:
+        key = key.strip().lower()[:200]
+        if key and key not in kept and len(kept) < MAX_DIRECTORY:
+            kept[key] = " ".join(label.split())[:200] or key
+    await conn.execute(text("DELETE FROM user_group_directory WHERE group_id = :g"), {"g": group_id})
+    for key, label in kept.items():
+        await conn.execute(text("INSERT INTO user_group_directory (group_id, directory_key, label) VALUES (:g, :k, :l)"),
+                           {"g": group_id, "k": key, "l": label})
+    return sorted(kept.values(), key=str.lower)
 
 
 async def standard_labels(conn: AsyncConnection) -> dict[str, str]:
@@ -134,7 +210,8 @@ async def standard_labels(conn: AsyncConnection) -> dict[str, str]:
 
 
 async def member_ids(conn: AsyncConnection, group_id: int) -> list[int]:
-    """Aktive Mitglieder einer Gruppe: von Hand eingetragen oder über die verknüpfte Verzeichnisgruppe."""
+    """Aktive Mitglieder einer Gruppe: von Hand eingetragen, über eine zugeordnete Gruppe aus dem Verzeichnis oder
+    über ihre Abteilung."""
     return list((await conn.execute(text(
         f"SELECT u.id FROM users u, user_groups g WHERE g.id = :g AND u.active AND {MEMBER} ORDER BY u.id"),
         {"g": group_id})).scalars())
@@ -146,9 +223,12 @@ async def grants(conn: AsyncConnection) -> dict[str, list[dict]]:
         "SELECT r.right_key, r.kind, r.value, coalesce(g.name, u.display_name) AS name FROM right_grants r "
         "LEFT JOIN user_groups g ON r.kind = 'gruppe' AND CAST(g.id AS text) = r.value "
         "LEFT JOIN users u ON r.kind = 'benutzer' AND CAST(u.id AS text) = r.value "
-        "ORDER BY r.kind DESC, lower(coalesce(g.name, u.display_name, r.value))"))).mappings().all()
+        "ORDER BY array_position(ARRAY['gruppe', 'abteilung', 'benutzer'], r.kind), lower(coalesce(g.name, u.display_name, r.value))"))).mappings().all()
     found: dict[str, list[dict]] = {}
     for r in rows:
-        label = f"{'Gruppe' if r['kind'] == 'gruppe' else 'Benutzer'}: {r['name'] or 'gelöscht'}"
+        if r["kind"] == "abteilung":
+            label = f"Abteilung: {r['value']}"
+        else:
+            label = f"{'Gruppe' if r['kind'] == 'gruppe' else 'Benutzer'}: {r['name'] or 'gelöscht'}"
         found.setdefault(r["right_key"], []).append({"kind": r["kind"], "value": r["value"], "label": label})
     return found

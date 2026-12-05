@@ -362,12 +362,12 @@ selbst legt man nur in der Oberfläche an.
 | POST | `/admin/users/{id}/password` | Kennwort eines lokalen Benutzers setzen: `password` |
 | POST | `/admin/users/{id}/two-factor/reset` | Zwei-Faktor-Anmeldung zurücksetzen (App, Passkeys, Sicherheitsschlüssel, Ersatzcodes); 400, wenn keiner eingerichtet ist |
 | GET | `/admin/groups`, `/admin/groups/{id}` | Gruppen mit Mitgliedern und Rechten |
-| POST | `/admin/groups` | `name`, `description`, `directory_key`, `members` |
-| PATCH | `/admin/groups/{id}` | `members` ersetzt die von Hand eingetragenen Konten |
+| POST | `/admin/groups` | `name`, `description`, `directory_keys` (Gruppen aus dem Verzeichnis: Objekt-ID aus Microsoft 365 oder Name aus dem Active Directory), `departments` (Abteilungen: wer dazugehört, ist Mitglied), `members` |
+| PATCH | `/admin/groups/{id}` | `members` ersetzt die von Hand eingetragenen Konten, `directory_keys` die zugeordneten Gruppen aus dem Verzeichnis (`[]` hebt sie auf), `departments` die Abteilungen. Die frühere Angabe `directory_key` (genau eine) gilt weiter; die Antwort nennt alle in `directory_keys` und mit Namen in `directory` |
 | DELETE | `/admin/groups/{id}` | ihre Rechte sind damit entzogen |
 | GET | `/admin/rights` | Rechte und wer sie hat |
-| POST | `/admin/rights/{recht}/grants` | vergeben: `{"kind": "gruppe", "id": 4}` oder `"benutzer"` |
-| DELETE | `/admin/rights/{recht}/grants/{kind}/{id}` | entziehen |
+| POST | `/admin/rights/{recht}/grants` | vergeben: `{"kind": "gruppe", "id": 4}`, `"benutzer"` mit `id` oder `{"kind": "abteilung", "name": "IT"}` |
+| DELETE | `/admin/rights/{recht}/grants/{kind}/{id}` | entziehen; bei `abteilung` steht an der Stelle von `id` ihr Name |
 | GET | `/admin/modules` | Module mit Stand und Testern |
 | PATCH | `/admin/modules/{modul}` | `{"state": "an"}`, `"test"` oder `"aus"` |
 | GET | `/admin/settings`, `/admin/settings/{bereich}` | Einstellungen je Bereich mit Feldern, Werten und Herkunft |

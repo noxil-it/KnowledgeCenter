@@ -11,7 +11,7 @@ import json
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.access import GROUP_NAMES_SQL, HUMAN
+from app.access import GROUP_NAMES_SQL, HUMAN, profile_value
 from app.notify import add_notification, muted
 
 KINDS = (("alle", "Alle"), ("abteilung", "Abteilung"), ("standort", "Standort"), ("gruppe", "Gruppe"),
@@ -19,18 +19,10 @@ KINDS = (("alle", "Alle"), ("abteilung", "Abteilung"), ("standort", "Standort"),
 KIND_LABELS = dict(KINDS)
 
 
-def _lookup(column: str) -> str:
-    org = "coalesce(un.name, p.department)" if column == "department" else "p.location"
-    return (f"coalesce((SELECT nullif({org}, '') FROM org_people p LEFT JOIN org_units un ON un.id = p.unit_id "
-            "WHERE p.email <> '' AND lower(p.email) = lower(u.email) ORDER BY p.id LIMIT 1), "
-            f"(SELECT nullif(e.{column}, '') FROM phone_entries e WHERE e.email <> '' AND lower(e.email) = lower(u.email) "
-            "ORDER BY e.id LIMIT 1), '')")
-
-
 # Aktive Konten mit Abteilung (dep), Standort (loc) und Gruppen. human: kein Dienstkonto der Schnittstelle; nur
 # diese zählen als Empfänger (Mitteilungen, Formulare), Rechte gelten für alle Konten
-PROFILES = (f"SELECT u.id, u.display_name, u.groups || {GROUP_NAMES_SQL} AS groups, {_lookup('department')} AS dep, "
-            f"{_lookup('location')} AS loc, u.{HUMAN} AS human FROM users u WHERE u.active")
+PROFILES = (f"SELECT u.id, u.display_name, u.groups || {GROUP_NAMES_SQL} AS groups, {profile_value('department')} AS dep, "
+            f"{profile_value('location')} AS loc, u.{HUMAN} AS human FROM users u WHERE u.active")
 
 
 def matches(entry: str = "r", profile: str = "prof") -> str:

@@ -53,7 +53,7 @@ TEXTS = {
     'Bitte eine andere Abteilung oder eine Gesellschaft wählen.': 'Please choose another department or a company.',
     'Bitte eine Datei wählen (PDF, Word oder Excel).': 'Please choose a file (PDF, Word or Excel).',
     'Bitte eine Festnetz-, Mobil- oder Faxnummer angeben.': 'Please enter a landline, mobile or fax number.',
-    'Bitte eine Gruppe oder Person wählen.': 'Please choose a group or a person.',
+    'Bitte eine Gruppe, Abteilung oder Person wählen.': 'Please choose a group, a department or a person.',
     'Bitte eine Sicherungsdatei wählen.': 'Please choose a backup file.',
     'Bitte eine verantwortliche Person angeben.': 'Please name a responsible person.',
     'Bitte einen Benutzer angeben, mit dem die Anwendung auf die Freigabe zugreift.': 'Please enter a user with which the application accesses the share.',
@@ -713,7 +713,7 @@ AUDIT_KEYS = {
     'neue_adresse': 'new_address', 'nur_lesen': 'read_only', 'rechte': 'permissions', 'schluessel': 'key',
     'sichtbar_ab': 'visible_from', 'stand': 'state', 'suchen_je_minute': 'searches_per_minute', 'themen': 'topics',
     'verantwortlich': 'responsible', 'vergeben_an': 'granted_to', 'verschluesselt': 'encrypted',
-    'verzeichnisgruppe': 'directory_group', 'vorher': 'before', 'weg': 'path', 'wieder_geoeffnet': 'reopened',
+    'verzeichnisgruppe': 'directory_group', 'verzeichnisgruppen': 'directory_groups', 'vorher': 'before', 'weg': 'path', 'wieder_geoeffnet': 'reopened',
     'zugang': 'access',
 }
 

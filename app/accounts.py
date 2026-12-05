@@ -20,6 +20,7 @@ Einrichtung auf ihn verweisen kann. Die erste Anmeldung findet das Konto über d
 
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
@@ -47,6 +48,30 @@ def m365_ready(settings: Settings) -> bool:
 
 def ldap_ready(settings: Settings) -> bool:
     return bool(settings.ldap_url and settings.ldap_base_dn)
+
+
+# --- Gruppen zur Auswahl ------------------------------------------------------------------------------
+
+GROUPS_CACHE_S = 300
+
+
+async def ldap_groups(app) -> list[tuple[str, str]] | None:
+    """Gruppen aus dem Active Directory (Schlüssel, Name) zur Auswahl, fünf Minuten gemerkt. None: nicht angebunden,
+    kein Dienstkonto oder gerade nicht lesbar; dann stehen nur die Gruppen zur Wahl, die Benutzer mitgebracht haben."""
+    s: Settings = app.state.settings
+    if not (ldap_ready(s) and app.state.ldap.enabled and s.ldap_bind_dn):
+        return None
+    cached = getattr(app.state, "ldap_groups", None)
+    stamp = (s.ldap_url, s.ldap_base_dn, s.ldap_bind_dn)
+    if cached and cached[0] == stamp and time.monotonic() - cached[1] < GROUPS_CACHE_S:
+        return cached[2]
+    try:
+        groups = await asyncio.to_thread(app.state.ldap.groups)
+    except Exception as exc:
+        log.warning("Gruppen aus dem Active Directory nicht abrufbar", extra={"error_type": type(exc).__name__})
+        return None
+    app.state.ldap_groups = (stamp, time.monotonic(), groups)
+    return groups
 
 
 # --- Aus den Verzeichnissen lesen ---------------------------------------------------------------------

@@ -67,20 +67,28 @@ class Password(Body):
 class GroupIn(Body):
     name: str
     description: str = ""
-    directory_key: str = ""  # Gruppe aus dem Verzeichnis: Objekt-ID (Microsoft 365) oder Name (Active Directory)
+    # Gruppen aus dem Verzeichnis: Objekt-ID (Microsoft 365) oder Name (Active Directory); directory_key ist die
+    # frühere Schreibweise für genau eine
+    directory_keys: list[str] = []
+    directory_key: str = ""
+    departments: list[str] = []  # Abteilungen: Wer dazugehört, ist Mitglied
     members: list[int] = []  # Konten, die von Hand dazugehören
 
 
 class GroupChange(Body):
     name: str | None = None
     description: str | None = None
+    directory_keys: list[str] | None = None
     directory_key: str | None = None
+    departments: list[str] | None = None
     members: list[int] | None = None
 
 
 class Grant(Body):
-    kind: Literal["gruppe", "benutzer"]
-    id: int
+    """An eine Gruppe oder ein Konto (`id`) oder an eine Abteilung (`name`)."""
+    kind: Literal["gruppe", "benutzer", "abteilung"]
+    id: int | None = None
+    name: str = ""
 
 
 class ModuleState(Body):
@@ -183,7 +191,9 @@ async def _groups(request: Request) -> list[dict]:
         rights: dict[str, list[str]] = {}
         for row in await conn.execute(text("SELECT value, right_key FROM right_grants WHERE kind = 'gruppe' ORDER BY 2")):
             rights.setdefault(row.value, []).append(row.right_key)
-    return [{"id": g["id"], "name": g["name"], "description": g["description"], "directory_key": g["directory_key"],
+    return [{"id": g["id"], "name": g["name"], "description": g["description"],
+             "directory_keys": [d["key"] for d in g["directory"]], "directory": g["directory"],
+             "directory_key": g["directory"][0]["key"] if g["directory"] else "", "departments": g["departments"],
              "standard": g["system_key"], "member_count": g["members"], "members": by_hand.get(g["id"], []),
              "rights": rights.get(str(g["id"]), [])} for g in groups]
 
@@ -198,8 +208,15 @@ async def _group(request: Request, group_id: int) -> dict:
 
 
 def _group_form(values: dict) -> dict:
-    return {"name": values["name"], "description": values["description"], "directory_key": values["directory_key"],
-            "members": [str(m) for m in values["members"]]}
+    return {"name": values["name"], "description": values["description"], "directory_key": _keys(values),
+            "department": list(values.get("departments") or []), "members": [str(m) for m in values["members"]]}
+
+
+def _keys(values: dict) -> list[str]:
+    """Gruppen aus dem Verzeichnis aus einem Auftrag: directory_keys, sonst die frühere Angabe directory_key."""
+    if values.get("directory_keys") is not None and (values["directory_keys"] or not values.get("directory_key")):
+        return [str(key) for key in values["directory_keys"]]
+    return [values["directory_key"]] if values.get("directory_key") else []
 
 
 @router.get("/groups", summary="Gruppen auflisten")
@@ -216,11 +233,10 @@ async def get_group(request: Request, group_id: int, user: User = ADMIN):
 
 @router.post("/groups", status_code=201, summary="Gruppe anlegen")
 async def create_group(request: Request, body: GroupIn, user: User = ADMIN):
-    key = body.directory_key.strip()
-    done = await call_page(access_pages.add_group, request, user,
-                           {"name": body.name, "directory": f"{key}|{body.name}" if key else ""})
+    keys = _keys(body.model_dump())
+    done = await call_page(access_pages.add_group, request, user, {"name": body.name})
     group_id = done.number(r"/verwaltung/gruppen/(\d+)")
-    if body.description or body.members:
+    if body.description or body.members or keys or body.departments:
         await call_page(access_pages.save_group, request, user, _group_form(body.model_dump()), group_id=group_id)
     return await _group(request, group_id)
 
@@ -232,9 +248,14 @@ async def update_group(request: Request, group_id: int, body: GroupChange, user:
     Beschreibung; wer dazugehört, steht am Konto (`group` des Benutzers)."""
     current = await _group(request, group_id)
     changes = {key: value for key, value in changed(body).items() if value is not None}
-    if current["standard"] and ("members" in changes or "directory_key" in changes):
+    if "directory_keys" in changes:
+        changes.pop("directory_key", None)
+    elif "directory_key" in changes:  # frühere Schreibweise: genau eine, leer hebt die Zuordnung auf
+        changes["directory_keys"] = [changes.pop("directory_key")] if changes["directory_key"] else []
+    if current["standard"] and ("members" in changes or "directory_keys" in changes or "departments" in changes):
         raise HTTPException(409, "Mitglieder einer Standardgruppe legt man am Benutzer fest (group).")
-    await call_page(access_pages.save_group, request, user, _group_form({**current, **changes}), group_id=group_id)
+    await call_page(access_pages.save_group, request, user,
+                    _group_form({**current, "directory_key": "", **changes}), group_id=group_id)
     return await _group(request, group_id)
 
 
@@ -252,7 +273,8 @@ async def _rights(request: Request) -> tuple[list[dict], list[dict]]:
         states = await access.module_states(conn)
 
     def holders(key: str) -> list[dict]:
-        return [{"kind": g["kind"], "id": int(g["value"]) if g["value"].isdigit() else g["value"], "name": g["label"]}
+        return [{"kind": g["kind"], "id": int(g["value"]) if g["kind"] != "abteilung" and g["value"].isdigit() else g["value"],
+                 "name": g["label"]}
                 for g in grants.get(key, [])]
 
     rights = [{"key": key, "module": module, "label": label, "grants": holders(key)} for key, module, label in access.RIGHTS]
@@ -282,15 +304,20 @@ async def list_rights(request: Request, user: User = ADMIN):
 
 @router.post("/rights/{key}/grants", status_code=201, summary="Recht vergeben")
 async def add_grant(request: Request, key: str, body: Grant, user: User = ADMIN):
-    """An eine Gruppe oder ein einzelnes Konto. `key` ist ein Recht aus `/rights` oder `modul.<Modul>` für den
-    Testbetrieb eines Moduls."""
-    await call_page(access_pages.add_grant, request, user, {"right_key": _right(key), "target": f"{body.kind}:{body.id}"})
+    """An eine Gruppe, ein einzelnes Konto (`id`) oder eine Abteilung (`name`). `key` ist ein Recht aus `/rights`
+    oder `modul.<Modul>` für den Testbetrieb eines Moduls."""
+    target = body.name if body.kind == "abteilung" else "" if body.id is None else body.id
+    await call_page(access_pages.add_grant, request, user, {"right_key": _right(key), "target": f"{body.kind}:{target}"})
     return await _one_right(request, key)
 
 
 @router.delete("/rights/{key}/grants/{kind}/{ident}", status_code=204, summary="Recht entziehen")
-async def remove_grant(request: Request, key: str, kind: Literal["gruppe", "benutzer"], ident: int, user: User = ADMIN):
-    await call_page(access_pages.remove_grant, request, user, {"right_key": _right(key), "kind": kind, "value": str(ident)})
+async def remove_grant(request: Request, key: str, kind: Literal["gruppe", "benutzer", "abteilung"], ident: str,
+                       user: User = ADMIN):
+    """`ident`: die Nummer der Gruppe oder des Kontos, bei einer Abteilung ihr Name."""
+    if kind != "abteilung" and not ident.isdigit():
+        raise HTTPException(422, "Gruppen und Konten nennt man mit ihrer Nummer.")
+    await call_page(access_pages.remove_grant, request, user, {"right_key": _right(key), "kind": kind, "value": ident})
 
 
 @router.get("/modules", summary="Module und ihr Stand")

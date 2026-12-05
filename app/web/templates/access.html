@@ -19,10 +19,11 @@
 </ul>
 <form method="post" action="/verwaltung/berechtigungen/recht" class="mt-2 flex flex-wrap gap-2">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="right_key" value="{{ key }}">
-  <label class="sr-only" for="ziel-{{ key }}">Gruppe oder Person</label>
+  <label class="sr-only" for="ziel-{{ key }}">Gruppe, Abteilung oder Person</label>
   <select class="input w-auto max-w-64 min-h-9" id="ziel-{{ key }}" name="target" required>
     <option value="">+ hinzufügen</option>
     <optgroup label="Gruppen">{% for g in grant_groups %}<option value="gruppe:{{ g.id }}">{{ g.name }}{% if g.system_key == "leser" %} (alle Angemeldeten){% endif %}</option>{% endfor %}</optgroup>
+    {% if departments %}<optgroup label="Abteilungen">{% for d in departments %}<option value="abteilung:{{ d }}">{{ d }}</option>{% endfor %}</optgroup>{% endif %}
     <optgroup label="Benutzer">{% for p in people %}<option value="benutzer:{{ p.id }}">{{ p.display_name }}</option>{% endfor %}</optgroup>
   </select>
   <button type="submit" class="btn btn-quiet btn-small">Hinzufügen</button>
@@ -59,7 +60,7 @@
         {% for g in groups %}
         <tr>
           <td class="font-semibold [overflow-wrap:anywhere]">{{ g.name }}{% if g.description %}<span class="block text-xs font-normal text-muted">{{ g.description }}</span>{% endif %}</td>
-          <td>{% if g.system_key %}<span class="badge">Standard</span>{% elif g.directory_key %}<span class="badge badge-doc">Verzeichnis</span>{% else %}<span class="badge badge-slide">von Hand</span>{% endif %}</td>
+          <td>{% if g.system_key %}<span class="badge">Standard</span>{% elif g.directory or g.departments %}{% if g.directory %}<span class="badge badge-doc">Verzeichnis</span>{% endif %}{% if g.departments %} <span class="badge badge-sheet">Abteilung</span>{% endif %}<span class="mt-1 block text-xs text-muted [overflow-wrap:anywhere]">{{ ((g.directory | map(attribute="label") | list) + g.departments) | join(", ") }}</span>{% else %}<span class="badge badge-slide">von Hand</span>{% endif %}</td>
           <td class="text-right font-mono">{{ g.members }}</td>
           <td class="text-right"><a class="text-link hover:underline" href="/verwaltung/gruppen/{{ g.id }}">Bearbeiten</a></td>
         </tr>
@@ -83,7 +84,7 @@
       {% if directory %}
       <select class="input" id="g-verz" name="directory" required>
         <option value="">Gruppe wählen</option>
-        {% for key, name in directory %}<option value="{{ key }}|{{ name }}">{{ name }}</option>{% endfor %}
+        {% for g in directory %}<option value="{{ g.key }}|{{ g.label }}">{{ g.label }}</option>{% endfor %}
       </select>
       <button type="submit" class="btn btn-quiet">Übernehmen</button>
       {% else %}

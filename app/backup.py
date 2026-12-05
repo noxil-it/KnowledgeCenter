@@ -71,7 +71,8 @@ UPLOAD_FILES = ("SELECT d.path FROM documents d JOIN sources s ON s.id = d.sourc
 # stehen im selben Teil: Dokumente und Abschnitte teilen sich Ablage, Freigaben und die Suche.
 PARTS = (
     Part("konten", "Benutzer und Rechte", "Konten, Gruppen, Rechte, Module, API-Schlüssel",
-         ("users", "user_groups", "user_group_members", "right_grants", "modules", "api_keys",
+         ("users", "user_groups", "user_group_members", "user_group_directory", "user_group_departments",
+          "right_grants", "modules", "api_keys",
           "webauthn_credentials")),
     Part("einstellungen", "Einstellungen", "Anbindungen, Design, Startseite, Zeitplan",
          ("settings", "teams_channels", "mail_templates")),
