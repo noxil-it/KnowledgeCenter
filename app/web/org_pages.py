@@ -1304,7 +1304,7 @@ async def link_document(request: Request, unit_id: int, document: str = Form("")
                         user: User = EDITOR):
     """document_id: das in der Vorschlagsliste gewählte Dokument; sonst gilt der eingegebene Name (oder die Nummer)."""
     async with request.app.state.engine.begin() as conn:
-        doc_id = await proc.find_ablage_document(conn, document_id if document_id.strip().isdigit() else document)
+        doc_id = await proc.find_ablage_document(conn, document_id if document_id.strip().isdigit() else document, user)
         if doc_id is None:
             return _redirect(request, _unit_url(unit_id), error="Dieses Dokument gibt es in der Ablage nicht.")
         await conn.execute(text("INSERT INTO org_links (unit_id, document_id) VALUES (:u, :d) ON CONFLICT DO NOTHING"),

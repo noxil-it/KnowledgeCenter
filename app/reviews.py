@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import teams
+from app import files, teams
 from app.access import MEMBER, member_ids
 from app.auth.service import User
 from app.notify import add_notification
@@ -198,8 +198,14 @@ async def mark_checked(conn: AsyncConnection, *, document_id: int, user: User, n
 
 async def list_reviews(conn: AsyncConnection, *, user: User, only_mine: bool) -> list:
     """Überprüfungen nach Termin. Wer nicht mindestens Redakteur ist, sieht nur die eigenen: die, für die er
-    verantwortlich ist, und die, bei denen er als Prüfer eingetragen ist."""
+    verantwortlich ist, und die, bei denen er als Prüfer eingetragen ist. Aus Ordnern, die die Person nicht sehen
+    darf (files.closed_folders), erscheinen nur die eigenen."""
     mine = only_mine or not user.can("docs.responsible")
+    own = ("(r.responsible_id = :uid OR EXISTS (SELECT 1 FROM review_reviewers x "
+           "WHERE x.document_id = r.document_id AND x.user_id = :uid) OR EXISTS (SELECT 1 FROM review_groups rg "
+           "JOIN user_groups g ON g.id = rg.group_id JOIN users u ON u.id = :uid "
+           f"WHERE rg.document_id = r.document_id AND {MEMBER}))")
+    closed = await files.closed_folders(conn, user)
     result = await conn.execute(
         text(
             "SELECT r.document_id, r.interval_months, r.next_due, r.responsible_id, d.filename, d.ext, d.folder_id, "
@@ -218,12 +224,10 @@ async def list_reviews(conn: AsyncConnection, *, user: User, only_mine: bool) ->
             "LEFT JOIN LATERAL (SELECT reviewed_at, reviewed_by, note FROM review_log WHERE document_id = r.document_id "
             "                   ORDER BY reviewed_at DESC, id DESC LIMIT 1) l ON true "
             "LEFT JOIN users lu ON lu.id = l.reviewed_by "
-            "WHERE (NOT :mine OR r.responsible_id = :uid OR EXISTS (SELECT 1 FROM review_reviewers x "
-            "WHERE x.document_id = r.document_id AND x.user_id = :uid) OR EXISTS (SELECT 1 FROM review_groups rg "
-            "JOIN user_groups g ON g.id = rg.group_id JOIN users u ON u.id = :uid "
-            f"WHERE rg.document_id = r.document_id AND {MEMBER})) ORDER BY r.next_due, lower(d.filename)"
+            f"WHERE (NOT :mine OR {own}) AND (NOT (d.folder_id = ANY(:closed)) OR {own}) "
+            "ORDER BY r.next_due, lower(d.filename)"
         ),
-        {"mine": mine, "uid": user.id},
+        {"mine": mine, "uid": user.id, "closed": list(closed)},
     )
     return result.mappings().all()
 

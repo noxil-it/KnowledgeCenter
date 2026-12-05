@@ -14,7 +14,7 @@ from datetime import date
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import audience
+from app import audience, files
 from app.access import module_states
 from app.audience import PROFILES, matches
 from app.auth.service import User
@@ -72,6 +72,8 @@ async def create(conn: AsyncConnection, kind: str, ref_id: int, entries: list[tu
     if kind not in dict(KINDS):
         raise AckError("Bitte Prozess oder Dokument wählen.")
     title = await _title(conn, kind, ref_id)
+    if kind != "prozess" and await files.document_closed(conn, user, ref_id):
+        title = None  # in einem Ordner, den die Person nicht sehen darf: für sie gibt es das Dokument nicht
     if title is None:
         raise AckError("Den freigegebenen Prozess gibt es nicht." if kind == "prozess"
                        else "Das Dokument liegt nicht in der Ablage.")

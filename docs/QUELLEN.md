@@ -5,7 +5,7 @@ alles unter **Verwaltung › Anbindungen › Quellen**.
 
 | Quelle | Inhalt | Wer es sieht |
 |---|---|---|
-| Ablage | Dateien, die direkt in die Anwendung geladen werden | alle Angemeldeten |
+| Ablage | Dateien, die direkt in die Anwendung geladen werden | alle Angemeldeten; Ordner lassen sich auf Abteilungen einschränken |
 | Freigaben | Ordner eines Dateiservers (SMB), nur lesend | je Freigabe einstellbar |
 | Microsoft 365 | SharePoint, Teams, OneDrive aller Benutzer | je Datei wie in Microsoft 365 |
 | Bereiche | Seiten der Bereiche (auch Seiten aus Dateien) | wer den Bereich lesen darf |
@@ -13,7 +13,30 @@ alles unter **Verwaltung › Anbindungen › Quellen**.
 
 ## Sichtbarkeit
 
-Die Ablage ist immer für alle Angemeldeten sichtbar. Je weiterer Quelle (jede Freigabe, SharePoint und Teams,
+Die Ablage ist für alle Angemeldeten sichtbar, soweit ein Ordner nicht eingeschränkt ist.
+
+**Ordner der Ablage auf Abteilungen einschränken:** Unter Dokumente den Ordner wählen, „Bearbeiten“, „Sichtbar
+für“: eine oder mehrere Abteilungen eintragen und speichern (nur Administratoren; ohne Abteilung ist der Ordner
+wieder für alle da). Die Einschränkung gilt für den Ordner und alles darunter. Ein Schloss am Ordner und die Zeile
+„Nur für: …“ zeigen sie an. Wer zu keiner der Abteilungen gehört, für den gibt es den Ordner, seine Unterordner
+und die Dokumente darin nicht: nicht unter Dokumente, nicht in der Suche und in den Antworten der KI, nicht in
+Vorschlagslisten, nicht beim Öffnen über die Adresse, nicht beim Hochladen, Verschieben oder Löschen, nicht als
+verknüpftes Dokument an einem Prozess und nicht über die Schnittstelle. Administratoren sehen alles.
+
+- Die Abteilung einer Person kommt aus dem Organigramm, sonst aus der Telefonliste, zugeordnet über die
+  E-Mail-Adresse ihres Kontos ([INTRANET.md](INTRANET.md), „Abteilung und Standort einer Person“). Ein Konto ohne
+  Abteilung – auch ein Dienstkonto der Schnittstelle – sieht eingeschränkte Ordner nicht.
+- Ist auch ein Unterordner eingeschränkt, zählen beide: Man muss den Ordner darüber sehen dürfen und zu einer
+  Abteilung des Unterordners gehören.
+- Die Ablage selbst (oberste Ebene, „Ohne Ordner“) lässt sich nicht einschränken.
+- Überprüfungen: In der Liste aller Überprüfungen fehlen Dokumente aus Ordnern, die man nicht sehen darf. Wer dort
+  verantwortlich oder Prüfer ist, ohne zur Abteilung zu gehören, sieht den Termin weiter, kann die Datei aber nicht
+  öffnen.
+- Grenze: Ist ein Dokument an einem Prozess verknüpft, steht sein Dateiname im freigegebenen Text des Prozesses
+  und ist darüber in der Suche zu finden; die Datei selbst bleibt geschlossen.
+- Jede Änderung steht im Protokoll („Ordner auf Abteilungen eingeschränkt“).
+
+Je weiterer Quelle (jede Freigabe, SharePoint und Teams,
 OneDrive) legt die Verwaltung unter Anbindungen › Quellen fest, wer ihre Treffer sieht: alle Angemeldeten, Redakteure
 und Administratoren oder nur Administratoren. Zusätzlich lässt sie sich für Gruppen aus dem Verzeichnis öffnen
 ([ANMELDUNG.md](ANMELDUNG.md)).

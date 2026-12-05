@@ -42,6 +42,30 @@
       </div>
     </div>
     {% endif %}
+    {# Ordner auf Abteilungen einschränken (nur Administratoren); gilt für alles darunter. Ohne Abteilung: für alle #}
+    {% if can_restrict and current.parent_id is not none %}
+    <form method="post" action="/ablage/ordner/{{ current.id }}/abteilungen" id="ordner-sichtbar" class="card space-y-3 p-6" autocomplete="off"
+          x-data='{ list: {{ current.departments | tojson }}, add() { const el = this.$refs.neu, name = el.value.trim().replace(/\s+/g, " "); if (name && !this.list.some((d) => d.toLowerCase() === name.toLowerCase())) this.list.push(name); el.value = ""; el.focus() } }'>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="field-label mb-0">Sichtbar für</span>
+        <span class="badge" x-show="!list.length">Alle</span>
+        <template x-for="(d, i) in list" :key="d">
+          <span class="badge flex items-center gap-1.5"><span x-text="d"></span><input type="hidden" name="department" :value="d">
+            <button type="button" class="-mr-1 px-1 text-muted hover:text-danger" @click="list.splice(i, 1)" aria-label="Entfernen" title="Entfernen">×</button></span>
+        </template>
+      </div>
+      <div class="flex flex-wrap items-end gap-3">
+        <div class="min-w-0 flex-1">
+          <label class="field-label" for="ordner-abteilung">Abteilung</label>
+          <input class="input" id="ordner-abteilung" name="department" x-ref="neu" data-suggest="ordner-abteilungen" maxlength="120" @keydown.enter.prevent="add()">
+          <datalist id="ordner-abteilungen">{% for d in departments %}<option value="{{ d }}">{% endfor %}</datalist>
+        </div>
+        <button type="button" class="btn btn-quiet" @click="add()">Hinzufügen</button>
+        <button type="submit" class="btn btn-primary">Speichern</button>
+      </div>
+    </form>
+    {% endif %}
         <div class="card relative overflow-x-auto">
       {% if documents %}
       <table class="data-table">

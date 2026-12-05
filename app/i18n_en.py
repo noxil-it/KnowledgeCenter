@@ -1080,6 +1080,7 @@ TEXTS = {
     'Sicherung von einem anderen Server hochladen': 'Upload a backup from another server',
     'Sicherungen': 'Backups',
     'Sichtbar für': 'Visible to',
+    'Nur für': 'Only for',
     'Sie haben dieses Formular beantwortet': 'You have answered this form',
     'Sie sehen die freigegebene Version': 'You are viewing the released version',
     'Sie sind über den Anmeldedienst Ihres Unternehmens angemeldet. Name, Gruppe und Kennwort werden dort verwaltet': "You are signed in via your company's sign-in service. Name, group and password are managed there",

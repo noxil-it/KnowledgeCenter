@@ -48,7 +48,8 @@ wonach gesucht wird. Ein Klick auf eine Anfrage stellt sie selbst.
 - **Ablage** ganz oben: Jeder Hauptordner ist eine Karte; aufgeklappt links der Ordnerbaum, rechts die Dateien des
   gewählten Ordners. Wer „Dokumente hochladen und bearbeiten“ darf (Vorgabe: Redakteure), legt Hauptordner oben an; „Bearbeiten“ an einem Ordner
   bietet Hochladen, Unterordner, Umbenennen, Löschen und je Dokument Ersetzen, Verschieben, Überprüfung und
-  Löschen. Die alte Adresse `/ablage` leitet hierher.
+  Löschen. Die alte Adresse `/ablage` leitet hierher. Administratoren schränken dort unter „Sichtbar für“ einen
+  Ordner auf Abteilungen ein; wer nicht dazugehört, sieht ihn nicht ([QUELLEN.md](QUELLEN.md), Sichtbarkeit).
 - **Freigaben und Microsoft 365** darunter, je Quelle eine Karte mit Ordnerbaum; ein Klick auf den Kopf einer
   offenen Karte klappt sie wieder zu (auch in der Ablage), ein Klick auf einen offenen Ordner im Baum ebenso.
   Die Ordner ergeben sich aus den

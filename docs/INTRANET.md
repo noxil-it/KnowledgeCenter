@@ -385,7 +385,7 @@ Beides hält Wissen fest, aber auf verschiedene Art. Derselbe Inhalt gehört nur
 |---|---|---|
 | Was | fertige **Dateien**: PDF, Word, Excel, PowerPoint | **Seiten**: in der Anwendung geschrieben oder aus einer Datei (PDF, Word, Excel), deren Inhalt die Seite zeigt |
 | Wofür | verbindliche Dokumente, Formblätter, Verträge, alles mit festem Stand | Anleitungen, Regeln, Ansprechpartner, laufend gepflegter Text |
-| Sichtbar für | alle Angemeldeten | wer im Bereich Leserecht hat |
+| Sichtbar für | alle Angemeldeten; ein Ordner lässt sich auf Abteilungen einschränken | wer im Bereich Leserecht hat |
 | Stand | Ersetzen mit Versionsstand | Version bei jeder Änderung |
 | Pflege | Überprüfung im Turnus mit verantwortlicher Person und Prüfern | Lesebestätigung, Aufgaben, Kommentare |
 

@@ -1,5 +1,8 @@
 """Reiter Dokumente: Ablage (Ordner der Anwendung, hochladen und ordnen für Redakteure) und alle anderen Quellen
-zum Durchblättern."""
+zum Durchblättern.
+
+Ordner der Ablage lassen sich auf Abteilungen einschränken (files.closed_folders). Einen geschlossenen Ordner und
+seine Dokumente gibt es für die Person nicht: Jede Route prüft das mit _visible() und antwortet sonst mit 404."""
 
 import logging
 from datetime import date
@@ -9,7 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 
-from app import audit, browse, files, reviews, storage, virus
+from app import audience, audit, browse, files, reviews, storage, virus
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.search.fulltext import AccessScope
@@ -19,6 +22,23 @@ from shared.smb import unc_of_stored
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.files")
 EDITOR = Depends(require("docs.edit"))
+ADMIN = Depends(require("admin"))
+
+
+async def _visible(request: Request, user: User, *, folders: tuple[int, ...] = (), document_id: int | None = None,
+                   conn=None) -> None:
+    """Ordner und Dokumente in Ordnern, die diese Person nicht sehen darf, gibt es für sie nicht (404)."""
+    if conn is None:
+        async with request.app.state.engine.connect() as fresh:
+            return await _visible(request, user, folders=folders, document_id=document_id, conn=fresh)
+    closed = await files.closed_folders(conn, user)
+    if any(folder in closed for folder in folders):
+        raise HTTPException(404, "Diesen Ordner gibt es nicht.")
+    if document_id is not None and closed:
+        folder_id = (await conn.execute(text("SELECT folder_id FROM documents WHERE id = :d"),
+                                        {"d": document_id})).scalar_one_or_none()
+        if folder_id in closed:
+            raise HTTPException(404, "Dokument nicht gefunden")
 
 
 async def limit_body(request: Request) -> None:
@@ -47,13 +67,15 @@ async def old_files_page(ordner: OptInt = None):
 @router.get("/dokumente")
 async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt = None, pfad: str = "",
                          zu: IntOrZero = 0, user: User = Depends(require("leser")), session: Session = Depends(current_session)):
-    """Alle Quellen zum Durchblättern: oben die Ablage (Ordner der Anwendung, für alle sichtbar), darunter Freigaben
-    und Microsoft 365 mit dem Rechtefilter der Suche. zu=1: der gewählte Ordner ist gewählt, aber zugeklappt."""
+    """Alle Quellen zum Durchblättern: oben die Ablage (Ordner der Anwendung; für alle sichtbar, soweit ein Ordner
+    nicht auf Abteilungen eingeschränkt ist), darunter Freigaben und Microsoft 365 mit dem Rechtefilter der Suche.
+    zu=1: der gewählte Ordner ist gewählt, aber zugeklappt."""
     scope = AccessScope.of(user)
     pfad = "/".join(p for p in pfad.split("/") if p not in ("", ".", ".."))[:1000]
     async with request.app.state.engine.connect() as conn:
-        root, by_id = await files.folder_tree(conn)
+        root, by_id = await files.folder_tree(conn, await files.closed_folders(conn, user))
         current = by_id.get(ordner) if ordner is not None else None
+        departments = (await audience.choices(conn))["abteilung"] if user.has("admin") else []
         documents = []
         if current is not None:
             documents = (
@@ -87,6 +109,8 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
         for doc in documents
     ]
     trail = files.breadcrumb(by_id, current.id) if current is not None else []
+    # Einschränkungen, die für den gewählten Ordner gelten: seine eigene und die der Ordner darüber
+    limits = [{"folder": f.name, "departments": f.departments, "own": f.id == current.id} for f in trail if f.departments]
     settings = request.app.state.settings
     folder_unc = None
     if chosen is not None and chosen.kind == "share" and chosen.access == "smb":
@@ -97,7 +121,8 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
          "top": trail[1] if len(trail) > 1 else None, "documents": documents, "root_documents": root_documents,
          "all_folders": sorted(((files.breadcrumb(by_id, f.id), f) for f in by_id.values()),
                                key=lambda item: [x.name.lower() for x in item[0]]),
-         "can_edit": user.can("docs.edit"), "can_review": user.can("docs.responsible"), "people": people, "me": user.id, "today": today.isoformat(),
+         "can_edit": user.can("docs.edit"), "can_review": user.can("docs.responsible"), "people": people,
+         "can_restrict": user.has("admin"), "departments": departments, "limits": limits, "me": user.id, "today": today.isoformat(),
          "max_mb": settings.upload_max_mb, "allowed_exts": sorted(settings.allowed_exts),
          "sources": sources, "chosen": chosen, "pfad": pfad, "pfad_parts": [p for p in pfad.split("/") if p],
          "tree": tree, "entries": entries, "total": total, "folder_unc": folder_unc},
@@ -109,6 +134,7 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
 async def create_folder(request: Request, parent_id: int = Form(...), name: str = Form(""), user: User = EDITOR):
     try:
         async with request.app.state.engine.begin() as conn:
+            await _visible(request, user, folders=(parent_id,), conn=conn)
             folder_id = await files.create_folder(conn, parent_id, name, user.id)
     except files.FilesError as exc:
         return redirect(_folder_url(parent_id), error=str(exc))
@@ -119,6 +145,7 @@ async def create_folder(request: Request, parent_id: int = Form(...), name: str 
 async def rename_folder(request: Request, folder_id: int, name: str = Form(""), user: User = EDITOR):
     try:
         async with request.app.state.engine.begin() as conn:
+            await _visible(request, user, folders=(folder_id,), conn=conn)
             await files.rename_folder(conn, folder_id, name)
     except files.FilesError as exc:
         return redirect(_folder_url(folder_id), error=str(exc))
@@ -129,6 +156,7 @@ async def rename_folder(request: Request, folder_id: int, name: str = Form(""), 
 async def delete_folder(request: Request, folder_id: int, user: User = EDITOR):
     try:
         async with request.app.state.engine.begin() as conn:
+            await _visible(request, user, folders=(folder_id,), conn=conn)
             name = (await conn.execute(text("SELECT name FROM folders WHERE id = :id"), {"id": folder_id})).scalar()
             parent_id = await files.delete_folder(conn, folder_id)
             await audit.record(conn, "ordner.geloescht", user, name or str(folder_id))
@@ -137,9 +165,24 @@ async def delete_folder(request: Request, folder_id: int, user: User = EDITOR):
     return redirect(_folder_url(parent_id), ok="Ordner gelöscht.")
 
 
+@router.post("/ablage/ordner/{folder_id}/abteilungen", dependencies=[Depends(csrf_protect)])
+async def restrict_folder(request: Request, folder_id: int, department: list[str] = Form(default=[]), user: User = ADMIN):
+    """Ordner auf Abteilungen einschränken (nur Administratoren); ohne Abteilung ist er wieder für alle sichtbar."""
+    try:
+        async with request.app.state.engine.begin() as conn:
+            name = (await conn.execute(text("SELECT name FROM folders WHERE id = :id"), {"id": folder_id})).scalar()
+            saved = await files.set_departments(conn, folder_id, department)
+            await audit.record(conn, "ordner.eingeschraenkt", user, name or str(folder_id),
+                               abteilungen=", ".join(saved) or "alle")
+    except files.FilesError as exc:
+        return redirect(_folder_url(folder_id), error=str(exc))
+    return redirect(_folder_url(folder_id), ok="Einschränkung gespeichert." if saved else "Einschränkung aufgehoben.")
+
+
 @router.post("/ablage/hochladen", dependencies=UPLOAD_GUARDS)
 async def upload(request: Request, folder_id: int = Form(...), dateien: list[UploadFile] = File(default=[]),
                  user: User = EDITOR):
+    await _visible(request, user, folders=(folder_id,))
     settings = request.app.state.settings
     base = Path(settings.upload_dir)
     done, problems, last_id = 0, [], None
@@ -172,6 +215,7 @@ async def upload(request: Request, folder_id: int = Form(...), dateien: list[Upl
 @router.post("/ablage/dokument/{document_id}/ersetzen", dependencies=UPLOAD_GUARDS)
 async def replace(request: Request, document_id: int, folder_id: int = Form(...), datei: UploadFile | None = File(None),
                   user: User = EDITOR):
+    await _visible(request, user, document_id=document_id)
     settings = request.app.state.settings
     base = Path(settings.upload_dir)
     if datei is None or not datei.filename:
@@ -196,6 +240,7 @@ async def move(request: Request, document_id: int, folder_id: int = Form(...), z
                user: User = EDITOR):
     try:
         async with request.app.state.engine.begin() as conn:
+            await _visible(request, user, folders=(ziel,), document_id=document_id, conn=conn)
             await files.move_document(conn, document_id, ziel)
             row = (await conn.execute(text(
                 "SELECT d.filename, f.name FROM documents d JOIN folders f ON f.id = d.folder_id WHERE d.id = :d"),
@@ -210,6 +255,7 @@ async def move(request: Request, document_id: int, folder_id: int = Form(...), z
 async def delete(request: Request, document_id: int, folder_id: int = Form(...), user: User = EDITOR):
     try:
         async with request.app.state.engine.begin() as conn:
+            await _visible(request, user, document_id=document_id, conn=conn)
             name = (await conn.execute(text("SELECT filename FROM documents WHERE id = :d"), {"d": document_id})).scalar()
             keys = await files.delete_document(conn, document_id)
             await audit.record(conn, "dokument.geloescht", user, name or str(document_id), fassungen=len(keys))

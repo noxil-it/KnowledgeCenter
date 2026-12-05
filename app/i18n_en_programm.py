@@ -223,7 +223,11 @@ TEXTS = {
     'Diesen Ordner gibt es unterhalb der Freigaben nicht.': 'This folder does not exist below the shares.',
     'Diesen Platz gibt es nicht mehr.': 'This place no longer exists.',
     'Dieser API-Schlüssel darf nur lesen.': 'This API key may only read.',
+    'Dieser Ordner lässt sich nicht einschränken.': 'This folder cannot be restricted.',
     'Dieser Ordner lässt sich nicht löschen.': 'This folder cannot be deleted.',
+    'Diesen Ordner gibt es nicht.': 'This folder does not exist.',
+    'Einschränkung aufgehoben.': 'Restriction lifted.',
+    'Einschränkung gespeichert.': 'Restriction saved.',
     'Dieser Ordner lässt sich nicht umbenennen.': 'This folder cannot be renamed.',
     'Dieser Stand ist schon freigegeben.': 'This version is already approved.',
     'Dieses Bild gibt es nicht.': 'This image does not exist.',
@@ -612,6 +616,7 @@ TEXTS.update({
 })
 
 PATTERNS += (
+    ('Höchstens {} Abteilungen je Ordner.', 'At most {} departments per folder.'),
     ('{} Dokument hochgeladen.', '{} document uploaded.'),
     ('{} Dokumente hochgeladen.', '{} documents uploaded.'),
     ('Nicht angenommen: {}', 'Not accepted: {t}'),
@@ -666,6 +671,7 @@ TEXTS.update({
     'Dokument gelöscht': 'Document deleted',
     'Dokument verschoben': 'Document moved',
     'Ordner gelöscht': 'Folder deleted',
+    'Ordner auf Abteilungen eingeschränkt': 'Folder restricted to departments',
     'Dateneigentümer geändert': 'Data owner changed',
     'Dateneigentümer-Eintrag gelöscht': 'Data owner entry deleted',
     'Einstellungen geändert': 'Settings changed',
@@ -698,7 +704,7 @@ TEXTS.update({
 
 # Einzelheiten eines Protokolleintrags: die Namen der Angaben (app/audit.py, describe)
 AUDIT_KEYS = {
-    'ablauf': 'expiry', 'aktiv': 'active', 'am_ziel_geloescht': 'deleted_at_target',
+    'ablauf': 'expiry', 'abteilungen': 'departments', 'aktiv': 'active', 'am_ziel_geloescht': 'deleted_at_target',
     'anfragen_je_minute': 'requests_per_minute', 'art': 'kind', 'ausgeblendet': 'hidden', 'bemerkung': 'note',
     'darf_genehmigen': 'may_approve', 'dokumente': 'documents', 'eigentuemer': 'owners', 'eingeschaltet': 'switched_on',
     'eingeschraenkte_zielgruppen': 'restricted_audiences', 'email': 'email', 'empfaenger': 'recipients',

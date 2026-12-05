@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.access import SOURCE_MODULES
 from app.audience import PROFILES, matches
 from app.auth.service import User
+from app.files import CLOSED_FOLDERS
 from shared.smb import unc_of_stored
 
 HIT_START, HIT_STOP = "[[kc-hit]]", "[[/kc-hit]]"
@@ -51,7 +52,10 @@ def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[
 
     Dasselbe gilt für Freigaben mit Rechten je Datei (sources.acl = 'datei'): Es braucht ein Leserecht auf dem
     Server für eine Windows-Kennung des Benutzers (s:<SID>), und keine seiner Kennungen darf ein Verbot haben
-    (x:<SID>). Ohne Kennungen sieht er aus diesen Freigaben nichts."""
+    (x:<SID>). Ohne Kennungen sieht er aus diesen Freigaben nichts.
+
+    Dokumente der Ablage in einem Ordner, der auf Abteilungen eingeschränkt ist (files.CLOSED_FOLDERS), sieht nur,
+    wer zu einer dieser Abteilungen gehört, und Administratoren."""
     clauses = ["s.enabled",
                "(s.min_role = ANY(CAST(:scope_roles AS text[])) OR s.allowed_groups && CAST(:scope_groups AS text[]))",
                "(s.kind <> 'm365' OR EXISTS (SELECT 1 FROM document_access da WHERE da.document_id = d.id "
@@ -62,7 +66,11 @@ def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[
                # Seiten der Bereiche: nur mit Leserecht im Bereich (Administratoren sehen alle)
                "(s.kind <> 'seite' OR 'admin' = ANY(CAST(:scope_roles AS text[])) OR EXISTS (SELECT 1 FROM pages pg "
                f"JOIN space_access r ON r.space_id = pg.space_id, ({PROFILES}) prof WHERE prof.id = :scope_user "
-               f"AND CAST(pg.id AS text) = d.path AND {matches()}))"]
+               f"AND CAST(pg.id AS text) = d.path AND {matches()}))",
+               # Ablage: nichts aus Ordnern, die auf Abteilungen eingeschränkt sind, zu denen die Person nicht gehört
+               # (Administratoren sehen alle). Die Unterabfrage hängt nicht am Dokument und läuft je Abfrage einmal.
+               "(d.folder_id IS NULL OR 'admin' = ANY(CAST(:scope_roles AS text[])) "
+               f"OR NOT (d.folder_id = ANY(ARRAY({CLOSED_FOLDERS}))))"]
     params: dict = {"scope_roles": list(scope.roles), "scope_groups": list(scope.groups), "scope_m365": list(scope.m365),
                     "scope_user": scope.user_id, "scope_sids": [f"s:{sid}" for sid in scope.sids],
                     "scope_denied": [f"x:{sid}" for sid in scope.sids]}

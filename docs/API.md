@@ -252,7 +252,9 @@ dürfen in der Zukunft beginnen. `notify` ist `{"kind": "alle"}` oder `{"kind": 
 
 ### Dokumente (Ablage)
 
-Die Ablage lesen alle Konten. Eine hochgeladene Datei wird im Hintergrund indexiert: `status` ist erst `pending`,
+Die Ablage lesen alle Konten. Ordner, die auf Abteilungen eingeschränkt sind, gibt es samt ihren Dokumenten nur
+für Konten dieser Abteilungen und für Administratoren; für alle anderen antworten sie mit 404 und fehlen in den
+Listen. Ein Dienstkonto hat keine Abteilung und sieht sie deshalb nie. Eine hochgeladene Datei wird im Hintergrund indexiert: `status` ist erst `pending`,
 dann `ok` (durchsuchbar), `skipped` (ohne Text) oder `error`.
 
 | | Adresse | Verlangt | |

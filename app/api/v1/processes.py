@@ -11,6 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import text
 
+from app import files
 from app import processes as proc
 from app.api.v1.common import PREFIX, Body, call_page, changed, items
 from app.auth.deps import require
@@ -152,6 +153,7 @@ async def _shown(request: Request, process_id: int, user: User, version: int | N
             shown = await proc.with_details(conn, current, drafts=drafts)
         if not drafts:
             shown = await proc.without_drafts(conn, shown)
+        shown = await proc.without_closed(conn, user, shown)
         versions = (await conn.execute(text(
             "SELECT v.version, v.note, v.released_at, u.display_name AS released_by FROM process_versions v "
             "LEFT JOIN users u ON u.id = v.released_by WHERE v.process_id = :p ORDER BY v.version DESC"),
@@ -196,7 +198,8 @@ async def list_processes(request: Request, q: str = "", system: str = "", compan
     """`q` sucht in Namen, Verantwortlichen, Schritten, Stellen und Dokumenten; `system` ist der Schlüssel eines
     Managementsystems; `company_id` zeigt, was für diese Gesellschaft gilt (mit ihren Varianten)."""
     async with request.app.state.engine.connect() as conn:
-        rows = await pages._items(conn, drafts=proc.sees_drafts(user), system=system, q=q.strip(), company=company_id)
+        rows = await pages._items(conn, drafts=proc.sees_drafts(user), system=system, q=q.strip(), company=company_id,
+                                  closed=await files.closed_folders(conn, user))
     return items([{**r, "systems": list(r["systems"]), "scope": list(r["scope"])} for r in rows])
 
 

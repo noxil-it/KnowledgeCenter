@@ -10,9 +10,21 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.audience import PROFILES, matches
 from app.storage import extension
 
 JOB_PRIORITY_UPLOAD = 10  # Uploads kommen vor dem Abgleich großer Freigaben dran
+
+# Ordner auf Abteilungen einschränken (folder_access): Ein eingeschränkter Ordner ist für eine Person geschlossen,
+# wenn keiner seiner Einträge auf sie zutrifft – und mit ihm alles darunter. Die Abfrage liefert die geschlossenen
+# Ordner der Person :scope_user; ohne Einschränkungen ist sie leer. Administratoren sehen alles (das prüft, wer
+# die Abfrage einsetzt: closed_folders() hier, scope_sql() in der Suche).
+CLOSED_FOLDERS = (
+    "WITH RECURSIVE closed(id) AS (SELECT fa.folder_id FROM (SELECT DISTINCT folder_id FROM folder_access) fa "
+    f"WHERE NOT EXISTS (SELECT 1 FROM folder_access r, ({PROFILES}) prof WHERE r.folder_id = fa.folder_id "
+    f"AND prof.id = :scope_user AND {matches()}) "
+    "UNION SELECT f.id FROM folders f JOIN closed c ON f.parent_id = c.id) SELECT id FROM closed")
+MAX_DEPARTMENTS = 30  # Abteilungen je Ordner
 
 
 class FilesError(ValueError):
@@ -26,15 +38,38 @@ class Folder:
     name: str
     children: list["Folder"] = field(default_factory=list)
     documents: int = 0
+    departments: list[str] = field(default_factory=list)  # nur für diese Abteilungen sichtbar; leer: für alle
 
 
-async def folder_tree(conn: AsyncConnection) -> tuple[Folder, dict[int, Folder]]:
-    """Wurzelordner mit allen Unterordnern (alphabetisch) und die Ordner nach ID."""
+async def closed_folders(conn: AsyncConnection, user) -> frozenset[int]:
+    """Ordner der Ablage, die diese Person nicht sehen darf: auf Abteilungen eingeschränkte Ordner, zu denen sie
+    nicht gehört, samt allen Unterordnern. Administratoren sehen alle."""
+    if user.has("admin"):
+        return frozenset()
+    return frozenset((await conn.execute(text(CLOSED_FOLDERS), {"scope_user": user.id})).scalars())
+
+
+async def document_closed(conn: AsyncConnection, user, document_id: int) -> bool:
+    """Liegt das Dokument in einem Ordner, den diese Person nicht sehen darf?"""
+    closed = await closed_folders(conn, user)
+    if not closed:
+        return False
+    folder_id = (await conn.execute(text("SELECT folder_id FROM documents WHERE id = :d"),
+                                    {"d": document_id})).scalar_one_or_none()
+    return folder_id in closed
+
+
+async def folder_tree(conn: AsyncConnection, closed: frozenset[int] = frozenset()) -> tuple[Folder, dict[int, Folder]]:
+    """Wurzelordner mit allen Unterordnern (alphabetisch) und die Ordner nach ID. Ordner aus `closed`
+    (closed_folders) fehlen."""
     rows = await conn.execute(
-        text("SELECT f.id, f.parent_id, f.name, (SELECT count(*) FROM documents d WHERE d.folder_id = f.id) AS documents "
+        text("SELECT f.id, f.parent_id, f.name, (SELECT count(*) FROM documents d WHERE d.folder_id = f.id) AS documents, "
+             "coalesce((SELECT array_agg(a.value ORDER BY lower(a.value)) FROM folder_access a "
+             "WHERE a.folder_id = f.id AND a.kind = 'abteilung'), '{}') AS departments "
              "FROM folders f ORDER BY lower(f.name)")
     )
-    by_id = {row.id: Folder(row.id, row.parent_id, row.name, documents=row.documents) for row in rows}
+    by_id = {row.id: Folder(row.id, row.parent_id, row.name, documents=row.documents, departments=list(row.departments))
+             for row in rows if row.id not in closed}
     root = None
     for folder in by_id.values():
         if folder.parent_id is None:
@@ -107,6 +142,27 @@ async def delete_folder(conn: AsyncConnection, folder_id: int) -> int:
         raise FilesError("Der Ordner ist nicht leer. Bitte zuerst Dokumente und Unterordner entfernen.")
     await conn.execute(text("DELETE FROM folders WHERE id = :id"), {"id": folder_id})
     return row.parent_id
+
+
+async def set_departments(conn: AsyncConnection, folder_id: int, departments: list[str]) -> list[str]:
+    """Schränkt einen Ordner auf Abteilungen ein; eine leere Liste hebt die Einschränkung auf. Gilt für alles
+    darunter. Die Ablage selbst (Wurzelordner) lässt sich nicht einschränken. Liefert die gespeicherten Namen."""
+    row = (await conn.execute(text("SELECT parent_id FROM folders WHERE id = :id FOR UPDATE"),
+                              {"id": folder_id})).one_or_none()
+    if row is None or row.parent_id is None:
+        raise FilesError("Dieser Ordner lässt sich nicht einschränken.")
+    names: dict[str, str] = {}
+    for raw in departments:
+        name = " ".join((raw or "").split())[:120]
+        if name:
+            names.setdefault(name.lower(), name)
+    if len(names) > MAX_DEPARTMENTS:
+        raise FilesError(f"Höchstens {MAX_DEPARTMENTS} Abteilungen je Ordner.")
+    await conn.execute(text("DELETE FROM folder_access WHERE folder_id = :id"), {"id": folder_id})
+    for name in names.values():
+        await conn.execute(text("INSERT INTO folder_access (folder_id, kind, value) VALUES (:id, 'abteilung', :v)"),
+                           {"id": folder_id, "v": name})
+    return sorted(names.values(), key=str.lower)
 
 
 async def _upload_source_id(conn: AsyncConnection) -> int:

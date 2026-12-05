@@ -51,6 +51,7 @@ EVENTS = {
     "dokument.geloescht": "Dokument gelöscht",
     "dokument.verschoben": "Dokument verschoben",
     "ordner.geloescht": "Ordner gelöscht",
+    "ordner.eingeschraenkt": "Ordner auf Abteilungen eingeschränkt",
     "dateneigentuemer.geaendert": "Dateneigentümer geändert",
     "dateneigentuemer.geloescht": "Dateneigentümer-Eintrag gelöscht",
     "einstellung.geaendert": "Einstellungen geändert",

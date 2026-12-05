@@ -3,10 +3,10 @@
 import logging
 from datetime import date
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 
-from app import notify, reviews
+from app import files, notify, reviews
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.search.fulltext import folder_paths
@@ -23,6 +23,12 @@ def _back(folder_id: str) -> str:
     return f"/dokumente?ordner={int(folder_id)}#ordner-{int(folder_id)}" if folder_id.isdigit() else "/ueberpruefungen"
 
 
+async def _visible(conn, user: User, document_id: int) -> None:
+    """Ein Dokument in einem Ordner, den diese Person nicht sehen darf, gibt es für sie nicht (404)."""
+    if await files.document_closed(conn, user, document_id):
+        raise HTTPException(404, "Dokument nicht gefunden")
+
+
 @router.get("/ueberpruefungen")
 async def reviews_page(request: Request, ansicht: str = "meine", user: User = READER,
                        session: Session = Depends(current_session)):
@@ -32,12 +38,14 @@ async def reviews_page(request: Request, ansicht: str = "meine", user: User = RE
     async with request.app.state.engine.connect() as conn:
         rows = await reviews.list_reviews(conn, user=user, only_mine=not show_all)
         paths = folder_paths((await conn.execute(text("SELECT id, parent_id, name FROM folders"))).all())
+        closed = await files.closed_folders(conn, user)
         people = (await conn.execute(text(
             "SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))).mappings().all()
         groups = (await conn.execute(text("SELECT id, name FROM user_groups ORDER BY lower(name)"))).mappings().all()
     items = [
         {**row, "status": reviews.status_of(row["next_due"], today, settings.review_notice_days),
-         "location": paths.get(row["folder_id"], ""), "days": (row["next_due"] - today).days,
+         # eigene Überprüfung in einem Ordner, den die Person nicht sehen darf: Termin ja, Ort nein
+         "location": "" if row["folder_id"] in closed else paths.get(row["folder_id"], ""), "days": (row["next_due"] - today).days,
          "may_complete": user.can("docs.responsible") or row["responsible_id"] == user.id,
          # „Als geprüft melden“: als eingetragener Prüfer oder für eine prüfende Gruppe, der man angehört
          "can_check": any(r["id"] == user.id and not r["checked"] for r in row["reviewers"])
@@ -57,6 +65,7 @@ async def set_review(request: Request, document_id: int, interval_months: int = 
         return redirect(_back(folder_id), error="Der Termin ist kein gültiges Datum.")
     try:
         async with request.app.state.engine.begin() as conn:
+            await _visible(conn, user, document_id)
             due = await reviews.set_review(conn, document_id=document_id, interval_months=interval_months,
                                            responsible_id=responsible_id, next_due=due, user=user, today=date.today())
     except reviews.ReviewError as exc:
@@ -68,6 +77,7 @@ async def set_review(request: Request, document_id: int, interval_months: int = 
 @router.post("/ueberpruefungen/dokument/{document_id}/entfernen", dependencies=[Depends(csrf_protect)])
 async def remove_review(request: Request, document_id: int, folder_id: str = Form(""), user: User = EDITOR):
     async with request.app.state.engine.begin() as conn:
+        await _visible(conn, user, document_id)
         await reviews.remove_review(conn, document_id)
     return redirect(_back(folder_id), ok="Die Überprüfung ist entfernt. Das Protokoll bleibt erhalten.")
 

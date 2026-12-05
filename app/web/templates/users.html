@@ -7,7 +7,41 @@
 
 {# --- Benutzer ---------------------------------------------------------------------------------- #}
 <section id="benutzer" aria-label="Benutzer" class="mt-6">
-  <div class="card relative overflow-x-auto">
+  <form method="post" action="/verwaltung/benutzer" class="card grid gap-4 p-6 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto] xl:items-end">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div><label class="field-label" for="neu-username">Benutzername</label><input class="input" id="neu-username" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+    <div><label class="field-label" for="neu-name">Anzeigename</label><input class="input" id="neu-name" name="display_name" autocomplete="off"></div>
+    <div><label class="field-label" for="neu-email">E-Mail (optional)</label><input class="input" id="neu-email" name="email" type="email" autocomplete="off"></div>
+    <div><label class="field-label" for="neu-rolle">Gruppe</label>
+      <select class="input" id="neu-rolle" name="role">{% for role in roles %}<option value="{{ role }}">{{ role_labels[role] | t }}</option>{% endfor %}</select></div>
+    <div><label class="field-label" for="neu-kennwort">Startkennwort</label><input class="input" id="neu-kennwort" name="password" type="password" autocomplete="new-password" minlength="{{ min_length }}" required></div>
+    <button type="submit" class="btn btn-primary">Benutzer anlegen</button>
+  </form>
+  <div class="card mt-4 p-6 text-sm">
+    <h3 class="label-caps">Anmeldung über das Unternehmensverzeichnis</h3>
+    <ul class="mt-2 space-y-1">
+      <li>{{ signin.oidc_label }} (OpenID Connect): <span class="{{ 'text-success' if signin.oidc else 'text-muted' }}">{{ "eingerichtet" if signin.oidc else "nicht eingerichtet" }}</span>{% if signin.redirect_uri %} · Rückkehradresse für die App-Registrierung: <span class="font-mono">{{ signin.redirect_uri }}</span>{% endif %}</li>
+      <li>Active Directory (LDAP): <span class="{{ 'text-success' if signin.ldap else 'text-muted' }}">{{ "eingerichtet" if signin.ldap else "nicht eingerichtet" }}</span></li>
+      <li>Ohne Eingabe (Kerberos): <span class="{{ 'text-success' if signin.kerberos else 'text-muted' }}">{{ "eingerichtet" if signin.kerberos else "nicht eingerichtet" }}</span></li>
+    </ul>
+    {% if account_sync_on %}
+    <form method="post" action="/verwaltung/benutzer/abgleich" class="mt-3 flex flex-wrap items-center gap-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <span>Konten abgeglichen: {{ account_sync.synced_at | dt if account_sync.synced_at else "noch nie" }}{% if account_sync_running %} · läuft{% endif %}</span>
+      <button type="submit" class="btn btn-quiet btn-small">Jetzt abgleichen</button>
+    </form>
+    {% if account_sync.failed %}<p class="mt-1 text-danger">Letzter Versuch {{ account_sync.tried_at | dt }}: {{ account_sync.error }}</p>{% endif %}
+    {% endif %}
+    {% if signin.m365_import %}
+    <form method="post" action="/verwaltung/m365-benutzer" class="mt-3 flex flex-wrap items-center gap-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-quiet btn-small">Benutzer aus Microsoft 365 übernehmen</button>
+    </form>
+    {% endif %}
+    <p class="mt-2"><a class="text-link" href="/verwaltung/anbindungen?tab=anmeldung#oidc">Microsoft 365</a> · <a class="text-link" href="/verwaltung/anbindungen?tab=anmeldung#ldap">Active Directory</a> einrichten</p>
+  </div>
+  {# die Liste steht unter „Benutzer anlegen“ und dem Verzeichnis: Sie wird mit dem Abgleich der Konten lang #}
+  <div class="card relative mt-4 overflow-x-auto">
     <table class="data-table">
       <thead><tr><th>Benutzer</th><th>Gruppe und Stand</th><th>Letzte Anmeldung</th><th>Kennwort</th></tr></thead>
       <tbody>
@@ -70,39 +104,6 @@
         {% endfor %}
       </tbody>
     </table>
-  </div>
-  <form method="post" action="/verwaltung/benutzer" class="card mt-4 grid gap-4 p-6 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto] xl:items-end">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div><label class="field-label" for="neu-username">Benutzername</label><input class="input" id="neu-username" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
-    <div><label class="field-label" for="neu-name">Anzeigename</label><input class="input" id="neu-name" name="display_name" autocomplete="off"></div>
-    <div><label class="field-label" for="neu-email">E-Mail (optional)</label><input class="input" id="neu-email" name="email" type="email" autocomplete="off"></div>
-    <div><label class="field-label" for="neu-rolle">Gruppe</label>
-      <select class="input" id="neu-rolle" name="role">{% for role in roles %}<option value="{{ role }}">{{ role_labels[role] | t }}</option>{% endfor %}</select></div>
-    <div><label class="field-label" for="neu-kennwort">Startkennwort</label><input class="input" id="neu-kennwort" name="password" type="password" autocomplete="new-password" minlength="{{ min_length }}" required></div>
-    <button type="submit" class="btn btn-primary">Benutzer anlegen</button>
-  </form>
-  <div class="card mt-4 p-6 text-sm">
-    <h3 class="label-caps">Anmeldung über das Unternehmensverzeichnis</h3>
-    <ul class="mt-2 space-y-1">
-      <li>{{ signin.oidc_label }} (OpenID Connect): <span class="{{ 'text-success' if signin.oidc else 'text-muted' }}">{{ "eingerichtet" if signin.oidc else "nicht eingerichtet" }}</span>{% if signin.redirect_uri %} · Rückkehradresse für die App-Registrierung: <span class="font-mono">{{ signin.redirect_uri }}</span>{% endif %}</li>
-      <li>Active Directory (LDAP): <span class="{{ 'text-success' if signin.ldap else 'text-muted' }}">{{ "eingerichtet" if signin.ldap else "nicht eingerichtet" }}</span></li>
-      <li>Ohne Eingabe (Kerberos): <span class="{{ 'text-success' if signin.kerberos else 'text-muted' }}">{{ "eingerichtet" if signin.kerberos else "nicht eingerichtet" }}</span></li>
-    </ul>
-    {% if account_sync_on %}
-    <form method="post" action="/verwaltung/benutzer/abgleich" class="mt-3 flex flex-wrap items-center gap-3">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <span>Konten abgeglichen: {{ account_sync.synced_at | dt if account_sync.synced_at else "noch nie" }}{% if account_sync_running %} · läuft{% endif %}</span>
-      <button type="submit" class="btn btn-quiet btn-small">Jetzt abgleichen</button>
-    </form>
-    {% if account_sync.failed %}<p class="mt-1 text-danger">Letzter Versuch {{ account_sync.tried_at | dt }}: {{ account_sync.error }}</p>{% endif %}
-    {% endif %}
-    {% if signin.m365_import %}
-    <form method="post" action="/verwaltung/m365-benutzer" class="mt-3 flex flex-wrap items-center gap-3">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button type="submit" class="btn btn-quiet btn-small">Benutzer aus Microsoft 365 übernehmen</button>
-    </form>
-    {% endif %}
-    <p class="mt-2"><a class="text-link" href="/verwaltung/anbindungen?tab=anmeldung#oidc">Microsoft 365</a> · <a class="text-link" href="/verwaltung/anbindungen?tab=anmeldung#ldap">Active Directory</a> einrichten</p>
   </div>
 </section>
 

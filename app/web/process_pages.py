@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 
-from app import acks
+from app import acks, files
 from app import processes as proc
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -31,7 +31,7 @@ def _url(process_id: int, suffix: str = "") -> str:
 
 
 async def _items(conn, *, drafts: bool, system: str = "", q: str = "", company: int = 0,
-                 units: list[int] | None = None) -> list[dict]:
+                 units: list[int] | None = None, closed: frozenset[int] = frozenset()) -> list[dict]:
     """Prozesse der Landkarte (gefiltert) mit Stand, Geltungsbereich und Zahl der Varianten. Ohne drafts nur
     Prozesse mit freigegebener Fassung; ein Prozess in Arbeit zählt dann als freigegeben (gelesen wird die Fassung)."""
     rows = (await conn.execute(text(
@@ -45,9 +45,11 @@ async def _items(conn, *, drafts: bool, system: str = "", q: str = "", company: 
         f"WHERE {proc.APPLIES_SQL} AND {proc.RELEASED_SQL} AND (:sys = '' OR :sys = ANY(p.systems)) AND (:q = '' OR p.title ILIKE :p "
         "OR p.owner_label ILIKE :p OR u.name ILIKE :p OR EXISTS (SELECT 1 FROM process_steps s WHERE s.process_id = p.id "
         "AND (s.title ILIKE :p OR array_to_string(s.roles, ' ') ILIKE :p)) OR EXISTS (SELECT 1 FROM process_documents pd "
-        "JOIN documents d ON d.id = pd.document_id WHERE pd.process_id = p.id AND d.filename ILIKE :p)) "
+        "JOIN documents d ON d.id = pd.document_id WHERE pd.process_id = p.id AND d.filename ILIKE :p "
+        "AND NOT (d.folder_id = ANY(:closed)))) "  # closed: Ordner der Ablage, die die Person nicht sehen darf
         "ORDER BY p.position, lower(p.title)"),
-        {"sys": system, "q": q, "p": f"%{q}%", "co": company, "units": units or [], "drafts": drafts})).mappings().all()
+        {"sys": system, "q": q, "p": f"%{q}%", "co": company, "units": units or [], "drafts": drafts,
+         "closed": list(closed)})).mappings().all()
     today = date.today()
     return [{**r, "state": proc.state(r["status"] if drafts else "freigegeben", r["next_review"], today)} for r in rows]
 
@@ -145,7 +147,8 @@ async def landscape(request: Request, system: str = "", q: str = "", gesellschaf
                 **await _nav_tree(conn, drafts=drafts),
             }, session=session, active="processes")
         company, scope_units = proc.scope_for(parents, unit_company, company_id=gesellschaft, unit_id=abteilung)
-        items = await _items(conn, drafts=drafts, system=system, q=q, company=company, units=scope_units)
+        items = await _items(conn, drafts=drafts, system=system, q=q, company=company, units=scope_units,
+                             closed=await files.closed_folders(conn, user))
         by_id = await proc.groups(conn)
         area_list = await proc.areas(conn)
         total = (await conn.execute(text(
@@ -473,6 +476,7 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
             shown = await proc.with_details(conn, current, drafts=drafts)
         if not drafts:
             shown = await proc.without_drafts(conn, shown)
+        shown = await proc.without_closed(conn, user, shown)
         versions = (await conn.execute(text(
             "SELECT v.version, v.note, v.released_at, u.display_name AS by FROM process_versions v "
             "LEFT JOIN users u ON u.id = v.released_by WHERE v.process_id = :p ORDER BY v.version DESC"),
@@ -710,7 +714,7 @@ async def link_document(request: Request, process_id: int, document: str = Form(
     anchor = f"#schritt-{step_id}" if step_id.isdigit() else "#dokumente"
     async with request.app.state.engine.begin() as conn:
         await _exists(conn, process_id)
-        doc_id = await proc.find_ablage_document(conn, document_id if document_id.strip().isdigit() else document)
+        doc_id = await proc.find_ablage_document(conn, document_id if document_id.strip().isdigit() else document, user)
         if doc_id is None:
             return redirect(_url(process_id, "/bearbeiten" + anchor), error="Dieses Dokument gibt es in der Ablage nicht.")
         step = int(step_id) if step_id.isdigit() else None

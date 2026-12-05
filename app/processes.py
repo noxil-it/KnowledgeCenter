@@ -23,6 +23,8 @@ from urllib.parse import urlencode
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app import files
+
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 RISK_LEVELS = ("niedrig", "mittel", "hoch")
 # Darstellung der Schritte in der Sicht: untereinander an einer Linie (ein Ablauf) oder nebeneinander als Spalten
@@ -576,12 +578,34 @@ async def detail_options(conn: AsyncConnection, c: dict) -> list[dict]:
     return [dict(r) for r in rows.mappings()]
 
 
-async def find_ablage_document(conn: AsyncConnection, value: str) -> int | None:
-    """Dokument der Ablage über Dateiname oder ID (Ablage: für alle sichtbar, also ohne Rechtefilter)."""
+async def find_ablage_document(conn: AsyncConnection, value: str, user) -> int | None:
+    """Dokument der Ablage über Dateiname oder ID. Dokumente in Ordnern, die diese Person nicht sehen darf
+    (files.closed_folders), gibt es für sie nicht."""
+    closed = await files.closed_folders(conn, user)
     return (await conn.execute(text(
         "SELECT d.id FROM documents d JOIN sources s ON s.id = d.source_id WHERE s.kind = 'upload' "
-        "AND (CAST(d.id AS text) = :v OR lower(d.filename) = lower(:v)) ORDER BY d.id LIMIT 1"),
-        {"v": value.strip()})).scalar_one_or_none()
+        "AND (CAST(d.id AS text) = :v OR lower(d.filename) = lower(:v)) AND NOT (d.folder_id = ANY(:closed)) "
+        "ORDER BY d.id LIMIT 1"), {"v": value.strip(), "closed": list(closed)})).scalar_one_or_none()
+
+
+async def without_closed(conn: AsyncConnection, user, c: dict) -> dict:
+    """Der Steckbrief ohne verknüpfte Dokumente aus Ordnern der Ablage, die diese Person nicht sehen darf – am
+    Prozess, an den Schritten und in allem, was Schritte von ihrem eigenen Prozess übernehmen."""
+    closed = await files.closed_folders(conn, user)
+    if not closed:
+        return c
+    hidden = set((await conn.execute(text("SELECT id FROM documents WHERE folder_id = ANY(:closed)"),
+                                     {"closed": list(closed)})).scalars())
+
+    def walk(value):
+        if isinstance(value, dict):
+            return {key: [d for d in item if not (isinstance(d, dict) and d.get("id") in hidden)]
+                    if key == "documents" and isinstance(item, list) else walk(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        return value
+
+    return walk(c)
 
 
 # --- Managementsysteme, Prozessgruppen, Baum der Landkarte -----------------------------------------------
