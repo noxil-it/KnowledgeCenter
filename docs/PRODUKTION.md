@@ -10,10 +10,10 @@ es nur für x86-64. Eine Grafikkarte wird nicht benutzt; alle Angaben gelten fü
 | **Ohne KI:** Anmeldung, Ablage, Volltextsuche, Indexer mit Texterkennung, Virenprüfung | 2, besser 4 | 6 GB, besser 8 GB | 20 GB |
 | **Mit Bedeutungssuche und Reranker** | 8 | 16 GB | 30 GB |
 | **Mit lokaler Antwort-KI, kleines Modell** (Qwen3-4B) | 8 | 24 GB | 35 GB |
-| **Mit lokaler Antwort-KI, großes Modell** (Qwen3-30B) | 8 schnelle Kerne, dazu 4 oder mehr für Embedding und Indexer | 32 GB | 50 GB |
+| **Mit lokaler Antwort-KI, großes Modell** (Qwen3.6-35B) | 8 schnelle Kerne, dazu 4 oder mehr für Embedding und Indexer | 32 GB, besser 40 GB | 50 GB |
 | **Antwort-KI auf einem eigenen Server oder von einem Anbieter** | wie „Mit Bedeutungssuche und Reranker“ | wie dort | wie dort |
 | **Alle KI-Dienste auf einem eigenen Server** ([INSTALLATION.md](INSTALLATION.md), Aufbau 3) | Anwendung wie „Ohne KI“; KI-Server 8, mit großem Modell dazu 4 oder mehr | KI-Server 8 GB ohne Antwort-KI, 16 GB mit kleinem, 32 GB mit großem Modell (Richtwerte) | KI-Server 10 GB, 15 GB oder 30 GB |
-| **Eigener KI-Server nur für die Antwort-KI** | 4 (kleines Modell), 8 schnelle (großes Modell) | 8 GB oder 24 GB | 10 GB oder 25 GB |
+| **Eigener KI-Server nur für die Antwort-KI** | 4 (kleines Modell), 8 schnelle (großes Modell) | 8 GB oder 32 GB | 10 GB oder 30 GB |
 
 Woraus sich das ergibt (gemessen auf einem Rechner mit 20 Kernen und 32 GB, 900 Dokumente, 39.000
 Abschnitte im Index):
@@ -26,7 +26,7 @@ Abschnitte im Index):
 | Embedding | 2,6 GB, Grenze 4 GB | nur mit lokaler KI; in voller Genauigkeit 3,2 GB |
 | Reranker | 2 bis 3 GB | nur mit lokaler KI; der Prozessor braucht AVX2 |
 | Virenprüfung (ClamAV) | 1 bis 1,5 GB, Grenze 3 GB | beim Nachladen der Signaturen kurz mehr; `CLAMAV_MEM_LIMIT`, abschaltbar |
-| Antwort-KI | 6 GB (kleines Modell) oder 20 GB (großes Modell) | nur mit lokaler KI |
+| Antwort-KI | 6 GB (kleines Modell) oder 21 GB (großes Modell) | nur mit lokaler KI; das große Modell liegt fast ganz als Datei im Speicher |
 
 Platte:
 
@@ -117,7 +117,7 @@ docker compose up -d
 ```
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
-bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.81.0`); im Produktivbetrieb ist das zu empfehlen, damit
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.85.0`); im Produktivbetrieb ist das zu empfehlen, damit
 ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt.
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit

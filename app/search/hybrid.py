@@ -4,12 +4,13 @@ Auch hier baut jede Abfrage ihre WHERE-Bedingung über scope_sql() aus fulltext.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
+from shared.passage import LOCATION_SQL, passage_input
 
 
 @dataclass(frozen=True)
@@ -86,9 +87,7 @@ async def load_chunks(conn: AsyncConnection, chunk_ids: list[int], scope: Access
         text(
             f"""
             SELECT c.id, c.document_id, c.ord, c.heading_path, c.page, c.text, d.filename, d.ext,
-                   CASE WHEN s.kind = 'upload' THEN COALESCE(f.name, s.name)
-                        WHEN position('/' in d.path) > 0 THEN s.name || '/' || regexp_replace(d.path, '/[^/]*$', '')
-                        ELSE s.name END AS location,
+                   {LOCATION_SQL} AS location,
                    d.mtime
             FROM chunks c JOIN {FROM_DOCUMENTS} ON d.id = c.document_id LEFT JOIN folders f ON f.id = d.folder_id
             WHERE c.id = ANY(CAST(:ids AS bigint[])) AND d.status = 'ok' AND {where}
@@ -144,9 +143,28 @@ def distinct_texts(rows: list[ChunkRow], limit: int) -> list[ChunkRow]:
     return result
 
 
+def within_budget(rows: Sequence[ChunkRow], max_chars: int, limit: int | None = None) -> list[ChunkRow]:
+    """Quellen für die Antwort-KI in Rangfolge, bis `limit` erreicht oder die Textmenge `max_chars` voll ist.
+
+    Die Antwort-KI liest jede Quelle ganz, bevor das erste Wort kommt, und ihr Kontext ist begrenzt. Der erste
+    Abschnitt kommt immer mit und wird nötigenfalls gekürzt. Ein weiterer, der nicht mehr ganz hineinpasst,
+    bleibt weg; ein kürzerer dahinter kann noch folgen. max_chars=0: ohne Grenze.
+    """
+    result: list[ChunkRow] = []
+    used = 0
+    for row in rows:
+        if limit is not None and len(result) >= limit:
+            break
+        if max_chars > 0 and not result and len(row.text) > max_chars:
+            row = replace(row, text=row.text[:max_chars].rstrip() + " …")
+        elif max_chars > 0 and used + len(row.text) > max_chars:
+            continue
+        result.append(row)
+        used += len(row.text)
+    return result
+
+
 def rerank_input(row: ChunkRow) -> str:
-    """Text eines Abschnitts für den Reranker: Dateiname und Überschriftenpfad stehen davor, wie beim
-    Embedding. Gescannte Formulare und Schreiben nennen im Text oft nicht, was sie sind; das steht im
-    Dateinamen."""
-    head = row.filename if not row.heading_path else f"{row.filename}\n{row.heading_path}"
-    return f"{head}\n\n{row.text}"
+    """Text eines Abschnitts für den Reranker: derselbe, mit dem der Indexer den Vektor rechnet (Ordner mit
+    Dateiname und der Überschriftenpfad stehen vor dem Text, siehe shared/passage.py)."""
+    return passage_input(row.location, row.filename, row.heading_path, row.text)

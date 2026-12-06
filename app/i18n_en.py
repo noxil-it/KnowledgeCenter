@@ -1021,6 +1021,7 @@ TEXTS = {
     'Rechte entfernt': 'rights removed',
     'Rechte je Datei vom Server': 'Rights per file from the server',
     'Rechte je Datei: Jeder findet nur, was er auf dem Server lesen darf': 'Rights per file: everyone only finds what they may read on the server',
+    'rechnet der Indexer im Hintergrund neu': 'are being recomputed by the indexer in the background',
     'Redakteure': 'Editors',
     'Region (nur S3)': 'Region (S3 only)',
     'Reihenfolge': 'Order',

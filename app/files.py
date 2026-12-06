@@ -113,6 +113,14 @@ async def create_folder(conn: AsyncConnection, parent_id: int, name: str, user_i
         raise FilesError(f"Einen Ordner „{name}“ gibt es hier schon.") from None
 
 
+async def _location_changed(conn: AsyncConnection, documents_sql: str, key: int) -> None:
+    """Der Ordner steht im Vektor der Abschnitte (shared/passage.py): Der Indexer rechnet ihn neu, bis dahin gilt
+    der alte."""
+    await conn.execute(
+        text(f"UPDATE chunks SET embed_v = 0 WHERE embed_v <> 0 AND document_id IN ({documents_sql})"), {"id": key}
+    )
+
+
 async def rename_folder(conn: AsyncConnection, folder_id: int, name: str) -> None:
     name = _folder_name(name)
     try:
@@ -124,6 +132,7 @@ async def rename_folder(conn: AsyncConnection, folder_id: int, name: str) -> Non
         raise FilesError(f"Einen Ordner „{name}“ gibt es hier schon.") from None
     if done.rowcount == 0:
         raise FilesError("Dieser Ordner lässt sich nicht umbenennen.")
+    await _location_changed(conn, "SELECT id FROM documents WHERE folder_id = :id", folder_id)
 
 
 async def delete_folder(conn: AsyncConnection, folder_id: int) -> int:
@@ -250,6 +259,7 @@ async def move_document(conn: AsyncConnection, document_id: int, folder_id: int)
         raise FilesError("Im Zielordner gibt es schon ein Dokument mit diesem Namen.") from None
     if done.rowcount == 0:
         raise FilesError("Das Dokument existiert nicht mehr.")
+    await _location_changed(conn, "SELECT :id", document_id)
 
 
 async def delete_document(conn: AsyncConnection, document_id: int) -> list[str]:

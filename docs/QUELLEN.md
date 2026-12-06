@@ -174,15 +174,17 @@ bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und
   wenn sich nichts geändert hat, steht die Warteschlange auf 0. Das Lesen der Rechte fragt jede Datei einzeln
   beim Dateiserver ab und dauert bei großen Freigaben am längsten.
 - Verschobene und umbenannte Dateien erkennt der Abgleich an Größe und Änderungsdatum: Das Dokument wird
-  umgehängt und behält Abschnitte, Vektoren und Verknüpfungen; der Auftrag prüft danach die Prüfsumme. Gelesen wird
-  die Datei nur neu, wenn sie nicht passt. Verschobene zählen nicht als gelöscht.
+  umgehängt und behält Abschnitte und Verknüpfungen; der Auftrag prüft danach die Prüfsumme. Gelesen wird
+  die Datei nur neu, wenn sie nicht passt. Verschobene zählen nicht als gelöscht. Ordner und Dateiname stehen im
+  Vektor: Der Indexer rechnet ihn im Hintergrund neu, bis dahin gilt der alte (siehe `KI.md`).
 - Tabellen werden ohne die Füllzeichen des Exports gespeichert und zeilenweise mit wiederholtem Kopf geteilt; eine
   Zeile mit sehr langer Zelle wird als „Spalte: Wert“ geschrieben und geteilt. Kein Abschnitt ist länger, als das
   Embedding lesen kann.
 - Der Indexer besteht aus einem Leitprozess (Zeitplan, Vektoren, Aufsicht) und `INDEXER_WORKERS` Leseprozessen
   (Vorgabe 1), die sich die Aufträge teilen. Mehr Leseprozesse lesen mehr Dateien gleichzeitig; während ein
   Abgleich läuft, lesen die anderen weiter. Jeder Leseprozess braucht eigenen Arbeitsspeicher und
-  `INDEXER_THREADS` Kerne (siehe `PRODUKTION.md`). Dieselbe Datei an mehreren Orten liest nur einer.
+  `INDEXER_THREADS` Kerne (siehe `PRODUKTION.md`). Dieselbe Datei an mehreren Orten liest nur einer;
+  ihren Vektor bekommt sie für jeden Ort eigens, weil der Ordner darin steht.
 - Stürzt ein Leseprozess an einer Datei ab oder hängt er länger als `JOB_TIMEOUT_S` (Vorgabe 30 Minuten) an
   ihr, startet die Aufsicht ihn neu; die anderen arbeiten weiter. Die Datei wird einmal erneut versucht und dann
   als Fehler vermerkt. Die Liste steht in der Verwaltung, mit Schaltfläche zum erneuten Versuch.

@@ -51,10 +51,11 @@ Antwort-KI: zwei Modelle stehen zur Wahl. Die Entscheidung bestimmt den Arbeitss
 | Modell | Datei | Arbeitsspeicher des Dienstes | Angaben in `.env` |
 |---|---|---|---|
 | klein (Qwen3-4B) | 2,5 GB | 6 GB | `LLM_MODEL_FILE=Qwen3-4B-Q4_K_M.gguf`, `LLM_MEM_LIMIT=6g` |
-| groß (Qwen3-30B) | 18,6 GB | rund 20 GB | `LLM_MODEL_FILE=Qwen3-30B-A3B-Q4_K_M.gguf`, `LLM_MEM_LIMIT=22g` |
+| groß (Qwen3.6-35B) | 20,5 GB | rund 21 GB | `LLM_MODEL_FILE=Qwen3.6-35B-A3B-Q4_K_M.gguf`, `LLM_MEM_LIMIT=24g` |
 
 Das große Modell antwortet deutlich besser. In den Schritten unten steht das kleine; für das große `llm-4b` durch
-`llm-30b` ersetzen und die beiden Angaben aus der Tabelle nehmen.
+`llm-35b` ersetzen und die beiden Angaben aus der Tabelle nehmen. Wer bisher Qwen3-30B als großes Modell nutzt:
+Umstieg siehe [KI.md](KI.md), „Großes Modell wechseln“.
 
 Zur Schreibweise: `<KI-Server>` und `<App-Server>` stehen für die Adressen der beiden Server im eigenen Netz.
 `.env.example` enthält fast alle Zeilen schon, zum Teil leer oder auskommentiert: die vorhandene Zeile ändern,

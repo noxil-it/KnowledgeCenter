@@ -4,7 +4,8 @@
 Aufruf:
     scripts/fetch_models.py                 # Embedding und Reranker (zusammen rund 0,7 GB)
     scripts/fetch_models.py llm-4b          # Antwort-KI, klein: 2,5 GB Datei, rund 5 GB Arbeitsspeicher
-    scripts/fetch_models.py llm-30b         # Antwort-KI, groß: 18,6 GB Datei, rund 20 GB Arbeitsspeicher
+    scripts/fetch_models.py llm-35b         # Antwort-KI, groß: 20,5 GB Datei, rund 21 GB Arbeitsspeicher
+    scripts/fetch_models.py llm-30b         # das große Modell bis 0.84 (18,6 GB Datei)
     scripts/fetch_models.py rerank-large    # größerer Reranker, genauer und rund fünfmal langsamer
     scripts/fetch_models.py embed-full      # Embedding in voller Genauigkeit (2,1 GB), rund dreimal langsamer
 
@@ -48,6 +49,15 @@ SETS = {
         "dest": ".",
         "files": ["Qwen3-4B-Q4_K_M.gguf"],
     },
+    # Großes Modell ab 0.85: liest die Quellen genauer als Qwen3-30B und ist nicht langsamer.
+    "llm-35b": {
+        "optional": True,
+        "repo": "ggml-org/Qwen3.6-35B-A3B-GGUF",
+        "rev": "52f9f9b8052fb9c8b69bba4a95eda0f319ac3d2a",
+        "dest": ".",
+        "files": ["Qwen3.6-35B-A3B-Q4_K_M.gguf"],
+    },
+    # Großes Modell bis 0.84; bleibt ladbar für Installationen, die dabei bleiben.
     "llm-30b": {
         "optional": True,
         "repo": "Qwen/Qwen3-30B-A3B-GGUF",

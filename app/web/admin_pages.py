@@ -31,6 +31,7 @@ from app.notify import add_notification, smtp_reason
 from app.status import cached_status, current_status, forget_status
 from app.web.common import IntOrZero, checks_response, redirect, render, templates_for
 from shared import smb
+from shared.passage import EMBED_INPUT_VERSION
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.admin")
@@ -110,7 +111,8 @@ async def admin_page(request: Request, user: User = ADMIN, session: Session = De
             "FROM index_runs r JOIN sources s ON s.id = r.source_id "
             "ORDER BY r.id DESC LIMIT 10"))).mappings().all()
         vectors = (await conn.execute(text(
-            "SELECT count(*) AS chunks, count(embedding) AS embedded FROM chunks"))).mappings().one()
+            "SELECT count(*) AS chunks, count(embedding) AS embedded, count(*) FILTER "
+            f"(WHERE embedding IS NOT NULL AND embed_v < {EMBED_INPUT_VERSION}) AS stale FROM chunks"))).mappings().one()
     # Die Dienste prüft die Seite nicht selbst: Liegt ein frischer Stand vor, steht er gleich da, sonst holt der
     # Browser ihn nach (/verwaltung/dienste). So lädt die Übersicht auch dann sofort, wenn ein Dienst nicht antwortet.
     return render(

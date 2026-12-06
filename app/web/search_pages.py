@@ -24,7 +24,7 @@ from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.search import stats
 from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
-from app.search.hybrid import ChunkRow, load_chunks
+from app.search.hybrid import ChunkRow, load_chunks, within_budget
 from app.search.service import run_search
 from app.storage import UploadError, resolve
 from app.web.common import IntOrZero, OptInt, render, user_language
@@ -170,7 +170,8 @@ async def api_answer(request: Request, body: AnswerRequest, user: User = Depends
     async with state.engine.connect() as conn:
         rows = await load_chunks(conn, body.chunk_ids, AccessScope.of(user))
     # Reihenfolge des Clients behalten; Abschnitte ohne Leserecht fehlen in rows
-    chunks = [rows[i] for i in dict.fromkeys(body.chunk_ids) if i in rows]
+    chunks = within_budget([rows[i] for i in dict.fromkeys(body.chunk_ids) if i in rows],
+                           state.settings.context_max_chars)
     if not chunks:
         raise HTTPException(404, "Keine der Quellen ist verfügbar.")
     messages = build_messages(body.question, chunks)

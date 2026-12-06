@@ -41,6 +41,7 @@ from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, outside,
 from shared import license as lic
 from shared import ntacl, smb, tls
 from shared.overrides import apply, decode_rows
+from shared.passage import EMBED_INPUT_VERSION, LOCATION_SQL, passage_input
 from shared.secretbox import SecretBox
 
 log = logging.getLogger("kc.indexer")
@@ -94,13 +95,6 @@ class Seen:
     sha256: str
     size_bytes: int
     mtime: datetime
-
-
-def embedding_input(filename: str, heading_path: str | None, chunk_text: str) -> str:
-    """Dateiname und Überschriftenpfad stehen vor dem Text: Gescannte Formulare und Schreiben nennen im
-    Text oft nicht, was sie sind."""
-    head = filename if not heading_path else f"{filename}\n{heading_path}"
-    return f"{head}\n\n{chunk_text}"
 
 
 def vector_literal(vector: list[float]) -> str:
@@ -477,7 +471,8 @@ class Indexer:
                     seen: Seen | None = None) -> int:
         """Liegt dieselbe Datei schon fertig im Index (gleiche Prüfsumme, gleicher Name), deren Abschnitte
         übernehmen. Liefert die Zahl der Abschnitte; 0 heißt: selbst lesen. Rechte hängen an der Quelle
-        und am Dokument und werden nicht mitkopiert."""
+        und am Dokument und werden nicht mitkopiert. Die Vektoren kommen vorläufig mit (embed_v bleibt 0): Sie
+        gehören zum anderen Ordner, der Indexer rechnet sie für diesen Ort nach."""
         if not self.settings.reuse_identical_files:
             return 0
         twin = conn.execute(
@@ -580,49 +575,38 @@ class Indexer:
             conn.execute(text("INSERT INTO meta (key, value) VALUES ('embed_model', :m) "
                               "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"m": model})
 
-    def _chunks_without_vector(self, limit: int) -> list:
-        """Die nächsten Abschnitte ohne Vektor: zuerst die gerade hochgeladener Dokumente, sonst in der Reihenfolge,
-        in der sie gelesen wurden."""
-        sql = ("SELECT c.id, c.heading_path, c.text, d.filename FROM chunks c JOIN documents d ON d.id = c.document_id "
-               "WHERE c.embedding IS NULL AND d.status = 'ok' {only}ORDER BY c.id LIMIT :n")
+    def _chunks_to_embed(self, limit: int) -> list:
+        """Die nächsten Abschnitte, die einen Vektor brauchen: zuerst die gerade hochgeladener Dokumente, dann die
+        übrigen ohne Vektor in der Reihenfolge, in der sie gelesen wurden. Zuletzt die, deren Vektor zu einem
+        älteren Eingabetext oder einem anderen Ort gehört – sie bleiben bis dahin mit dem alten Vektor findbar."""
+        sql = (f"SELECT c.id, c.heading_path, c.text, d.filename, {LOCATION_SQL} AS location "
+               "FROM chunks c JOIN documents d ON d.id = c.document_id JOIN sources s ON s.id = d.source_id "
+               "LEFT JOIN folders f ON f.id = d.folder_id WHERE {which} AND d.status = 'ok' {only}ORDER BY c.id LIMIT :n")
         uploads = (f"AND c.document_id IN (SELECT j.document_id FROM jobs j WHERE j.status = 'done' "
                    f"AND j.priority >= {PRIORITY_UPLOAD} AND j.finished_at > now() - interval '6 hours') ")
+        missing = "c.embedding IS NULL"
+        stale = f"c.embedding IS NOT NULL AND c.embed_v < {EMBED_INPUT_VERSION}"  # wörtlich wie im Index (0072)
         with self.engine.connect() as conn:
-            return (conn.execute(text(sql.format(only=uploads)), {"n": limit}).all()
-                    or conn.execute(text(sql.format(only="")), {"n": limit}).all())
-
-    def _vectors_from_twins(self, chunk_ids: list[int]) -> set[int]:
-        """Vektoren von derselben Datei an anderem Ort übernehmen (gleiche Prüfsumme, gleicher Name, gleicher
-        Abschnitt), statt sie noch einmal zu rechnen. Liefert die Abschnitte, die damit erledigt sind."""
-        if not self.settings.reuse_identical_files:
-            return set()
-        with self.engine.begin() as conn:
-            return set(conn.execute(
-                text("UPDATE chunks c SET embedding = t.embedding FROM documents d, documents td, chunks t "
-                     "WHERE c.id = ANY(:ids) AND c.embedding IS NULL AND d.id = c.document_id AND d.sha256 <> '' "
-                     "AND td.sha256 = d.sha256 AND td.filename = d.filename AND td.id <> d.id "
-                     "AND t.document_id = td.id AND t.ord = c.ord AND t.text = c.text "
-                     "AND t.heading_path IS NOT DISTINCT FROM c.heading_path AND t.embedding IS NOT NULL "
-                     "RETURNING c.id"),
-                {"ids": chunk_ids}).scalars().all())
+            return (conn.execute(text(sql.format(which=missing, only=uploads)), {"n": limit}).all()
+                    or conn.execute(text(sql.format(which=missing, only="")), {"n": limit}).all()
+                    or conn.execute(text(sql.format(which=stale, only="")), {"n": limit}).all())
 
     def backfill_embeddings(self, limit: int = 32) -> int:
-        """Für Abschnitte ohne Vektor einen rechnen. Liefert die Zahl; 0 heißt: nichts zu tun."""
+        """Für Abschnitte ohne Vektor oder mit veraltetem Vektor einen rechnen. Liefert die Zahl; 0 heißt: nichts
+        zu tun."""
         embedder = self.embedder  # der Faden der Aufträge kann ihn austauschen (refresh_settings)
         if embedder is None or not self.licensed():
             return 0
-        rows = self._chunks_without_vector(limit)
+        rows = self._chunks_to_embed(limit)
         if not rows:
             return 0
-        taken = self._vectors_from_twins([r.id for r in rows])
-        todo = [r for r in rows if r.id not in taken]
-        if todo:
-            vectors = embedder.embed([embedding_input(r.filename, r.heading_path, r.text) for r in todo])
-            with self.engine.begin() as conn:
-                conn.execute(
-                    text("UPDATE chunks SET embedding = CAST(:v AS vector) WHERE id = :id AND embedding IS NULL"),
-                    [{"v": vector_literal(v), "id": r.id} for r, v in zip(todo, vectors, strict=True)],
-                )
+        vectors = embedder.embed([passage_input(r.location, r.filename, r.heading_path, r.text) for r in rows])
+        with self.engine.begin() as conn:
+            conn.execute(
+                text(f"UPDATE chunks SET embedding = CAST(:v AS vector), embed_v = {EMBED_INPUT_VERSION} "
+                     f"WHERE id = :id AND (embedding IS NULL OR embed_v < {EMBED_INPUT_VERSION})"),
+                [{"v": vector_literal(v), "id": r.id} for r, v in zip(rows, vectors, strict=True)],
+            )
         return len(rows)
 
     # --- Eine Freigabe ------------------------------------------------------------------------------
@@ -727,12 +711,11 @@ class Indexer:
                         [{"s": source_id, "old": old, "new": info.path, "name": info.abs_path.name,
                           "ext": info.ext.lstrip(".")} for old, info in plan.moved],
                     )
-                    renamed = [info.path for old, info in plan.moved if PurePosixPath(old).name != info.abs_path.name]
-                    if renamed:  # der Dateiname steht im Vektor: neu rechnen, aber nicht neu lesen
-                        conn.execute(
-                            text("UPDATE chunks SET embedding = NULL WHERE document_id IN "
-                                 "(SELECT id FROM documents WHERE source_id = :s AND path = ANY(:paths))"),
-                            {"s": source_id, "paths": renamed})
+                    # Ordner und Dateiname stehen im Vektor: neu rechnen, aber nicht neu lesen. Bis dahin gilt der alte.
+                    conn.execute(
+                        text("UPDATE chunks SET embed_v = 0 WHERE embed_v <> 0 AND document_id IN "
+                             "(SELECT id FROM documents WHERE source_id = :s AND path = ANY(:paths))"),
+                        {"s": source_id, "paths": [info.path for _, info in plan.moved]})
                 if plan.new:  # Prüfsumme leer: noch nicht gelesen
                     conn.execute(
                         text("INSERT INTO documents (source_id, path, filename, ext, size_bytes, mtime, sha256, status) "
@@ -990,8 +973,9 @@ class Indexer:
         """Dokument anlegen oder nachziehen; liefert True, wenn der Inhalt neu gelesen werden muss."""
         marker = m365.content_marker(item)
         with self.engine.connect() as conn:
-            existing = conn.execute(text("SELECT id, sha256 FROM documents WHERE source_id = :s AND path = :p"),
-                                    {"s": source_id, "p": path}).one_or_none()
+            existing = conn.execute(
+                text("SELECT id, sha256, filename, location FROM documents WHERE source_id = :s AND path = :p"),
+                {"s": source_id, "p": path}).one_or_none()
         changed = existing is None or existing.sha256 != marker
         principals, unresolved = None, 0
         if changed or force_rights:
@@ -1016,6 +1000,10 @@ class Indexer:
                      "status = CASE WHEN :changed THEN 'pending' ELSE documents.status END, "
                      "error = CASE WHEN :changed THEN NULL ELSE documents.error END RETURNING id"),
                 values).scalar_one()
+            if existing is not None and (existing.filename, existing.location) != (name, values["loc"]):
+                # verschoben oder umbenannt: Ordner und Dateiname stehen im Vektor, der Indexer rechnet ihn neu
+                conn.execute(text("UPDATE chunks SET embed_v = 0 WHERE embed_v <> 0 AND document_id = :d"),
+                             {"d": document_id})
             if principals is not None:
                 conn.execute(text("DELETE FROM document_access WHERE document_id = :d"), {"d": document_id})
                 if principals:

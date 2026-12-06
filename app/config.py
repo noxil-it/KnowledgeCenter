@@ -198,7 +198,12 @@ class Settings(BaseSettings):
     search_followup_docs: int = 3  # 0 schaltet das Nachziehen ab
     search_followup_per_doc: int = 8
     search_followup_max: int = 20
-    top_k: int = 3  # Abschnitte für die Antwort-KI
+    # Höchstens so viele Abschnitte bekommt die Antwort-KI als Quellen. Mehr als drei bringen den richtigen Abschnitt
+    # öfter mit, lenken ein kleines Modell aber ab und verlängern die Wartezeit (Messung in docs/KI.md).
+    top_k: int = 3
+    # Abschnitte, deren Score unter diesem Anteil am Score des besten liegt, bleiben weg (nur mit Reranker); 0 = aus
+    context_min_share: float = 0.25
+    context_max_chars: int = 9000  # Text aller Quellen zusammen, in Zeichen; 0 = ohne Grenze
     min_rerank_score: float = 0.05  # darunter gilt: nichts Passendes gefunden
 
     @property

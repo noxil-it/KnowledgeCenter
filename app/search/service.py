@@ -28,6 +28,7 @@ from app.search.hybrid import (
     sibling_chunk_ids,
     text_key,
     vector_search,
+    within_budget,
 )
 
 log = logging.getLogger("kc.search")
@@ -78,6 +79,18 @@ async def followup_chunks(engine: AsyncEngine, ranked: list[ChunkRow], settings:
         known.add(text_key(row.text))
         result.append(row)
     return result
+
+
+def context_chunks(ranked: list[tuple[ChunkRow, float | None]], settings: Settings) -> list[int]:
+    """Die Quellen für die Antwort-KI: die besten Abschnitte, höchstens top_k und context_max_chars Zeichen.
+
+    Mit Reranker bleiben Abschnitte weg, deren Score unter context_min_share des besten liegt: Sie tragen selten
+    etwas bei, verlängern aber die Wartezeit. Ohne Reranker gibt es keinen Score, dann zählt nur die Rangfolge.
+    """
+    best = ranked[0][1] if ranked else None
+    floor = best * settings.context_min_share if best is not None else None
+    rows = [row for row, score in ranked if floor is None or score is None or score >= floor]
+    return [row.id for row in within_budget(rows, settings.context_max_chars, settings.top_k)]
 
 
 async def run_search(*, engine: AsyncEngine, ai: AiClients, settings: Settings, question: str, scope: AccessScope,
@@ -134,7 +147,7 @@ async def run_search(*, engine: AsyncEngine, ai: AiClients, settings: Settings, 
 
     # Ohne Reranker gibt es keinen Score, an dem sich "nichts Passendes" festmachen ließe
     answerable = bool(ranked) and (not reranked or ranked[0][1] >= settings.min_rerank_score)
-    context_chunk_ids = [row.id for row, _ in ranked[: settings.top_k]] if answerable and ai.llm is not None else []
+    context_chunk_ids = context_chunks(ranked, settings) if answerable and ai.llm is not None else []
     mode = ("hybrid" if vector_ids else "volltext") + ("+rerank" if reranked else "")
 
     async with engine.connect() as conn:

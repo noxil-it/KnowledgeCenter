@@ -40,7 +40,7 @@ immer, die Antwort-KI nur mit dem Profil `antwort-ki`.
    MODELS_DIR=./models python3 scripts/fetch_models.py llm-4b    # Antwort-KI, klein
    ```
 
-   `llm-30b` lädt stattdessen das große Modell: deutlich bessere Antworten, braucht aber rund 20 GB
+   `llm-35b` lädt stattdessen das große Modell: deutlich bessere Antworten, braucht aber rund 21 GB
    Arbeitsspeicher.
 
 2. In `.env` eintragen:
@@ -66,7 +66,7 @@ immer, die Antwort-KI nur mit dem Profil `antwort-ki`.
    bis dahin findet die Bedeutungssuche nur, was schon einen Vektor hat.
 
 Arbeitsspeicher der Dienste: Embedding rund 3 GB, Reranker bis 3 GB, Antwort-KI 6 GB (kleines Modell) oder
-20 GB (großes Modell). Ohne Grafikkarte rechnet alles auf der CPU.
+21 GB (großes Modell). Ohne Grafikkarte rechnet alles auf der CPU.
 
 Anhaltswerte von einem Mini-PC mit 20 Kernen und 32 GB Arbeitsspeicher, rund 39.000 Abschnitte im Index:
 Die Trefferliste braucht 1,2 s (davon 1,0 s Reranking), das erste Wort der Antwort kommt mit dem großen
@@ -76,6 +76,20 @@ Mit `LLM_EXTRA_ARGS` lassen sich weitere Schalter an llama-server geben, etwa um
 schnellen Kerne eines Prozessors mit zwei Kernarten zu binden (`--cpu-range 0-7 --cpu-strict 1`). Mit
 `EMBED_CPUSET` und `RERANK_CPUSET` lassen sich Embedding und Reranker auf getrennte Kerne legen, damit ein
 langer Indexlauf die Suche nicht bremst.
+
+### Großes Modell wechseln
+
+Bis 0.84 war Qwen3-30B das große Modell, seit 0.85 ist es Qwen3.6-35B. In einer Messung mit 155 Fragen an einen
+Bestand von 39.000 Abschnitten beantwortete es mit drei Quellen 139 richtig, Qwen3-30B 130; das erste Wort kam
+nach 13 statt 14 Sekunden. Der Wechsel ändert nichts am Index. Auf dem Rechner, auf dem die Antwort-KI läuft:
+
+```bash
+MODELS_DIR=./models python3 scripts/fetch_models.py llm-35b
+```
+
+Dann in `.env` `LLM_MODEL_FILE=Qwen3.6-35B-A3B-Q4_K_M.gguf` und `LLM_MEM_LIMIT=24g` setzen und den Dienst neu
+anlegen: `docker compose up -d` (eigener KI-Server: `docker compose -f compose.llm.yml up -d`). `LLM_EXTRA_BODY`
+bleibt, wie es ist. Zurück geht es mit den alten beiden Werten; die Datei des alten Modells kann danach weg.
 
 ### Modell der Bedeutungssuche
 
@@ -108,7 +122,7 @@ nur die Frage und die ausgewählten Textabschnitte (Standard: drei).
 
    ```bash
    git clone https://github.com/noxil-it/KnowledgeCenter.git knowledgecenter && cd knowledgecenter
-   MODELS_DIR=./models python3 scripts/fetch_models.py llm-4b      # oder llm-30b
+   MODELS_DIR=./models python3 scripts/fetch_models.py llm-4b      # oder llm-35b
    ```
 
 2. Eine Datei `.env` anlegen (`chmod 600 .env`):
@@ -117,7 +131,7 @@ nur die Frage und die ausgewählten Textabschnitte (Standard: drei).
    LLM_API_KEY=<langer zufälliger Wert, z. B. aus: openssl rand -hex 32>
    MODELS_DIR=./models
    LLM_MODEL_FILE=Qwen3-4B-Q4_K_M.gguf
-   LLM_MEM_LIMIT=6g              # großes Modell: 22g
+   LLM_MEM_LIMIT=6g              # großes Modell: 24g
    LLM_THREADS=4                 # höchstens die Zahl der schnellen Kerne
    LLM_PARALLEL=2
    #LLM_BIND=0.0.0.0             # Adresse und Port, unter denen der Dienst im Netz erreichbar ist
@@ -220,6 +234,19 @@ Modell unter dem Namen aus `EMBED_MODEL`; `EMBED_MODEL_DIR=bge-m3-int8` lässt i
 
 Der Reranker spricht nur die Schnittstelle von Text Embeddings Inference.
 
+Bedeutungssuche und Reranker bekommen je Abschnitt denselben Text: den Ordner mit Dateinamen, die Überschriften
+und den Text des Abschnitts. Sprechende Ordner- und Dateinamen (Kunde, Objekt, Jahr, Art des Dokuments) verbessern
+deshalb Vorauswahl und Reihenfolge der Treffer: Oft steht nur dort, zu welchem Vorgang ein Dokument gehört.
+
+Weil der Ort im Vektor steht, rechnet der Indexer den Vektor neu, wenn eine Datei verschoben oder umbenannt wird
+(auch der Ordner in der Ablage). Gelesen wird die Datei dafür nicht noch einmal, und der alte Vektor gilt, bis der
+neue da ist. Die Übersicht der Verwaltung zeigt, wie viele Vektoren noch neu gerechnet werden.
+
+Nach dem Update auf 0.84.0 rechnet der Indexer einmalig alle vorhandenen Vektoren neu (vorher stand der Ordner
+nicht darin). Die Suche läuft währenddessen mit den alten Vektoren weiter. Dauer: Zahl der Abschnitte geteilt durch
+die Geschwindigkeit des Embedding-Dienstes, auf der CPU rund 5 Abschnitte je Sekunde, also etwa 3,5 Minuten je
+1.000 Abschnitte; neue und geänderte Dokumente kommen zuerst.
+
 ## Einstellungen der Suche mit KI
 
 | Einstellung | Wirkung |
@@ -227,7 +254,9 @@ Der Reranker spricht nur die Schnittstelle von Text Embeddings Inference.
 | `SEARCH_VECTOR_EXACT` | `true`: die Frage wird mit jedem Abschnitt verglichen. `false` nutzt den HNSW-Index: schneller bei sehr großem Bestand, findet aber nur ungefähr die nächsten Abschnitte. |
 | `RERANK_CANDIDATES` | so viele Abschnitte bewertet der Reranker (Standard 30) |
 | `SEARCH_FOLLOWUP_DOCS`, `_PER_DOC`, `_MAX` | Nachziehen: aus den besten Dokumenten weitere Abschnitte bewerten. Hilft, wenn die Suche ein Dokument über den Abschnitt mit dem Kundennamen findet, die Antwort aber im Abschnitt daneben steht. `0` schaltet es ab. |
-| `TOP_K` | so viele Abschnitte bekommt die Antwort-KI als Quellen (Standard 3). Mehr Quellen verlängern die Wartezeit spürbar. |
+| `TOP_K` | höchstens so viele Abschnitte bekommt die Antwort-KI als Quellen (Standard 3). Mehr Quellen bringen den richtigen Abschnitt öfter mit, verlängern aber die Wartezeit bis zum ersten Wort und können das Modell ablenken. Gemessen mit 155 Fragen: Qwen3-30B gewann mit fünf Quellen nichts (130 richtige Antworten wie mit drei, es nahm häufiger eine Angabe aus einem ähnlichen, aber falschen Abschnitt). Qwen3.6-35B kam mit fünf Quellen auf 146 statt 139, das erste Wort kam dann aber nach 22 statt 13 Sekunden. Vor dem Erhöhen mit eigenen Fragen prüfen. |
+| `CONTEXT_MIN_SHARE` | Abschnitte, die der Reranker unter diesem Anteil am Score des besten bewertet, kommen nicht in die Quellen (Standard 0,25; `0` schaltet es ab). So bleiben es weniger als `TOP_K` Quellen, wenn nur wenige passen. |
+| `CONTEXT_MAX_CHARS` | Text aller Quellen zusammen, in Zeichen (Standard 9000; `0` = ohne Grenze). Der beste Abschnitt kommt immer mit und wird nötigenfalls gekürzt; ein weiterer, der nicht mehr hineinpasst, bleibt weg. Der Wert muss zum Kontext der Antwort-KI passen: 9000 Zeichen sind rund 3000 Token und passen zu `LLM_CTX_SIZE=8192` bei zwei gleichzeitigen Antworten. |
 | `MIN_RERANK_SCORE` | bewertet der Reranker den besten Abschnitt darunter, gibt es keine KI-Antwort, sondern den Hinweis, dass nichts gefunden wurde |
 | `LLM_PARALLEL` | so viele Antworten entstehen gleichzeitig; weitere Benutzer sehen ihre Position in der Warteschlange |
 
