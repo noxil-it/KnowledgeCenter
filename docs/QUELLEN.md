@@ -10,6 +10,9 @@ alles unter **Verwaltung › Anbindungen › Quellen**.
 | Microsoft 365 | SharePoint, Teams, OneDrive aller Benutzer | je Datei wie in Microsoft 365 |
 | Bereiche | Seiten der Bereiche (auch Seiten aus Dateien) | wer den Bereich lesen darf |
 | Prozesse | freigegebene Prozesse | alle Angemeldeten |
+| Nachrichten | geltende Nachrichten (keine Vorlagen, nichts Abgelaufenes) | die Zielgruppe der Nachricht; Administratoren alle |
+| Telefonliste | je Eintrag ein Dokument mit dem, was die Liste zeigt | alle Angemeldeten |
+| Organigramm | je Abteilung und Gesellschaft ein Dokument: Leitung, Stellen mit Personen, Positionen, Zugehörigkeit | alle Angemeldeten |
 
 ## Sichtbarkeit
 
@@ -116,6 +119,137 @@ Bereichen. Die Dateien auf dem Server fasst das nicht an. Danach räumt die Anwe
 auf (`VACUUM ANALYZE`), damit der Platz wieder genutzt wird und die Suche schnell bleibt. Ein eingehängter Ordner
 steht anschließend wieder unter den neuen Freigaben zur Auswahl; eine SMB-Freigabe lässt sich neu eintragen. Wer
 eine Freigabe nur vorübergehend aus der Suche nehmen will, schaltet sie stattdessen aus.
+
+## Angaben aus dem Produkt: Nachrichten, Telefonliste, Organigramm
+
+Was im Produkt selbst gepflegt wird, steht mit in Suche und KI. Die KI beantwortet damit auch Fragen wie „Wer leitet
+die IT?“, „Wie ist die Durchwahl von …?“ oder „Wann ist das Sommerfest?“ und nennt den Eintrag als Quelle. Ein Klick
+auf den Treffer führt zur Nachricht, zum Eintrag der Telefonliste oder zur Abteilung im Organigramm.
+
+- **Nachrichten**: Titel und Text mit Datum und Zielgruppe. Eine Nachricht an eine Abteilung oder einen Standort
+  findet nur, wer dazugehört (und Administratoren). Abgelaufene Nachrichten sind sofort nicht mehr zu finden.
+- **Telefonliste**: Name, Position, Abteilung, Firma, Standort, Durchwahl, Nummern, Kurzwahl, Fax und E-Mail. Eine
+  Mobilnummer, die die Person ausgeblendet hat, steht nicht darin.
+- **Organigramm**: je Abteilung Gesellschaft, übergeordnete Einheit, Leitung, Stellvertretung, Standort,
+  Unterabteilungen, Beschreibung, die Stellen mit ihren Personen (auch unbesetzte) und die Positionen; je
+  Gesellschaft Geschäftsführung, Abteilungen und Töchter. Ausgeblendete Abteilungen, Gesellschaften und Personen
+  fehlen.
+
+Die Anwendung gleicht den Index alle fünf Minuten an den Bestand an und schreibt nur, was sich geändert hat; nach
+dem Speichern oder Löschen einer Nachricht sofort. Die Vektoren rechnet der Indexer nach (mit KI), bis dahin sind
+neue Einträge über ihre Wörter zu finden.
+
+Wer ein Modul nicht sieht (Verwaltung › Benutzer und Rechte › Module), findet dessen Angaben auch in der Suche
+nicht. Jede der drei Quellen lässt sich unter Verwaltung › Anbindungen › Quellen ausschalten („eingeschaltet“);
+dann verlassen ihre Angaben den Index und kommen nach dem Einschalten wieder. In der Suche lassen sie sich wie
+jede Quelle an- und abwählen.
+
+## Umfang einer Freigabe: Stufen und Regeln
+
+Nicht jede Freigabe muss bis zum letzten Satz erschlossen sein. Unter Verwaltung › Anbindungen › Quellen führt an
+jeder Freigabe der Verweis „Umfang“ zu ihrer Stufe und ihren Regeln.
+
+| Stufe | Der Indexer | Zu finden über | Antworten der KI |
+|---|---|---|---|
+| nur Titel | kennt Dateiname, Ordner und Rechte, liest die Datei nicht | den Dateinamen | nein |
+| Volltext | liest die Datei (auch mit Texterkennung), rechnet keine Vektoren | Dateiname und Inhalt (Wörter) | nein |
+| Volltext und KI | liest die Datei und rechnet Vektoren | Dateiname, Inhalt und Bedeutung | ja |
+
+Neue und bestehende Freigaben stehen auf „Volltext und KI“; so war es bis 0.89. Die Ablage, die Seiten der Bereiche,
+Prozesse, Nachrichten, Telefonliste, Organigramm und Dateien aus Microsoft 365 sind immer auf dieser Stufe.
+
+Wofür welche Stufe:
+
+- **nur Titel** für große Laufwerke, in denen niemand über den Inhalt suchen muss oder die KI nicht aus zufälligen
+  Dateien antworten soll. Ein Abgleich von zehntausenden Dateien dauert Minuten; Lesen, Texterkennung und Vektoren
+  entfallen, die Datenbank bleibt klein ([PRODUKTION.md](PRODUKTION.md), „Arbeitsspeicher der Datenbank“).
+- **Volltext**, wenn der Inhalt über Wörter zu finden sein soll, die KI aber nur aus gepflegten Quellen antwortet.
+  Das Rechnen der Vektoren entfällt, bei großen Beständen der längste Teil des Einlesens.
+- **Volltext und KI** für alles, woraus die KI antworten soll.
+
+**Regeln** heben ausgewählte Dateien über die Stufe der Freigabe, ohne sie zu kopieren. Eine Regel senkt nie; gelten
+mehrere, zählt die höchste Stufe.
+
+- *Ordner hochstufen*: ein Ordner relativ zur Freigabe (`Verträge/Kunden`, auch mit `\`), immer mit allen
+  Unterordnern, und optional Dateimuster, mit Komma getrennt (`*.pdf, *.docx`; `pdf` gilt als `*.pdf`). Ohne Ordner
+  gilt die Regel für die ganze Freigabe, ohne Muster für alle Dateien des Ordners.
+- *Einzelne Dateien hochstufen*: eine Liste von Dateien mit ihrem Pfad in der Freigabe, eine je Zeile
+  (`Verträge/Rahmenvertrag.pdf`), höchstens 1000 je Eingabe.
+
+Groß- und Kleinschreibung zählt nicht. Eine Regel für eine Datei, die es (noch) nicht gibt, schadet nicht: Sie
+greift, sobald die Datei auftaucht. Wird eine einzeln eingetragene Datei verschoben oder umbenannt, passt ihre
+Regel nicht mehr; eine Ordner-Regel folgt dem Ordner nicht, sondern gilt für den eingetragenen Pfad.
+
+**Was eine Änderung bewirkt.** Jede Änderung an Stufe oder Regeln merkt einen Abgleich vor; er stuft die Dokumente um:
+
+- *Hinauf von „nur Titel“*: Die Dateien werden gelesen, in der üblichen Reihenfolge.
+- *Hinauf von „Volltext“ auf „Volltext und KI“*: Der Indexer rechnet die Vektoren nach, ohne neu zu lesen.
+- *Herunter auf „Volltext“*: Die Vektoren werden entfernt, der Text bleibt.
+- *Herunter auf „nur Titel“*: Abschnitte und Vektoren werden entfernt; wartende Leseaufträge entfallen.
+
+Herunterstufen löscht also, was der Indexer gelesen oder gerechnet hat; die Seite fragt deshalb nach. Die Dateien
+auf dem Server fasst das nie an, und wieder hinaufstufen liest oder rechnet neu. Nach dem Herunterstufen einer
+großen Freigabe sind die Abschnitte sofort weg; die Dateien der Datenbank werden erst mit Verwaltung › Wartung ›
+„Platz freigeben“ kleiner ([PRODUKTION.md](PRODUKTION.md), „Wartung der Datenbank“). Stufe und Regeln stehen im
+Protokoll.
+
+Die Rechte gelten auf jeder Stufe gleich: Auch den Dateinamen findet nur, wer die Datei sehen darf (Sichtbarkeit der
+Quelle, bei „Rechte je Datei“ die Rechte vom Server).
+
+In der Suche stehen Dokumente der Stufe „Volltext“ in der Trefferliste wie alle anderen. Die Antwort der KI nennt
+und verwendet sie nicht. Liegt dieselbe Datei zugleich in einer Quelle der Stufe „Volltext und KI“ (etwa in der
+Ablage), antwortet die KI aus dieser Kopie.
+
+## Dateien einer Freigabe in die Ablage übernehmen
+
+Eine Regel kann ausgewählte Dateien auch in die Ablage übernehmen, statt sie nur hochzustufen. Die Ablage führt dann
+die freigegebene Fassung: Suche, KI und „Öffnen“ zeigen sie, bis der Verantwortliche eine neue Fassung freigibt. Wer
+auf der Freigabe an der Datei weiterarbeitet, veröffentlicht damit nichts.
+
+Einrichten auf derselben Seite „Umfang“, Karte „In die Ablage übernehmen“:
+
+- **Was**: ein Ordner der Freigabe mit allen Unterordnern und optional Dateimuster (`*.pdf`), oder einzelne Dateien
+  mit ihrem Pfad, eine je Zeile. Es gilt dieselbe Schreibweise wie bei den Regeln zum Hochstufen.
+- **Zielordner** in der Ablage. Eine Ordner-Regel legt die Unterordner der Freigabe darunter genauso an; einzeln
+  eingetragene Dateien liegen direkt im Zielordner.
+- **Verantwortlich**: die Person, die neue Fassungen freigibt. Die Angabe ist Pflicht und steht danach am Dokument.
+
+Ablauf:
+
+1. **Erste Übernahme.** Die Datei wird in die Ablage kopiert und ist sofort veröffentlicht (wer die Regel anlegt,
+   hat sie ausgewählt). Sie wird gelesen und bekommt Vektoren wie jedes Dokument der Ablage, gleich auf welcher
+   Stufe die Freigabe steht.
+2. **Die Datei ändert sich auf der Freigabe.** In der Ablage entsteht ein Entwurf. Veröffentlicht bleibt die
+   bisherige Fassung. Der Verantwortliche bekommt eine Mitteilung (und nach seiner Einstellung eine E-Mail); die
+   Vorlage dafür steht unter Verwaltung › Anbindungen › Mitteilungen › „Vorlagen bearbeiten“, Gruppe „Ablage“.
+3. **Freigeben oder verwerfen.** Der Verantwortliche sieht den Entwurf im Ordner der Ablage, kann ihn ansehen,
+   freigeben oder verwerfen. Auch Administratoren dürfen das. Freigegeben wird der Entwurf die geltende Fassung und
+   neu indexiert; verworfen bleibt alles, wie es war, bis sich die Datei auf der Freigabe das nächste Mal ändert.
+   Ändert sich die Datei noch einmal, während ein Entwurf wartet, tritt die neue Fassung an seine Stelle.
+
+Frühere Fassungen bleiben in der Ablage erhalten und lassen sich dort herunterladen ([WISSEN.md](WISSEN.md),
+„Dokumente“).
+
+Gut zu wissen:
+
+- Die Übernahme läuft alle fünf Minuten und nach „Jetzt übernehmen“ sofort. Sie nimmt den Stand, den der Abgleich
+  der Freigabe kennt (Größe und Änderungsdatum): Eine Änderung kommt also nach dem nächsten Abgleich an. Gelesen
+  werden nur neue und geänderte Dateien. Ist nur das Änderungsdatum neu und der Inhalt derselbe, entsteht kein Entwurf.
+- Die Datei der Freigabe ist in der Suche ausgeblendet, solange die Verbindung besteht; sonst stünde neben der
+  freigegebenen Fassung die unfertige. Im Reiter Dokumente bleibt sie unter der Freigabe sichtbar und zu öffnen.
+- Es gelten die Grenzen der Ablage: zugelassene Dateitypen und die Höchstgröße eines Uploads
+  (`UPLOAD_ALLOWED_EXTS`, `UPLOAD_MAX_MB` in `.env`). Was nicht passt, nennt die Seite unter den Regeln, ebenso Dateien, deren
+  Name es im Zielordner schon gibt. Abgelehntes wird erst nach einer Änderung der Datei oder mit „Jetzt übernehmen“
+  wieder versucht.
+- Die Kopien belegen Platz im Ordner der Uploads und gehören zur Sicherung.
+- Wird die Datei auf der Freigabe gelöscht, bleibt das Dokument in der Ablage. Wird die Regel entfernt, bleiben die
+  Dokumente ebenfalls; sie werden nur nicht mehr abgeglichen, und die Dateien der Freigabe sind wieder zu finden.
+- Wer ein übernommenes Dokument in der Ablage löscht, während die Regel die Datei noch auswählt, bekommt es mit dem
+  nächsten Lauf wieder.
+- Wählen mehrere Regeln dieselbe Datei aus, gilt die zuerst angelegte.
+- In der Ablage gilt die Sichtbarkeit des Zielordners, nicht die der Freigabe: Was dort liegt, sehen alle, soweit
+  der Ordner nicht auf Abteilungen eingeschränkt ist.
+- Für Dateien aus Microsoft 365 gibt es die Übernahme nicht.
 
 ## Dateien aus Microsoft 365
 

@@ -7,7 +7,8 @@ Quellen angebunden werden, [QUELLEN.md](QUELLEN.md); wer was darf, [BERECHTIGUNG
 ## Fragen & Suchen
 
 Die Suche geht über Inhalt und Dateiname aller Quellen, die die angemeldete Person sehen darf: Ablage, Freigaben,
-Microsoft 365, Seiten der Bereiche und freigegebene Prozesse. Jeder Treffer zeigt die Fundstelle. Ohne KI ist es
+Microsoft 365, Seiten der Bereiche, freigegebene Prozesse, Nachrichten, Telefonliste und Organigramm
+([QUELLEN.md](QUELLEN.md), „Angaben aus dem Produkt“). Jeder Treffer zeigt die Fundstelle. Ohne KI ist es
 eine Volltextsuche; mit zugeschalteter KI kommen Bedeutungssuche, Reranking und eine Antwort mit Quellenangabe
 dazu ([KI.md](KI.md)). Die Quellen lassen sich in der Suche an- und abwählen.
 
@@ -50,6 +51,15 @@ wonach gesucht wird. Ein Klick auf eine Anfrage stellt sie selbst.
   bietet Hochladen, Unterordner, Umbenennen, Löschen und je Dokument Ersetzen, Verschieben, Überprüfung und
   Löschen. Die alte Adresse `/ablage` leitet hierher. Administratoren schränken dort unter „Sichtbar für“ einen
   Ordner auf Abteilungen ein; wer nicht dazugehört, sieht ihn nicht ([QUELLEN.md](QUELLEN.md), Sichtbarkeit).
+- **Fassungen, Entwurf und Verantwortlicher.** Jedes Ersetzen legt eine neue Fassung an; die früheren bleiben
+  erhalten. Unter „Bearbeiten“ stehen sie am Dokument unter „Fassungen“ zum Herunterladen (für alle, die Dokumente
+  bearbeiten oder Überprüfungen einrichten dürfen, und für den Verantwortlichen). Ein Dokument kann einen
+  Verantwortlichen haben („Ändern“ › „Verantwortlich für das Dokument“). Beim Ersetzen lässt sich die neue Fassung
+  „als Entwurf, bis zur Freigabe“ ablegen: Suche, KI und „Öffnen“ zeigen weiter die bisherige Fassung, der
+  Verantwortliche bekommt eine Mitteilung und gibt den Entwurf im Ordner frei oder verwirft ihn (auch
+  Administratoren dürfen das). Solange ein Entwurf wartet, lässt sich das Dokument nicht an ihm vorbei ersetzen. So
+  entstehen auch die Entwürfe von Dateien, die aus einer Freigabe übernommen sind ([QUELLEN.md](QUELLEN.md),
+  „Dateien einer Freigabe in die Ablage übernehmen“).
 - **Freigaben und Microsoft 365** darunter, je Quelle eine Karte mit Ordnerbaum; ein Klick auf den Kopf einer
   offenen Karte klappt sie wieder zu (auch in der Ablage), ein Klick auf einen offenen Ordner im Baum ebenso.
   Die Ordner ergeben sich aus den
@@ -182,6 +192,14 @@ Gesellschaft mit Treffern zum Anklicken.
   und dessen Vorgesetzter nicht darin arbeitet; die Abteilung dieses Vorgesetzten ist die Oberabteilung. Die
   Gesellschaft einer Abteilung ist die der meisten ihrer Personen; Muttergesellschaft und Quote werden von Hand
   gepflegt.
+- **Gleicher Name wie eine Abteilung von Hand**: Gibt es genau eine von Hand angelegte Abteilung mit dem Namen aus
+  dem Verzeichnis, füllt der Abgleich diese, statt eine zweite anzulegen. Das gilt nicht, wenn sie von Hand zu einer
+  anderen Gesellschaft gehört als die Personen des Verzeichnisses (an ihr selbst festgelegt oder über ihre
+  Oberabteilung): Dann entsteht daneben die Abteilung aus dem Verzeichnis, unter ihrer Gesellschaft. So bleiben
+  etwa die „Geschäftsführung“ zweier Gesellschaften getrennt. Gibt es mehrere gleichnamige von Hand, nimmt der
+  Abgleich die eine, die zur Gesellschaft passt. Ohne Angabe einer Gesellschaft im Verzeichnis (keine Domain, kein
+  Feld „Firma“) zählt allein der Name. Im Verzeichnis selbst ist der Name der Abteilung der Schlüssel: Zwei
+  Gesellschaften, die dort beide eine Abteilung „IT“ führen, ergeben eine Abteilung.
 - **Gesellschaft über die E-Mail-Domain**: Unter „Bearbeiten“ an einer Gesellschaft stehen ihre **E-Mail-Domains**
   (z. B. `firma.de`, mehrere mit Komma). Wer im Verzeichnis eine Adresse mit dieser Domain hat, gehört beim Abgleich
   zu dieser Gesellschaft, und damit auch seine Abteilung. Hat ein Konto kein Postfach und damit keine

@@ -219,19 +219,46 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
         "SELECT external_key FROM org_people WHERE source = :s AND (placed OR hidden)"), {"s": source})).scalars().all())
     derived = [p for p in people if p.key not in placed]  # auch Ausgeblendete zählen nicht
     plan = plan_units(derived)
+    # Gesellschaft über die E-Mail-Domain: was dort von Hand eingetragen ist, gilt vor der Angabe im Verzeichnis
+    domains = {domain: r.name for r in await conn.execute(text(
+        "SELECT name, domains FROM org_companies WHERE domains <> '' AND NOT hidden")) for domain in r.domains.split(",")}
+    # (Konten ohne Postfach, etwa ein Administratorkonto ohne Lizenz, haben keine Adresse: dann zählt der Anmeldename)
+    company_plan = plan_companies([replace(p, company=domains.get(email_domain(p.email) or email_domain(p.login), p.company))
+                                   for p in derived])
     # Abteilung des Verzeichnisses -> Abteilung hier: die aus dem Verzeichnis, sonst die eine von Hand angelegte
-    # gleichen Namens, sonst eine neue (von Hand angelegte dürfen mehrfach gleich heißen)
+    # gleichen Namens, sonst eine neue (von Hand angelegte dürfen mehrfach gleich heißen). Eine von Hand angelegte,
+    # die von Hand zu einer anderen Gesellschaft gehört als die Personen des Verzeichnisses, ist eine andere
+    # Abteilung: Zwei Gesellschaften haben oft beide eine „Geschäftsführung“ oder eine „IT“.
     existing: dict[str, list] = defaultdict(list)
-    for r in await conn.execute(text("SELECT id, name, source FROM org_units ORDER BY id")):
+    by_unit = {}
+    for r in await conn.execute(text(
+            "SELECT u.id, u.name, u.source, u.parent_id, u.company_fixed, c.name AS company FROM org_units u "
+            "LEFT JOIN org_companies c ON c.id = u.company_id ORDER BY u.id")):
         existing[r.name].append(r)
+        by_unit[r.id] = r
+
+    def fixed_company(unit) -> str | None:
+        """Die Gesellschaft, zu der die Abteilung von Hand gehört: an ihr selbst festgelegt, sonst an der Abteilung
+        über ihr. None: nicht von Hand bestimmt (keine Gesellschaft oder eine, die der Abgleich eingetragen hat)."""
+        seen = set()
+        while unit is not None and unit.id not in seen:
+            seen.add(unit.id)
+            if unit.company:
+                return unit.company if unit.company_fixed else None
+            unit = by_unit.get(unit.parent_id)
+        return None
+
     units = {}
     for department in plan:
         rows = existing.get(department, [])
         from_directory = [r for r in rows if r.source == "verzeichnis"]
+        wanted = company_plan.get(department)
+        fitting = [r for r in rows if not (wanted and fixed_company(r) not in (None, wanted))]
+        same = [r for r in fitting if wanted and fixed_company(r) == wanted]
         if from_directory:
             units[department] = from_directory[0].id
-        elif len(rows) == 1:
-            units[department] = rows[0].id
+        elif len(same) == 1 or len(fitting) == 1:
+            units[department] = (same if len(same) == 1 else fitting)[0].id
         else:
             units[department] = (await conn.execute(text(
                 "INSERT INTO org_units (name, source) VALUES (:n, 'verzeichnis') RETURNING id"),
@@ -247,17 +274,16 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
         parents[units[department]] = units.get(parent) if parent else None
         await conn.execute(text("UPDATE org_units SET lead_id = :l WHERE id = :u AND NOT lead_fixed"),
                            {"l": people_ids.get(lead_key), "u": units[department]})
+    # eine von Hand angelegte Abteilung, die der Abgleich nicht mehr füllt: Die Leitung, die er eingetragen hatte, geht mit
+    await conn.execute(text(
+        "UPDATE org_units u SET lead_id = NULL WHERE u.source = 'hand' AND NOT u.lead_fixed AND NOT (u.id = ANY(:taken)) "
+        "AND EXISTS (SELECT 1 FROM org_people p WHERE p.id = u.lead_id AND p.source = :s AND NOT p.placed "
+        "AND p.unit_id IS DISTINCT FROM u.id)"), {"taken": list(units.values()), "s": source})
     for unit_id, parent_id in parents.items():
         if parent_id is not None and _cycle(parents, unit_id, parent_id):
             parent_id = None
         await conn.execute(text("UPDATE org_units SET parent_id = :p WHERE id = :u AND NOT parent_fixed"),
                            {"p": parent_id, "u": unit_id})
-    # Gesellschaft über die E-Mail-Domain: was dort von Hand eingetragen ist, gilt vor der Angabe im Verzeichnis
-    domains = {domain: r.name for r in await conn.execute(text(
-        "SELECT name, domains FROM org_companies WHERE domains <> '' AND NOT hidden")) for domain in r.domains.split(",")}
-    # (Konten ohne Postfach, etwa ein Administratorkonto ohne Lizenz, haben keine Adresse: dann zählt der Anmeldename)
-    company_plan = plan_companies([replace(p, company=domains.get(email_domain(p.email) or email_domain(p.login), p.company))
-                                   for p in derived])
     for name in sorted(set(company_plan.values())):
         await conn.execute(text("INSERT INTO org_companies (name, source) VALUES (:n, 'verzeichnis') "
                                 "ON CONFLICT (name) DO NOTHING"), {"n": name})

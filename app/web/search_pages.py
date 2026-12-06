@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from starlette.concurrency import iterate_in_threadpool
 
-from app import i18n
+from app import i18n, productindex
 from app.ai.clients import Token, Usage
 from app.ai.prompt import build_messages
 from app.auth.deps import csrf_protect, current_session, require
@@ -170,7 +170,8 @@ async def api_answer(request: Request, body: AnswerRequest, user: User = Depends
     async with state.engine.connect() as conn:
         rows = await load_chunks(conn, body.chunk_ids, AccessScope.of(user))
     # Reihenfolge des Clients behalten; Abschnitte ohne Leserecht fehlen in rows
-    chunks = within_budget([rows[i] for i in dict.fromkeys(body.chunk_ids) if i in rows],
+    # ebenso Abschnitte aus Quellen, aus denen die KI nicht antwortet (Stufe „Volltext“)
+    chunks = within_budget([rows[i] for i in dict.fromkeys(body.chunk_ids) if i in rows and rows[i].ki],
                            state.settings.context_max_chars)
     if not chunks:
         raise HTTPException(404, "Keine der Quellen ist verfügbar.")
@@ -307,6 +308,8 @@ async def open_document(request: Request, document_id: int, user: User = Depends
         return RedirectResponse(f"/prozesse/{int(doc.path)}", status_code=303)
     if doc.kind == "seite":
         return RedirectResponse(f"/bereiche/seite/{int(doc.path)}", status_code=303)
+    if own := productindex.target_url(doc.kind, doc.path):  # Nachricht, Eintrag der Telefonliste, Organigramm
+        return RedirectResponse(own, status_code=303)
     inline = doc.ext in INLINE_TYPES
     headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"}
     if doc.ext != "pdf":  # mit sandbox zeigen Chrome und Edge ein PDF nicht an; Skripte im PDF laufen nur im Betrachter
@@ -346,6 +349,8 @@ async def view_document(request: Request, document_id: int, seite: int | None = 
         return RedirectResponse(f"/prozesse/{int(doc.path)}", status_code=303)
     if doc.kind == "seite":
         return RedirectResponse(f"/bereiche/seite/{int(doc.path)}", status_code=303)
+    if own := productindex.target_url(doc.kind, doc.path):
+        return RedirectResponse(own, status_code=303)
     if doc.kind == "m365":  # dort prüft Microsoft die Rechte noch einmal
         if not (doc.web_url or "").startswith("https://"):
             raise HTTPException(404, "Die Datei ist in Microsoft 365 nicht mehr vorhanden")

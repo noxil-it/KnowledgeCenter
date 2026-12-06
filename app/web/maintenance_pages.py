@@ -291,6 +291,18 @@ async def optimize_now(request: Request, user: User = ADMIN):
     return redirect(PAGE)
 
 
+@router.post(PAGE + "/platz", dependencies=[Depends(csrf_protect)])
+async def compact_now(request: Request, user: User = ADMIN):
+    if blocked := _blocked(request):
+        return blocked
+    engine = request.app.state.engine
+    _start(request.app, "Freigeben des Platzes", lambda: maintenance.compact(engine),
+           lambda r: f"Platz freigegeben in {str(r['sekunden']).replace('.', ',')} s: "
+                     f"{format_filesize(r['vorher'])} → {format_filesize(r['nachher'])}.")
+    log.info("Platz freigeben gestartet", extra={"by": user.id})
+    return redirect(PAGE)
+
+
 @router.post(PAGE + "/verwaist", dependencies=[Depends(csrf_protect)])
 async def orphans_now(request: Request, user: User = ADMIN):
     if blocked := _blocked(request):

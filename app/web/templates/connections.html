@@ -205,7 +205,7 @@
         <tr>
           <td>
             <span class="font-medium">{{ source.name }}</span>
-            <p class="text-xs text-muted">{% if source.kind == "upload" %}Ablage der Anwendung{% elif source.kind == "prozess" %}freigegebene Prozesse{% elif source.kind == "m365" %}Microsoft 365 · Rechte je Datei aus Microsoft, <a class="text-link" href="#m365dateien">einstellen</a>{% elif source.access == "smb" %}Freigabe über SMB · <span class="font-mono [overflow-wrap:anywhere]">{{ source.location }}</span>{% else %}Freigabe · eingehängter Ordner{% endif %}{% if not source.enabled %} · ausgeschaltet{% endif %}{% if source.unreadable %} · <span class="text-danger">{{ source.unreadable | thousands }} ohne lesbare Rechte</span>{% endif %}{% if source.no_sids %} · <span class="text-danger">kein Konto mit Windows-Kennung</span>{% endif %}</p>
+            <p class="text-xs text-muted">{% if source.kind == "upload" %}Ablage der Anwendung{% elif source.kind == "prozess" %}freigegebene Prozesse{% elif source.kind == "seite" %}Seiten der Bereiche{% elif source.kind == "nachricht" %}Nachrichten im Intranet{% elif source.kind == "kontakt" %}Einträge der Telefonliste{% elif source.kind == "organigramm" %}Gesellschaften, Abteilungen und Stellen{% elif source.kind == "m365" %}Microsoft 365 · Rechte je Datei aus Microsoft, <a class="text-link" href="#m365dateien">einstellen</a>{% elif source.access == "smb" %}Freigabe über SMB · <span class="font-mono [overflow-wrap:anywhere]">{{ source.location }}</span>{% else %}Freigabe · eingehängter Ordner{% endif %}{% if not source.enabled %} · ausgeschaltet{% endif %}{% if source.unreadable %} · <span class="text-danger">{{ source.unreadable | thousands }} ohne lesbare Rechte</span>{% endif %}{% if source.no_sids %} · <span class="text-danger">kein Konto mit Windows-Kennung</span>{% endif %}</p>
             {% if source.kind == "share" %}
             <details class="mt-1 text-sm">
               <summary class="cursor-pointer text-link">Zugang</summary>
@@ -234,15 +234,25 @@
           </td>
           <td>
             {{ source.documents | thousands }}
-            <p class="text-xs text-muted">{{ source.ok | thousands }} durchsuchbar{% if source.pending %} · {{ source.pending | thousands }} in Arbeit{% endif %}{% if source.empty %} · {{ source.empty | thousands }} ohne Text{% endif %}{% if source.errors %} · <span class="text-danger">{{ source.errors | thousands }} Fehler</span>{% endif %}</p>
+            <p class="text-xs text-muted">{{ source.ok | thousands }} durchsuchbar{% if source.pending %} · {{ source.pending | thousands }} in Arbeit{% endif %}{% if source.titles %} · {{ source.titles | thousands }} nur Titel{% endif %}{% if source.empty %} · {{ source.empty | thousands }} ohne Text{% endif %}{% if source.errors %} · <span class="text-danger">{{ source.errors | thousands }} Fehler</span>{% endif %}</p>
+            {% if source.kind == "share" %}<p class="whitespace-nowrap text-xs"><a class="text-link hover:underline" href="/verwaltung/quellen/{{ source.id }}/umfang">Umfang: {% if source.depth == "titel" %}nur Titel{% elif source.depth == "volltext" %}Volltext{% else %}Volltext und KI{% endif %}{% if source.rules %} · {{ source.rules | thousands }} Regeln{% endif %}</a></p>{% endif %}
           </td>
           <td class="whitespace-nowrap">
             {% if source.kind == "share" %}{{ "läuft gerade" if source.scanning else (source.last_scan | dt) }}{% else %}–{% endif %}
             {% if source.missing and not source.scanning %}<p class="text-xs text-danger">angehalten: {{ source.missing | thousands }} Dateien fehlen</p>{% endif %}
           </td>
           <td>
-            {% if source.kind in ("upload", "prozess") %}
-            <span class="text-sm">alle Angemeldeten</span>
+            {% if source.kind in ("upload", "prozess", "seite") %}
+            <span class="text-sm">{% if source.kind == "seite" %}nach den Rechten im Bereich{% else %}alle Angemeldeten{% endif %}</span>
+            {% elif source.kind in ("nachricht", "kontakt", "organigramm") %}
+            {# Angaben aus dem Produkt: für Suche und KI abschaltbar #}
+            <form method="post" action="/verwaltung/quellen/{{ source.id }}" class="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="min_role" value="leser">
+              <span class="text-sm">{% if source.kind == "nachricht" %}nach Zielgruppe{% else %}alle Angemeldeten{% endif %}</span>
+              <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" name="enabled" {{ "checked" if source.enabled }}> eingeschaltet</label>
+              <button type="submit" class="btn btn-quiet btn-small whitespace-nowrap">Speichern</button>
+            </form>
             {% else %}
             <form method="post" action="/verwaltung/quellen/{{ source.id }}" class="flex flex-wrap items-center gap-2">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import Response
 from sqlalchemy import text
 
-from app import audience, news, richtext, teams, virus
+from app import audience, news, productindex, richtext, teams, virus
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.notify import muted
@@ -205,6 +205,7 @@ async def save_news(request: Request, news_id: int | None = None, title: str = F
                                           restricted=kind != "alle")
     if posted:
         teams.kick(request.app)
+    productindex.kick(request.app)  # Suche und KI kennen die Nachricht gleich
     log.info("Nachricht gespeichert", extra={"by": user.id, "news_id": news_id, "bilder": len(uploads),
                                              "benachrichtigt": sent})
     if template:
@@ -221,6 +222,7 @@ async def delete_news(request: Request, news_id: int, user: User = EDITOR):
     async with request.app.state.engine.begin() as conn:
         item = await _editable(conn, news_id, user)
         await conn.execute(text("DELETE FROM news WHERE id = :n"), {"n": news_id})
+    productindex.kick(request.app)
     log.info("Nachricht gelöscht", extra={"by": user.id, "news_id": news_id})
     return redirect(f"{PAGE}?ansicht=vorlagen" if item["is_template"] else PAGE,
                     ok="Vorlage gelöscht." if item["is_template"] else "Nachricht gelöscht.")

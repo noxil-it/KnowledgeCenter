@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block title %}Umfang – {{ source.name }}{% endblock %}
+{% block content %}
+{% set url = "/verwaltung/quellen/" ~ source.id ~ "/umfang" %}
+<p class="text-sm"><a class="text-link hover:underline" href="{{ back }}">← Anbindungen</a></p>
+<h1 class="page-title mt-2 [overflow-wrap:anywhere]">Umfang: {{ source.name }}</h1>
+
+<div class="mt-6 grid gap-5 xl:grid-cols-2">
+  <form method="post" action="{{ url }}" class="card grid content-start gap-4 p-6">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h2 class="label-caps">Stufe der Freigabe</h2>
+    <div class="grid gap-2">
+      {% for depth, label, count in depths %}
+      <label class="flex items-center gap-2">
+        <input type="radio" name="depth" value="{{ depth }}" {{ "checked" if depth == source.depth }}>
+        <span>{{ label | t }}</span>
+        <span class="ml-auto text-sm text-muted">{{ count | thousands }} Dokumente</span>
+      </label>
+      {% endfor %}
+    </div>
+    <div><button type="submit" class="btn btn-primary" data-frage="Der nächste Abgleich stuft die Dokumente um. Wer herunterstuft, entfernt Volltext oder Vektoren. Fortfahren?" onclick="return confirm(this.dataset.frage)">Speichern</button></div>
+  </form>
+
+  <form method="post" action="{{ url }}/regel" class="card grid content-start gap-4 p-6" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h2 class="label-caps">Ordner hochstufen</h2>
+    <div>
+      <label class="field-label" for="r-ordner">Ordner (mit Unterordnern)</label>
+      <input class="input" id="r-ordner" name="folder" type="text" maxlength="1000" placeholder="Verträge/Kunden" spellcheck="false">
+    </div>
+    <div>
+      <label class="field-label" for="r-muster">Dateien</label>
+      <input class="input" id="r-muster" name="pattern" type="text" maxlength="300" placeholder="*.pdf, *.docx" spellcheck="false">
+    </div>
+    <div>
+      <label class="field-label" for="r-stufe">Stufe</label>
+      <select class="input" id="r-stufe" name="depth">{% for depth, label in raise_to %}<option value="{{ depth }}">{{ label | t }}</option>{% endfor %}</select>
+    </div>
+    <div><button type="submit" class="btn btn-primary">Hinzufügen</button></div>
+  </form>
+
+  <form method="post" action="{{ url }}/liste" class="card grid content-start gap-4 p-6" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h2 class="label-caps">Einzelne Dateien hochstufen</h2>
+    <div>
+      <label class="field-label" for="l-dateien">Dateien, eine je Zeile</label>
+      <textarea class="input min-h-40 py-2 font-mono text-sm" id="l-dateien" name="files" spellcheck="false" placeholder="Verträge/Rahmenvertrag.pdf"></textarea>
+    </div>
+    <div>
+      <label class="field-label" for="l-stufe">Stufe</label>
+      <select class="input" id="l-stufe" name="depth">{% for depth, label in raise_to %}<option value="{{ depth }}">{{ label | t }}</option>{% endfor %}</select>
+    </div>
+    <div><button type="submit" class="btn btn-primary">Hinzufügen</button></div>
+  </form>
+
+  <form method="post" action="{{ url }}/ablage" class="card grid content-start gap-4 p-6" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h2 class="label-caps">In die Ablage übernehmen</h2>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="field-label" for="a-ordner">Ordner (mit Unterordnern)</label>
+        <input class="input" id="a-ordner" name="folder" type="text" maxlength="1000" placeholder="Handbuch" spellcheck="false">
+      </div>
+      <div>
+        <label class="field-label" for="a-muster">Dateien</label>
+        <input class="input" id="a-muster" name="pattern" type="text" maxlength="300" placeholder="*.pdf" spellcheck="false">
+      </div>
+    </div>
+    <div>
+      <label class="field-label" for="a-dateien">Oder einzelne Dateien, eine je Zeile</label>
+      <textarea class="input min-h-24 py-2 font-mono text-sm" id="a-dateien" name="files" spellcheck="false" placeholder="Verträge/Rahmenvertrag.pdf"></textarea>
+    </div>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="field-label" for="a-ziel">Zielordner</label>
+        <select class="input" id="a-ziel" name="target" required>{% for name, id in folders %}<option value="{{ id }}">{% if name %}{{ name }}{% else %}Ohne Ordner{% endif %}</option>{% endfor %}</select>
+      </div>
+      <div>
+        <label class="field-label" for="a-verantwortlich">Verantwortlich</label>
+        <select class="input" id="a-verantwortlich" name="responsible_id" required>{% for person in people %}<option value="{{ person.id }}" {{ "selected" if person.id == me }}>{{ person.display_name }}</option>{% endfor %}</select>
+      </div>
+    </div>
+    <div><button type="submit" class="btn btn-primary">Hinzufügen</button></div>
+  </form>
+
+  <section class="card content-start p-6" aria-labelledby="regeln-titel">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 id="regeln-titel" class="label-caps">Regeln</h2>
+      {% if rules | selectattr("action", "equalto", "stufe") | selectattr("kind", "equalto", "datei") | list %}
+      <form method="post" action="{{ url }}/liste/loeschen">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-quiet btn-small" data-frage="Der nächste Abgleich stuft die Dokumente um. Wer herunterstuft, entfernt Volltext oder Vektoren. Fortfahren?" onclick="return confirm(this.dataset.frage)">Alle einzelnen Dateien entfernen</button>
+      </form>
+      {% endif %}
+    </div>
+    {% if rules %}
+    <ul class="mt-3 divide-y divide-line text-sm">
+      {% for rule in rules %}
+      <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+        <span class="min-w-[9rem] flex-1 [overflow-wrap:anywhere]">
+          {% if rule.kind == "datei" %}{{ rule.folder }}
+          {% else %}{% if rule.folder %}{{ rule.folder }}{% else %}ganze Freigabe{% endif %}{% if rule.pattern %} · <span class="font-mono text-xs">{{ rule.pattern }}</span>{% endif %}{% endif %}
+        </span>
+        {% if rule.action == "ablage" %}
+        <span class="text-xs text-muted [overflow-wrap:anywhere]">{{ folder_names[rule.target_folder_id] or "Ohne Ordner" }}{% if rule.responsible %} · {{ rule.responsible }}{% endif %} · {{ rule.copies | thousands }} übernommen</span>
+        <span class="badge whitespace-nowrap">Ablage</span>
+        {% else %}
+        <span class="badge whitespace-nowrap">{{ labels[rule.depth] | t }}</span>
+        {% endif %}
+        <form method="post" action="{{ url }}/regel/{{ rule.id }}/loeschen">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {% if rule.action == "ablage" %}
+          <button type="submit" class="btn btn-quiet btn-small" data-frage="Die Dokumente bleiben in der Ablage, werden aber nicht mehr mit der Freigabe abgeglichen. Fortfahren?" onclick="return confirm(this.dataset.frage)">Entfernen</button>
+          {% else %}
+          <button type="submit" class="btn btn-quiet btn-small" data-frage="Der nächste Abgleich stuft die Dokumente um. Wer herunterstuft, entfernt Volltext oder Vektoren. Fortfahren?" onclick="return confirm(this.dataset.frage)">Entfernen</button>
+          {% endif %}
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="mt-3 text-sm text-muted">Keine Regeln.</p>
+    {% endif %}
+    {% if rules | selectattr("action", "equalto", "ablage") | list %}
+    <div class="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4 text-sm">
+      <form method="post" action="{{ url }}/uebernehmen">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-quiet btn-small" {{ "disabled" if intake_running }}>Jetzt übernehmen</button>
+      </form>
+      {% if intake_running %}<span class="text-muted">Die Übernahme läuft.</span>
+      {% elif intake.at %}<span class="text-muted">Zuletzt {{ intake.at | dt }}: {{ intake.neu }} neu, {{ intake.entwuerfe }} als Entwurf</span>{% endif %}
+    </div>
+    {% if intake.probleme and not intake_running %}
+    <ul class="mt-2 space-y-1 text-sm text-danger">{% for problem in intake.probleme %}<li class="[overflow-wrap:anywhere]">{{ problem | t }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

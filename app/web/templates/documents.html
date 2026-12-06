@@ -100,6 +100,22 @@
           {% for limit in limits %}
           <p class="mt-1 text-sm text-muted">Nur für: {{ limit.departments | join(", ") }}{% if not limit.own %} <span>(Ordner „{{ limit.folder }}“)</span>{% endif %}</p>
           {% endfor %}
+          {# Entwürfe, die diese Person freigeben darf: Veröffentlicht ist bis dahin die bisherige Fassung #}
+          {% for doc in documents if doc.draft and doc.may_release %}
+          <div id="dok-{{ doc.id }}" class="mt-3 flex scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-2 rounded border border-line bg-bg px-3 py-2 text-sm">
+            <span class="badge">Entwurf</span>
+            <span class="min-w-[11rem] flex-1 [overflow-wrap:anywhere]"><span class="font-medium">{{ doc.filename }}</span> · Fassung {{ doc.draft.version }} · {{ doc.draft.uploaded_at | dt }}{% if doc.origin %} · {{ doc.origin }}{% elif doc.draft.uploaded_by %} · {{ doc.draft.uploaded_by }}{% endif %}</span>
+            <a class="btn btn-quiet btn-small" href="/ablage/dokument/{{ doc.id }}/fassung/{{ doc.draft.version }}">Ansehen</a>
+            <form method="post" action="/ablage/dokument/{{ doc.id }}/entwurf/freigeben">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-primary btn-small">Fassung freigeben</button>
+            </form>
+            <form method="post" action="/ablage/dokument/{{ doc.id }}/entwurf/verwerfen">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-quiet btn-small" data-frage="Den Entwurf verwerfen? Es gilt weiter die bisherige Fassung." onclick="return confirm(this.dataset.frage)">Verwerfen</button>
+            </form>
+          </div>
+          {% endfor %}
           <div class="mt-3" x-show="!edit">
             {% if documents %}{{ file_grid(documents) }}{% else %}<p class="text-sm text-muted">Keine Dokumente in diesem Ordner.</p>{% endif %}
           </div>

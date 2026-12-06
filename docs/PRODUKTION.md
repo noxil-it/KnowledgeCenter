@@ -176,6 +176,10 @@ Lesen und Vektoren teilen sich den Prozessor; wer mehr Kerne bekommt, wird schne
 - Ist die Warteschlange des Lesens leer, dem Embedding die Kerne zurückgeben (`EMBED_CPUS=6`); die Kerne des
   Indexers liegen sonst brach.
 
+Muss ein großes Laufwerk nicht bis zum letzten Satz durchsuchbar sein, spart seine Stufe den größten Teil der Zeit:
+„nur Titel“ liest keine Datei, „Volltext“ rechnet keine Vektoren; Regeln nehmen ausgewählte Ordner oder Dateien
+davon aus ([QUELLEN.md](QUELLEN.md), „Umfang einer Freigabe“).
+
 Wie weit beides ist, zeigt die Verwaltung: unter Anbindungen › Quellen je Quelle die Dokumente „in Arbeit“, in der
 Übersicht unter „Verbundene Dienste“ die Vektoren („… von … Abschnitten“).
 
@@ -250,7 +254,7 @@ docker compose up -d
 ```
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
-bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.89.1`); im Produktivbetrieb ist das zu empfehlen, damit
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.90.0`); im Produktivbetrieb ist das zu empfehlen, damit
 ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt.
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
@@ -508,6 +512,13 @@ als 90 Tage) und lässt PostgreSQL danach alle Tabellen aufräumen und die Stati
 Der Platz gelöschter Zeilen wird wiederverwendet, auch im Vektorindex; Suche und Schreiben laufen dabei weiter.
 Die Dateien der Datenbank auf der Platte werden dadurch nicht kleiner. Die Seite zeigt die Größe der Datenbank
 und ihrer größten Tabellen.
+
+**Platz freigeben** gibt den Platz gelöschter Zeilen an das Betriebssystem zurück (`VACUUM FULL` für die Tabellen
+des Suchindex: Abschnitte, Rechte je Datei, Aufträge). Das lohnt sich, nachdem eine große Freigabe entfernt oder
+auf „nur Titel“ gestuft wurde: Der Abgleich löscht die Abschnitte sofort, die Dateien der Datenbank bleiben aber so
+groß, wie sie waren, bis dieser Schritt läuft. Die Tabellen werden dabei neu geschrieben, nur mit dem, was noch da
+ist; Suche und Indexer warten so lange. Die Dauer hängt von dem ab, was bleibt (gemessen: 40 000 Abschnitte mit Vektoren in
+17 Sekunden, die Datenbank schrumpfte von 3,6 auf 0,5 GB), und es braucht vorübergehend so viel freien Platz, wie die Tabellen danach belegen.
 
 **Verwaiste Einträge** sind Einträge, die auf etwas zeigen, das es nicht mehr gibt. Entfernt werden:
 

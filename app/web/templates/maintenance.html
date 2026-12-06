@@ -123,7 +123,11 @@
       <div class="card space-y-3 p-6">
         <h3 class="heading text-lg">Optimieren</h3>
         <p class="text-sm text-muted">{% if state.optimize_at %}Zuletzt {{ state.optimize_at | dt }}: {{ state.optimize.vorher | filesize }} → {{ state.optimize.nachher | filesize }}, {{ state.optimize.sitzungen }} Sitzungen, {{ state.optimize.auftraege }} Aufträge und {{ state.optimize.abgleiche }} Abgleiche entfernt.{% else %}Noch nie gelaufen.{% endif %}</p>
-        {{ post("/verwaltung/wartung/optimieren", "Jetzt optimieren") }}
+        {% if state.compact_at %}<p class="text-sm text-muted">Platz freigegeben {{ state.compact_at | dt }}: {{ state.compact.vorher | filesize }} → {{ state.compact.nachher | filesize }}.</p>{% endif %}
+        <div class="flex flex-wrap gap-2">
+          {{ post("/verwaltung/wartung/optimieren", "Jetzt optimieren") }}
+          {{ post("/verwaltung/wartung/platz", "Platz freigeben", ask="Die Tabellen des Suchindex werden neu geschrieben. Suche und Indexer warten so lange. Fortfahren?") }}
+        </div>
       </div>
       <div class="card space-y-3 p-6">
         <h3 class="heading text-lg">Verwaiste Einträge</h3>

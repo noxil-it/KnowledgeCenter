@@ -228,6 +228,8 @@ async def replace_document(conn: AsyncConnection, *, document_id: int, key: str,
     ).one_or_none()
     if row is None:
         raise FilesError("Das Dokument existiert nicht mehr.")
+    if await draft_of(conn, document_id) is not None:
+        raise FilesError("Für dieses Dokument wartet ein Entwurf. Bitte erst freigeben oder verwerfen.")
     version = row.version + 1
     try:
         async with conn.begin_nested():
@@ -244,6 +246,87 @@ async def replace_document(conn: AsyncConnection, *, document_id: int, key: str,
     await conn.execute(text("DELETE FROM chunks WHERE document_id = :id"), {"id": document_id})
     await enqueue_index(conn, document_id)
     return version
+
+
+# --- Entwürfe: eine neue Fassung wartet, bis der Verantwortliche sie freigibt -------------------------------------
+async def draft_of(conn: AsyncConnection, document_id: int):
+    """Der wartende Entwurf eines Dokuments (höchstens einer) oder None."""
+    return (await conn.execute(
+        text("SELECT version, path, filename, size_bytes, sha256, uploaded_by, uploaded_at FROM document_versions "
+             "WHERE document_id = :d AND state = 'entwurf'"), {"d": document_id})).one_or_none()
+
+
+async def versions(conn: AsyncConnection, document_id: int) -> list:
+    """Alle Fassungen eines Dokuments, die neueste zuerst."""
+    return (await conn.execute(
+        text("SELECT v.version, v.filename, v.size_bytes, v.uploaded_at, v.state, v.released_at, "
+             "u.display_name AS uploaded_by, r.display_name AS released_by FROM document_versions v "
+             "LEFT JOIN users u ON u.id = v.uploaded_by LEFT JOIN users r ON r.id = v.released_by "
+             "WHERE v.document_id = :d ORDER BY v.version DESC"), {"d": document_id})).mappings().all()
+
+
+async def add_draft(conn: AsyncConnection, *, document_id: int, key: str, filename: str, size: int, sha256: str,
+                    user_id: int | None) -> tuple[int, str | None]:
+    """Neue Fassung als Entwurf ablegen. Veröffentlicht bleibt die bisherige: Suche, KI und „Öffnen“ zeigen sie
+    weiter. Wartet schon ein Entwurf, tritt der neue an seine Stelle. Liefert die Nummer der Fassung und den
+    Speicherort des ersetzten Entwurfs (muss von der Platte)."""
+    if (await conn.execute(text("SELECT 1 FROM documents d JOIN sources s ON s.id = d.source_id "
+                                "WHERE d.id = :id AND s.kind = 'upload' FOR UPDATE OF d"), {"id": document_id})).first() is None:
+        raise FilesError("Das Dokument existiert nicht mehr.")
+    values = {"d": document_id, "path": key, "name": filename, "size": size, "sha": sha256, "u": user_id}
+    draft = await draft_of(conn, document_id)
+    if draft is not None:
+        await conn.execute(
+            text("UPDATE document_versions SET path = :path, filename = :name, size_bytes = :size, sha256 = :sha, "
+                 "uploaded_by = :u, uploaded_at = now() WHERE document_id = :d AND state = 'entwurf'"), values)
+        return draft.version, draft.path
+    version = (await conn.execute(text("SELECT max(version) + 1 FROM document_versions WHERE document_id = :d"),
+                                  {"d": document_id})).scalar_one()
+    await conn.execute(
+        text("INSERT INTO document_versions (document_id, version, path, filename, size_bytes, sha256, uploaded_by, state) "
+             "VALUES (:d, :v, :path, :name, :size, :sha, :u, 'entwurf')"), {**values, "v": version})
+    return version, None
+
+
+async def release_draft(conn: AsyncConnection, document_id: int, user_id: int) -> int:
+    """Den Entwurf freigeben: Er wird die geltende Fassung und neu indexiert. Liefert die Nummer der Fassung."""
+    if (await conn.execute(text("SELECT 1 FROM documents WHERE id = :id AND folder_id IS NOT NULL FOR UPDATE"),
+                           {"id": document_id})).first() is None:
+        raise FilesError("Das Dokument existiert nicht mehr.")
+    draft = await draft_of(conn, document_id)
+    if draft is None:
+        raise FilesError("Für dieses Dokument wartet kein Entwurf.")
+    try:
+        async with conn.begin_nested():
+            await conn.execute(
+                text("UPDATE documents SET path = :path, filename = :name, ext = :ext, size_bytes = :size, mtime = now(), "
+                     "sha256 = :sha, version = :v, uploaded_by = :u, status = 'pending', error = NULL WHERE id = :id"),
+                {"path": draft.path, "name": draft.filename, "ext": extension(draft.filename), "size": draft.size_bytes,
+                 "sha": draft.sha256, "v": draft.version, "u": draft.uploaded_by, "id": document_id})
+    except IntegrityError:
+        raise FilesError(f"„{draft.filename}“ heißt in diesem Ordner schon ein anderes Dokument.") from None
+    await conn.execute(text("UPDATE document_versions SET state = 'freigegeben', released_by = :u, released_at = now() "
+                            "WHERE document_id = :d AND state = 'entwurf'"), {"u": user_id, "d": document_id})
+    # Der alte Text darf nicht weiter gefunden werden, bis die neue Fassung indexiert ist
+    await conn.execute(text("DELETE FROM chunks WHERE document_id = :id"), {"id": document_id})
+    await enqueue_index(conn, document_id)
+    return draft.version
+
+
+async def discard_draft(conn: AsyncConnection, document_id: int) -> str:
+    """Den Entwurf verwerfen. Liefert seinen Speicherort (muss von der Platte)."""
+    key = (await conn.execute(text("DELETE FROM document_versions WHERE document_id = :d AND state = 'entwurf' "
+                                   "RETURNING path"), {"d": document_id})).scalar_one_or_none()
+    if key is None:
+        raise FilesError("Für dieses Dokument wartet kein Entwurf.")
+    return key
+
+
+async def ensure_folder(conn: AsyncConnection, parent_id: int, name: str, user_id: int | None) -> int:
+    """Unterordner mit diesem Namen, bei Bedarf neu angelegt."""
+    found = (await conn.execute(text("SELECT id FROM folders WHERE parent_id = :p AND lower(name) = lower(:n)"),
+                                {"p": parent_id, "n": _folder_name(name)})).scalar_one_or_none()
+    return found if found is not None else await create_folder(conn, parent_id, name, user_id)
 
 
 async def move_document(conn: AsyncConnection, document_id: int, folder_id: int) -> None:

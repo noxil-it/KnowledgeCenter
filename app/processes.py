@@ -137,7 +137,7 @@ async def content(conn: AsyncConnection, process_id: int) -> dict | None:
     row = (await conn.execute(text(
         "SELECT p.*, u.name AS owner_unit, l.name AS owner_lead, g.name AS group_name, b.title AS base_title, "
         "a.name AS category_label FROM processes p LEFT JOIN org_units u ON u.id = p.owner_unit_id "
-        "LEFT JOIN org_people l ON l.id = u.lead_id LEFT JOIN process_groups g ON g.id = p.group_id "
+        "LEFT JOIN org_people l ON l.id = u.lead_id AND NOT l.hidden LEFT JOIN process_groups g ON g.id = p.group_id "
         "LEFT JOIN processes b ON b.id = p.variant_of LEFT JOIN process_areas a ON a.key = p.category "
         "WHERE p.id = :id"), {"id": process_id})).mappings().one_or_none()
     if row is None:

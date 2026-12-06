@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import accounts, apikeys, audit, mailtemplates, syncjobs
+from app import accounts, apikeys, audit, mailtemplates, productindex, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import (
     LAST_ADMIN_MESSAGE,
@@ -76,6 +76,8 @@ async def load_sources(conn) -> list[dict]:
         "count(d.id) FILTER (WHERE d.status = 'pending') AS pending, "
         "count(d.id) FILTER (WHERE d.status = 'error') AS errors, "
         "count(d.id) FILTER (WHERE d.status = 'skipped') AS empty, "
+        "count(d.id) FILTER (WHERE d.status = 'titel') AS titles, s.depth, "
+        "(SELECT count(*) FROM source_rules sr WHERE sr.source_id = s.id) AS rules, "
         "(SELECT max(r.finished_at) FROM index_runs r WHERE r.source_id = s.id AND r.status = 'ok') AS last_scan, "
         # der letzte Abgleich hat nichts gelöscht, weil so viele Dateien fehlten („Trotzdem abgleichen“)
         "(SELECT r.files_missing FROM index_runs r WHERE r.source_id = s.id AND r.status <> 'running' "
@@ -111,7 +113,7 @@ async def admin_page(request: Request, user: User = ADMIN, session: Session = De
             "FROM index_runs r JOIN sources s ON s.id = r.source_id "
             "ORDER BY r.id DESC LIMIT 10"))).mappings().all()
         vectors = (await conn.execute(text(
-            "SELECT count(*) AS chunks, count(embedding) AS embedded, count(*) FILTER "
+            "SELECT count(*) FILTER (WHERE vec) AS chunks, count(embedding) AS embedded, count(*) FILTER "
             f"(WHERE embedding IS NOT NULL AND embed_v < {EMBED_INPUT_VERSION}) AS stale FROM chunks"))).mappings().one()
     # Die Dienste prüft die Seite nicht selbst: Liegt ein frischer Stand vor, steht er gleich da, sonst holt der
     # Browser ihn nach (/verwaltung/dienste). So lädt die Übersicht auch dann sofort, wenn ein Dienst nicht antwortet.
@@ -345,11 +347,12 @@ async def update_source(request: Request, source_id: int, min_role: str = Form(.
     async with request.app.state.engine.begin() as conn:
         # die Ablage ist immer eingeschaltet und für alle Angemeldeten sichtbar
         await conn.execute(
-            text("UPDATE sources SET min_role = CASE WHEN kind IN ('upload', 'prozess', 'seite') THEN 'leser' ELSE :r END, "
-                 "allowed_groups = CASE WHEN kind IN ('upload', 'prozess', 'seite') THEN '{}'::text[] ELSE CAST(:g AS text[]) END, "
+            text("UPDATE sources SET min_role = CASE WHEN kind = ANY(:own) THEN 'leser' ELSE :r END, "
+                 "allowed_groups = CASE WHEN kind = ANY(:own) THEN '{}'::text[] ELSE CAST(:g AS text[]) END, "
                  "enabled = CASE kind WHEN 'upload' "
                  "THEN true WHEN 'prozess' THEN true WHEN 'seite' THEN true WHEN 'm365' THEN enabled ELSE :e END WHERE id = :id"),
-            {"r": min_role, "e": enabled == "on", "g": groups, "id": source_id},
+            {"r": min_role, "e": enabled == "on", "g": groups, "id": source_id,
+             "own": ["upload", "prozess", "seite", *productindex.KINDS]},  # Quellen der Anwendung: für alle Angemeldeten
         )
         # Rechte je Datei gibt es nur bei Freigaben direkt über SMB; nach dem Einschalten liest ein Abgleich sie
         switched = acl and (await conn.execute(
@@ -362,6 +365,8 @@ async def update_source(request: Request, source_id: int, min_role: str = Form(.
                 {"s": source_id, "p": JOB_PRIORITY_SCAN})
         source = (await conn.execute(text("SELECT name, kind, min_role, enabled, allowed_groups, acl FROM sources "
                                           "WHERE id = :id"), {"id": source_id})).one_or_none()
+        if source is not None and source.kind in productindex.KINDS:  # aus: ihre Angaben verlassen den Index
+            await productindex.refresh(conn, request.app.state.settings, (source.kind,))
         if source is not None:
             await audit.record(conn, "quelle.geaendert", user, source.name, sichtbar_ab=source.min_role,
                                eingeschaltet=source.enabled, gruppen=list(source.allowed_groups or []),

@@ -62,6 +62,32 @@ async def save_upload(upload: UploadFile, base: Path, max_bytes: int, allowed_ex
     return key, filename, size, digest.hexdigest()
 
 
+def store_stream(chunks, base: Path, filename: str, max_bytes: int, allowed_exts: frozenset[str]) -> tuple[str, str, int, str]:
+    """Wie save_upload, aber aus einer Folge von Datenblöcken (Übernahme aus einer Freigabe); läuft in einem Thread."""
+    filename = safe_filename(filename)
+    if extension(filename) not in allowed_exts:
+        raise UploadError(f"„{filename}“: Dieser Dateityp ist nicht zugelassen ({', '.join(sorted(allowed_exts))}).")
+    token = uuid.uuid4().hex
+    key = f"{token[:2]}/{token}/{filename}"
+    target = resolve(base, key)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    digest, size = hashlib.sha256(), 0
+    try:
+        with target.open("wb") as handle:
+            for chunk in chunks:
+                size += len(chunk)
+                if size > max_bytes:
+                    raise UploadError(f"„{filename}“ ist größer als {max_bytes // (1 << 20)} MB.")
+                digest.update(chunk)
+                handle.write(chunk)
+        if size == 0:
+            raise UploadError(f"„{filename}“ ist leer.")
+    except BaseException:
+        remove(base, key)
+        raise
+    return key, filename, size, digest.hexdigest()
+
+
 def remove(base: Path, key: str) -> None:
     """Datei löschen und leer gewordene Ordner darüber entfernen."""
     try:

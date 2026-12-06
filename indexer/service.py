@@ -42,6 +42,7 @@ from indexer.parse import PLAIN_TEXT_EXTS, DoclingParser, blocks_from_lines, rea
 from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, outside, scan, scan_smb, sha256_file
 from shared import license as lic
 from shared import ntacl, smb, tls
+from shared.depth import AI, TITLE, Matcher, Rule
 from shared.overrides import apply, decode_rows
 from shared.passage import EMBED_INPUT_VERSION, LOCATION_SQL, passage_input
 from shared.secretbox import SecretBox
@@ -57,6 +58,7 @@ RETRY_MAX_MINUTES = 1440  # der Abstand der Versuche verdoppelt sich bis höchst
 RESTART_PAUSE_S = 5.0  # ein Leseprozess, der gleich wieder endet, wird nicht im Kreis neu gestartet
 STUCK_CHECK_S = 30.0
 STORE_BATCH = 500  # so viele Abschnitte schreibt ein Leseprozess auf einmal; eine sehr große Datei kommt in Teilen
+DEPTH_BATCH = 500  # so viele Dokumente stuft ein Abgleich in einer Transaktion um
 PROGRESS_NOTE_S = 30.0  # so oft vermerkt er dabei, dass er vorankommt (die Aufsicht beendet nur, wer stillsteht)
 ORPHAN_CHECK_S = 60.0  # so oft sieht ein Leseprozess nach Aufträgen, deren Abschluss er nicht speichern konnte
 STEP_NOTE_S = 2.0  # so oft schreibt ein laufender Abgleich höchstens seinen Stand
@@ -430,18 +432,21 @@ class Indexer:
 
         chunks darf ein Erzeuger sein: Eine Datei mit hunderten Megabyte Text wird gelesen, zerteilt und geschrieben,
         ohne je ganz im Speicher zu liegen. Sichtbar wird sie erst mit dem Abschluss, als Ganzes."""
-        if conn.execute(text("SELECT 1 FROM documents WHERE id = :id FOR UPDATE"), {"id": document_id}).first() is None:
+        depth = conn.execute(text("SELECT depth FROM documents WHERE id = :id FOR UPDATE"), {"id": document_id}).scalar()
+        if depth is None:
             return None
         conn.execute(text("DELETE FROM chunks WHERE document_id = :id"), {"id": document_id})
+        if depth == TITLE:  # während des Lesens auf „nur Titel“ gestuft: nichts ablegen, der Abgleich hat es vermerkt
+            return None
         stored, noted = 0, time.monotonic()
         for batch in batched(chunks, STORE_BATCH):
             conn.execute(
-                text("INSERT INTO chunks (document_id, ord, heading_path, page, text, token_count) "
-                     "VALUES (:document_id, :ord, :heading_path, :page, :text, :token_count)"),
+                text("INSERT INTO chunks (document_id, ord, heading_path, page, text, token_count, vec) "
+                     "VALUES (:document_id, :ord, :heading_path, :page, :text, :token_count, :vec)"),
                 # NUL-Zeichen (Dateien mit Binärresten) nimmt die Datenbank nicht an; der übrige Text bleibt findbar
                 [{"document_id": document_id, "ord": c.ord, "page": c.page, "text": c.text.replace("\x00", ""),
                   "heading_path": c.heading_path.replace("\x00", "") if c.heading_path else c.heading_path,
-                  "token_count": c.token_count} for c in batch],
+                  "token_count": c.token_count, "vec": depth == AI} for c in batch],  # Vektoren nur für die Stufe „ki“
             )
             stored += len(batch)
             if time.monotonic() - noted >= PROGRESS_NOTE_S:
@@ -509,14 +514,15 @@ class Indexer:
         ).scalar_one_or_none()
         if twin is None:
             return 0
-        if conn.execute(text("SELECT 1 FROM documents WHERE id = :id FOR UPDATE"), {"id": document_id}).first() is None:
-            return 0  # inzwischen gelöscht
+        depth = conn.execute(text("SELECT depth FROM documents WHERE id = :id FOR UPDATE"), {"id": document_id}).scalar()
+        if depth is None or depth == TITLE:
+            return 0  # inzwischen gelöscht oder auf „nur Titel“ gestuft
         conn.execute(text("DELETE FROM chunks WHERE document_id = :id"), {"id": document_id})
-        copied = conn.execute(
-            text("INSERT INTO chunks (document_id, ord, heading_path, page, text, token_count, embedding) "
-                 "SELECT :id, ord, heading_path, page, text, token_count, embedding FROM chunks "
-                 "WHERE document_id = :twin ORDER BY ord"),
-            {"id": document_id, "twin": twin},
+        copied = conn.execute(  # Vektoren nur für die Stufe „ki“
+            text("INSERT INTO chunks (document_id, ord, heading_path, page, text, token_count, embedding, vec) "
+                 "SELECT :id, ord, heading_path, page, text, token_count, CASE WHEN :ki THEN embedding END, :ki "
+                 "FROM chunks WHERE document_id = :twin ORDER BY ord"),
+            {"id": document_id, "twin": twin, "ki": depth == AI},
         ).rowcount
         self._mark(conn, document_id, "ok", None, seen)
         return copied
@@ -525,7 +531,7 @@ class Indexer:
         """Fehler an der Datei bleiben auf das Dokument begrenzt und stehen danach in documents.error."""
         with self.engine.connect() as conn:
             doc = conn.execute(
-                text("SELECT d.path, d.filename, d.sha256, d.status, s.kind, s.root, s.enabled, s.access, s.smb "
+                text("SELECT d.path, d.filename, d.sha256, d.status, d.depth, s.kind, s.root, s.enabled, s.access, s.smb "
                      "FROM documents d JOIN sources s ON s.id = d.source_id WHERE d.id = :id"),
                 {"id": document_id},
             ).one_or_none()
@@ -533,6 +539,8 @@ class Indexer:
             return {"status": "entfällt", "chunks": 0}
         if not doc.enabled:
             return {"status": "quelle aus", "chunks": 0}
+        if doc.depth == TITLE:  # nach dem Vormerken auf „nur Titel“ gestuft
+            return {"status": "nur titel", "chunks": 0}
         seen: Seen | None = None
         fetched = False  # bis dahin liegt ein Fehler am Weg zur Datei, nicht an ihrem Inhalt
         try:
@@ -614,9 +622,9 @@ class Indexer:
                "ORDER BY {tier}c.id LIMIT :n")
         uploads = (f"AND c.document_id IN (SELECT j.document_id FROM jobs j WHERE j.status = 'done' "
                    f"AND j.priority >= {PRIORITY_UPLOAD} AND j.finished_at > now() - interval '6 hours') ")
-        missing = "c.embedding IS NULL"
+        missing = "c.embedding IS NULL AND c.vec"  # wörtlich wie im Index chunks_no_embedding_idx (Migration 0076)
         stale = f"c.embedding IS NOT NULL AND c.embed_v < {EMBED_INPUT_VERSION}"  # wörtlich wie im Index (0072)
-        tier = f"c.ord / {VECTOR_TIER}, "  # wörtlich wie im Index chunks_no_embedding_idx (Migration 0074)
+        tier = f"c.ord / {VECTOR_TIER}, "  # wörtlich wie im Index chunks_no_embedding_idx
         with self.engine.connect() as conn:
             return (conn.execute(text(sql.format(which=missing, only=uploads, tier=tier)), {"n": limit}).all()
                     or conn.execute(text(sql.format(which=missing, only="", tier=tier)), {"n": limit}).all()
@@ -662,7 +670,7 @@ class Indexer:
         auch wenn die Sperre gegen einen leeren Mount greift (in der Verwaltung bestätigt, „Trotzdem abgleichen“)."""
         with self.engine.begin() as conn:
             source = conn.execute(
-                text("SELECT id, kind, root, enabled, access, smb, acl FROM sources "
+                text("SELECT id, kind, root, enabled, access, smb, acl, depth FROM sources "
                      "WHERE id = :id AND kind IN ('share', 'm365')"),
                 {"id": source_id}
             ).one_or_none()
@@ -671,6 +679,8 @@ class Indexer:
             run_id = conn.execute(
                 text("INSERT INTO index_runs (source_id) VALUES (:s) RETURNING id"), {"s": source_id}
             ).scalar_one()
+            rules = [Rule(r.kind, r.folder, r.pattern, r.depth) for r in conn.execute(
+                text("SELECT kind, folder, pattern, depth FROM source_rules WHERE source_id = :s AND action = 'stufe'"), {"s": source_id})]
         summary = {"files_found": 0, "files_skipped": 0, "files_unchanged": 0, "files_queued": 0, "files_deleted": 0,
                    "files_moved": 0}
         status, error = "error", None
@@ -729,6 +739,9 @@ class Indexer:
                 raise RuntimeError(f"{len(plan.deleted)} von {len(known)} bekannten Dateien fehlen. Ist die Freigabe "
                                    "eingehängt? Es wurde nichts gelöscht.")
             summary["files_unchanged"] = plan.unchanged
+            # Stufe jeder Datei aus der Stufe der Quelle und ihren Regeln (shared/depth.py)
+            matcher = Matcher(source.depth, rules)
+            wanted = {info.path: matcher.depth(info.path) for info in files}
             with self.engine.begin() as conn:
                 if plan.deleted:
                     conn.execute(text("DELETE FROM documents WHERE source_id = :s AND path = ANY(:paths)"),
@@ -747,14 +760,25 @@ class Indexer:
                         text("UPDATE chunks SET embed_v = 0 WHERE embed_v <> 0 AND document_id IN "
                              "(SELECT id FROM documents WHERE source_id = :s AND path = ANY(:paths))"),
                         {"s": source_id, "paths": [info.path for _, info in plan.moved]})
-                if plan.new:  # Prüfsumme leer: noch nicht gelesen
+                if plan.new:  # Prüfsumme leer: noch nicht gelesen. „Nur Titel“ wird nie gelesen.
                     conn.execute(
-                        text("INSERT INTO documents (source_id, path, filename, ext, size_bytes, mtime, sha256, status) "
-                             "VALUES (:s, :path, :name, :ext, :size, :mtime, '', 'pending') "
+                        text("INSERT INTO documents (source_id, path, filename, ext, size_bytes, mtime, sha256, status, "
+                             "depth) VALUES (:s, :path, :name, :ext, :size, :mtime, '', :status, :depth) "
                              "ON CONFLICT (source_id, path) DO NOTHING"),
                         [{"s": source_id, "path": info.path, "name": info.abs_path.name, "ext": info.ext.lstrip("."),
-                          "size": info.size_bytes, "mtime": info.mtime} for info in plan.new],
+                          "size": info.size_bytes, "mtime": info.mtime, "depth": wanted[info.path],
+                          "status": "titel" if wanted[info.path] == TITLE else "pending"} for info in plan.new],
                     )
+            # Bekannte Dokumente, deren Stufe nicht mehr zu Quelle und Regeln passt (in eigenen Transaktionen)
+            raised = self._apply_depth(source_id, wanted)
+            touched = plan.changed + [info for _, info in plan.moved]
+            with self.engine.begin() as conn:
+                titles = [info for info in touched if wanted[info.path] == TITLE]
+                if titles:  # nur der Stand der Datei; gelesen wird sie nicht
+                    conn.execute(text("UPDATE documents SET size_bytes = :size, mtime = :mtime "
+                                      "WHERE source_id = :s AND path = :path AND depth = 'titel'"),
+                                 [{"s": source_id, "path": info.path, "size": info.size_bytes, "mtime": info.mtime}
+                                  for info in titles])
                 # Aufträge für neue und geänderte Dateien und für Dokumente, die noch auf das Lesen warten, aber
                 # keinen Auftrag mehr haben. Geänderte bleiben bis dahin mit dem alten Stand im Index. Läuft für ein
                 # Dokument gerade ein Auftrag (andere Leseprozesse arbeiten während des Abgleichs weiter), kommt
@@ -764,17 +788,17 @@ class Indexer:
                 conn.execute(
                     text(f"INSERT INTO jobs (kind, document_id, priority) SELECT 'index', d.id, {INDEX_PRIORITY_SQL} "
                          "FROM documents d "
-                         "WHERE d.source_id = :s AND (d.status = 'pending' OR d.path = ANY(:changed)) AND NOT EXISTS "
+                         "WHERE d.source_id = :s AND d.depth <> 'titel' "
+                         "AND (d.status = 'pending' OR d.path = ANY(:changed)) AND NOT EXISTS "
                          "(SELECT 1 FROM jobs j WHERE j.kind = 'index' AND j.document_id = d.id AND j.status = 'queued') "
                          "ORDER BY d.size_bytes, d.path"),
-                    {"s": source_id,
-                     "changed": [info.path for info in plan.changed] + [info.path for _, info in plan.moved]},
+                    {"s": source_id, "changed": [info.path for info in touched]},
                 )
                 # Eine geänderte Datei ist ein neuer Anlauf: Die erneuten Versuche nach einem Fehler zählen von vorn.
                 conn.execute(text("UPDATE documents SET retries = 0, retry_at = NULL "
                                   "WHERE source_id = :s AND path = ANY(:changed) AND (retries > 0 OR retry_at IS NOT NULL)"),
                              {"s": source_id, "changed": [info.path for info in plan.changed]})
-            summary["files_queued"] = len(plan.new) + len(plan.changed)
+            summary["files_queued"] = raised + sum(1 for info in plan.new + plan.changed if wanted[info.path] != TITLE)
             summary["files_deleted"] = len(plan.deleted)
             summary["files_moved"] = len(plan.moved)
             if source.acl == "datei":
@@ -801,6 +825,41 @@ class Indexer:
                 )
         return summary
 
+
+    def _apply_depth(self, source_id: int, wanted: dict[str, str]) -> int:
+        """Die Stufe der bekannten Dokumente an Quelle und Regeln angleichen (wanted: Stufe je Pfad). Liefert, wie
+        viele bisher nur mit Titel bekannte Dokumente jetzt gelesen werden.
+
+        Herunter auf „nur Titel“ entfernt die Abschnitte, herunter auf „volltext“ die Vektoren. Hinauf von „nur
+        Titel“ merkt das Lesen vor, hinauf auf „ki“ rechnet der Leitprozess die Vektoren nach, ohne neu zu lesen.
+        Das Dokument wird zuerst geändert und ist damit gesperrt: Ein Leseprozess, der es gerade schreibt, ist
+        vorher fertig oder sieht danach die neue Stufe (_store)."""
+        with self.engine.connect() as conn:
+            rows = conn.execute(text("SELECT id, path, depth FROM documents WHERE source_id = :s"), {"s": source_id}).all()
+        moves: dict[tuple[str, str], list[int]] = {}
+        for row in rows:
+            target = wanted.get(row.path)
+            if target is not None and target != row.depth:
+                moves.setdefault((row.depth, target), []).append(row.id)
+        for (old, new), ids in sorted(moves.items()):
+            for part in batched(ids, DEPTH_BATCH):
+                with self.engine.begin() as conn:
+                    params = {"ids": list(part), "d": new, "ki": new == AI}
+                    if new == TITLE:
+                        conn.execute(text("UPDATE documents SET depth = 'titel', status = 'titel', sha256 = '', error = NULL, "
+                                          "retries = 0, retry_at = NULL WHERE id = ANY(:ids)"), params)
+                        conn.execute(text("DELETE FROM jobs WHERE kind = 'index' AND status = 'queued' "
+                                          "AND document_id = ANY(:ids)"), params)
+                        conn.execute(text("DELETE FROM chunks WHERE document_id = ANY(:ids)"), params)
+                    elif old == TITLE:
+                        conn.execute(text("UPDATE documents SET depth = :d, status = 'pending' WHERE id = ANY(:ids)"), params)
+                    else:
+                        conn.execute(text("UPDATE documents SET depth = :d WHERE id = ANY(:ids)"), params)
+                        conn.execute(text("UPDATE chunks SET vec = :ki, embedding = CASE WHEN :ki THEN embedding END "
+                                          "WHERE document_id = ANY(:ids) AND (vec <> :ki OR (NOT :ki AND embedding IS NOT NULL))"),
+                                     params)
+            log.info("Stufe geändert", extra={"source_id": source_id, "von": old, "auf": new, "dokumente": len(ids)})
+        return sum(len(ids) for (old, _), ids in moves.items() if old == TITLE)
 
     # --- Rechte je Datei (Freigaben über SMB) -------------------------------------------------------
     def sync_file_rights(self, source_id: int, target: smb.SmbTarget, paths: list[str], progress=None) -> int:
@@ -1104,6 +1163,7 @@ def wait_for_schema(engine: Engine) -> None:
             with engine.connect() as conn:
                 conn.execute(text("SELECT worker, progress_at FROM jobs LIMIT 1"))
                 conn.execute(text("SELECT key FROM license LIMIT 1"))
+                conn.execute(text("SELECT action FROM source_rules LIMIT 1"))  # Migration 0077
             return
         except Exception:
             log.info("Warte auf die Datenbank und das Schema der App")

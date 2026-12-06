@@ -166,9 +166,10 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
     Gesellschaft (above ist leer) stehen ganz oben."""
     rows = await conn.execute(text(
         "SELECT u.id, u.name, u.source, u.parent_id, u.location, u.company_id, u.lead_id, l.name AS lead, "
-        "l.title AS lead_title, (SELECT count(*) FROM org_people p WHERE p.unit_id = u.id AND NOT p.vacant) AS staff, "
+        "l.title AS lead_title, (SELECT count(*) FROM org_people p WHERE p.unit_id = u.id AND NOT p.vacant AND NOT p.hidden) AS staff, "
         "(SELECT count(*) FROM org_matrix m WHERE m.unit_id = u.id) AS matrix "
-        "FROM org_units u LEFT JOIN org_people l ON l.id = u.lead_id WHERE NOT u.hidden ORDER BY u.position, lower(u.name)"))
+        "FROM org_units u LEFT JOIN org_people l ON l.id = u.lead_id AND NOT l.hidden "
+        "WHERE NOT u.hidden ORDER BY u.position, lower(u.name)"))
     by_id = {r.id: Unit(r.id, r.name, r.source, r.parent_id, r.lead, r.lead_title, r.staff, r.location, r.company_id,
                         r.matrix, r.lead_id) for r in rows}
     companies = {r.id: Company(r.id, r.name, r.source, r.parent_id, r.share, r.location, logo=r.logo, group=r.is_group)
@@ -185,7 +186,7 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
     leads: dict[int, dict[str, Stelle]] = defaultdict(dict)
     for p in (await conn.execute(text(
             "SELECT cl.id AS lead_id, cl.company_id, cl.title AS lead_title, p.id, p.name, p.title, p.source, p.email, "
-            "p.phone, p.location FROM org_company_leads cl JOIN org_people p ON p.id = cl.person_id "
+            "p.phone, p.location FROM org_company_leads cl JOIN org_people p ON p.id = cl.person_id AND NOT p.hidden "
             "ORDER BY lower(cl.title), lower(p.name)"))).mappings():
         leads[p["company_id"]].setdefault(p["lead_title"].lower(), Stelle(p["lead_title"], lead=True)).people.append(p)
     for company_id, stellen in leads.items():
@@ -196,6 +197,7 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
     for o in (await conn.execute(text(
             "SELECT o.id, o.name, o.unit_id, o.company_id, o.position, p.id AS person_id, p.name AS person, p.email, "
             "p.phone, p.location FROM org_positions o LEFT JOIN org_people p ON p.id = o.person_id AND NOT p.vacant "
+            "AND NOT p.hidden "
             "ORDER BY o.position, lower(o.name), o.id"))).mappings():
         person = {"id": o["person_id"], "name": o["person"], "email": o["email"], "phone": o["phone"],
                   "location": o["location"]} if o["person_id"] else None
@@ -461,7 +463,8 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
             row = (await conn.execute(text(
                 "SELECT u.*, l.name AS lead_name, l.title AS lead_title, d.name AS deputy_name, "
                 "pu.name AS parent_name, c.name AS company_name FROM org_units u "
-                "LEFT JOIN org_people l ON l.id = u.lead_id LEFT JOIN org_people d ON d.id = u.deputy_id "
+                "LEFT JOIN org_people l ON l.id = u.lead_id AND NOT l.hidden "
+                "LEFT JOIN org_people d ON d.id = u.deputy_id AND NOT d.hidden "
                 "LEFT JOIN org_units pu ON pu.id = u.parent_id LEFT JOIN org_companies c ON c.id = u.company_id "
                 "WHERE u.id = :id"), {"id": einheit})).mappings().one()
             members = (await conn.execute(text(
@@ -681,6 +684,12 @@ async def update_unit(request: Request, unit_id: int, parent_id: str = Form(""),
             parents[unit_id] = parent
             if parent == unit_id or org._cycle(parents, unit_id, parent):
                 return _redirect(request, _unit_url(unit_id), error="Eine Abteilung kann nicht unter sich selbst stehen.")
+        chosen = [int(value) for value in (lead_id, deputy_id) if value.isdigit()]
+        if chosen:  # nur Personen, die das Organigramm zeigt (das Formular bietet keine anderen an)
+            shown = set((await conn.execute(text(
+                "SELECT id FROM org_people WHERE id = ANY(:ids) AND NOT hidden AND NOT vacant"), {"ids": chosen})).scalars())
+            if shown != set(chosen):
+                return _redirect(request, _unit_url(unit_id), error="Diese Person gibt es im Organigramm nicht.")
         automatic = unit.source == "verzeichnis"
         company = int(company_id) if company_id.isdigit() else None
         if company is not None and (await conn.execute(text("SELECT 1 FROM org_companies WHERE id = :c"),

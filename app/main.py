@@ -21,6 +21,7 @@ from app import (
     actions,
     forms,
     i18n,
+    intake,
     itcheck,
     licensing,
     maintenance,
@@ -28,6 +29,7 @@ from app import (
     org,
     owners,
     phones,
+    productindex,
     recert,
     syncjobs,
     teams,
@@ -70,6 +72,7 @@ from app.web.process_pages import router as process_router
 from app.web.review_pages import router as review_router
 from app.web.search_pages import router as search_router
 from app.web.settings_pages import router as settings_router
+from app.web.source_scope_pages import router as source_scope_router
 from app.web.space_pages import router as space_router
 from app.web.teams_pages import router as teams_router
 from shared import tls
@@ -143,7 +146,8 @@ async def lifespan(app: FastAPI):
     await reload_settings(app)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
     async with app.state.engine.begin() as conn:  # vor 0.15.0 freigegebene Prozesse in die Suche
         await index_missing(conn)
-    tasks = [asyncio.create_task(notifier_loop(app)), asyncio.create_task(syncjobs.loop(app, SYNC_JOBS))]
+    tasks = [asyncio.create_task(notifier_loop(app)), asyncio.create_task(syncjobs.loop(app, SYNC_JOBS)),
+             asyncio.create_task(intake.loop(app)), asyncio.create_task(productindex.loop(app))]
     try:
         yield
     finally:
@@ -307,6 +311,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ack_router)
     app.include_router(action_router)
     app.include_router(admin_router)
+    app.include_router(source_scope_router)
     app.include_router(settings_router)
     app.include_router(design_router)
     app.include_router(access_router)

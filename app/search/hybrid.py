@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
+from app.search.fulltext import FROM_DOCUMENTS, NOT_TAKEN, AccessScope, scope_sql
 from shared.passage import LOCATION_SQL, passage_input
 
 
@@ -26,6 +26,7 @@ class ChunkRow:
     ext: str
     location: str  # Freigabe mit Ordner bzw. Ordner der Ablage; steht in der Quellenangabe
     mtime: object = field(compare=False, default=None)
+    ki: bool = field(compare=False, default=True)  # Stufe „Volltext und KI“: Die KI darf daraus antworten
 
 
 def rrf_fuse(rankings: Sequence[Sequence[int]], k: int = 60) -> list[tuple[int, float]]:
@@ -171,6 +172,7 @@ async def vector_search(conn: AsyncConnection, query_vector: list[float], limit:
     über den Index, ersatzweise über die Kurz-Vektoren, die Abstände der Vorauswahl werden genau nachgerechnet.
     """
     where, params = scope_sql(scope, source_ids)
+    where = f"{where} AND {NOT_TAKEN}"
     params = {**params, "qvec": "[" + ",".join(f"{x:.7g}" for x in query_vector) + "]", "limit": limit}
     if exact:
         result = await conn.execute(text(vector_sql(where)), params)
@@ -213,7 +215,7 @@ async def load_chunks(conn: AsyncConnection, chunk_ids: list[int], scope: Access
             f"""
             SELECT c.id, c.document_id, c.ord, c.heading_path, c.page, c.text, d.filename, d.ext,
                    {LOCATION_SQL} AS location,
-                   d.mtime
+                   d.mtime, d.depth = 'ki' AS ki
             FROM chunks c JOIN {FROM_DOCUMENTS} ON d.id = c.document_id LEFT JOIN folders f ON f.id = d.folder_id
             WHERE c.id = ANY(CAST(:ids AS bigint[])) AND d.status = 'ok' AND {where}
             """
@@ -253,18 +255,21 @@ def distinct_texts(rows: list[ChunkRow], limit: int) -> list[ChunkRow]:
 
     Liegt dieselbe Datei mehrfach im Bestand, sind ihre Abschnitte wortgleich. Ohne diesen Schritt bekäme
     die KI denselben Text mehrfach als Quelle. Es gewinnt die besser platzierte Fundstelle; geprüft wird nur,
-    was der Rechtefilter schon durchgelassen hat.
+    was der Rechtefilter schon durchgelassen hat. Darf die KI nur aus einer der Kopien antworten (Stufe der
+    Quelle), nimmt diese den Platz der besser platzierten ein.
     """
-    seen: set[str] = set()
+    seen: dict[str, int] = {}
     result: list[ChunkRow] = []
     for row in rows:
         key = text_key(row.text)
         if key in seen:
+            if row.ki and not result[seen[key]].ki:
+                result[seen[key]] = row
             continue
-        seen.add(key)
-        result.append(row)
         if len(result) == limit:
-            break
+            continue  # nur noch nach Kopien für die KI sehen
+        seen[key] = len(result)
+        result.append(row)
     return result
 
 

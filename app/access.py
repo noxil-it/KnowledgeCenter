@@ -74,7 +74,8 @@ MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), (
                    ("/api/v1/org", "organigramm"), ("/api/v1/processes", "prozesse"),
                    ("/api/v1/documents", "dokumente"), ("/api/v1/reviews", "ueberpruefungen"))
 # Quellenarten der Suche, die zu einem Modul gehören: Ist es zu, erscheinen ihre Treffer nicht
-SOURCE_MODULES = {"seite": "bereiche", "prozess": "prozesse"}
+SOURCE_MODULES = {"seite": "bereiche", "prozess": "prozesse", "nachricht": "nachrichten", "kontakt": "telefonliste",
+                  "organigramm": "organigramm"}
 
 MAX_DIRECTORY = 50  # so viele Gruppen aus dem Verzeichnis lassen sich einer Gruppe zuordnen
 MAX_DEPARTMENTS = 30  # so viele Abteilungen lassen sich einer Gruppe zuordnen

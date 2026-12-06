@@ -299,6 +299,11 @@ Der Index und die Kurz-Vektoren entstehen mit den Vektoren und brauchen keine Pf
 Bestand an Speicher braucht und wie er eingestellt wird, steht in [PRODUKTION.md](PRODUKTION.md) unter
 „Arbeitsspeicher der Datenbank“.
 
+Woraus die KI antwortet, lässt sich je Freigabe festlegen: Auf den Stufen „nur Titel“ und „Volltext“ bekommt eine
+Freigabe keine Vektoren und ist keine Quelle für Antworten; Regeln nehmen ausgewählte Ordner oder Dateien davon aus
+([QUELLEN.md](QUELLEN.md), „Umfang einer Freigabe“). Das hält den Bestand der Bedeutungssuche klein und die
+Antworten bei gepflegten Inhalten.
+
 ## Grenzen
 
 - Die Antwort-KI stützt sich nur auf die übergebenen Abschnitte. Steht die Antwort in einem Abschnitt, den

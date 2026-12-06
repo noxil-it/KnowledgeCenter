@@ -88,6 +88,7 @@ def context_chunks(ranked: list[tuple[ChunkRow, float | None]], settings: Settin
     Mit Reranker bleiben Abschnitte weg, deren Score unter context_min_share des besten liegt: Sie tragen selten
     etwas bei, verlängern aber die Wartezeit. Ohne Reranker gibt es keinen Score, dann zählt nur die Rangfolge.
     """
+    ranked = [(row, score) for row, score in ranked if row.ki]  # nicht aus Quellen der Stufe „Volltext“
     best = ranked[0][1] if ranked else None
     floor = best * settings.context_min_share if best is not None else None
     rows = [row for row, score in ranked if floor is None or score is None or score >= floor]
@@ -148,7 +149,9 @@ async def run_search(*, engine: AsyncEngine, ai: AiClients, settings: Settings, 
     t_rerank_ms = _ms(started)  # beide Reranking-Durchgänge und das Laden der nachgezogenen Abschnitte
 
     # Ohne Reranker gibt es keinen Score, an dem sich "nichts Passendes" festmachen ließe
-    answerable = bool(ranked) and (not reranked or ranked[0][1] >= settings.min_rerank_score)
+    # Für die Antwort zählt der beste Abschnitt, aus dem die KI antworten darf (Stufe „Volltext und KI“)
+    ki_scores = [score for row, score in ranked if row.ki]
+    answerable = bool(ki_scores) and (not reranked or ki_scores[0] >= settings.min_rerank_score)
     context_chunk_ids = context_chunks(ranked, settings) if answerable and ai.llm is not None else []
     mode = ("hybrid" if vector_ids else "volltext") + ("+rerank" if reranked else "")
 

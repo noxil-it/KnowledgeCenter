@@ -175,7 +175,7 @@ def match_moves(new: list[FileInfo], gone: dict[str, KnownDocument]) -> list[tup
     waiting: dict[tuple[int, datetime], list[str]] = {}
     for path in sorted(gone):
         doc = gone[path]
-        if doc.status in ("ok", "skipped") and doc.size_bytes > 0:
+        if doc.status in ("ok", "skipped", "titel") and doc.size_bytes > 0:
             waiting.setdefault((doc.size_bytes, doc.mtime), []).append(path)
     moved: list[tuple[str, FileInfo]] = []
     other_name: dict[tuple[int, datetime], list[FileInfo]] = {}

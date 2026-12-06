@@ -1,0 +1,247 @@
+"""Angaben aus dem Produkt in Suche und KI: Nachrichten, Telefonliste und Organigramm (mit Stellen) stehen als eigene
+Quellen im Index, wie die Seiten der Bereiche und die Prozesse. Die KI antwortet damit auch auf „Wer leitet die IT?“
+oder „Wie ist die Durchwahl von …?“.
+
+Je Nachricht, Eintrag der Telefonliste, Abteilung und Gesellschaft gibt es ein Dokument mit Abschnitten; die Vektoren
+rechnet der Indexer nach. refresh() gleicht den Index an den Bestand an: Es schreibt nur, was sich geändert hat
+(Vergleich über eine Prüfsumme in documents.sha256), und entfernt, was es nicht mehr gibt. Es läuft im Hintergrund
+(loop) und sofort nach einer Änderung an den Nachrichten (kick).
+
+Wer was findet: Nachrichten nach ihrer Zielgruppe (search/fulltext.py, scope_sql), alles nur, wenn das Modul für die
+Person offen ist (access.SOURCE_MODULES). Jede der drei Quellen lässt sich in der Verwaltung ausschalten; dann
+stehen ihre Angaben nicht im Index.
+"""
+
+import asyncio
+import hashlib
+import json
+import logging
+from dataclasses import dataclass
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app import licensing, phones, richtext
+from app.config import Settings
+from app.news import CURRENT
+
+log = logging.getLogger("kc.productindex")
+INTERVAL_S = 300  # so oft gleicht die Anwendung den Index an den Bestand an
+LOCK_KEY = 772_125  # nur ein Angleichen zur Zeit (pg_advisory_xact_lock)
+TEXT_MAX = 20000
+NEWS, CONTACT, ORG = "nachricht", "kontakt", "organigramm"
+NAMES = {NEWS: "Nachrichten", CONTACT: "Telefonliste", ORG: "Organigramm"}
+KINDS = tuple(NAMES)
+
+
+@dataclass
+class Item:
+    """Ein Dokument im Index: path ist seine Kennung in der Quelle, sections sind (Überschrift, Text)."""
+    path: str
+    title: str
+    location: str
+    sections: list[tuple[str, str]]
+
+    @property
+    def digest(self) -> str:
+        raw = json.dumps([self.title, self.location, self.sections], ensure_ascii=False)
+        return "angabe-" + hashlib.sha256(raw.encode()).hexdigest()[:40]
+
+
+def target_url(kind: str, path: str) -> str | None:
+    """Wohin ein Treffer führt; None, wenn die Art nicht hierher gehört."""
+    if kind == NEWS and path.isdigit():
+        return f"/nachrichten/{path}"
+    if kind == CONTACT and path.isdigit():
+        return f"/telefonliste?eintrag={path}"
+    if kind == ORG:
+        scope, _, ident = path.partition(":")
+        if ident.isdigit():
+            return f"/organigramm?einheit={ident}#einheit" if scope == "u" else f"/organigramm?gesellschaft={ident}"
+        return "/organigramm"
+    return None
+
+
+def _place(prefix: str, *parts: str) -> str:
+    """Ort eines Dokuments unter dem Namen seiner Quelle; leer, wenn es nichts Näheres gibt (dann steht in den
+    Treffern nur die Quelle)."""
+    below = [part for part in parts if part]
+    return " › ".join([prefix, *below]) if below else ""
+
+
+def _lines(pairs) -> str:
+    return "\n".join(f"{label}: {value}" for label, value in pairs if value)
+
+
+# --- Was im Index stehen soll ---------------------------------------------------------------------------
+async def _news(conn: AsyncConnection, settings: Settings) -> list[Item]:
+    """Geltende Nachrichten (keine Vorlagen, nichts Abgelaufenes), mit Datum und Zielgruppe im Text."""
+    items = []
+    for n in await conn.execute(text(
+            f"SELECT n.id, n.title, n.body, n.audience, n.audience_value, n.created_at FROM news n WHERE {CURRENT} ORDER BY n.id")):
+        head = f"Nachricht vom {n.created_at:%d.%m.%Y}" + ("" if n.audience == "alle" else f" für {n.audience_value}")
+        parts = richtext.sections(n.title, n.body)
+        parts[0] = (parts[0][0], f"{head}\n{parts[0][1]}")
+        items.append(Item(str(n.id), n.title, "", parts))
+    return items
+
+
+async def _contacts(conn: AsyncConnection, settings: Settings) -> list[Item]:
+    """Einträge der Telefonliste mit dem, was die Liste zeigt; eine ausgeblendete Mobilnummer steht nicht darin."""
+    items = []
+    labels = dict(phones.KINDS)
+    for r in await phones.list_rows(conn, settings, 0):
+        body = _lines((
+            (labels.get(r["kind"], "Person"), r["name"]), ("Position", r["title"]), ("Abteilung", r["department"]),
+            ("Firma", r["company"]), ("Standort", r["location"]), ("Durchwahl", r["ext"]), ("Telefon", r["landline"]),
+            ("Mobil", r["mobile"]), ("Kurzwahl", r["speed_dial"]), ("Fax", r["fax"]), ("E-Mail", r["email"])))
+        items.append(Item(str(r["id"]), r["name"], _place("Telefonliste", r["company"], r["department"]), [(r["name"], body)]))
+    return items
+
+
+def _stellen(positions) -> list[str]:
+    return [f"- {stelle.title}: {', '.join([p['name'] for p in stelle.people] + ['unbesetzt'] * len(stelle.vacant)) or 'unbesetzt'}"
+            for stelle in positions]
+
+
+def _posts(posts) -> list[str]:
+    return [f"- {post.name}: {post.person['name'] if post.person else 'unbesetzt'}" for post in posts]
+
+
+async def _org(conn: AsyncConnection, settings: Settings) -> list[Item]:
+    """Je Abteilung und je Gesellschaft ein Dokument: wozu sie gehört, wer sie leitet, ihre Stellen mit den Personen,
+    ihre Positionen und was unter ihr steht. Ausgeblendete Abteilungen, Gesellschaften und Personen fehlen wie im
+    Organigramm (der Aufbau lässt sie weg)."""
+    from app.web.org_pages import _units  # der Aufbau, wie ihn die Seite zeigt; erst hier, sonst im Kreis importiert
+
+    _roots, by_id, _company_roots, companies, _all_posts = await _units(conn)
+    extra = {r.id: r for r in await conn.execute(text(
+        "SELECT u.id, u.description, d.name AS deputy FROM org_units u "
+        "LEFT JOIN org_people d ON d.id = u.deputy_id AND NOT d.hidden"))}
+    notes = {r.id: r.description for r in await conn.execute(text("SELECT id, description FROM org_companies"))}
+    matrix: dict[int, list[str]] = {}
+    for m in await conn.execute(text(
+            "SELECT m.unit_id, m.label, coalesce(t.name, c.name) AS target FROM org_matrix m "
+            "LEFT JOIN org_units t ON t.id = m.target_unit_id LEFT JOIN org_companies c ON c.id = m.target_company_id")):
+        if m.target:
+            matrix.setdefault(m.unit_id, []).append(f"{m.target} ({m.label})" if m.label else m.target)
+
+    def above(node) -> str:
+        if node is None:
+            return ""
+        kind, ident = node
+        return by_id[ident].name if kind == "u" else companies[ident].name
+
+    def company_name(unit) -> str:
+        name, _, company = unit.label.partition(" · ")
+        return company
+
+    items = []
+    for unit in by_id.values():
+        lead = f"{unit.lead} ({unit.lead_title})" if unit.lead and unit.lead_title else unit.lead or ""
+        info = extra.get(unit.id)
+        body = _lines((("Abteilung", unit.name), ("Gesellschaft", company_name(unit)), ("Gehört zu", above(unit.above)),
+                       ("Leitung", lead), ("Stellvertretung", info.deputy if info else ""), ("Standort", unit.location),
+                       ("Mitarbeitende", str(unit.total) if unit.total else ""),
+                       ("Unterabteilungen", ", ".join(child.name for child in unit.children)),
+                       ("Fachlich zuständig für", ", ".join(matrix.get(unit.id, []))),
+                       ("Beschreibung", info.description.strip() if info else "")))
+        sections = [(unit.name, body)]
+        if unit.positions:
+            sections.append(("Stellen", f"Stellen der Abteilung {unit.name}:\n" + "\n".join(_stellen(unit.positions))))
+        if unit.posts:
+            sections.append(("Positionen", f"Positionen der Abteilung {unit.name}:\n" + "\n".join(_posts(unit.posts))))
+        items.append(Item(f"u:{unit.id}", unit.name, _place("Organigramm", company_name(unit)), sections))
+    for company in companies.values():
+        parent = companies[company.above].name if company.above in companies else ""
+        body = _lines((("Gruppe" if company.group else "Gesellschaft", company.name), ("Gehört zu", parent),
+                       ("Standort", company.location), ("Mitarbeitende", str(company.total) if company.total else ""),
+                       ("Tochtergesellschaften", ", ".join(child.name for child in company.children)),
+                       ("Abteilungen", ", ".join(unit.name for unit in company.units)),
+                       ("Beschreibung", (notes.get(company.id) or "").strip())))
+        sections = [(company.name, body)]
+        if company.positions:
+            sections.append(("Geschäftsführung", f"Leitung von {company.name}:\n" + "\n".join(_stellen(company.positions))))
+        if company.posts:
+            sections.append(("Positionen", f"Positionen in {company.name}:\n" + "\n".join(_posts(company.posts))))
+        items.append(Item(f"c:{company.id}", company.name, _place("Organigramm", parent), sections))
+    return items
+
+
+LOADERS = {NEWS: _news, CONTACT: _contacts, ORG: _org}
+
+
+# --- Index angleichen -----------------------------------------------------------------------------------
+async def _source(conn: AsyncConnection, kind: str):
+    """Die Quelle dieser Art, bei Bedarf angelegt (eingeschaltet, für alle Angemeldeten)."""
+    source = (await conn.execute(text("SELECT id, enabled FROM sources WHERE kind = :k"), {"k": kind})).one_or_none()
+    if source is None:
+        source = (await conn.execute(text(
+            "INSERT INTO sources (kind, name, root, min_role, enabled) SELECT :k, CASE WHEN EXISTS (SELECT 1 FROM "
+            "sources WHERE name = :n) THEN :n || ' (Intranet)' ELSE :n END, '', 'leser', true RETURNING id, enabled"),
+            {"k": kind, "n": NAMES[kind]})).one()
+    return source
+
+
+async def _write(conn: AsyncConnection, source_id: int, kind: str, item: Item) -> None:
+    document_id = (await conn.execute(text(
+        "INSERT INTO documents (source_id, path, filename, ext, size_bytes, mtime, sha256, status, location, indexed_at) "
+        "VALUES (:s, :p, :n, :e, 0, now(), :v, 'ok', :loc, now()) ON CONFLICT (source_id, path) DO UPDATE SET "
+        "filename = EXCLUDED.filename, mtime = now(), sha256 = EXCLUDED.sha256, status = 'ok', error = NULL, "
+        "location = EXCLUDED.location, indexed_at = now() RETURNING id"),
+        {"s": source_id, "p": item.path, "n": item.title[:500], "e": kind, "v": item.digest, "loc": item.location})).scalar_one()
+    await conn.execute(text("DELETE FROM chunks WHERE document_id = :d"), {"d": document_id})
+    for order, (heading, body) in enumerate(item.sections):
+        await conn.execute(text(
+            "INSERT INTO chunks (document_id, ord, heading_path, page, text, token_count) VALUES (:d, :o, :h, NULL, :t, :n)"),
+            {"d": document_id, "o": order, "h": item.title if heading == item.title else f"{item.title} > {heading}",
+             "t": body[:TEXT_MAX], "n": max(1, int(len(body.split()) * 1.4))})
+
+
+async def refresh(conn: AsyncConnection, settings: Settings, kinds: tuple[str, ...] = KINDS) -> dict[str, int]:
+    """Den Index an den Bestand angleichen. Liefert je Art, wie viele Dokumente geschrieben oder entfernt wurden."""
+    await conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_KEY})
+    changed = {}
+    for kind in kinds:
+        source = await _source(conn, kind)
+        items = {item.path: item for item in await LOADERS[kind](conn, settings)} if source.enabled else {}
+        known = {row.path: row.sha256 for row in await conn.execute(
+            text("SELECT path, sha256 FROM documents WHERE source_id = :s"), {"s": source.id})}
+        gone = [path for path in known if path not in items]
+        if gone:
+            await conn.execute(text("DELETE FROM documents WHERE source_id = :s AND path = ANY(:p)"),
+                               {"s": source.id, "p": gone})
+        written = 0
+        for path, item in items.items():
+            if known.get(path) != item.digest:
+                await _write(conn, source.id, kind, item)
+                written += 1
+        changed[kind] = written + len(gone)
+    return changed
+
+
+def kick(app) -> None:
+    """Nach einer Änderung (Nachricht gespeichert oder gelöscht): nicht auf den nächsten Lauf warten."""
+    event = getattr(app.state, "productindex_event", None)
+    if event is not None:
+        event.set()
+
+
+async def loop(app) -> None:
+    """Im Hintergrund: den Index regelmäßig und nach kick() angleichen."""
+    event = app.state.productindex_event = asyncio.Event()
+    await asyncio.sleep(20)
+    while True:
+        event.clear()
+        try:
+            if (await licensing.current(app)).valid:  # ohne Lizenz arbeitet auch im Hintergrund nichts
+                async with app.state.engine.begin() as conn:
+                    changed = await refresh(conn, app.state.settings)
+                if any(changed.values()):
+                    log.info("Angaben aus dem Produkt im Index angeglichen", extra=changed)
+        except Exception as exc:  # die Schleife darf nicht enden
+            log.error("Angleichen des Index fehlgeschlagen", exc_info=exc)
+        try:
+            await asyncio.wait_for(event.wait(), INTERVAL_S)
+        except TimeoutError:
+            pass

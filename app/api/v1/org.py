@@ -107,7 +107,7 @@ async def _structure(request: Request) -> dict:
         leads: dict[int, list] = {}
         for r in (await conn.execute(text(
                 "SELECT cl.id, cl.company_id, cl.title, cl.person_id, p.name FROM org_company_leads cl "
-                "JOIN org_people p ON p.id = cl.person_id ORDER BY lower(cl.title), lower(p.name)"))).mappings():
+                "JOIN org_people p ON p.id = cl.person_id AND NOT p.hidden ORDER BY lower(cl.title), lower(p.name)"))).mappings():
             leads.setdefault(r["company_id"], []).append({k: r[k] for k in ("id", "title", "person_id", "name")})
         people = (await conn.execute(text(
             "SELECT id, name, title, unit_id, email, phone, location, source FROM org_people "

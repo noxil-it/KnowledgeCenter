@@ -7,8 +7,8 @@
     {% if user.can("search.stats") %}<a class="btn btn-quiet btn-small" href="/suchen/auswertung">Auswertung</a>{% endif %}
   </div>
   <p class="mt-3 max-w-4xl text-[1.05rem] text-muted">
-    {% if ai.llm %}Fragen Sie in eigenen Worten. Durchsucht werden die Ablage und die eingebundenen Freigaben; die Antwort nennt zu jeder Aussage die Quelle.
-    {% else %}Durchsucht werden die Dokumente der Ablage und der eingebundenen Freigaben, nach Inhalt und Dateiname.{% endif %}
+    {% if ai.llm %}Fragen Sie in eigenen Worten. Durchsucht werden Dokumente, Seiten, Nachrichten, Telefonliste und Organigramm; die Antwort nennt zu jeder Aussage die Quelle.
+    {% else %}Durchsucht werden Dokumente, Seiten, Nachrichten, Telefonliste und Organigramm.{% endif %}
   </p>
 
   {# Einzeiliges Feld in einem Formular: Enter startet die Suche #}
@@ -114,7 +114,7 @@
             <p class="mt-2.5 break-words leading-relaxed" x-show="hit.snippet_html" x-html="hit.snippet_html"></p>
             <p class="mt-2.5 break-words text-sm text-muted">
               <span x-text="hit.source_kind === 'upload' ? hit.location : hit.source_name + (hit.location ? ' · ' + hit.location : '')"></span><span x-show="hit.page"> · Seite <span x-text="hit.page"></span></span>
-              · geändert <span x-text="formatDate(hit.mtime)"></span><span x-show="hit.match === 'name'"> · Treffer im Dateinamen</span>
+              · geändert <span x-text="formatDate(hit.mtime)"></span><span x-show="hit.match === 'name' && !ownKinds.includes(hit.source_kind)"> · Treffer im Dateinamen</span><span x-show="hit.match === 'name' && ownKinds.includes(hit.source_kind)"> · Treffer im Titel</span>
             </p>
             <div class="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-sm" x-show="hit.unc" x-data="kcCopy">
               <code class="min-w-0 rounded border border-line bg-bg px-2 py-0.5 text-xs [overflow-wrap:anywhere]" x-ref="value" x-text="hit.unc"></code>

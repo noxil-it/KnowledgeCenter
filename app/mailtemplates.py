@@ -129,6 +129,10 @@ EVENTS: dict[str, Event] = {event.key: event for event in (
           "Fällig am 15.12.2026.", "/ueberpruefungen", (_DOCUMENT, ("faellig", "Termin der Überprüfung", "15.12.2026"))),
     Event("review_overdue", _REVIEWS, "Überprüfung überfällig", "Überprüfung überfällig: „Reisekostenrichtlinie.pdf“",
           "War fällig am 15.11.2026.", "/ueberpruefungen", (_DOCUMENT, ("faellig", "Termin der Überprüfung", "15.11.2026"))),
+    Event("dokument_entwurf", "Ablage", "Neue Fassung wartet auf Freigabe",
+          "Neue Fassung wartet auf Freigabe: „Reisekostenrichtlinie.pdf“",
+          "Die Datei wurde auf der Freigabe „Laufwerk Personal“ geändert. Veröffentlicht bleibt die bisherige Fassung, "
+          "bis Sie Fassung 3 freigeben oder verwerfen.", "/dokumente", (_DOCUMENT,)),
     Event("kenntnisnahme", _ACKS, "Kenntnisnahme verlangt", "Bitte zur Kenntnis nehmen: Brandschutzordnung",
           "Bis 15.12.2026. Bitte vor der Unterweisung lesen.", "/kenntnisnahme",
           (("titel", "Dokument oder Prozess", "Brandschutzordnung"), ("frist", "Frist, leer ohne Frist", "15.12.2026"),

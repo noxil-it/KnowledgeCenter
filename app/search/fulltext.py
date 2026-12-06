@@ -17,11 +17,16 @@ from app.access import SOURCE_MODULES
 from app.audience import PROFILES, matches
 from app.auth.service import User
 from app.files import CLOSED_FOLDERS
+from app.news import CURRENT as NEWS_CURRENT
+from app.news import VISIBLE as NEWS_VISIBLE
 from shared.smb import unc_of_stored
 
 HIT_START, HIT_STOP = "[[kc-hit]]", "[[/kc-hit]]"
 # Bezug der Abfragen: documents d JOIN sources s ON s.id = d.source_id
 FROM_DOCUMENTS = "documents d JOIN sources s ON s.id = d.source_id"
+# Eine Datei einer Freigabe, die in die Ablage übernommen ist (app/intake.py), findet die Suche nur dort: Die Ablage
+# führt die freigegebene Fassung. Öffnen und Durchblättern der Freigabe bleiben, wie sie sind.
+NOT_TAKEN = "NOT EXISTS (SELECT 1 FROM document_origins taken WHERE taken.origin_id = d.id)"
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,8 @@ def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[
     Server für eine Windows-Kennung des Benutzers (s:<SID>), und keine seiner Kennungen darf ein Verbot haben
     (x:<SID>). Ohne Kennungen sieht er aus diesen Freigaben nichts.
 
+    Nachrichten (app/productindex.py) findet nur ihre Zielgruppe, und nur solange sie gelten.
+
     Dokumente der Ablage in einem Ordner, der auf Abteilungen eingeschränkt ist (files.CLOSED_FOLDERS), sieht nur,
     wer zu einer dieser Abteilungen gehört, und Administratoren."""
     clauses = ["s.enabled",
@@ -67,6 +74,10 @@ def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[
                "(s.kind <> 'seite' OR 'admin' = ANY(CAST(:scope_roles AS text[])) OR EXISTS (SELECT 1 FROM pages pg "
                f"JOIN space_access r ON r.space_id = pg.space_id, ({PROFILES}) prof WHERE prof.id = :scope_user "
                f"AND CAST(pg.id AS text) = d.path AND {matches()}))",
+               # Nachrichten: nur geltende und nur für die Zielgruppe, zu der die Person gehört (Administratoren: alle)
+               f"(s.kind <> 'nachricht' OR EXISTS (SELECT 1 FROM news n, ({PROFILES}) prof WHERE prof.id = :scope_user "
+               f"AND CAST(n.id AS text) = d.path AND {NEWS_CURRENT} "
+               f"AND ('admin' = ANY(CAST(:scope_roles AS text[])) OR {NEWS_VISIBLE})))",
                # Ablage: nichts aus Ordnern, die auf Abteilungen eingeschränkt sind, zu denen die Person nicht gehört
                # (Administratoren sehen alle). Die Unterabfrage hängt nicht am Dokument und läuft je Abfrage einmal.
                "(d.folder_id IS NULL OR 'admin' = ANY(CAST(:scope_roles AS text[])) "
@@ -126,6 +137,7 @@ async def fulltext_chunks(conn: AsyncConnection, query: str, limit: int, scope: 
     Stufe 2 entfällt bei Ausschlüssen (-wort): mit ODER träfe "nicht wort" fast jeden Abschnitt.
     """
     where, params = scope_sql(scope, source_ids)
+    where = f"{where} AND {NOT_TAKEN}"
     strict = (await conn.execute(text("SELECT websearch_to_tsquery('german', :q)::text"), {"q": query})).scalar_one()
     if not strict:  # nur Stoppwörter
         return [], None
@@ -156,6 +168,7 @@ async def filename_hits(conn: AsyncConnection, query: str, limit: int, scope: Ac
     if not words:
         return []
     where, params = scope_sql(scope, source_ids)
+    where = f"{where} AND {NOT_TAKEN}"
     clauses = []
     for number, word in enumerate(words):
         variants = list(dict.fromkeys([word, word.translate(_UMLAUTS)]))
@@ -255,7 +268,9 @@ async def assemble_hits(conn: AsyncConnection, query: str, ranked_chunks: list[t
             continue
         if doc.source_kind == "upload":
             location = paths.get(doc.folder_id, "")
-        elif doc.source_kind in ("m365", "prozess"):
+        elif doc.source_kind in ("nachricht", "kontakt", "organigramm"):
+            location = (doc.location or "").partition(" › ")[2]  # vorn steht der Name der Quelle, den zeigt der Treffer schon
+        elif doc.source_kind in ("m365", "prozess", *SOURCE_MODULES):
             location = doc.location or ""
         else:
             parent = str(PurePosixPath(doc.path).parent)
