@@ -11,10 +11,21 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-kc}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD in .env setzen}
       TZ: ${TZ:-Europe/Berlin}
+    # Speicher der Datenbank; die Vorgaben passen zu DB_MEM_LIMIT=2g. Werte für große Bestände: docs/PRODUKTION.md
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${DB_SHARED_BUFFERS:-512MB}
+      - -c
+      - effective_cache_size=${DB_CACHE_SIZE:-1500MB}
+      - -c
+      - maintenance_work_mem=${DB_MAINTENANCE_MEM:-192MB}
+      - -c
+      - work_mem=${DB_WORK_MEM:-16MB}
     volumes:
       - pgdata:/var/lib/postgresql/data
     mem_limit: ${DB_MEM_LIMIT:-2g}
-    shm_size: ${DB_SHM_SIZE:-256m}   # für den parallelen Aufbau von Indexen
+    shm_size: ${DB_SHM_SIZE:-512m}   # für den parallelen Aufbau von Indexen: größer als DB_MAINTENANCE_MEM
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
@@ -101,8 +112,8 @@ services:
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
       LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-512}
       LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-180}
-      SEARCH_VECTOR_EXACT: ${SEARCH_VECTOR_EXACT:-true}
-      SEARCH_HNSW_EF_SEARCH: ${SEARCH_HNSW_EF_SEARCH:-100}
+      SEARCH_VECTOR_INDEX_FROM: ${SEARCH_VECTOR_INDEX_FROM:-100000}
+      SEARCH_VECTOR_CANDIDATES: ${SEARCH_VECTOR_CANDIDATES:-800}
       RERANK_CANDIDATES: ${RERANK_CANDIDATES:-30}
       SEARCH_FOLLOWUP_DOCS: ${SEARCH_FOLLOWUP_DOCS:-3}
       SEARCH_FOLLOWUP_PER_DOC: ${SEARCH_FOLLOWUP_PER_DOC:-8}
@@ -157,6 +168,7 @@ services:
       SCAN_INTERVAL_MINUTES: ${SCAN_INTERVAL_MINUTES:-60}
       OCR_ENABLED: ${OCR_ENABLED:-true}
       OCR_LANGS: ${OCR_LANGS:-deu,eng}
+      OCR_JOBS: ${OCR_JOBS:-4}
       INDEXER_THREADS: ${INDEXER_THREADS:-4}
       INDEXER_WORKERS: ${INDEXER_WORKERS:-1}
       PARSE_TIMEOUT_S: ${PARSE_TIMEOUT_S:-600}
@@ -184,6 +196,7 @@ services:
         bind:
           propagation: rslave
     cpuset: ${INDEXER_CPUSET:-}
+    cpus: ${INDEXER_CPUS:-0}
     mem_limit: ${INDEXER_MEM_LIMIT:-6g}
     depends_on:
       app:

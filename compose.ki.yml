@@ -20,11 +20,15 @@ services:
       # und der Indexer rechnet alle Vektoren neu.
       MODEL_DIR: /models/${EMBED_MODEL_DIR:-${EMBED_MODEL:-bge-m3-int8}}
       MAX_INPUT_TOKENS: ${EMBED_MAX_TOKENS:-512}
-      MAX_BATCH_TOKENS: ${EMBED_MAX_BATCH_TOKENS:-2048}
+      # Wie MAX_INPUT_TOKENS: Lange Texte rechnet der Dienst dann einzeln, auch wenn mehrere Anfragen zugleich warten.
+      # In einem gemeinsamen Stapel hängt der Vektor beim 8-Bit-Modell von den anderen Texten ab, und der Stapel
+      # braucht mehr Arbeitsspeicher.
+      MAX_BATCH_TOKENS: ${EMBED_MAX_BATCH_TOKENS:-512}
     volumes:
       - ${MODELS_DIR:-./models}/tei:/models:ro
       - ./docker/tei-start.sh:/tei-start.sh:ro
     cpuset: ${EMBED_CPUSET:-}
+    cpus: ${EMBED_CPUS:-0}
     mem_limit: ${EMBED_MEM_LIMIT:-4g}
     networks: [ki]
 

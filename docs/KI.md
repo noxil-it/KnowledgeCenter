@@ -75,7 +75,14 @@ Modell nach etwa 13 s.
 Mit `LLM_EXTRA_ARGS` lassen sich weitere Schalter an llama-server geben, etwa um die Rechen-Threads an die
 schnellen Kerne eines Prozessors mit zwei Kernarten zu binden (`--cpu-range 0-7 --cpu-strict 1`). Mit
 `EMBED_CPUSET` und `RERANK_CPUSET` lassen sich Embedding und Reranker auf getrennte Kerne legen, damit ein
-langer Indexlauf die Suche nicht bremst.
+langer Indexlauf die Suche nicht bremst. `EMBED_CPUS` begrenzt stattdessen die Zahl der Kerne, ohne sie
+festzulegen; der Dienst rechnet dann mit ebenso vielen Threads. Mehr als etwa 6 machen ihn nicht schneller
+([PRODUKTION.md](PRODUKTION.md), „Serverausstattung“).
+
+Der Embedding-Dienst rechnet jeden Text einzeln (`EMBED_MAX_BATCH_TOKENS` = `EMBED_MAX_TOKENS` = 512): Treffen
+mehrere Anfragen zugleich ein, fasst er sie sonst zu einem Stapel zusammen. Beim 8-Bit-Modell hängt der Vektor
+dann von den anderen Texten im Stapel ab (gemessen: Ähnlichkeit zum einzeln gerechneten Vektor bis hinunter auf
+0,97), und der Stapel braucht mehr Arbeitsspeicher. App und Indexer schicken ihre Texte ohnehin nacheinander.
 
 ### Großes Modell wechseln
 
@@ -251,7 +258,8 @@ die Geschwindigkeit des Embedding-Dienstes, auf der CPU rund 5 Abschnitte je Sek
 
 | Einstellung | Wirkung |
 |---|---|
-| `SEARCH_VECTOR_EXACT` | `true`: die Frage wird mit jedem Abschnitt verglichen. `false` nutzt den HNSW-Index: schneller bei sehr großem Bestand, findet aber nur ungefähr die nächsten Abschnitte. |
+| `SEARCH_VECTOR_INDEX_FROM` | Bis zu so vielen Abschnitten im Index (Vorgabe 100 000) wird die Frage mit jedem Abschnitt verglichen. Darüber sucht ein Index vor, und nur für diese Vorauswahl wird genau gerechnet: siehe „Große Bestände“. `0`: immer mit jedem vergleichen. |
+| `SEARCH_VECTOR_CANDIDATES` | so viele Abschnitte holt der Index als Vorauswahl (Vorgabe 800). Mehr ist genauer und langsamer. |
 | `RERANK_CANDIDATES` | so viele Abschnitte bewertet der Reranker (Standard 30) |
 | `SEARCH_FOLLOWUP_DOCS`, `_PER_DOC`, `_MAX` | Nachziehen: aus den besten Dokumenten weitere Abschnitte bewerten. Hilft, wenn die Suche ein Dokument über den Abschnitt mit dem Kundennamen findet, die Antwort aber im Abschnitt daneben steht. `0` schaltet es ab. |
 | `TOP_K` | höchstens so viele Abschnitte bekommt die Antwort-KI als Quellen (Standard 3). Mehr Quellen bringen den richtigen Abschnitt öfter mit, verlängern aber die Wartezeit bis zum ersten Wort und können das Modell ablenken. Gemessen mit 155 Fragen: Qwen3-30B gewann mit fünf Quellen nichts (130 richtige Antworten wie mit drei, es nahm häufiger eine Angabe aus einem ähnlichen, aber falschen Abschnitt). Qwen3.6-35B kam mit fünf Quellen auf 146 statt 139, das erste Wort kam dann aber nach 22 statt 13 Sekunden. Vor dem Erhöhen mit eigenen Fragen prüfen. |
@@ -259,6 +267,37 @@ die Geschwindigkeit des Embedding-Dienstes, auf der CPU rund 5 Abschnitte je Sek
 | `CONTEXT_MAX_CHARS` | Text aller Quellen zusammen, in Zeichen (Standard 9000; `0` = ohne Grenze). Der beste Abschnitt kommt immer mit und wird nötigenfalls gekürzt; ein weiterer, der nicht mehr hineinpasst, bleibt weg. Der Wert muss zum Kontext der Antwort-KI passen: 9000 Zeichen sind rund 3000 Token und passen zu `LLM_CTX_SIZE=8192` bei zwei gleichzeitigen Antworten. |
 | `MIN_RERANK_SCORE` | bewertet der Reranker den besten Abschnitt darunter, gibt es keine KI-Antwort, sondern den Hinweis, dass nichts gefunden wurde |
 | `LLM_PARALLEL` | so viele Antworten entstehen gleichzeitig; weitere Benutzer sehen ihre Position in der Warteschlange |
+
+## Große Bestände
+
+Die Bedeutungssuche vergleicht die Frage mit den Vektoren der Abschnitte. Bis `SEARCH_VECTOR_INDEX_FROM`
+Abschnitte (Vorgabe 100 000, das sind einige tausend Dokumente) geschieht das mit jedem Abschnitt, den der Benutzer
+sehen darf. Die Dauer wächst dabei mit dem Bestand: gemessen 0,26 s bei 50 000 Vektoren, hochgerechnet über 10 s
+bei zwei Millionen. Darüber schaltet die Suche von selbst um:
+
+1. **Vorauswahl über den Index.** Ein Index (HNSW, auf Vektoren halber Genauigkeit) liefert die 800 Abschnitte,
+   die der Frage im ganzen Bestand am nächsten liegen. Für die davon sichtbaren wird der Abstand mit dem vollen
+   Vektor nachgerechnet; die 50 nächsten gehen wie bisher weiter an Zusammenführen und Reranker. Die Dauer hängt
+   kaum vom Bestand ab (gemessen 45 ms).
+2. **Wer nur einen Teil sieht**, dessen Treffer liegen in der Vorauswahl weiter hinten. Liegen die gesuchten 50
+   nicht im vorderen Achtel, wird einmal tiefer gesucht (bis 3200 Abschnitte).
+3. **Vorauswahl über Kurz-Vektoren.** Der Index kennt keine Rechte. Liegt das Thema der Frage in einem Teil des
+   Bestands, den der Benutzer nicht sieht oder den der Quellenfilter ausschließt, hilft er nicht weiter. Dann werden
+   alle sichtbaren Abschnitte verglichen, aber über ihren Kurz-Vektor (1 Bit je Wert, 128 Byte statt 4 KB), und für
+   die 4000 nächsten wird genau nachgerechnet. Das dauert länger, je mehr der Benutzer sieht (gemessen 70 ms bei
+   49 000 sichtbaren Abschnitten, hochgerechnet rund 2 s bei zwei Millionen). Sieht er weniger als 4000 Abschnitte,
+   ist das Ergebnis das der genauen Suche.
+
+Der Rechtefilter gilt auf jedem der Wege in derselben Abfrage. Gemessen gegen die genaue Suche (52 Fragen, 49 000
+Vektoren, sechs verschiedene Sichten von 0,2 % bis 100 % des Bestands): Der beste Abschnitt war in jedem Fall
+dabei, von den ersten zehn fehlte in 0 bis 0,4 % der Fälle einer, die ersten 50 stimmten zu 98 bis 100 % überein.
+Mit den 155 Testfragen und ihren Gegenproben (159 Fragen, alles sichtbar) gingen bei 158 dieselben Quellen an die
+Antwort-KI wie mit der genauen Suche; bei einer kam eine dritte Quelle hinzu. Der richtige Abschnitt war in genau
+denselben Fällen unter den Quellen.
+
+Der Index und die Kurz-Vektoren entstehen mit den Vektoren und brauchen keine Pflege. Was die Datenbank bei großem
+Bestand an Speicher braucht und wie er eingestellt wird, steht in [PRODUKTION.md](PRODUKTION.md) unter
+„Arbeitsspeicher der Datenbank“.
 
 ## Grenzen
 

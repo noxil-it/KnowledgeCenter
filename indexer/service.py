@@ -24,9 +24,11 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Iterable
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from itertools import batched
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
@@ -34,9 +36,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection, Engine
 
 from indexer import m365
-from indexer.chunk import Chunk, chunk_blocks
+from indexer.chunk import Chunk, iter_chunks
 from indexer.config import IndexerSettings
-from indexer.parse import PLAIN_TEXT_EXTS, DoclingParser, markdown_to_blocks, read_text_file
+from indexer.parse import PLAIN_TEXT_EXTS, DoclingParser, blocks_from_lines, read_text_lines
 from indexer.scan import KnownDocument, make_plan, mass_delete_blocked, outside, scan, scan_smb, sha256_file
 from shared import license as lic
 from shared import ntacl, smb, tls
@@ -49,10 +51,13 @@ log = logging.getLogger("kc.indexer")
 PRIORITY_SCAN = 5
 PRIORITY_UPLOAD = 10  # wie app/files.py: ab hier nimmt die eigene Spur für Uploads den Auftrag
 PRIORITY_RETRY = -1  # erneute Versuche nach einem Fehler warten hinter allem, was neu oder geändert ist
+VECTOR_TIER = 200  # Vektoren rechnen: erst so viele Abschnitte jedes Dokuments, dann die nächsten (Migration 0074)
 RETRY_CHECK_S = 60.0  # so oft sieht der Leitprozess nach Dokumenten, deren Wartezeit um ist
 RETRY_MAX_MINUTES = 1440  # der Abstand der Versuche verdoppelt sich bis höchstens einen Tag
 RESTART_PAUSE_S = 5.0  # ein Leseprozess, der gleich wieder endet, wird nicht im Kreis neu gestartet
 STUCK_CHECK_S = 30.0
+STORE_BATCH = 500  # so viele Abschnitte schreibt ein Leseprozess auf einmal; eine sehr große Datei kommt in Teilen
+PROGRESS_NOTE_S = 30.0  # so oft vermerkt er dabei, dass er vorankommt (die Aufsicht beendet nur, wer stillsteht)
 ORPHAN_CHECK_S = 60.0  # so oft sieht ein Leseprozess nach Aufträgen, deren Abschluss er nicht speichern konnte
 STEP_NOTE_S = 2.0  # so oft schreibt ein laufender Abgleich höchstens seinen Stand
 LICENSE_CHECK_S = 30.0  # so oft liest der Indexer den Lizenzschlüssel neu
@@ -250,12 +255,18 @@ class Indexer:
             self.recover(worker=self.worker, job_ids=orphans)
 
     def stuck_workers(self) -> list[int]:
-        """Leseprozesse, die länger als job_timeout_s an einer Datei arbeiten."""
+        """Leseprozesse, die seit job_timeout_s an einer Datei nicht vorankommen. Wer eine sehr große Datei liest und
+        dabei Abschnitte schreibt, vermerkt das laufend (_note_progress) und darf so lange brauchen, wie es dauert."""
         with self.engine.connect() as conn:
             return list(conn.execute(
                 text("SELECT DISTINCT worker FROM jobs WHERE status = 'running' AND kind = 'index' AND worker IS NOT NULL "
-                     "AND started_at < now() - make_interval(secs => :t)"),
+                     "AND GREATEST(started_at, progress_at) < now() - make_interval(secs => :t)"),
                 {"t": self.settings.job_timeout_s}).scalars())
+
+    def _note_progress(self, document_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(text("UPDATE jobs SET progress_at = now() WHERE status = 'running' AND kind = 'index' "
+                              "AND document_id = :id"), {"id": document_id})
 
     def claim(self, uploads_only: bool = False) -> Job | None:
         """Den nächsten wartenden Auftrag übernehmen. uploads_only: nur hochgeladene Dateien (eigene Spur).
@@ -401,32 +412,48 @@ class Indexer:
         if self._parser is not None:
             return self._parser(path)
         if path.suffix.lower() in PLAIN_TEXT_EXTS:
-            return markdown_to_blocks(read_text_file(path))
+            return blocks_from_lines(read_text_lines(path))  # Zeile für Zeile, erst beim Zerteilen und Speichern
         with self._docling_lock:
             if self._docling is None:
                 s = self.settings
                 self._docling = DoclingParser(
                     s.docling_artifacts_path, s.indexer_threads, s.parse_timeout_s, s.ocr_enabled,
-                    tuple(lang.strip() for lang in s.ocr_langs.split(",") if lang.strip()),
+                    tuple(lang.strip() for lang in s.ocr_langs.split(",") if lang.strip()), s.ocr_jobs,
                 )
             return self._docling.parse(path)
 
-    def _store(self, conn: Connection, document_id: int, chunks: list[Chunk], status: str, error: str | None,
-               seen: Seen | None = None, unreachable: bool = False) -> bool:
+    def _store(self, conn: Connection, document_id: int, chunks: Iterable[Chunk], seen: Seen | None = None,
+               error: str | None = None, unreachable: bool = False) -> int | None:
         """Alte Abschnitte löschen, neue schreiben. Die Spalte für den Vektor bleibt leer (backfill_embeddings).
-        Liefert False, wenn es das Dokument nicht mehr gibt (ein Abgleich hat es inzwischen entfernt)."""
+        Liefert die Zahl der Abschnitte; None, wenn es das Dokument nicht mehr gibt (ein Abgleich hat es inzwischen
+        entfernt). error: Das Lesen ist gescheitert, das Dokument bleibt ohne Abschnitte.
+
+        chunks darf ein Erzeuger sein: Eine Datei mit hunderten Megabyte Text wird gelesen, zerteilt und geschrieben,
+        ohne je ganz im Speicher zu liegen. Sichtbar wird sie erst mit dem Abschluss, als Ganzes."""
         if conn.execute(text("SELECT 1 FROM documents WHERE id = :id FOR UPDATE"), {"id": document_id}).first() is None:
-            return False
+            return None
         conn.execute(text("DELETE FROM chunks WHERE document_id = :id"), {"id": document_id})
-        if chunks:
+        stored, noted = 0, time.monotonic()
+        for batch in batched(chunks, STORE_BATCH):
             conn.execute(
                 text("INSERT INTO chunks (document_id, ord, heading_path, page, text, token_count) "
                      "VALUES (:document_id, :ord, :heading_path, :page, :text, :token_count)"),
-                [{"document_id": document_id, "ord": c.ord, "heading_path": c.heading_path, "page": c.page,
-                  "text": c.text, "token_count": c.token_count} for c in chunks],
+                # NUL-Zeichen (Dateien mit Binärresten) nimmt die Datenbank nicht an; der übrige Text bleibt findbar
+                [{"document_id": document_id, "ord": c.ord, "page": c.page, "text": c.text.replace("\x00", ""),
+                  "heading_path": c.heading_path.replace("\x00", "") if c.heading_path else c.heading_path,
+                  "token_count": c.token_count} for c in batch],
             )
-        self._mark(conn, document_id, status, error, seen, unreachable)
-        return True
+            stored += len(batch)
+            if time.monotonic() - noted >= PROGRESS_NOTE_S:
+                self._note_progress(document_id)
+                noted = time.monotonic()
+        if error is not None:
+            self._mark(conn, document_id, "error", error, seen, unreachable)
+        elif stored:
+            self._mark(conn, document_id, "ok", None, seen)
+        else:
+            self._mark(conn, document_id, "skipped", "kein Text gefunden", seen)
+        return stored
 
     @contextmanager
     def _one_reader(self, sha256: str, filename: str):
@@ -535,25 +562,22 @@ class Indexer:
                     fetched = True
                 blocks = self.parse(local)
                 s = self.settings
-                chunks = chunk_blocks(blocks, self.count_tokens, s.chunk_max_tokens, s.chunk_min_tokens,
-                                      s.chunk_overlap_tokens)
+                chunks = iter_chunks(blocks, self.count_tokens, s.chunk_max_tokens, s.chunk_min_tokens,
+                                     s.chunk_overlap_tokens)
                 # Ohne Vektoren speichern: Das Dokument ist sofort über den Volltext zu finden, und das Lesen der
                 # nächsten Datei wartet nicht auf den Embedding-Dienst. Die Vektoren rechnet der Leitprozess.
                 with self.engine.begin() as conn:
-                    if chunks:
-                        stored = self._store(conn, document_id, chunks, "ok", None, seen)
-                    else:
-                        stored = self._store(conn, document_id, [], "skipped", "kein Text gefunden", seen)
-            if not stored:
+                    stored = self._store(conn, document_id, chunks, seen)
+            if stored is None:
                 return {"status": "entfällt", "chunks": 0}
-            return {"status": "ok" if chunks else "skipped", "chunks": len(chunks)}
+            return {"status": "ok" if stored else "skipped", "chunks": stored}
         except Exception as exc:
             log.error("Dokument fehlgeschlagen", extra={"document_id": document_id, "error_type": type(exc).__name__},
                       exc_info=exc)
             with self.engine.begin() as conn:
                 # seen: Der Abgleich merkt eine Datei mit Fehler erst wieder vor, wenn sie sich ändert; bis dahin
                 # versucht der Indexer sie in wachsenden Abständen von selbst (siehe _mark).
-                self._store(conn, document_id, [], "error", f"{type(exc).__name__}: {exc}"[:2000], seen,
+                self._store(conn, document_id, [], seen, error=f"{type(exc).__name__}: {exc}"[:2000],
                             unreachable=not fetched)
             return {"status": "error", "chunks": 0}
 
@@ -577,19 +601,26 @@ class Indexer:
 
     def _chunks_to_embed(self, limit: int) -> list:
         """Die nächsten Abschnitte, die einen Vektor brauchen: zuerst die gerade hochgeladener Dokumente, dann die
-        übrigen ohne Vektor in der Reihenfolge, in der sie gelesen wurden. Zuletzt die, deren Vektor zu einem
-        älteren Eingabetext oder einem anderen Ort gehört – sie bleiben bis dahin mit dem alten Vektor findbar."""
+        übrigen ohne Vektor. Zuletzt die, deren Vektor zu einem älteren Eingabetext oder einem anderen Ort gehört –
+        sie bleiben bis dahin mit dem alten Vektor findbar.
+
+        Abschnitte ohne Vektor kommen stufenweise dran: erst die ersten VECTOR_TIER Abschnitte jedes Dokuments in
+        der Reihenfolge, in der sie gelesen wurden, dann die nächsten VECTOR_TIER und so weiter. Wenige sehr große
+        Dateien (Exporte, Protokolle, lange Tabellen) stellen oft den größten Teil der Abschnitte; ohne die Stufen
+        warteten alle später gelesenen Dokumente stundenlang hinter ihnen."""
         sql = (f"SELECT c.id, c.heading_path, c.text, d.filename, {LOCATION_SQL} AS location "
                "FROM chunks c JOIN documents d ON d.id = c.document_id JOIN sources s ON s.id = d.source_id "
-               "LEFT JOIN folders f ON f.id = d.folder_id WHERE {which} AND d.status = 'ok' {only}ORDER BY c.id LIMIT :n")
+               "LEFT JOIN folders f ON f.id = d.folder_id WHERE {which} AND d.status = 'ok' {only}"
+               "ORDER BY {tier}c.id LIMIT :n")
         uploads = (f"AND c.document_id IN (SELECT j.document_id FROM jobs j WHERE j.status = 'done' "
                    f"AND j.priority >= {PRIORITY_UPLOAD} AND j.finished_at > now() - interval '6 hours') ")
         missing = "c.embedding IS NULL"
         stale = f"c.embedding IS NOT NULL AND c.embed_v < {EMBED_INPUT_VERSION}"  # wörtlich wie im Index (0072)
+        tier = f"c.ord / {VECTOR_TIER}, "  # wörtlich wie im Index chunks_no_embedding_idx (Migration 0074)
         with self.engine.connect() as conn:
-            return (conn.execute(text(sql.format(which=missing, only=uploads)), {"n": limit}).all()
-                    or conn.execute(text(sql.format(which=missing, only="")), {"n": limit}).all()
-                    or conn.execute(text(sql.format(which=stale, only="")), {"n": limit}).all())
+            return (conn.execute(text(sql.format(which=missing, only=uploads, tier=tier)), {"n": limit}).all()
+                    or conn.execute(text(sql.format(which=missing, only="", tier=tier)), {"n": limit}).all()
+                    or conn.execute(text(sql.format(which=stale, only="", tier="")), {"n": limit}).all())
 
     def backfill_embeddings(self, limit: int = 32) -> int:
         """Für Abschnitte ohne Vektor oder mit veraltetem Vektor einen rechnen. Liefert die Zahl; 0 heißt: nichts
@@ -1071,7 +1102,7 @@ def wait_for_schema(engine: Engine) -> None:
     while True:
         try:
             with engine.connect() as conn:
-                conn.execute(text("SELECT worker FROM jobs LIMIT 1"))
+                conn.execute(text("SELECT worker, progress_at FROM jobs LIMIT 1"))
                 conn.execute(text("SELECT key FROM license LIMIT 1"))
             return
         except Exception:

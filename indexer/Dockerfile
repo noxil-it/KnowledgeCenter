@@ -18,6 +18,10 @@ RUN docling-tools models download layout tableformer -o /opt/docling \
 # Tokenizer zum Zählen der Abschnittslänge (BAAI/bge-m3, MIT-Lizenz), an einen festen Stand gebunden.
 ADD --checksum=sha256:21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08 --chmod=644 \
     https://huggingface.co/BAAI/bge-m3/resolve/5617a9f61b028005a4858fdac845db406aefb181/tokenizer.json /opt/tokenizer.json
+# Tesseract mit genau einem Rechen-Thread: Mit mehreren ist es auf belegten Kernen um ein Vielfaches langsamer, bei
+# gleicher Ausgabe. Der Indexer erkennt stattdessen mehrere Bildbereiche gleichzeitig (indexer/ocr.py).
+RUN printf '#!/bin/sh\nOMP_THREAD_LIMIT=1 exec tesseract "$@"\n' > /usr/local/bin/tesseract-1 \
+    && chmod 755 /usr/local/bin/tesseract-1
 ENV HF_HUB_OFFLINE=1
 COPY VERSION ./
 COPY indexer ./indexer

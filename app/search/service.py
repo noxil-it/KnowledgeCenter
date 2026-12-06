@@ -25,6 +25,7 @@ from app.search.hybrid import (
     load_chunks,
     rerank_input,
     rrf_fuse,
+    search_exactly,
     sibling_chunk_ids,
     text_key,
     vector_search,
@@ -108,8 +109,9 @@ async def run_search(*, engine: AsyncEngine, ai: AiClients, settings: Settings, 
         try:
             query_vector = await ai.embed.embed_query(question)
             async with engine.connect() as conn:
+                exact = await search_exactly(conn, settings.search_vector_index_from)
                 return await vector_search(conn, query_vector, settings.search_vector_k, scope, source_ids,
-                                           exact=settings.search_vector_exact, ef_search=settings.search_hnsw_ef_search)
+                                           exact=exact, candidates=settings.search_vector_candidates)
         except Exception as exc:
             log.warning("Embedding nicht verfügbar, Suche läuft über Volltext", extra={"error_type": type(exc).__name__})
             degraded.append("embed")

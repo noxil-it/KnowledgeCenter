@@ -190,8 +190,9 @@ class Settings(BaseSettings):
 
     # Suche mit KI
     search_vector_k: int = 50
-    search_vector_exact: bool = True  # jeden Abschnitt vergleichen statt HNSW-Index
-    search_hnsw_ef_search: int = 100  # Suchbreite des Index, gilt nur mit search_vector_exact=false
+    # Vektorsuche: bis zu dieser Zahl von Abschnitten jeden vergleichen, darüber über den Index vorsuchen; 0 = immer genau
+    search_vector_index_from: int = 100_000
+    search_vector_candidates: int = 800  # so viele Abschnitte holt der Index, bevor genau nachgerechnet wird
     rrf_k: int = 60
     rerank_candidates: int = 30
     # Nachziehen: nach dem Reranking weitere Abschnitte der besten Dokumente ebenfalls bewerten

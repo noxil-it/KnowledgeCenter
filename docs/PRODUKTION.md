@@ -21,7 +21,7 @@ Abschnitte im Index):
 | Dienst | Arbeitsspeicher | Bemerkung |
 |---|---|---|
 | App | 0,1 bis 0,2 GB | |
-| Datenbank | 0,5 GB, Grenze 2 GB | wächst mit dem Index |
+| Datenbank | 0,6 GB, Grenze 2 GB | wächst mit dem Index; ab rund 100 000 Abschnitten anheben, siehe „Arbeitsspeicher der Datenbank“ |
 | Indexer | 0,4 GB im Leerlauf, Grenze 6 GB | die Grenze wird beim Lesen großer PDF mit Texterkennung gebraucht; `INDEXER_MEM_LIMIT`. Je weiterem Leseprozess (`INDEXER_WORKERS`) 1,5 GB bei kleinen PDF, bei großen deutlich mehr: die Grenze um rund 3 GB je Prozess anheben |
 | Embedding | 2,6 GB, Grenze 4 GB | nur mit lokaler KI; in voller Genauigkeit 3,2 GB |
 | Reranker | 2 bis 3 GB | nur mit lokaler KI; der Prozessor braucht AVX2 |
@@ -34,8 +34,8 @@ Platte:
   mit lokaler KI zusätzlich 2,1 GB.
 - Modelle der lokalen KI: Embedding und Reranker 0,7 GB (Embedding in voller Genauigkeit 2,1 GB mehr),
   Antwort-KI 2,5 GB (klein) oder 18,6 GB (groß).
-- Index in der Datenbank: rund 12 MB je 1.000 Abschnitte mit Vektoren, rund 4 MB ohne. Die 900 Dokumente
-  der Messung belegen 450 MB.
+- Index in der Datenbank: rund 10 MB je 1.000 Abschnitte mit Vektoren, rund 3 MB ohne. Die 900 Dokumente
+  der Messung (39.000 Abschnitte) belegen damit rund 400 MB.
 - Dazu die hochgeladenen Dokumente selbst (mit allen Versionen) und Platz für Sicherungen. Eingebundene
   Freigaben und Dateien aus Microsoft 365 belegen nur ihren Index; sie bleiben auf dem Dateiserver bzw. in
   Microsoft 365.
@@ -47,15 +47,108 @@ Geschwindigkeit auf dem Messrechner, als Anhalt:
   nacheinander bedient; bei drei gleichzeitigen Benutzern waren es rund 2 s.
 - Antwort der großen lokalen KI: erstes Wort nach etwa 13 s, zwei Antworten gleichzeitig, weitere warten.
   Das kleine Modell ist auf diesem Rechner im Produkt nicht gemessen.
-- Indexieren: eine gescannte Seite mit Texterkennung 8 s; Vektoren rechnet das Embedding mit etwa
-  2 Abschnitten je Sekunde. Ein großer Bestand braucht beim ersten Mal Stunden bis Tage; gesucht werden kann
-  währenddessen. Lesen und Vektoren laufen gleichzeitig: Am schnellsten geht es, wenn Indexer und Embedding
-  eigene Kerne haben (`INDEXER_CPUSET`, `EMBED_CPUSET`).
+- Indexieren: eine gescannte Seite mit Texterkennung 2 s, 5 s, während das Embedding nebenher rechnet (bis 0.85
+  waren es dann rund 15 s). Ein großer Bestand braucht beim ersten Mal Stunden bis Tage; gesucht werden kann
+  währenddessen.
+- Vektoren: Das Embedding rechnet einen Abschnitt nach dem anderen. Gemessen auf einem Prozessor mit 35 W und
+  10 zugeteilten Kernen: 5,3 Abschnitte je Sekunde mit 6 Kernen, 4,4 mit allen 10, 4,0 mit 4 – mehr als etwa
+  6 Kerne machen es langsamer. Liest der Indexer nebenher auf denselben Kernen, fällt es auf 2,5. Deshalb beiden
+  ein eigenes Kontingent geben: `EMBED_CPUS=6` und dem Indexer den Rest (`INDEXER_CPUS`); damit waren es beim
+  Lesen 4,8. Eine zweite Instanz des Embedding-Dienstes brachte auf diesem Prozessor nichts (zusammen 5,3).
+  Fest zugeteilte Kerne (`EMBED_CPUSET`, `INDEXER_CPUSET`) wirken ebenso, passen aber nicht, wenn sich die
+  Nummern der Kerne ändern können (Container unter Proxmox).
+- Reihenfolge der Vektoren: zuerst die ersten 200 Abschnitte jedes Dokuments, dann der Rest sehr großer Dateien.
+  In einem Bestand der Messung stellten 100 von 6400 Dokumenten (lange Textdateien und Tabellen) zwei Drittel
+  aller Abschnitte; alle übrigen Dokumente sind so nach einem Drittel der Zeit über die Bedeutungssuche zu finden.
 - Mehrere Leseprozesse (`INDEXER_WORKERS`) lohnen sich, wenn Kerne und Arbeitsspeicher frei sind: je Prozess
-  `INDEXER_THREADS` Kerne. Gemessen auf einem Rechner mit 8 Kernen, auf dem auch das Embedding läuft: 18 kleine
+  `INDEXER_THREADS` Kerne, bei gescannten Seiten zusätzlich bis zu `OCR_JOBS` Kerne für die Texterkennung. Gemessen auf einem Rechner mit 8 Kernen, auf dem auch das Embedding läuft: 18 kleine
   PDF in 39,5 s mit einem und in 27,6 s mit zwei Leseprozessen (je 4 Threads).
 
-Netz: Nach außen offen ist nur der Port der App (Standard 8000). Hinaus muss der Server zur Registry
+### Große Bestände
+
+Ein Dokument ergibt im Mittel 20 bis 40 Abschnitte (gemessen 36 bei einem Bestand aus PDF, Word und Excel);
+50 000 Dokumente sind also ein bis zwei Millionen Abschnitte. Lange Tabellen und Textdateien zählen wie viele
+Dokumente (100 MB Text sind rund 125 000 Abschnitte). Maßgeblich ist deshalb die Zahl der Abschnitte, nicht die
+der Dokumente; sie steht in Verwaltung › Übersicht. Ab `SEARCH_VECTOR_INDEX_FROM` Abschnitten (Vorgabe 100 000)
+sucht die Bedeutungssuche über einen Index vor ([KI.md](KI.md), „Große Bestände“).
+
+### Arbeitsspeicher der Datenbank
+
+Die Vorgabe (2 GB) reicht bis rund 100 000 Abschnitte. Darüber wächst der Bedarf mit dem Index. Was die Datenbank
+je Abschnitt ablegt, gemessen an einem Bestand mit 956 000 Abschnitten, davon 97 000 mit Vektor:
+
+| Teil | je Abschnitt | muss im Arbeitsspeicher liegen |
+|---|---|---|
+| Index der Bedeutungssuche (`chunks_embedding_half_hnsw`) | 2,5 KB | ja, ganz: Jede Suche und jeder neue Vektor springt quer durch ihn |
+| Kurz-Vektoren (`chunks_embedding_bits_idx`) | 0,2 KB | ja |
+| Volltextindex (`chunks_tsv_gin`) | 1,3 KB | die häufig gebrauchten Teile, etwa die Hälfte |
+| Vektor in voller Genauigkeit | 4,1 KB | nein: gelesen wird er nur für die wenigen Abschnitte der Vorauswahl |
+| Text des Abschnitts | 2,0 KB | nein: gelesen wird er nur für die Treffer |
+
+Daraus die Faustregel: **0,5 GB und dazu 4 GB je Million Abschnitte.** Die fünf Werte gehören zusammen:
+
+| Abschnitte im Index | `DB_MEM_LIMIT` | `DB_SHARED_BUFFERS` | `DB_CACHE_SIZE` | `DB_MAINTENANCE_MEM` | `DB_SHM_SIZE` | Platte für den Index |
+|---|---|---|---|---|---|---|
+| bis 100 000 (Vorgabe) | `2g` | `512MB` | `1500MB` | `192MB` | `512m` | 1 GB |
+| 500 000 | `4g` | `1GB` | `3GB` | `512MB` | `1g` | 5 GB |
+| 1 Million | `6g` | `2GB` | `4500MB` | `1GB` | `2g` | 10 GB |
+| 1,5 Millionen | `8g` | `2GB` | `6GB` | `1GB` | `2g` | 15 GB |
+| 2 Millionen | `10g` | `3GB` | `7500MB` | `2GB` | `3g` | 20 GB |
+
+- `DB_MEM_LIMIT`: Obergrenze für den Container der Datenbank, eigener Puffer und Dateicache zusammen.
+- `DB_SHARED_BUFFERS`: eigener Puffer der Datenbank, ein Viertel bis ein Drittel der Grenze. Nur dieser Teil ist
+  fest belegt; den Rest nutzt das System als Dateicache und gibt ihn wieder her, wenn ein anderer Dienst ihn braucht.
+- `DB_CACHE_SIZE`: was die Datenbank insgesamt als zwischengespeichert annehmen darf, rund drei Viertel der
+  Grenze. Belegt selbst nichts.
+- `DB_MAINTENANCE_MEM`: für den Aufbau von Indexen (Aktualisierung mit neuem Index, Wiederherstellen einer
+  Sicherung). `DB_SHM_SIZE` muss größer sein, sonst bricht der Aufbau ab.
+- Platte: rund 10 MB je 1 000 Abschnitte mit Vektor, 3,4 bis 3,7 MB ohne.
+
+Einstellen:
+
+1. Zahl der Abschnitte in Verwaltung › Übersicht ablesen und die Zeile der Tabelle wählen, die darüber liegt.
+   Läuft das erste Einlesen noch, die erwartete Endzahl nehmen.
+2. Der Server (oder der Container, in dem Docker läuft) muss den Arbeitsspeicher haben: zuerst dort anheben.
+3. Die fünf Werte in `.env` eintragen.
+4. `docker compose up -d db` – die Datenbank startet neu (gemessen 13 Sekunden). App und Indexer verbinden sich von
+   selbst wieder; eine Suche in diesem Augenblick kann fehlschlagen, das Rechnen der Vektoren setzt nach einer
+   Minute fort.
+5. Prüfen: `docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SHOW shared_buffers"'`
+   zeigt den neuen Wert.
+
+Zu wenig Arbeitsspeicher bricht nichts ab, es wird langsamer: Die Bedeutungssuche braucht merklich länger, und
+neue Vektoren entstehen langsamer, weil die Datenbank Teile des Index von der Platte holen muss. Wie groß die
+Indexe gerade sind, zeigt
+`docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\di+ chunks_*"'`; die Zeilen
+`chunks_embedding_half_hnsw` und `chunks_embedding_bits_idx` sollten zusammen in `DB_MEM_LIMIT` passen und noch
+Platz für den halben Volltextindex lassen. Dass der Container der Datenbank an seiner Grenze steht, ist dagegen
+kein Zeichen von Mangel – der Dateicache füllt sie immer.
+
+Ohne lokale KI und ohne Embedding gibt es keine Vektoren; dann zählt nur der Volltextindex, und die Vorgabe
+reicht nach dieser Rechnung bis rund 500 000 Abschnitte.
+
+Die Tabelle ist aus den gemessenen Größen je Abschnitt gerechnet, nicht mit Beständen dieser Größe gemessen. Auf
+dem Messrechner laufen 956 000 Abschnitte (bisher ein Zehntel davon mit Vektor) mit der Zeile für 500 000.
+
+### Erstes Einlesen eines großen Bestands
+
+Die längste Zeit braucht beim ersten Einlesen eines großen Bestands das Rechnen der Vektoren: Bei 5
+Abschnitten je Sekunde sind es für eine Million Abschnitte gut zwei Tage. Bei Text- und Office-Dateien sind Lesen
+und Volltextsuche lange vorher fertig; bei vielen gescannten PDF kann auch das Lesen Tage dauern (Texterkennung,
+siehe oben). Die Bedeutungssuche findet einen Abschnitt, sobald sein Vektor gerechnet ist. Mehr Kerne helfen beim
+Rechnen der Vektoren nicht (siehe oben), ein schnellerer Prozessor oder das Embedding auf einem eigenen, stärkeren
+Server schon ([KI.md](KI.md)).
+
+Sehr große Textdateien (Exporte, Protokolle) haben keine Grenze: Der Indexer liest sie Zeile für Zeile, der
+Arbeitsspeicher des Leseprozesses bleibt dabei gleich (gemessen 350 bis 390 MB bei Dateien von 125 bis 207 MB). Sie
+zählen aber wie viele Dokumente: 100 MB Text sind rund 120 000 bis 130 000 Abschnitte, gelesen in 3 bis 5 Minuten,
+danach sofort über den Volltext zu finden. Ihre Vektoren brauchen bei 5 je Sekunde rund 7 Stunden je 100 MB und
+kommen stufenweise nach den übrigen Dokumenten; der Platz in der Datenbank und ihr Arbeitsspeicher wachsen mit
+(„Arbeitsspeicher der Datenbank“).
+
+### Netz und Container
+
+Nach außen offen ist nur der Port der App (Standard 8000). Hinaus muss der Server zur Registry
 `ghcr.io` (Images), je nach Ausbau zu `huggingface.co` (einmalig für die Modelle), zum Mailserver, zum
 Domänencontroller und zu Microsoft (`login.microsoftonline.com`, `graph.microsoft.com`, für die Dateien aus
 Microsoft 365 auch `*.sharepoint.com`). Für den Zugriff von außerhalb des eigenen Netzes und für die Anmeldung
@@ -117,7 +210,7 @@ docker compose up -d
 ```
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
-bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.85.0`); im Produktivbetrieb ist das zu empfehlen, damit
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.89.0`); im Produktivbetrieb ist das zu empfehlen, damit
 ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt.
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit

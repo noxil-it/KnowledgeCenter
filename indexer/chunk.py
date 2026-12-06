@@ -6,14 +6,17 @@ verwenden kann.
 """
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from functools import lru_cache
+from itertools import islice
 
 TokenCounter = Callable[[str], int]
 
 _SENTENCE_END = re.compile(r"(?<=[.!?…:;])\s+")
 _TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{2,}")
 _CELL_BORDER = re.compile(r"(?<!\\)\|")
+_WORD = re.compile(r"\S+")
 
 
 @dataclass(frozen=True)
@@ -44,12 +47,23 @@ class _Piece:
     carried: bool = False  # Überlappung aus dem vorigen Abschnitt
 
 
+def _surely_over(text: str, limit: int) -> bool:
+    """Mehr Wörter als limit: Dann sind es auch mehr Token, ohne zu zählen. Ein Text von vielen Megabyte (Absatz
+    ohne Leerzeile, Tabelle mit hunderttausend Zeilen) wird so nie als Ganzes gezählt – das kostete ein Vielfaches
+    seiner Größe an Arbeitsspeicher."""
+    return sum(1 for _ in islice(_WORD.finditer(text), limit + 1)) > limit
+
+
+def _fits(text: str, limit: int, count: TokenCounter) -> bool:
+    return not _surely_over(text, limit) and count(text) <= limit
+
+
 def _split_chars(word: str, limit: int, count: TokenCounter) -> list[str]:
     """Zeichenkette ohne Leerzeichen, die allein zu lang ist (Schlüssel, kodierte Blöcke, Füllzeichen): in Stücke
     schneiden, die passen."""
     parts, rest = [], word
-    while rest and count(rest) > limit:
-        size = max(1, len(rest) * limit // count(rest))
+    while rest and (tokens := count(rest)) > limit:
+        size = max(1, len(rest) * limit // tokens)
         while size > 1 and count(rest[:size]) > limit:
             size = max(1, size * 3 // 4)
         parts.append(rest[:size])
@@ -59,41 +73,61 @@ def _split_chars(word: str, limit: int, count: TokenCounter) -> list[str]:
     return parts
 
 
+def _run_end(items: list[str], start: int, limit: int, count: TokenCounter, join: Callable[[list[str]], str],
+             guess: int) -> int:
+    """Wie viele Stücke ab start zusammen noch passen: das größte end mit count(join(items[start:end])) <= limit,
+    mindestens start + 1 (das erste Stück prüft der Aufrufer).
+
+    Dasselbe Ergebnis wie Stück für Stück anzuhängen und jedes Mal neu zu zählen, aber mit wenigen Zählungen je
+    Teil statt einer je Stück: Geschätzt wird aus dem Verhältnis der letzten Zählung, gezählt wird genau. Bei
+    Texten aus sehr vielen kurzen Zeilen oder Wörtern wurde sonst das Vielfache des Textes gezählt.
+    guess: so viele Stücke hatte der vorige Teil."""
+    fits, over = start + 1, len(items) + 1  # fits passt, over passt nicht mehr
+    probe = start + max(2, guess)
+    while over - fits > 1:
+        probe = min(max(probe, fits + 1), over - 1)
+        run = join(items[start:probe])
+        if _surely_over(run, limit):
+            over, probe = probe, start + (probe - start) // 2
+            continue
+        tokens = count(run)
+        if tokens <= limit:
+            fits = probe
+        else:
+            over = probe
+        probe = start + (probe - start) * limit // max(tokens, 1)
+    return fits
+
+
 def _split_words(text: str, limit: int, count: TokenCounter) -> list[str]:
-    parts, current = [], []
-    for word in text.split():
-        if current and count(" ".join([*current, word])) > limit:
-            parts.append(" ".join(current))
-            current = []
-        if not current and count(word) > limit:
-            *full, word = _split_chars(word, limit, count)
+    words = text.split()
+    parts: list[str] = []
+    start, guess = 0, limit // 2
+    while start < len(words):
+        if count(words[start]) > limit:
+            *full, words[start] = _split_chars(words[start], limit, count)
             parts.extend(full)
-        current.append(word)
-    if current:
-        parts.append(" ".join(current))
+        end = _run_end(words, start, limit, count, " ".join, guess)
+        parts.append(" ".join(words[start:end]))
+        guess, start = end - start, end
     return parts
 
 
 def _split_text(text: str, limit: int, count: TokenCounter) -> list[str]:
     """Zu langen Absatz an Satzgrenzen teilen, notfalls an Wortgrenzen."""
-    if count(text) <= limit:
+    if _fits(text, limit, count):
         return [text]
-    parts, current = [], ""
-    for sentence in _SENTENCE_END.split(text):
-        if count(sentence) > limit:
-            if current:
-                parts.append(current)
-                current = ""
-            parts.extend(_split_words(sentence, limit, count))
+    sentences = _SENTENCE_END.split(text)
+    parts: list[str] = []
+    start, guess = 0, 8
+    while start < len(sentences):
+        if not _fits(sentences[start], limit, count):
+            parts.extend(_split_words(sentences[start], limit, count))
+            start += 1
             continue
-        candidate = f"{current} {sentence}" if current else sentence
-        if count(candidate) > limit:
-            parts.append(current)
-            current = sentence
-        else:
-            current = candidate
-    if current:
-        parts.append(current)
+        end = _run_end(sentences, start, limit, count, " ".join, guess)
+        parts.append(" ".join(sentences[start:end]))
+        guess, start = end - start, end
     return parts
 
 
@@ -145,25 +179,22 @@ def _split_table(text: str, limit: int, count: TokenCounter) -> list[str]:
     header, rows = _compact_table(text)
     head = [_row(header), "|" + "---|" * len(header)] if header else []
     whole = "\n".join([*head, *rows])
-    if count(whole) <= limit:
+    if _fits(whole, limit, count):
         return [whole] if whole else []
-    parts, current = [], list(head)
+    parts: list[str] = []
 
-    def close() -> None:
-        nonlocal current
-        if len(current) > len(head):
-            parts.append("\n".join(current))
-        current = list(head)
+    def with_head(run: list[str]) -> str:
+        return "\n".join([*head, *run])
 
-    for row in rows:
-        if count("\n".join([*head, row])) > limit:
-            close()
-            parts.extend(_split_row(header, row, limit, count))
+    start, guess = 0, 8
+    while start < len(rows):
+        if not _fits(with_head([rows[start]]), limit, count):
+            parts.extend(_split_row(header, rows[start], limit, count))
+            start += 1
             continue
-        if len(current) > len(head) and count("\n".join([*current, row])) > limit:
-            close()
-        current.append(row)
-    close()
+        end = _run_end(rows, start, limit, count, with_head, guess)
+        parts.append(with_head(rows[start:end]))
+        guess, start = end - start, end
     if not parts and head:  # nur ein Kopf, und der passt nicht
         parts = _split_text(" | ".join(cell for cell in header if cell), limit, count)
     return parts
@@ -195,7 +226,19 @@ def chunk_blocks(
     min_tokens: int = 120,
     overlap_tokens: int = 50,
 ) -> list[Chunk]:
-    """Blöcke zu Abschnitten von höchstens max_tokens packen.
+    """Alle Abschnitte auf einmal (siehe iter_chunks)."""
+    return list(iter_chunks(blocks, count_tokens, max_tokens, min_tokens, overlap_tokens))
+
+
+def iter_chunks(
+    blocks: Iterable[Block],
+    count_tokens: TokenCounter,
+    max_tokens: int = 420,
+    min_tokens: int = 120,
+    overlap_tokens: int = 50,
+) -> Iterator[Chunk]:
+    """Blöcke zu Abschnitten von höchstens max_tokens packen, einer nach dem anderen: Bei sehr großen Dateien
+    liegen weder alle Blöcke noch alle Abschnitte zugleich im Speicher.
 
     - Getrennt wird an Überschriften und Absätzen. Ein Abschnitt unter min_tokens wird
       nicht an der nächsten Überschrift abgeschlossen, sondern läuft weiter; die
@@ -204,7 +247,9 @@ def chunk_blocks(
     - Aufeinanderfolgende Abschnitte desselben Kapitels überlappen um etwa overlap_tokens.
     """
     piece_limit = max_tokens - overlap_tokens
-    chunks: list[Chunk] = []
+    count_tokens = lru_cache(maxsize=16)(count_tokens)  # ein Teil wird beim Teilen und gleich danach noch einmal gezählt
+    done: list[Chunk] = []  # fertige Abschnitte, bis sie abgegeben sind
+    made = 0
     headings: list[tuple[int, str]] = []
     buffer: list[_Piece] = []
     buffer_path: str | None = None
@@ -213,13 +258,14 @@ def chunk_blocks(
         return sum(p.tokens for p in buffer if not p.carried)
 
     def flush(keep_overlap: bool) -> None:
-        nonlocal buffer
+        nonlocal buffer, made
         if not any(not p.carried for p in buffer):
             buffer = []
             return
         text = "\n\n".join(p.text for p in buffer)
         page = next((p.page for p in buffer if not p.carried), buffer[0].page)
-        chunks.append(Chunk(len(chunks), buffer_path, page, text, count_tokens(text)))
+        done.append(Chunk(made, buffer_path, page, text, count_tokens(text)))
+        made += 1
         tail = _overlap_tail(buffer, overlap_tokens, count_tokens) if keep_overlap else None
         buffer = [tail] if tail else []
 
@@ -245,11 +291,13 @@ def chunk_blocks(
             headings.append((level, text))
             if small:  # kleiner Abschnitt läuft weiter, Überschrift bleibt sichtbar
                 add(_Piece(text=text, tokens=count_tokens(text), page=block.page))
-            continue
-        is_table = block.kind == "table"
-        splitter = _split_table if is_table else _split_text
-        for part in splitter(text, piece_limit, count_tokens):
-            add(_Piece(text=part, tokens=count_tokens(part), page=block.page, is_table=is_table))
+        else:
+            is_table = block.kind == "table"
+            splitter = _split_table if is_table else _split_text
+            for part in splitter(text, piece_limit, count_tokens):
+                add(_Piece(text=part, tokens=count_tokens(part), page=block.page, is_table=is_table))
+        yield from done
+        done.clear()
 
     flush(keep_overlap=False)
-    return chunks
+    yield from done

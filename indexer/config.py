@@ -17,7 +17,8 @@ class IndexerSettings(BaseSettings):
     max_attempts: int = 2  # so oft wird ein Auftrag begonnen, bevor er als fehlgeschlagen gilt
     # Leseprozesse: So viele Dateien werden gleichzeitig gelesen. Jeder hält eigene Modelle im Speicher.
     indexer_workers: int = 1
-    # Hängt ein Leseprozess länger an einer Datei, beendet ihn die Aufsicht (parse_timeout_s greift nur zwischen Seiten)
+    # Kommt ein Leseprozess so lange an einer Datei nicht voran, beendet ihn die Aufsicht (parse_timeout_s greift nur
+    # zwischen Seiten). Wer eine sehr große Datei liest und dabei Abschnitte schreibt, gilt nicht als hängend.
     job_timeout_s: float = 1800.0
     # Dokumente mit Fehler von selbst erneut lesen: erster Versuch nach so vielen Minuten, danach jeweils doppelt so
     # spät, höchstens täglich; 0 schaltet das ab. Kam der Indexer gar nicht an die Datei (Dateiserver, Microsoft 365
@@ -58,6 +59,7 @@ class IndexerSettings(BaseSettings):
     indexer_threads: int = 4
     ocr_enabled: bool = True
     ocr_langs: str = "deu,eng"  # Tesseract-Sprachen, kommagetrennt
+    ocr_jobs: int = 4  # so viele Bildbereiche erkennt ein Leseprozess gleichzeitig, je mit einem Kern; 1 = nacheinander
     parse_timeout_s: float = 600.0
     # Gleiche Datei an zweitem Ort (Prüfsumme und Name gleich): Abschnitte übernehmen statt neu rechnen
     reuse_identical_files: bool = True

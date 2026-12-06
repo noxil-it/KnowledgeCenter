@@ -3,6 +3,7 @@
 Auch hier baut jede Abfrage ihre WHERE-Bedingung über scope_sql() aus fulltext.py.
 """
 
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
@@ -46,34 +47,158 @@ def rrf_fuse(rankings: Sequence[Sequence[int]], k: int = 60) -> list[tuple[int, 
     return sorted(scores.items(), key=lambda pair: (-pair[1], best_rank[pair[0]], pair[0]))
 
 
-def vector_sql(where: str, exact: bool) -> str:
-    """Abfrage der Vektorsuche.
+VECTOR_DIMENSIONS = 1024  # wie chunks.embedding
+EF_SEARCH_MAX = 1000  # Obergrenze von hnsw.ef_search; tiefer sucht der Index über hnsw.iterative_scan weiter
+# Der Index trifft die vorderen Plätze sicherer als die hinteren. Gemessen gegen die genaue Suche (C-117): Liegen
+# die gesuchten 50 im vorderen Achtel der gelieferten Abschnitte, stimmen 99 % überein, im vorderen Sechzehntel 99,6 %.
+TRUSTED_SHARE = 8
+MAX_CANDIDATES = 3_200  # tiefer wird im Index nicht gesucht: Dann ist der Weg über die Kurz-Vektoren billiger
+# Vorauswahl über die Kurz-Vektoren: Unter so vielen lagen in der Messung 99,8 % der genauen ersten 50 und alle der
+# ersten 10 (2000: 99,1 %).
+SHORT_CANDIDATES = 4_000
 
-    exact=True vergleicht die Frage mit jedem Abschnitt. Ein HNSW-Index findet nur ungefähr die nächsten
-    Nachbarn und lässt bei Beständen mit vielen fast gleichen Dateien spürbar oft den besten Abschnitt aus.
-    Das "+ 0" verhindert, dass der Planer den Index für die Sortierung nimmt.
+
+def vector_sql(where: str) -> str:
+    """Genaue Vektorsuche: Die Frage wird mit jedem Abschnitt verglichen, den der Benutzer sehen darf.
+
+    Die Dauer wächst mit dem Bestand; ab search_vector_index_from Abschnitten sucht indexed_vector_sql vor.
     """
-    distance = "c.embedding <=> CAST(:qvec AS vector)"
     return f"""
         SELECT c.id FROM chunks c JOIN {FROM_DOCUMENTS} ON d.id = c.document_id
         WHERE c.embedding IS NOT NULL AND d.status = 'ok' AND {where}
-        ORDER BY {f"({distance}) + 0" if exact else distance}
+        ORDER BY c.embedding <=> CAST(:qvec AS vector), c.id
         LIMIT :limit
         """
 
 
+def short_vector_sql(where: str) -> str:
+    """Vektorsuche über die Kurz-Vektoren, für großen Bestand, wenn der Index nicht weiterhilft.
+
+    Der Index kennt keine Rechte. Liegt das Thema der Frage in einem Teil des Bestands, den der Benutzer nicht sieht,
+    liefert er nichts Brauchbares. Dann werden alle sichtbaren Abschnitte verglichen, aber nur über ihren Kurz-Vektor
+    (1 Bit je Wert, Spalte embedding_bits, aus dem Index chunks_embedding_bits_idx gelesen): Das ist um ein Vielfaches
+    billiger als der volle Vektor. Für die :candidates nächsten wird der Abstand genau nachgerechnet. Sieht der
+    Benutzer weniger Abschnitte, ist das Ergebnis das der genauen Suche.
+
+    Der Weg ist festgelegt: erst die sichtbaren Dokumente, dann deren Abschnitte. Dem Planer fehlt die Angabe, wie
+    wenig ein Benutzer sieht; er läse sonst die ganze Tabelle. (OFFSET 0 hält die Unterabfragen getrennt.)
+    """
+    return f"""
+        WITH near AS MATERIALIZED (
+            SELECT c.id
+            FROM (SELECT d.id FROM {FROM_DOCUMENTS} WHERE d.status = 'ok' AND {where} OFFSET 0) v
+            CROSS JOIN LATERAL (
+                SELECT c.id, c.embedding_bits FROM chunks c
+                WHERE c.document_id = v.id AND c.embedding_bits IS NOT NULL OFFSET 0
+            ) c
+            ORDER BY c.embedding_bits <~> binary_quantize(CAST(:qvec AS vector))::bit({VECTOR_DIMENSIONS})
+            LIMIT :candidates
+        )
+        SELECT c.id FROM near n JOIN chunks c ON c.id = n.id
+        ORDER BY c.embedding <=> CAST(:qvec AS vector), c.id
+        LIMIT :limit
+        """
+
+
+def indexed_vector_sql(where: str) -> str:
+    """Vektorsuche über den Index, in zwei Schritten.
+
+    Innen holt der Index chunks_embedding_half_hnsw die :candidates nächsten Abschnitte des ganzen Bestands, ohne
+    Verbund und ohne Rechtefilter: Nur so nimmt der Planer den Index zuverlässig. Der Index rechnet mit halber
+    Genauigkeit und findet nur ungefähr die nächsten; deshalb werden mehr Abschnitte geholt als gebraucht. Außen
+    gilt der Rechtefilter wie überall, und für die sichtbaren Abschnitte wird der Abstand mit dem vollen Vektor
+    nachgerechnet.
+
+    Die erste Zeile des Ergebnisses (rank 0) nennt, wie viele Abschnitte der Index geliefert hat (seen), wie viele
+    davon der Benutzer sehen darf (visible) und wie viele der sichtbaren auf den ersten :front Plätzen des Index
+    liegen (front). Danach folgen die Treffer in der Reihenfolge des genauen Abstands.
+    """
+    return f"""
+        WITH near AS MATERIALIZED (
+            SELECT c.id, c.document_id
+            FROM chunks c
+            WHERE c.embedding IS NOT NULL
+            ORDER BY c.embedding::halfvec({VECTOR_DIMENSIONS}) <=> CAST(:qvec AS halfvec({VECTOR_DIMENSIONS}))
+            LIMIT :candidates
+        ), placed AS MATERIALIZED (
+            SELECT id, document_id, row_number() OVER () AS place FROM near
+        ), allowed AS MATERIALIZED (
+            SELECT c.id, c.place FROM placed c JOIN {FROM_DOCUMENTS} ON d.id = c.document_id
+            WHERE d.status = 'ok' AND {where}
+        )
+        SELECT 0 AS rank, 0 AS id, (SELECT count(*) FROM near) AS seen, (SELECT count(*) FROM allowed) AS visible,
+               (SELECT count(*) FROM allowed WHERE place <= :front) AS front
+        UNION ALL
+        (SELECT row_number() OVER (ORDER BY c.embedding <=> CAST(:qvec AS vector), c.id), c.id, 0, 0, 0
+         FROM allowed a JOIN chunks c ON c.id = a.id
+         ORDER BY 1 LIMIT :limit)
+        """
+
+
+async def _indexed_search(conn: AsyncConnection, limit: int, where: str, params: dict,
+                          candidates: int) -> list[int] | None:
+    """Die `limit` nächsten sichtbaren Abschnitte über den Index. None: Für diesen Benutzer reicht die Vorauswahl
+    nicht (er sieht zu wenig von dem, was der Frage am nächsten liegt) – dann über die Kurz-Vektoren suchen.
+
+    Sieht der Benutzer nur einen Teil des Bestands, liegen seine Treffer weiter hinten in der Vorauswahl. Dann wird
+    einmal tiefer gesucht, so tief, dass sie wieder im sicheren vorderen Teil liegen.
+    """
+    await conn.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
+    depth = min(MAX_CANDIDATES, max(candidates, limit * TRUSTED_SHARE))
+    while True:
+        await conn.execute(text(f"SET LOCAL hnsw.ef_search = {min(depth, EF_SEARCH_MAX)}"))
+        result = await conn.execute(text(indexed_vector_sql(where)),
+                                    {**params, "candidates": depth, "front": depth // TRUSTED_SHARE})
+        rows = sorted(result, key=lambda found: found.rank)
+        seen, visible, front, hits = rows[0].seen, rows[0].visible, rows[0].front, [found.id for found in rows[1:]]
+        if seen < min(depth, EF_SEARCH_MAX):  # der Bestand hat weniger Vektoren: Alle sind verglichen
+            return hits
+        if front >= limit:  # die gesuchten liegen im vorderen Teil, den der Index sicher trifft
+            return hits
+        if seen < depth or depth >= MAX_CANDIDATES or not visible:  # der Index gibt nicht mehr her
+            return None
+        needed = limit * TRUSTED_SHARE * seen / visible  # bei gleichem Anteil sichtbarer Abschnitte
+        if needed > MAX_CANDIDATES:
+            return None
+        depth = min(MAX_CANDIDATES, max(2 * depth, int(needed * 1.5)))
+
+
 async def vector_search(conn: AsyncConnection, query_vector: list[float], limit: int, scope: AccessScope,
-                        source_ids: list[int] | None = None, *, exact: bool = True, ef_search: int = 100) -> list[int]:
+                        source_ids: list[int] | None = None, *, exact: bool = True, candidates: int = 800) -> list[int]:
+    """Die `limit` Abschnitte, die der Frage am nächsten liegen.
+
+    exact=True vergleicht die Frage mit jedem sichtbaren Abschnitt. exact=False ist für großen Bestand: Vorauswahl
+    über den Index, ersatzweise über die Kurz-Vektoren, die Abstände der Vorauswahl werden genau nachgerechnet.
+    """
     where, params = scope_sql(scope, source_ids)
-    if not exact:
-        # Mit Filter liefert der HNSW-Index sonst zu wenige Treffer: weitersuchen, bis limit erreicht ist
-        await conn.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
-        await conn.execute(text(f"SET LOCAL hnsw.ef_search = {int(ef_search)}"))
-    result = await conn.execute(
-        text(vector_sql(where, exact)),
-        {**params, "qvec": "[" + ",".join(f"{x:.7g}" for x in query_vector) + "]", "limit": limit},
-    )
-    return [row.id for row in result]
+    params = {**params, "qvec": "[" + ",".join(f"{x:.7g}" for x in query_vector) + "]", "limit": limit}
+    if exact:
+        result = await conn.execute(text(vector_sql(where)), params)
+        return [row.id for row in result]
+    found = await _indexed_search(conn, limit, where, params, candidates)
+    if found is None:
+        result = await conn.execute(text(short_vector_sql(where)),
+                                    {**params, "candidates": max(SHORT_CANDIDATES, limit * TRUSTED_SHARE)})
+        found = [row.id for row in result]
+    return found
+
+
+_chunk_count: tuple[float, int] | None = None  # (Zeitpunkt, Abschnitte) je Prozess
+
+
+async def search_exactly(conn: AsyncConnection, index_from: int, *, max_age_s: float = 300.0) -> bool:
+    """Genau suchen (jeden Abschnitt vergleichen) oder über den Index? Kleine Bestände genau, große über den Index.
+
+    Gezählt wird nicht: Die Schätzung der Datenbank zur Größe der Tabelle genügt und wird alle fünf Minuten gelesen.
+    """
+    global _chunk_count
+    if index_from <= 0:
+        return True
+    now = time.monotonic()
+    if _chunk_count is None or now - _chunk_count[0] > max_age_s:
+        estimate = await conn.scalar(text("SELECT reltuples::bigint FROM pg_class WHERE oid = 'chunks'::regclass"))
+        _chunk_count = (now, max(0, estimate or 0))  # -1: noch nie gezählt
+    return _chunk_count[1] < index_from
 
 
 async def load_chunks(conn: AsyncConnection, chunk_ids: list[int], scope: AccessScope,

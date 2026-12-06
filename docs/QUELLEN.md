@@ -180,14 +180,26 @@ bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und
 - Tabellen werden ohne die Füllzeichen des Exports gespeichert und zeilenweise mit wiederholtem Kopf geteilt; eine
   Zeile mit sehr langer Zelle wird als „Spalte: Wert“ geschrieben und geteilt. Kein Abschnitt ist länger, als das
   Embedding lesen kann.
+- Für die Größe einer Datei gibt es keine Grenze. Textdateien (`.txt`, `.md`) liest der Indexer Zeile für Zeile
+  und schreibt die Abschnitte in Teilen: Auch ein Export oder Protokoll mit hunderten Megabyte liegt nie ganz im
+  Arbeitsspeicher und ist bis zur letzten Zeile zu finden – über den Volltext, sobald die Datei gelesen ist, über
+  die Bedeutungssuche, sobald die Vektoren gerechnet sind (stufenweise, siehe `PRODUKTION.md`). Ein Absatz ohne
+  Leerzeile oder eine Tabelle über 20 000 Zeichen wird dafür an einer Zeilengrenze geteilt (ein Absatz nach
+  einem Satzende, eine Tabelle mit wiederholtem Kopf), eine Zeile ohne Ende an einem Leerzeichen. Dateien
+  üblicher Größe ergeben dieselben Abschnitte wie zuvor.
 - Der Indexer besteht aus einem Leitprozess (Zeitplan, Vektoren, Aufsicht) und `INDEXER_WORKERS` Leseprozessen
   (Vorgabe 1), die sich die Aufträge teilen. Mehr Leseprozesse lesen mehr Dateien gleichzeitig; während ein
   Abgleich läuft, lesen die anderen weiter. Jeder Leseprozess braucht eigenen Arbeitsspeicher und
   `INDEXER_THREADS` Kerne (siehe `PRODUKTION.md`). Dieselbe Datei an mehreren Orten liest nur einer;
   ihren Vektor bekommt sie für jeden Ort eigens, weil der Ordner darin steht.
-- Stürzt ein Leseprozess an einer Datei ab oder hängt er länger als `JOB_TIMEOUT_S` (Vorgabe 30 Minuten) an
-  ihr, startet die Aufsicht ihn neu; die anderen arbeiten weiter. Die Datei wird einmal erneut versucht und dann
-  als Fehler vermerkt. Die Liste steht in der Verwaltung, mit Schaltfläche zum erneuten Versuch.
+- Texterkennung: Gescannte Seiten und Bilder in Dokumenten liest Tesseract. Ein Leseprozess erkennt bis zu
+  `OCR_JOBS` Bildbereiche gleichzeitig (Vorgabe 4), jeden auf einem Kern; der erkannte Text ist derselbe wie
+  nacheinander. `OCR_JOBS=1` schaltet das Nebeneinander ab.
+- Stürzt ein Leseprozess an einer Datei ab oder kommt er länger als `JOB_TIMEOUT_S` (Vorgabe 30 Minuten) an
+  ihr nicht voran, startet die Aufsicht ihn neu; die anderen arbeiten weiter. Die Datei wird einmal erneut
+  versucht und dann als Fehler vermerkt. Die Liste steht in der Verwaltung, mit Schaltfläche zum erneuten
+  Versuch. Wer eine sehr große Textdatei liest und dabei laufend Abschnitte schreibt, gilt nicht als hängend
+  und darf so lange brauchen, wie die Datei lang ist.
 - Dokumente mit Fehler liest der Indexer von selbst erneut: zuerst nach `ERROR_RETRY_MINUTES` (Vorgabe 60), dann
   jeweils nach der doppelten Zeit, höchstens einmal am Tag. War die Datei nicht erreichbar (Dateiserver oder
   Microsoft 365 antwortet nicht, Datei fehlt), wiederholt er das ohne Grenze; ein Ausfall des Dateiservers
@@ -197,4 +209,4 @@ bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und
   in der Übersicht stehen; die erneuten Versuche warten hinter allem, was neu oder geändert ist.
   `ERROR_RETRY_MINUTES=0` schaltet das ab.
 - Rechenzeit und Speicher lassen sich in `.env` begrenzen (`INDEXER_WORKERS`, `INDEXER_THREADS`,
-  `INDEXER_CPUSET`, `INDEXER_MEM_LIMIT`, `OCR_ENABLED`).
+  `INDEXER_CPUSET`, `INDEXER_MEM_LIMIT`, `OCR_ENABLED`, `OCR_JOBS`).
