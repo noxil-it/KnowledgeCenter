@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     org_sync_time: str = "02:00"  # täglicher Abgleich um diese Uhrzeit (Ortszeit des Servers); leer: nur auf Knopfdruck
     org_exclude_users: str = ""  # nicht ins Organigramm: Teile von Anmeldename, E-Mail oder Name, kommagetrennt
     org_exclude_unlicensed: bool = False  # Microsoft 365: Konten ohne Lizenz nicht ins Organigramm
+    # Profilbilder aus dem Verzeichnis in Telefonliste und Organigramm (app/photos.py); in der Vorgabe aus
+    directory_photos: bool = False
     # Sicherung und Wartung (Verwaltung › Wartung). BACKUP_DIR leer: Ordner .sicherungen in UPLOAD_DIR
     owners_recert_months: int = 0  # Dateneigentümer bestätigen die Zugriffe alle … Monate (app/recert.py); 0: aus
     totp_required: bool = False  # Zwei-Faktor-Anmeldung ist für lokale Konten Pflicht (app/totp.py)

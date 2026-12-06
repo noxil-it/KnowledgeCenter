@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from sqlalchemy import text
 
-from app import audit, org, syncjobs, virus
+from app import audit, org, photos, syncjobs, virus
 from app import processes as proc
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -178,16 +178,18 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
                      "END AS logo, is_group FROM org_companies WHERE NOT hidden ORDER BY position, lower(name)"))}
     staff: dict[int, list] = defaultdict(list)
     for p in (await conn.execute(text(
-            "SELECT id, name, title, unit_id, source, vacant, placed, email, phone, location FROM org_people "
-            "WHERE unit_id IS NOT NULL AND NOT hidden ORDER BY lower(name)"))).mappings():
+            "SELECT p.id, p.name, p.title, p.unit_id, p.source, p.vacant, p.placed, p.email, p.phone, p.location, "
+            f"ph.id AS photo_id, ph.version AS photo_v FROM org_people p {photos.JOIN.format(p='p')} "
+            "WHERE p.unit_id IS NOT NULL AND NOT p.hidden ORDER BY lower(p.name)"))).mappings():
         staff[p["unit_id"]].append(p)
     for unit in by_id.values():
         unit.positions = _stellen(staff.get(unit.id, []), unit.lead_id)
     leads: dict[int, dict[str, Stelle]] = defaultdict(dict)
     for p in (await conn.execute(text(
             "SELECT cl.id AS lead_id, cl.company_id, cl.title AS lead_title, p.id, p.name, p.title, p.source, p.email, "
-            "p.phone, p.location FROM org_company_leads cl JOIN org_people p ON p.id = cl.person_id AND NOT p.hidden "
-            "ORDER BY lower(cl.title), lower(p.name)"))).mappings():
+            "p.phone, p.location, ph.id AS photo_id, ph.version AS photo_v "
+            "FROM org_company_leads cl JOIN org_people p ON p.id = cl.person_id AND NOT p.hidden "
+            f"{photos.JOIN.format(p='p')} ORDER BY lower(cl.title), lower(p.name)"))).mappings():
         leads[p["company_id"]].setdefault(p["lead_title"].lower(), Stelle(p["lead_title"], lead=True)).people.append(p)
     for company_id, stellen in leads.items():
         if company_id in companies:
@@ -196,11 +198,11 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
     posts = {}
     for o in (await conn.execute(text(
             "SELECT o.id, o.name, o.unit_id, o.company_id, o.position, p.id AS person_id, p.name AS person, p.email, "
-            "p.phone, p.location FROM org_positions o LEFT JOIN org_people p ON p.id = o.person_id AND NOT p.vacant "
-            "AND NOT p.hidden "
-            "ORDER BY o.position, lower(o.name), o.id"))).mappings():
+            "p.phone, p.location, ph.id AS photo_id, ph.version AS photo_v "
+            "FROM org_positions o LEFT JOIN org_people p ON p.id = o.person_id AND NOT p.vacant AND NOT p.hidden "
+            f"{photos.JOIN.format(p='p')} ORDER BY o.position, lower(o.name), o.id"))).mappings():
         person = {"id": o["person_id"], "name": o["person"], "email": o["email"], "phone": o["phone"],
-                  "location": o["location"]} if o["person_id"] else None
+                  "location": o["location"], "photo_id": o["photo_id"], "photo_v": o["photo_v"]} if o["person_id"] else None
         post = posts[o["id"]] = Post(o["id"], o["name"], o["position"], person)
         if o["unit_id"] in by_id:
             by_id[o["unit_id"]].posts.append(post)
@@ -462,8 +464,9 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         if einheit in by_id:
             row = (await conn.execute(text(
                 "SELECT u.*, l.name AS lead_name, l.title AS lead_title, d.name AS deputy_name, "
-                "pu.name AS parent_name, c.name AS company_name FROM org_units u "
-                "LEFT JOIN org_people l ON l.id = u.lead_id AND NOT l.hidden "
+                "pu.name AS parent_name, c.name AS company_name, ph.id AS lead_photo_id, ph.version AS lead_photo_v "
+                "FROM org_units u LEFT JOIN org_people l ON l.id = u.lead_id AND NOT l.hidden "
+                f"{photos.JOIN.format(p='l')} "
                 "LEFT JOIN org_people d ON d.id = u.deputy_id AND NOT d.hidden "
                 "LEFT JOIN org_units pu ON pu.id = u.parent_id LEFT JOIN org_companies c ON c.id = u.company_id "
                 "WHERE u.id = :id"), {"id": einheit})).mappings().one()
@@ -584,6 +587,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         "synced_from": dict(org.SOURCES).get(meta.get("org_synced_from", ""), ""),
         "source": request.app.state.settings.org_source, "can_edit": user.can("org.edit"),
         "can_sync": user.has("admin"), "hidden": hidden, "role_processes": role_processes, "initials": initials, "connection": CONNECTION,
+        "photo": lambda photo_id, version: photos.url(PAGE, photo_id, version),
         "sync_error": meta.get("org_sync_error", "") if user.has("admin") else "",
         "all_people": (await _all_people(request)) if user.can("org.edit") and (focus or editing) else [],
     }, session=session, active="org")
@@ -880,6 +884,13 @@ async def set_members(request: Request, company_id: int, member: list[int] = For
             {"g": company_id, "ids": chosen})).rowcount
     log.info("Gruppe zusammengestellt", extra={"by": user.id, "company_id": company_id, "neu": added, "entfernt": dropped})
     return _redirect(request, _company_url(company_id), ok="Gruppe gespeichert.")
+
+
+@router.get(PAGE + "/bild/{photo_id}")
+async def photo(request: Request, photo_id: int, user: User = Depends(require("leser"))):
+    """Profilbild aus dem Verzeichnis (app/photos.py)."""
+    async with request.app.state.engine.connect() as conn:
+        return await photos.response(conn, photo_id)
 
 
 @router.get(PAGE + "/gesellschaften/{company_id}/logo")

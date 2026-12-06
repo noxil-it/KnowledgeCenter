@@ -216,6 +216,28 @@ bevorzugten Quelle, sonst das der anderen.
 - Die Änderung wirkt mit dem nächsten Abgleich. Einträge von Hand haben Firma, Fax und Kurzwahl als eigene
   Felder; als Nummer genügt dort auch ein Fax allein.
 
+### Profilbilder aus dem Verzeichnis
+
+Telefonliste und Organigramm können statt der Initialen das Profilbild der Person zeigen. Der Schalter steht unter
+**Verwaltung › Anbindungen › Anmeldung › Benutzer aus dem Verzeichnis › „Profilbilder übernehmen“** und ist in der
+Vorgabe aus (in `.env`: `DIRECTORY_PHOTOS`). Vor dem Einschalten ist zu klären, ob die Bilder der Beschäftigten im
+Intranet gezeigt werden dürfen (Datenschutz, Betriebsrat).
+
+- **Microsoft 365**: das Profilbild des Kontos, in der Größe 120 × 120 Pixel. Ein weiteres Recht braucht es nicht;
+  „Mit Microsoft einrichten“ hat `User.Read.All` schon vergeben.
+- **Active Directory**: das Feld `thumbnailPhoto` am Benutzer, gelesen über das LDAP-Dienstkonto. Viele
+  Verzeichnisse pflegen es nicht; dann bleibt es bei den Initialen.
+- Angenommen werden JPEG und PNG bis 512 KB. Die Bilder liegen in der Datenbank und gehören zum Teil
+  „Organigramm“ der Sicherung.
+- Geholt werden sie mit dem Abgleich von Telefonliste und Organigramm; nach dem Einschalten laufen beide gleich
+  an. Je Konto sieht die Anwendung höchstens einmal in 20 Stunden nach, je Abgleich bei höchstens 300 Konten; der
+  Rest folgt mit dem nächsten Abgleich. Ein neues Bild im Verzeichnis erscheint also spätestens am nächsten Tag.
+- Abrufen kann ein Bild nur, wer angemeldet ist und die Seite sehen darf, auf der es steht (Telefonliste bzw.
+  Organigramm). Die Schnittstelle gibt keine Bilder aus.
+- Wer weder in der Telefonliste noch sichtbar im Organigramm steht (auch: dort ausgeblendet), verliert sein Bild
+  beim nächsten Abgleich. **Ausschalten löscht alle Bilder sofort.**
+- Schlägt das Abrufen fehl, gilt der Abgleich trotzdem als gelungen; die Bilder bleiben, wie sie waren.
+
 ### Spalten und leere Angaben
 
 Welche Spalten die Liste zeigt und in welcher Reihenfolge, legt **Verwaltung › Anbindungen › Telefonliste ›

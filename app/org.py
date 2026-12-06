@@ -37,7 +37,7 @@ from datetime import UTC, datetime, time, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import syncjobs
+from app import photos, syncjobs
 from app.config import Settings
 from app.m365 import GRAPH, M365Error, app_token
 
@@ -372,6 +372,7 @@ async def sync(app) -> dict[str, int]:
         counts = await store(conn, source, people)
     counts["ausgenommen"] = excluded
     log.info("Organigramm abgeglichen", extra={"quelle": source, **counts})
+    await photos.after_sync(app, "org_people")
     return counts
 
 

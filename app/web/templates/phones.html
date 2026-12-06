@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Telefonliste{% endblock %}
-{% macro avatar(kind, ini) %}<span class="avatar {{ 'avatar-thing' if kind != 'person' }}" aria-hidden="true">{{ ini }}</span>{% endmacro %}
+{% macro avatar(kind, ini, photo="") %}{% if photo %}<img class="avatar object-cover" src="{{ photo }}" alt="" loading="lazy">{% else %}<span class="avatar {{ 'avatar-thing' if kind != 'person' }}" aria-hidden="true">{{ ini }}</span>{% endif %}{% endmacro %}
 {% set badges = {"m365": "badge-doc", "ldap": "badge-sheet", "hand": "badge-slide"} %}
 {% block content %}
 <div x-data='kcPhones({{ selected.id if selected else "null" }}, {{ q | tojson }}, {{ live | tojson }})'>
@@ -68,7 +68,7 @@
           {% elif c.key == "name" %}
           <td>
             <button type="button" class="flex items-center gap-3 text-left" :aria-pressed="(sel === {{ r.id }}).toString()">
-              {{ avatar(r.kind, r.ini) }}
+              {{ avatar(r.kind, r.ini, r.photo) }}
               <span class="min-w-32"><span class="block font-semibold">{{ r.name }}</span>{% if r.title and "position" not in column_keys %}<span class="block text-xs text-muted">{{ r.title }}</span>{% endif %}</span>
             </button>
           </td>
@@ -101,7 +101,8 @@
       <p class="mt-1 font-mono text-5xl font-bold text-link" x-text="cur.ext">{{ selected.ext }}</p>
     </div>
     <div class="flex items-center gap-3">
-      <span class="avatar h-11 w-11 {{ 'avatar-thing' if selected.kind != 'person' }}" :class="{ 'avatar-thing': cur.kind !== 'person' }" aria-hidden="true" x-text="cur.ini">{{ selected.ini }}</span>
+      <img class="avatar h-11 w-11 object-cover" alt="" {% if selected.photo %}src="{{ selected.photo }}"{% endif %} :src="cur.photo || null" x-show="cur.photo" {% if not selected.photo %}x-cloak{% endif %}>
+      <span class="avatar h-11 w-11 {{ 'avatar-thing' if selected.kind != 'person' }}" :class="{ 'avatar-thing': cur.kind !== 'person' }" aria-hidden="true" x-text="cur.ini" x-show="!cur.photo" {% if selected.photo %}x-cloak{% endif %}>{{ selected.ini }}</span>
       <div>
         <p class="heading text-lg" x-text="cur.name">{{ selected.name }}</p>
         <p class="text-sm text-muted" x-text="cur.title" x-show="cur.title" {% if not selected.title %}x-cloak{% endif %}>{{ selected.title }}</p>

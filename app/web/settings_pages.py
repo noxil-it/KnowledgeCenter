@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app import mailtemplates, org, owners, syncjobs, teams, virus
+from app import mailtemplates, org, owners, phones, photos, syncjobs, teams, virus
 from app.admin_settings import (
     AREAS_BY_KEY,
     SettingsError,
@@ -168,6 +168,15 @@ async def save_settings(request: Request, area_key: str, user: User = ADMIN):
         syncjobs.kick(request.app, org.JOB)  # Quelle und Ausnahmen wirken gleich, nicht erst mit dem nächsten Termin
     if area.key == "dateneigentuemer" and settings.owners_m365:
         syncjobs.kick(request.app, owners.JOB)  # eingeschaltet: gleich abgleichen, nicht erst zur Uhrzeit
+    if "directory_photos" in result.changed:
+        if settings.directory_photos:  # eingeschaltet: Die Bilder kommen mit dem Abgleich, also gleich abgleichen
+            if settings.org_source:
+                syncjobs.kick(request.app, org.JOB)
+            if settings.phone_m365 or settings.phone_ldap:
+                syncjobs.kick(request.app, phones.JOB)
+        else:  # ausgeschaltet: Die Bilder gehen sofort, nicht erst mit dem nächsten Abgleich
+            async with request.app.state.engine.begin() as conn:
+                await photos.clear(conn)
     log.info("Einstellungen geändert", extra={"by": user.id, "bereich": area.key, "keys": result.changed})
     return redirect(connection_url(area.key), ok=f"{area.title}: gespeichert. Die Änderung gilt ab sofort.")
 

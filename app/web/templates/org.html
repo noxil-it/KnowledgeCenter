@@ -3,6 +3,8 @@
 {% block title %}Organigramm{% endblock %}
 
 {# Zeichen der Position: eine einzelne Person #}
+{# Person: ihr Profilbild aus dem Verzeichnis, sonst die Initialen #}
+{% macro face(name, photo_id, photo_v, size) %}{% set src = photo(photo_id, photo_v) %}{% if src %}<img class="{{ size }} shrink-0 rounded-full object-cover" src="{{ src }}" alt="" loading="lazy">{% else %}<span class="flex {{ size }} shrink-0 items-center justify-center rounded-full bg-accent font-semibold text-on-accent" aria-hidden="true">{{ initials(name) }}</span>{% endif %}{% endmacro %}
 {% macro person_icon() %}<svg class="h-3.5 w-3.5 shrink-0 text-[#059669]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg>{% endmacro %}
 
 {# listed: der Knoten steht in einer Liste untereinander; was unter ihm hängt, ist dann eine eingerückte Liste #}
@@ -323,7 +325,7 @@
     <ul class="mt-3 space-y-2 text-sm">
       {% for p in position.people %}
       <li class="flex items-start gap-2">
-        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-on-accent" aria-hidden="true">{{ initials(p.name) }}</span>
+        {{ face(p.name, p.photo_id, p.photo_v, "h-8 w-8 text-xs") }}
         <span class="min-w-0"><span class="block font-medium [overflow-wrap:anywhere]">{{ p.name }}</span>
           {% if p.email %}<a class="block text-link [overflow-wrap:anywhere]" href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %}
           {% if p.phone or p.location %}<span class="block text-muted">{{ [p.phone, p.location] | select | join(" · ") }}</span>{% endif %}</span>
@@ -353,7 +355,7 @@
     <h2 class="heading mt-1 text-2xl [overflow-wrap:anywhere]">{{ post.name }}</h2>
     {% if post.person %}
     <div class="mt-4 flex items-center gap-3">
-      <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent font-semibold text-on-accent" aria-hidden="true">{{ initials(post.person.name) }}</span>
+      {{ face(post.person.name, post.person.photo_id, post.person.photo_v, "h-11 w-11") }}
       <div class="min-w-0 text-sm"><p class="text-base font-semibold [overflow-wrap:anywhere]">{{ post.person.name }}</p>
         {% if post.person.email %}<a class="block text-link [overflow-wrap:anywhere]" href="mailto:{{ post.person.email }}">{{ post.person.email }}</a>{% endif %}
         {% if post.person.phone or post.person.location %}<p class="text-muted">{{ [post.person.phone, post.person.location] | select | join(" · ") }}</p>{% endif %}</div>
@@ -399,7 +401,7 @@
     <h2 class="heading mt-1 text-2xl [overflow-wrap:anywhere]">{{ u.name }}</h2>
     {% if u.lead_name %}
     <div class="mt-4 flex items-center gap-3">
-      <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent font-semibold text-on-accent" aria-hidden="true">{{ initials(u.lead_name) }}</span>
+      {{ face(u.lead_name, u.lead_photo_id, u.lead_photo_v, "h-11 w-11") }}
       <div class="min-w-0"><p class="font-semibold [overflow-wrap:anywhere]">{{ u.lead_name }}</p><p class="text-sm text-muted">{{ u.lead_title or "Leitung" }}</p></div>
     </div>
     {% endif %}

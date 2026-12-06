@@ -863,6 +863,8 @@ TEXTS = {
     'Neu prüfen': 'Check again',
     'Neue Adresse des Webhooks': 'New webhook address',
     'Neue Benutzer automatisch anlegen': 'Create new users automatically',
+    'Profilbilder übernehmen': 'Take over profile pictures',
+    'Für Telefonliste und Organigramm, beim Abgleich. Ausschalten löscht die Bilder.': 'For phone list and org chart, during the sync. Switching off deletes the pictures.',
     'Neue Ersatzcodes': 'New recovery codes',
     'Neue Gruppe': 'New group',
     'Neue Kategorie': 'New category',

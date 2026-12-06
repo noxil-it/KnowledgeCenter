@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 
-from app import org, phones, syncjobs
+from app import org, phones, photos, syncjobs
 from app.admin_settings import PHONE_AREA, SettingsError, page_state, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -24,6 +24,13 @@ EXPORT = Depends(require("phones.export"))
 ADMIN = Depends(require("admin"))
 SOURCE_FILTERS = (("", "Alle"), ("m365", "Microsoft 365"), ("ldap", "Active Directory"), ("hand", "Manuell"))
 SORT_LABELS = (("durchwahl", "Durchwahl"), ("name", "Name"), ("abteilung", "Abteilung"))
+
+
+@router.get(PAGE + "/bild/{photo_id}")
+async def photo(request: Request, photo_id: int, user: User = READER):
+    """Profilbild aus dem Verzeichnis (app/photos.py)."""
+    async with request.app.state.engine.connect() as conn:
+        return await photos.response(conn, photo_id)
 
 
 @router.get(PAGE)

@@ -30,7 +30,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import syncjobs
+from app import photos, syncjobs
 from app.auth.ldap import group_name
 from app.config import Settings
 from app.m365 import GRAPH, M365Error, app_token, tenant_of
@@ -297,8 +297,9 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int) -> 
         "SELECT e.id, e.source, e.kind, e.name, e.title, e.department, e.location, e.landline, e.mobile, e.extension, "
         "e.email, e.company, e.speed_dial, e.fax, e.teams, e.updated_at, e.created_at, w.display_name AS updated_name, "
         "EXISTS (SELECT 1 FROM users u WHERE u.hide_mobile AND e.email <> '' AND lower(u.email) = lower(e.email)) "
-        "AS hidden, EXISTS (SELECT 1 FROM phone_favorites f WHERE f.entry_id = e.id AND f.user_id = :u) AS fav "
-        "FROM phone_entries e LEFT JOIN users w ON w.id = e.updated_by"), {"u": user_id})
+        "AS hidden, EXISTS (SELECT 1 FROM phone_favorites f WHERE f.entry_id = e.id AND f.user_id = :u) AS fav, "
+        "ph.id AS photo_id, ph.version AS photo_v "
+        f"FROM phone_entries e LEFT JOIN users w ON w.id = e.updated_by {photos.JOIN.format(p='e')}"), {"u": user_id})
     rows = []
     for r in result.mappings():
         mobile = "" if r["hidden"] and settings.phone_hide_mobile and r["source"] != "hand" else r["mobile"]
@@ -308,7 +309,8 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int) -> 
             "name": r["name"], "title": r["title"], "department": r["department"], "location": r["location"],
             "company": r["company"], "landline": r["landline"], "mobile": mobile, "email": r["email"], "ext": ext,
             "speed_dial": r["speed_dial"], "fax": r["fax"], "fav": r["fav"],
-            "ini": initials(r["name"], r["kind"]), "tel": tel_link(r["landline"] or mobile),
+            "ini": initials(r["name"], r["kind"]), "photo": photos.url("/telefonliste", r["photo_id"], r["photo_v"]),
+            "tel": tel_link(r["landline"] or mobile),
             "teams": teams_link(settings, r["teams"]),
             "hand": r["source"] == "hand", "created_at": r["created_at"],
             "note": (f"Von Hand gepflegt · {r['updated_name'] or 'unbekannt'} · {r['updated_at']:%d.%m.%Y}"
@@ -596,6 +598,7 @@ async def sync(app) -> dict[str, int]:
     async with app.state.engine.begin() as conn:
         result = await store(conn, records, counts)
     log.info("Telefonliste abgeglichen", extra={**counts, **result})
+    await photos.after_sync(app, "phone_entries")
     return result
 
 

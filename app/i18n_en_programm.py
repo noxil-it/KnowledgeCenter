@@ -330,6 +330,7 @@ TEXTS = {
     'Kategorie gelöscht.': 'Category deleted.',
     'Kategorie nicht gefunden': 'Category not found',
     'Kein Logo': 'No logo',
+    'Kein Bild': 'No picture',
     'Keine der Quellen ist verfügbar.': 'None of the sources is available.',
     'Keine Prüfer mehr eingetragen.': 'No reviewers entered any more.',
     'Keine Quelle gewählt; Abteilungen und Positionen werden von Hand gepflegt.': 'No source chosen; departments and positions are maintained manually.',

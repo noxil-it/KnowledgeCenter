@@ -212,6 +212,9 @@ Gesellschaft mit Treffern zum Anklicken.
   schlägt Dokumente vor). Das alles lässt der Abgleich
   stehen; Gesellschaften aus dem Verzeichnis behalten ihren Namen von dort. Wer im Verzeichnis fehlt, verschwindet beim
   nächsten Abgleich; eine Abteilung aus dem Verzeichnis nur, wenn sie leer ist und nichts von Hand daran hängt.
+- **Profilbilder**: Leitung, Personen einer Stelle und die Besetzung einer Position zeigen im Steckbrief das
+  Profilbild aus dem Verzeichnis, wenn „Profilbilder übernehmen“ eingeschaltet ist (siehe
+  [INTRANET.md](INTRANET.md#profilbilder-aus-dem-verzeichnis)); sonst die Initialen.
 - **Benutzer vom Abgleich ausnehmen** (Verwaltung › Anbindungen › Organigramm): Unter „Nicht aufnehmen: Benutzer“
   stehen Teile von Anmeldename, E-Mail-Adresse oder Name, mit Komma getrennt (z. B. `admin, m365.`); wer dazu passt,
   kommt nicht ins Organigramm. „Konten ohne Lizenz nicht aufnehmen“ nimmt bei Microsoft 365 alle Konten ohne Lizenz
