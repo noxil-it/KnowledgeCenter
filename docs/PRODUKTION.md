@@ -61,8 +61,24 @@ Geschwindigkeit auf dem Messrechner, als Anhalt:
   In einem Bestand der Messung stellten 100 von 6400 Dokumenten (lange Textdateien und Tabellen) zwei Drittel
   aller Abschnitte; alle übrigen Dokumente sind so nach einem Drittel der Zeit über die Bedeutungssuche zu finden.
 - Mehrere Leseprozesse (`INDEXER_WORKERS`) lohnen sich, wenn Kerne und Arbeitsspeicher frei sind: je Prozess
-  `INDEXER_THREADS` Kerne, bei gescannten Seiten zusätzlich bis zu `OCR_JOBS` Kerne für die Texterkennung. Gemessen auf einem Rechner mit 8 Kernen, auf dem auch das Embedding läuft: 18 kleine
-  PDF in 39,5 s mit einem und in 27,6 s mit zwei Leseprozessen (je 4 Threads).
+  `INDEXER_THREADS` Kerne, bei gescannten Seiten zusätzlich bis zu `OCR_JOBS` Kerne für die Texterkennung.
+  Gemessen auf einem Rechner mit 8 Kernen, auf dem auch das Embedding läuft: 18 kleine PDF in 39,5 s mit einem
+  und in 27,6 s mit zwei Leseprozessen (je 4 Threads).
+- Mehr Leseprozesse bringen mehr als mehr Threads je Prozess. Gemessen an kleinen gescannten PDF auf 4 Kernen:
+  ein Prozess mit 4 Threads 0,45 Dateien je Sekunde, zwei mit je 2 Threads 0,51, vier mit je 1 Thread 0,53.
+  Fast die ganze Lesezeit einer PDF liegt im Erkennen von Aufbau und Tabellen (zusammen über 90 %), bei
+  einseitigen Scans rund 10 % in der Texterkennung. Die Kerne des Indexers deshalb auf Prozesse verteilen
+  (`INDEXER_WORKERS` × `INDEXER_THREADS` ≈ `INDEXER_CPUS`), soweit der Arbeitsspeicher reicht.
+- Kerne zwischen Lesen und Vektoren teilen: Gemessen auf dem Prozessor mit 35 W und 10 Kernen an kleinen
+  gescannten PDF, beides gleichzeitig:
+
+  | `EMBED_CPUS` | `INDEXER_CPUS` | Leseprozesse × Threads | Lesen | Vektoren |
+  |---|---|---|---|---|
+  | 6 | 4 | 1 × 4 | 14,6 Dateien je Minute | 3,2 je Sekunde |
+  | 4 | 6 | 2 × 3 | 25,1 Dateien je Minute | 2,3 je Sekunde |
+
+  Zwei Leseprozesse belegten dabei zusammen 2,8 GB. Welche Teilung passt, hängt vom Bestand ab, siehe „Erstes
+  Einlesen eines großen Bestands“.
 
 ### Große Bestände
 
@@ -139,6 +155,30 @@ siehe oben). Die Bedeutungssuche findet einen Abschnitt, sobald sein Vektor gere
 Rechnen der Vektoren nicht (siehe oben), ein schnellerer Prozessor oder das Embedding auf einem eigenen, stärkeren
 Server schon ([KI.md](KI.md)).
 
+Lesen und Vektoren teilen sich den Prozessor; wer mehr Kerne bekommt, wird schneller, der andere langsamer
+(Messwerte oben). Für das erste Einlesen die Kerne dem längeren Teil geben:
+
+- Viele gescannte PDF, das Lesen dauert länger als die Vektoren: dem Indexer mehr Kerne und einen zweiten
+  Leseprozess geben, zum Beispiel bei 10 Kernen
+
+  ```
+  EMBED_CPUS=4
+  INDEXER_CPUS=6
+  INDEXER_WORKERS=2
+  INDEXER_THREADS=3
+  INDEXER_MEM_LIMIT=9g
+  ```
+
+  und mit `docker compose up -d embed indexer` übernehmen. Die Datei, die gerade gelesen wurde, liest der Indexer
+  danach noch einmal.
+- Viel Text, wenig Scans (Text- und Office-Dateien, sehr große Textdateien): Das Lesen ist schnell fertig, die
+  Vektoren sind der längere Teil – bei `EMBED_CPUS=6` bleiben.
+- Ist die Warteschlange des Lesens leer, dem Embedding die Kerne zurückgeben (`EMBED_CPUS=6`); die Kerne des
+  Indexers liegen sonst brach.
+
+Wie weit beides ist, zeigt die Verwaltung: unter Anbindungen › Quellen je Quelle die Dokumente „in Arbeit“, in der
+Übersicht unter „Verbundene Dienste“ die Vektoren („… von … Abschnitten“).
+
 Sehr große Textdateien (Exporte, Protokolle) haben keine Grenze: Der Indexer liest sie Zeile für Zeile, der
 Arbeitsspeicher des Leseprozesses bleibt dabei gleich (gemessen 350 bis 390 MB bei Dateien von 125 bis 207 MB). Sie
 zählen aber wie viele Dokumente: 100 MB Text sind rund 120 000 bis 130 000 Abschnitte, gelesen in 3 bis 5 Minuten,
@@ -210,7 +250,7 @@ docker compose up -d
 ```
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
-bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.89.0`); im Produktivbetrieb ist das zu empfehlen, damit
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.89.1`); im Produktivbetrieb ist das zu empfehlen, damit
 ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt.
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
