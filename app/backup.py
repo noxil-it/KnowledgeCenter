@@ -82,7 +82,7 @@ PARTS = (
     Part("ueberpruefungen", "Überprüfungen", "Fristen, Prüfende, Verlauf",
          ("reviews", "review_log", "review_reviewers", "review_groups")),
     Part("organigramm", "Organigramm", "Gesellschaften, Abteilungen, Stellen, Personen",
-         ("org_companies", "org_company_leads", "org_units", "org_people", "org_positions", "org_matrix", "org_links",
+         ("org_companies", "org_company_leads", "org_units", "org_people", "org_positions", "org_assignments", "org_matrix", "org_links",
           "directory_photos")),
     Part("prozesse", "Prozesse", "Prozesse mit Fassungen, Kategorien, Gruppen",
          ("process_areas", "process_groups", "process_systems", "processes", "process_steps", "process_flow",

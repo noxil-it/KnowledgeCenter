@@ -33,20 +33,26 @@ class Stelle:
     people: list = field(default_factory=list)
     lead: bool = False
     vacant: list = field(default_factory=list)  # Platzhalter „unbesetzt“ (zum Entfernen)
+    raw: str = ""  # die Bezeichnung, wie sie gespeichert ist (leer bei „Ohne Bezeichnung“)
 
 
 @dataclass
 class Post:
-    """Position: eine einzelne Rolle mit höchstens einer Person, unter einer Abteilung, einer Gesellschaft oder ganz oben."""
+    """Position: eine einzelne Rolle ohne eigene Abteilung, unter einer Abteilung, einer Gesellschaft oder ganz oben."""
     id: int
     name: str
     order: int
-    person: dict | None = None  # ohne Person: unbesetzt
+    people: list = field(default_factory=list)  # ohne Person: unbesetzt
     above: tuple[str, int] | None = None  # ("u", id) oder ("c", id)
 
     @property
+    def person(self) -> dict | None:
+        """Die erste Person (die Schnittstelle nennt sie neben der ganzen Liste)."""
+        return self.people[0] if self.people else None
+
+    @property
     def person_name(self) -> str:
-        return self.person["name"] if self.person else ""
+        return ", ".join(p["name"] for p in self.people)
 
 
 @dataclass
@@ -149,14 +155,19 @@ def _unit_url(unit_id: int) -> str:
 
 
 def _stellen(people: list, lead_id: int | None) -> list[Stelle]:
-    """Personen einer Abteilung nach Bezeichnung zu Stellen zusammenfassen; die Stelle der Leitung zuerst."""
+    """Personen einer Abteilung nach Bezeichnung zu Stellen zusammenfassen; die Stelle der Leitung zuerst. Leitung
+    ist die Stelle, an der die Person ihren Platz hat, nicht eine, an der sie zusätzlich steht."""
     groups: dict[str, Stelle] = {}
     for p in people:
-        title = " ".join((p["title"] or "").split())
-        stelle = groups.setdefault(title.lower(), Stelle(title or "Ohne Bezeichnung"))
+        title = _title(p["title"])
+        stelle = groups.setdefault(title.lower(), Stelle(title or "Ohne Bezeichnung", raw=title))
         (stelle.vacant if p["vacant"] else stelle.people).append(p)
-        stelle.lead = stelle.lead or p["id"] == lead_id
+        stelle.lead = stelle.lead or (p["id"] == lead_id and not p["assignment_id"])
     return sorted(groups.values(), key=lambda s: (not s.lead, s.title.lower()))
+
+
+def _title(value: str | None) -> str:
+    return " ".join((value or "").split())
 
 
 async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict[int, Company], dict[int, Post]]:
@@ -177,20 +188,34 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
                      "SELECT id, name, source, parent_id, share, location, CASE WHEN logo IS NULL THEN 0 ELSE logo_version "
                      "END AS logo, is_group FROM org_companies WHERE NOT hidden ORDER BY position, lower(name)"))}
     staff: dict[int, list] = defaultdict(list)
+    placed = set()  # (Abteilung, Stelle, Person): wo jemand seinen Platz hat
     for p in (await conn.execute(text(
             "SELECT p.id, p.name, p.title, p.unit_id, p.source, p.vacant, p.placed, p.email, p.phone, p.location, "
+            "NULL AS assignment_id, "
             f"ph.id AS photo_id, ph.version AS photo_v FROM org_people p {photos.JOIN.format(p='p')} "
             "WHERE p.unit_id IS NOT NULL AND NOT p.hidden ORDER BY lower(p.name)"))).mappings():
         staff[p["unit_id"]].append(p)
+        placed.add((p["unit_id"], _title(p["title"]).lower(), p["id"]))
+    # wer zusätzlich an einer Stelle steht (org_assignments); bringt der Abgleich jemanden genau dorthin, zählt er einmal
+    for p in (await conn.execute(text(
+            "SELECT p.id, p.name, a.title, a.unit_id, p.source, false AS vacant, p.placed, p.email, p.phone, p.location, "
+            "a.id AS assignment_id, "
+            f"ph.id AS photo_id, ph.version AS photo_v FROM org_assignments a JOIN org_people p ON p.id = a.person_id "
+            f"AND NOT p.hidden AND NOT p.vacant {photos.JOIN.format(p='p')} WHERE a.unit_id IS NOT NULL"))).mappings():
+        if (p["unit_id"], _title(p["title"]).lower(), p["id"]) not in placed:
+            staff[p["unit_id"]].append(p)
     for unit in by_id.values():
-        unit.positions = _stellen(staff.get(unit.id, []), unit.lead_id)
+        members = sorted(staff.get(unit.id, []), key=lambda p: p["name"].lower())
+        unit.positions = _stellen(members, unit.lead_id)
+        unit.staff = len({p["id"] for p in members if not p["vacant"]})
     leads: dict[int, dict[str, Stelle]] = defaultdict(dict)
     for p in (await conn.execute(text(
             "SELECT cl.id AS lead_id, cl.company_id, cl.title AS lead_title, p.id, p.name, p.title, p.source, p.email, "
             "p.phone, p.location, ph.id AS photo_id, ph.version AS photo_v "
             "FROM org_company_leads cl JOIN org_people p ON p.id = cl.person_id AND NOT p.hidden "
             f"{photos.JOIN.format(p='p')} ORDER BY lower(cl.title), lower(p.name)"))).mappings():
-        leads[p["company_id"]].setdefault(p["lead_title"].lower(), Stelle(p["lead_title"], lead=True)).people.append(p)
+        leads[p["company_id"]].setdefault(p["lead_title"].lower(),
+                                          Stelle(p["lead_title"], lead=True, raw=p["lead_title"])).people.append(p)
     for company_id, stellen in leads.items():
         if company_id in companies:
             companies[company_id].positions = list(stellen.values())
@@ -203,13 +228,20 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
             f"{photos.JOIN.format(p='p')} ORDER BY o.position, lower(o.name), o.id"))).mappings():
         person = {"id": o["person_id"], "name": o["person"], "email": o["email"], "phone": o["phone"],
                   "location": o["location"], "photo_id": o["photo_id"], "photo_v": o["photo_v"]} if o["person_id"] else None
-        post = posts[o["id"]] = Post(o["id"], o["name"], o["position"], person)
+        post = posts[o["id"]] = Post(o["id"], o["name"], o["position"], [person] if person else [])
         if o["unit_id"] in by_id:
             by_id[o["unit_id"]].posts.append(post)
             post.above = ("u", o["unit_id"])
         elif o["company_id"] in companies:
             companies[o["company_id"]].posts.append(post)
             post.above = ("c", o["company_id"])
+    for a in (await conn.execute(text(  # weitere Personen einer Position, in der Reihenfolge, in der sie dazukamen
+            "SELECT a.position_id, p.id, p.name, p.email, p.phone, p.location, ph.id AS photo_id, ph.version AS photo_v "
+            "FROM org_assignments a JOIN org_people p ON p.id = a.person_id AND NOT p.vacant AND NOT p.hidden "
+            f"{photos.JOIN.format(p='p')} WHERE a.position_id IS NOT NULL ORDER BY a.id"))).mappings():
+        post = posts.get(a["position_id"])
+        if post and a["id"] not in {p["id"] for p in post.people}:
+            post.people.append({k: a[k] for k in ("id", "name", "email", "phone", "location", "photo_id", "photo_v")})
 
     def company_of(unit: Unit) -> int | None:
         seen, current = set(), unit
@@ -248,14 +280,14 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
         """Alle Personen der Abteilung mit ihren Positionen und Unterabteilungen; jede einmal."""
         if unit.id in seen:
             return set()
-        own = {p["id"] for p in staff.get(unit.id, []) if not p["vacant"]} | {o.person["id"] for o in unit.posts if o.person}
+        own = {p["id"] for p in staff.get(unit.id, []) if not p["vacant"]} | {p["id"] for o in unit.posts for p in o.people}
         people = own.union(*(unit_people(c, seen | {unit.id}) for c in unit.children))
         unit.total = len(people)
         return people
 
     def company_people(company: Company) -> set[int]:
         """Alle Personen der Gesellschaft: ihre Abteilungen, Positionen, ihre Geschäftsführung und ihre Töchter; jede einmal."""
-        people = {p["id"] for s in company.positions for p in s.people} | {o.person["id"] for o in company.posts if o.person}
+        people = {p["id"] for s in company.positions for p in s.people} | {p["id"] for o in company.posts for p in o.people}
         for unit in company.units:
             people |= unit_people(unit)
         for child in company.children:
@@ -276,12 +308,12 @@ HINTS = {  # Platzhalter im Feld „Schnell anlegen“
     "gruppe": "eine je Zeile, z. B.\nBeispiel Gruppe",
     "stelle": "Bezeichnung: Personen, z. B.\nLeitung IT: A. Muster\nSystemadministration: B. Beispiel, C. Kurz\nAusbildung",
     "leitung": "ein Name je Zeile, oder\nGeschäftsführung: A. Muster, B. Beispiel",
-    "position": "Bezeichnung: Person, z. B.\nDatenschutz: A. Muster\nStabsstelle Recht",
+    "position": "Bezeichnung: Personen, z. B.\nDatenschutz: A. Muster\nErsthelfer: B. Beispiel, C. Kurz\nStabsstelle Recht",
 }
 # Bezeichnungen, die eine Leitung meinen (beim schnellen Anlegen wird die Person Leitung der Abteilung)
 LEAD_TITLE = re.compile(r"\b((abteilungs|bereichs|team|gruppen|werks|betriebs|standort)?leit(er|erin|ung)"
                         r"|geschäftsführ\w*|vorstand|head)\b", re.IGNORECASE)
-MAX_NAMES = 12  # so viele Personen stehen höchstens unter einer Stelle
+MAX_NAMES = 12  # so viele Personen stehen höchstens unter einer Stelle und in einer Position
 
 
 STACK_FROM = 4  # ab so vielen Kindern ohne eigene Unterknoten stehen diese untereinander statt nebeneinander
@@ -308,10 +340,12 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
     expand = False  # alles aufgeklappt (Ausschnitt einer Abteilung, solange keine Zahl der Ebenen gewählt ist)
     base = levels or 2
 
+    def names_of(people: list) -> list[str]:
+        names = [p["name"] for p in people]
+        return (names[:MAX_NAMES] + ([f"+ {len(names) - MAX_NAMES} weitere"] if len(names) > MAX_NAMES else [])) or ["unbesetzt"]
+
     def stelle_node(s: Stelle, owner: str, **target) -> Node:
-        names = [p["name"] for p in s.people]
-        shown = names[:MAX_NAMES] + ([f"+ {len(names) - MAX_NAMES} weitere"] if len(names) > MAX_NAMES else [])
-        return Node("stelle", f"s:{owner}:{s.title}", s.title, link(stelle=s.title, **target), people=shown or ["unbesetzt"],
+        return Node("stelle", f"s:{owner}:{s.title}", s.title, link(stelle=s.title, **target), people=names_of(s.people),
                     lead=s.lead, leaf=True,
                     on=bool(focus) and f"{focus[0]}:{focus[1]}" == owner and stelle.lower() == s.title.lower())
 
@@ -321,7 +355,7 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
         return [stelle_node(s, f"{kind}:{ident}", **target) for s in positions]
 
     def post_node(o: Post) -> Node:
-        return Node("position", f"p:{o.id}", o.name, link(position=o.id), lines=[o.person_name or "unbesetzt"],
+        return Node("position", f"p:{o.id}", o.name, link(position=o.id), lines=names_of(o.people),
                     on=focus == ("p", o.id), leaf=True)
 
     def finish(node: Node, children: list[Node], ident: tuple[str, int], depth: int, total: int) -> Node:
@@ -563,11 +597,13 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         "" if not anchor else "g" if anchor[0] == "c" and companies[anchor[1]].group else anchor[0]]
     if stelle_chosen and detail:
         kinds = (("stelle", "Person"),)  # eine Stelle ist gewählt: weitere Person für sie
+    elif post:
+        kinds = (("besetzung", "Person"),)  # eine Position ist gewählt: weitere Person für sie
     art = art if art in dict(kinds) else kinds[0][0]
     return render(request, "org.html", {
         "fewer_url": url(max(1, shown - 1), False), "more_url": url(shown + 1, False), "chart_depth": depth,
         "toggle_url": url(ebenen, not editing), "kinds": kinds, "hints": HINTS, "art": art,
-        "stellen_titles": [s.title for s in owner.positions] if owner else [],
+        "stellen_titles": [s.raw for s in owner.positions if s.raw] if owner else [],
         "ansicht": ansicht, "q": q, "roots": roots, "units": sorted(by_id.values(), key=lambda u: u.name.lower()),
         "company_roots": company_roots, "companies": sorted(companies.values(), key=lambda c: c.name.lower()),
         "chart": chart, "crumbs": crumbs, "hits": hits, "people": people, "ebenen": shown, "editing": editing,
@@ -990,35 +1026,64 @@ def _entries(lines: str) -> list[tuple[str, list[str]]]:
 @router.post(PAGE + "/anlegen", dependencies=[Depends(csrf_protect)])
 async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("abteilung"), lines: str = Form(""),
                     name: str = Form(""), title: str = Form(""), person: str = Form(""), share: str = Form(""),
-                    stelle: str = Form(""), user: User = EDITOR):
+                    stelle: str = Form(""), person_id: str = Form(""), back: str = Form(""), user: User = EDITOR):
     """Unter dem gewählten Knoten anlegen. Entweder ein Eintrag über die Felder der Leiste „Hinzufügen“ (name, title,
     person, share) oder mehrere auf einmal über lines, einer je Zeile:
     abteilung – Abteilungen (unter einer Gesellschaft, einer Abteilung oder ganz oben);
     gesellschaft – Gesellschaften, optional „Name | Quote“ (gibt es die Gesellschaft schon ganz oben, zieht sie
     unter den gewählten Knoten); gruppe – Gruppen, die Gesellschaften zusammenfassen; stelle – „Bezeichnung: Name, Name“ in einer Abteilung
     (ohne Namen: unbesetzt); leitung – Geschäftsführung einer Gesellschaft, „Name“ oder „Bezeichnung: Name, Name“;
-    position – „Bezeichnung: Name“ (ohne Namen: unbesetzt), unter einer Gesellschaft, einer Abteilung oder ganz oben."""
+    position – „Bezeichnung: Name, Name“ (ohne Namen: unbesetzt), unter einer Gesellschaft, einer Abteilung oder ganz
+    oben; besetzung – weitere Personen für eine Position (parent 'p:7'), ein Name je Zeile.
+
+    Eine Person steht, wo man sie einträgt: Wer schon einen Platz hat, behält ihn und steht zusätzlich an der neuen
+    Stelle oder Position (org_assignments). In der Leiste darf ein Name ein Komma tragen („Nachname, Vorname“), bei
+    mehreren auf einmal trennt das Komma die Namen.
+
+    Gemeint ist die Person, nicht ihr Name: person_id ist die in der Vorschlagsliste gewählte (zwei Personen dürfen
+    gleich heißen). Ohne Auswahl gilt die eine Person dieses Namens; gibt es keine, entsteht sie von Hand; gibt es
+    mehrere, wird nichts eingetragen und die Meldung bittet um die Auswahl.
+    back = "steckbrief": Der Eintrag kommt aus dem Steckbrief; danach steht wieder der Steckbrief da, nicht die Leiste."""
     scope, _, number = parent.partition(":")
     parent_id = int(number) if number.isdigit() else None
-    target = (f"{PAGE}?einheit={parent_id}" if scope == "u" else f"{PAGE}?gesellschaft={parent_id}") if parent_id else PAGE
+    target = {"u": f"{PAGE}?einheit={parent_id}", "c": f"{PAGE}?gesellschaft={parent_id}",
+              "p": f"{PAGE}?position={parent_id}"}.get(scope, PAGE) if parent_id else PAGE
+    entries = _entries(lines)  # (Bezeichnung, Namen) für Stellen, Geschäftsführung und Positionen
     if not lines.strip():  # ein Eintrag aus der Leiste: danach steht die Leiste wieder bereit, mit derselben Art
-        plain = {"name": name.replace("|", " ").replace(":", " "), "title": title.replace(":", " "),
-                 "person": person.replace(",", " "), "leader": name.replace(",", " ")}
-        lines = {"abteilung": plain["name"], "gesellschaft": f"{plain['name']} | {share}" if plain["name"].strip() else "",
-                 "gruppe": plain["name"],
-                 "stelle": f"{plain['title']}: {plain['person']}" if plain["title"].strip() else "",
-                 "leitung": f"{plain['title'].strip() or 'Geschäftsführung'}: {plain['leader']}" if name.strip() else "",
-                 "position": f"{plain['name']}: {plain['person']}" if plain["name"].strip() else "",
-                 }.get(kind, "")
-        target += ("&" if "?" in target else "?") + urlencode(
-            {"bearbeiten": 1, "art": kind, **({"stelle": " ".join(stelle.split())} if stelle.strip() else {})})
+        plain = {"name": _title(name.replace("|", " ").replace(":", " "))[:120], "title": _title(title.replace(":", " "))[:120],
+                 "person": [_title(person)[:120]] if person.strip() else [], "leader": _title(name)[:120]}
+        lines = {"abteilung": plain["name"], "gesellschaft": f"{plain['name']} | {share}" if plain["name"] else "",
+                 "gruppe": plain["name"]}.get(kind, "")
+        # eine Person ohne Bezeichnung kommt an die Stelle „Ohne Bezeichnung“ (die es aus dem Verzeichnis oft gibt)
+        entries = {"stelle": [(plain["title"], plain["person"])] if plain["title"] or plain["person"] else [],
+                   "leitung": [(plain["title"] or "Geschäftsführung", [plain["leader"]])] if plain["leader"] else [],
+                   "position": [(plain["name"], plain["person"])] if plain["name"] else [],
+                   "besetzung": [(name, []) for name in plain["person"]]}.get(kind, [])
+        if kind == "besetzung":  # zurück zur Position; wer dabei bearbeitet, bleibt darin (_redirect)
+            target = _post_url(parent_id) if parent_id else PAGE
+        elif back == "steckbrief":
+            chosen = _title(stelle) or (plain["title"] if kind == "leitung" else "")
+            target += ("&" + urlencode({"stelle": chosen}) if chosen and parent_id else "")
+        else:
+            target += ("&" if "?" in target else "?") + urlencode(
+                {"bearbeiten": 1, "art": kind, **({"stelle": " ".join(stelle.split())} if stelle.strip() else {})})
     valid = {"abteilung": ("", "c", "u"), "gesellschaft": ("", "c"), "gruppe": ("", "c"), "stelle": ("u",),
-             "leitung": ("c",), "position": ("", "c", "u")}
+             "leitung": ("c",), "position": ("", "c", "u"), "besetzung": ("p",)}
     if kind not in valid or (scope if parent_id else "") not in valid[kind]:
         return _redirect(request, target, error="Das lässt sich hier nicht anlegen.")
     created = skipped = moved = 0
+    unclear: list[str] = []  # Namen, die mehrere Personen tragen: nicht eingetragen
+    pick = int(person_id) if person_id.isdigit() and not lines.strip() else None
     async with request.app.state.engine.begin() as conn:
-        table = {"u": "org_units", "c": "org_companies"}.get(scope)
+        async def who(name: str, title: str) -> int | None:
+            """Die gemeinte Person (eine neue entsteht von Hand); nichts, wenn der Name nicht eindeutig ist."""
+            found, twice = await _who(conn, name, pick)
+            if twice:
+                unclear.append(name)
+                return None
+            return found.id if found else await _new_person(conn, name, title)
+
+        table = {"u": "org_units", "c": "org_companies", "p": "org_positions"}.get(scope)
         if parent_id and (await conn.execute(text(f"SELECT 1 FROM {table} WHERE id = :id"), {"id": parent_id})).first() is None:
             raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
         if kind == "abteilung":
@@ -1068,62 +1133,67 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
                     {"n": name, "p": parent_id, "s": share, "g": group})
                 created += 1
         elif kind == "stelle":
-            for title, names in _entries(lines):
+            for title, names in entries:
                 for name in names or [""]:
-                    # eine Person aus dem Verzeichnis wird hierher eingeordnet (und bleibt beim Abgleich hier);
-                    # wer schon von Hand angelegt ist und noch in keiner Abteilung steht (z. B. als Geschäftsführung),
-                    # zieht ein, statt doppelt zu entstehen
-                    person = None
-                    for pick, fixed in (("source <> 'hand'", "true"), ("source = 'hand' AND unit_id IS NULL", "false")):
-                        if name and person is None:
-                            person = (await conn.execute(text(
-                                f"UPDATE org_people SET title = :t, unit_id = :u, placed = {fixed} WHERE id = ("
-                                f"SELECT id FROM org_people WHERE {pick} AND NOT vacant AND NOT hidden AND lower(name) = lower(:n) "
-                                "ORDER BY placed, id LIMIT 1) RETURNING id"),
-                                {"n": name, "t": title, "u": parent_id})).scalar_one_or_none()
+                    found, twice = await _who(conn, name, pick) if name else (None, False)
+                    if twice:
+                        unclear.append(name)
+                        continue
+                    person = await _join_stelle(conn, parent_id, title, name, found)
                     if person is None:
-                        person = (await conn.execute(text(
-                            "INSERT INTO org_people (source, name, title, unit_id, vacant) VALUES ('hand', :n, :t, :u, :v) "
-                            "RETURNING id"), {"n": name or "unbesetzt", "t": title, "u": parent_id, "v": not name})).scalar_one()
+                        skipped += 1
+                        continue
                     created += 1
                     if name and LEAD_TITLE.search(title):  # hat die Abteilung noch keine Leitung: diese
                         await conn.execute(text("UPDATE org_units SET lead_id = :p, lead_fixed = true WHERE id = :u "
                                                 "AND lead_id IS NULL"), {"p": person, "u": parent_id})
+        elif kind == "besetzung":
+            post_name = (await conn.execute(text("SELECT name FROM org_positions WHERE id = :id"), {"id": parent_id})).scalar_one()
+            for head, names in entries:
+                for name in names or [head]:
+                    person = await who(name, post_name)
+                    if person is not None and await _join_post(conn, parent_id, person):
+                        created += 1
+                    elif person is not None:
+                        skipped += 1
         elif kind == "position":
             unit, company = (parent_id, None) if scope == "u" else (None, parent_id)
-            for title, names in _entries(lines):
+            for title, names in entries:
                 if (await conn.execute(text(
                         "SELECT 1 FROM org_positions WHERE lower(name) = lower(:n) AND unit_id IS NOT DISTINCT FROM :u "
                         "AND company_id IS NOT DISTINCT FROM :c"), {"n": title, "u": unit, "c": company})).first():
                     skipped += 1
                     continue
-                await conn.execute(text(
-                    "INSERT INTO org_positions (name, unit_id, company_id, person_id, position) "
-                    "SELECT :n, :u, :c, :p, COALESCE(max(position), 0) + 1 FROM org_positions "
-                    "WHERE unit_id IS NOT DISTINCT FROM :u AND company_id IS NOT DISTINCT FROM :c"),
-                    {"n": title, "u": unit, "c": company, "p": await _person(conn, names[0], title) if names else None})
+                post_id = (await conn.execute(text(
+                    "INSERT INTO org_positions (name, unit_id, company_id, position) "
+                    "SELECT :n, :u, :c, COALESCE(max(position), 0) + 1 FROM org_positions "
+                    "WHERE unit_id IS NOT DISTINCT FROM :u AND company_id IS NOT DISTINCT FROM :c RETURNING id"),
+                    {"n": title, "u": unit, "c": company})).scalar_one()
+                for name in names:
+                    person = await who(name, title)
+                    if person is not None:
+                        await _join_post(conn, post_id, person)
                 created += 1
         else:  # Geschäftsführung: vorhandene Person gleichen Namens nehmen, sonst von Hand anlegen
-            for head, names in _entries(lines):
+            for head, names in entries:
                 title, names = (head, names) if names else ("Geschäftsführung", [head])
                 for name in names:
-                    person = (await conn.execute(text(
-                        "SELECT id FROM org_people WHERE lower(name) = lower(:n) AND NOT vacant AND NOT hidden "
-                        "ORDER BY (source = 'hand'), id LIMIT 1"), {"n": name})).scalar_one_or_none()
+                    person = await who(name, title)
                     if person is None:
-                        person = (await conn.execute(text(
-                            "INSERT INTO org_people (source, name, title) VALUES ('hand', :n, :t) RETURNING id"),
-                            {"n": name, "t": title})).scalar_one()
+                        continue
                     done = await conn.execute(text(
                         "INSERT INTO org_company_leads (company_id, person_id, title) VALUES (:c, :p, :t) "
                         "ON CONFLICT (company_id, person_id) DO UPDATE SET title = EXCLUDED.title"),
                         {"c": parent_id, "p": person, "t": title})
                     created += done.rowcount
+    names = ", ".join(unclear)
     if not created and not skipped and not moved:
+        if unclear:
+            return _redirect(request, target, error=f"Mehrfach vorhanden, bitte in der Liste wählen: {names}.")
         return _redirect(request, target, error="Bitte mindestens eine Zeile eintragen.")
     log.info("Organigramm ergänzt", extra={"by": user.id, "art": kind, "anzahl": created, "aufgenommen": moved})
     return _redirect(request, target, ok=f"{created} angelegt." + (f" {moved} aufgenommen." if moved else "")
-                     + (f" {skipped} gab es dort schon." if skipped else ""))
+                     + (f" {skipped} gab es dort schon." if skipped else "") + (f" Mehrfach vorhanden, bitte in der Liste wählen: {names}." if unclear else ""))
 
 
 # --- Positionen -------------------------------------------------------------------------------------------
@@ -1145,21 +1215,84 @@ async def _person(conn, name: str, title: str) -> int:
     return person
 
 
+ELSEWHERE = ("(EXISTS (SELECT 1 FROM org_company_leads l WHERE l.person_id = p.id) "
+             "OR EXISTS (SELECT 1 FROM org_positions o WHERE o.person_id = p.id) "
+             "OR EXISTS (SELECT 1 FROM org_assignments a WHERE a.person_id = p.id))")  # steht die Person noch woanders?
+
+
 async def _drop_loose_person(conn, person_id: int | None) -> None:
     """Eine nur für eine Position oder Geschäftsführung von Hand angelegte Person geht mit, wenn nichts mehr an ihr hängt."""
     if person_id is not None:
         await conn.execute(text(
-            "DELETE FROM org_people p WHERE p.id = :p AND p.source = 'hand' AND p.unit_id IS NULL "
-            "AND NOT EXISTS (SELECT 1 FROM org_company_leads l WHERE l.person_id = p.id) "
-            "AND NOT EXISTS (SELECT 1 FROM org_positions o WHERE o.person_id = p.id)"), {"p": person_id})
+            f"DELETE FROM org_people p WHERE p.id = :p AND p.source = 'hand' AND p.unit_id IS NULL AND NOT {ELSEWHERE}"),
+            {"p": person_id})
+
+
+PERSON = "SELECT id, name, source, unit_id, title FROM org_people WHERE NOT vacant AND NOT hidden"
+
+
+async def _who(conn, name: str, pick: int | None = None):
+    """Wer gemeint ist: die in der Vorschlagsliste gewählte Person (pick; gilt, solange ihr Name im Feld steht), sonst
+    die eine dieses Namens. Antwort: (Person oder nichts, unklar) – unklar heißt, mehrere heißen so und keine ist gewählt."""
+    if pick:
+        chosen = (await conn.execute(text(f"{PERSON} AND id = :id"), {"id": pick})).one_or_none()
+        if chosen and _title(chosen.name).lower() == name.lower():
+            return chosen, False
+    found = (await conn.execute(text(f"{PERSON} AND lower(name) = lower(:n) ORDER BY id LIMIT 2"), {"n": name})).all()
+    return (found[0] if len(found) == 1 else None), len(found) > 1
+
+
+async def _new_person(conn, name: str, title: str) -> int:
+    return (await conn.execute(text("INSERT INTO org_people (source, name, title) VALUES ('hand', :n, :t) RETURNING id"),
+                               {"n": name, "t": title})).scalar_one()
+
+
+async def _join_stelle(conn, unit_id: int, title: str, name: str, person=None) -> int | None:
+    """Eine Person an die Stelle einer Abteilung setzen (person: wer gemeint ist, siehe _who; ohne: eine neue von Hand,
+    ohne Namen: unbesetzt). Antwort: die Person, oder nichts, wenn sie dort schon steht.
+    Eine Person aus dem Verzeichnis steht immer zusätzlich hier (org_assignments): Ihren Platz bestimmt das Verzeichnis
+    und darf ihn jederzeit ändern, der Eintrag von Hand bleibt davon unberührt stehen. Eine von Hand angelegte Person
+    ohne Platz (etwa nur Geschäftsführung) bekommt ihn hier; hat sie schon einen, steht sie zusätzlich hier."""
+    if person is None:
+        return (await conn.execute(text(
+            "INSERT INTO org_people (source, name, title, unit_id, vacant) VALUES ('hand', :n, :t, :u, :v) RETURNING id"),
+            {"n": name or "unbesetzt", "t": title, "u": unit_id, "v": not name})).scalar_one()
+    if person.unit_id is None and person.source == "hand":
+        await conn.execute(text("UPDATE org_people SET title = :t, unit_id = :u WHERE id = :p"),
+                           {"t": title, "u": unit_id, "p": person.id})
+        return person.id
+    if person.unit_id == unit_id and _title(person.title).lower() == title.lower():
+        return None
+    done = await conn.execute(text("INSERT INTO org_assignments (person_id, unit_id, title) VALUES (:p, :u, :t) "
+                                   "ON CONFLICT DO NOTHING"), {"p": person.id, "u": unit_id, "t": title})
+    return person.id if done.rowcount else None
+
+
+async def _join_post(conn, post_id: int, person: int) -> bool:
+    """Eine Person an eine Position setzen: als erste (org_positions.person_id) oder als weitere (org_assignments).
+    Antwort: ob sie dazukam (falsch: sie steht dort schon)."""
+    first = (await conn.execute(text("SELECT person_id FROM org_positions WHERE id = :id FOR UPDATE"),
+                                {"id": post_id})).scalar_one()
+    if first is None:
+        await conn.execute(text("UPDATE org_positions SET person_id = :p WHERE id = :id"), {"p": person, "id": post_id})
+        await conn.execute(text("DELETE FROM org_assignments WHERE position_id = :id AND person_id = :p"),
+                           {"id": post_id, "p": person})
+        return True
+    if first == person:
+        return False
+    done = await conn.execute(text("INSERT INTO org_assignments (person_id, position_id) VALUES (:p, :id) "
+                                   "ON CONFLICT DO NOTHING"), {"p": person, "id": post_id})
+    return bool(done.rowcount)
 
 
 @router.post(PAGE + "/positionen/{post_id}", dependencies=[Depends(csrf_protect)])
-async def update_post(request: Request, post_id: int, name: str = Form(""), person: str = Form(""),
+async def update_post(request: Request, post_id: int, name: str = Form(""), person: str | None = Form(None),
                       parent: str = Form(""), position: str = Form("0"), user: User = EDITOR):
-    """Bezeichnung, Person (leer: unbesetzt), Platz (parent: 'u:12', 'c:3' oder leer für ganz oben) und Reihenfolge."""
+    """Bezeichnung, Platz (parent: 'u:12', 'c:3' oder leer für ganz oben) und Reihenfolge. person kommt nur von der
+    Schnittstelle: Dann hat die Position danach genau diese Person (leer: unbesetzt); ohne die Angabe bleiben ihre
+    Personen, wie sie sind (hinzufügen: quick_add mit besetzung, entfernen: leave_post)."""
     name = _name(name, "Bezeichnung der Position")
-    person = " ".join(person.replace(",", " ").split())[:120]
+    person = _title(person)[:120] if person is not None else None
     scope, _, number = parent.partition(":")
     parent_id = int(number) if scope in ("u", "c") and number.isdigit() else None
     async with request.app.state.engine.begin() as conn:
@@ -1169,24 +1302,54 @@ async def update_post(request: Request, post_id: int, name: str = Form(""), pers
         table = {"u": "org_units", "c": "org_companies"}.get(scope)
         if parent_id and (await conn.execute(text(f"SELECT 1 FROM {table} WHERE id = :id"), {"id": parent_id})).first() is None:
             return _redirect(request, _post_url(post_id), error="Diesen Platz gibt es nicht mehr.")
-        person_id = await _person(conn, person, name) if person else None
         await conn.execute(text(
-            "UPDATE org_positions SET name = :n, person_id = :p, unit_id = :u, company_id = :c, position = :pos WHERE id = :id"),
-            {"n": name, "p": person_id, "u": parent_id if scope == "u" else None, "c": parent_id if scope == "c" else None,
+            "UPDATE org_positions SET name = :n, unit_id = :u, company_id = :c, position = :pos WHERE id = :id"),
+            {"n": name, "u": parent_id if scope == "u" else None, "c": parent_id if scope == "c" else None,
              "pos": max(0, min(999, int(position))) if position.isdigit() else 0, "id": post_id})
-        if old.person_id != person_id:
-            await _drop_loose_person(conn, old.person_id)
+        if person is not None:
+            person_id = await _person(conn, person, name) if person else None
+            gone = set((await conn.execute(text("DELETE FROM org_assignments WHERE position_id = :id RETURNING person_id"),
+                                           {"id": post_id})).scalars()) | {old.person_id}
+            await conn.execute(text("UPDATE org_positions SET person_id = :p WHERE id = :id"), {"p": person_id, "id": post_id})
+            for former in gone - {person_id}:
+                await _drop_loose_person(conn, former)
     return _redirect(request, _post_url(post_id), ok="Position gespeichert.")
+
+
+@router.post(PAGE + "/positionen/{post_id}/personen/{person_id}/loeschen", dependencies=[Depends(csrf_protect)])
+async def leave_post(request: Request, post_id: int, person_id: int, user: User = EDITOR):
+    """Eine Person von der Position nehmen; war sie die erste, rückt die nächste nach. Die Person bleibt, wo sie sonst
+    steht; eine nur für die Position von Hand angelegte geht mit."""
+    async with request.app.state.engine.begin() as conn:
+        first = (await conn.execute(text("SELECT person_id FROM org_positions WHERE id = :id FOR UPDATE"),
+                                    {"id": post_id})).one_or_none()
+        if first is None:
+            raise HTTPException(404, "Position nicht gefunden")
+        if first.person_id == person_id:
+            await conn.execute(text(
+                "WITH next AS (DELETE FROM org_assignments WHERE id = (SELECT min(id) FROM org_assignments "
+                "WHERE position_id = :id) RETURNING person_id) "
+                "UPDATE org_positions SET person_id = (SELECT person_id FROM next) WHERE id = :id"), {"id": post_id})
+        else:
+            done = await conn.execute(text("DELETE FROM org_assignments WHERE position_id = :id AND person_id = :p"),
+                                      {"id": post_id, "p": person_id})
+            if not done.rowcount:
+                raise HTTPException(404, "Diese Person steht nicht an der Position.")
+        await _drop_loose_person(conn, person_id)
+    return _redirect(request, _post_url(post_id), ok="Entfernt.")
 
 
 @router.post(PAGE + "/positionen/{post_id}/loeschen", dependencies=[Depends(csrf_protect)])
 async def delete_post(request: Request, post_id: int, user: User = EDITOR):
     async with request.app.state.engine.begin() as conn:
+        more = (await conn.execute(text("SELECT person_id FROM org_assignments WHERE position_id = :id"),
+                                   {"id": post_id})).scalars().all()
         row = (await conn.execute(text("DELETE FROM org_positions WHERE id = :id RETURNING unit_id, company_id, person_id"),
                                   {"id": post_id})).one_or_none()
         if row is None:
             raise HTTPException(404, "Position nicht gefunden")
-        await _drop_loose_person(conn, row.person_id)
+        for person_id in (row.person_id, *more):
+            await _drop_loose_person(conn, person_id)
     log.info("Position gelöscht", extra={"by": user.id, "post_id": post_id})
     target = (f"{PAGE}?einheit={row.unit_id}" if row.unit_id else f"{PAGE}?gesellschaft={row.company_id}" if row.company_id
               else PAGE)
@@ -1203,8 +1366,9 @@ async def unit_to_post(request: Request, unit_id: int, user: User = EDITOR):
             {"id": unit_id})).one_or_none()
         if unit is None:
             raise HTTPException(404, "Abteilung nicht gefunden")
-        people = (await conn.execute(text("SELECT id FROM org_people WHERE unit_id = :u AND NOT vacant"),
-                                     {"u": unit_id})).scalars().all()
+        people = (await conn.execute(text(
+            "SELECT id FROM org_people WHERE unit_id = :u AND NOT vacant "
+            "UNION SELECT person_id FROM org_assignments WHERE unit_id = :u"), {"u": unit_id})).scalars().all()
         below = (await conn.execute(text(
             "SELECT (SELECT count(*) FROM org_units WHERE parent_id = :u) + (SELECT count(*) FROM org_positions WHERE unit_id = :u)"),
             {"u": unit_id})).scalar_one()
@@ -1229,9 +1393,7 @@ async def delete_lead(request: Request, lead_id: int, user: User = EDITOR):
         row = (await conn.execute(text("DELETE FROM org_company_leads WHERE id = :id RETURNING company_id, person_id"),
                                   {"id": lead_id})).one_or_none()
         if row:  # eine nur dafür von Hand angelegte Person geht mit
-            await conn.execute(text(
-                "DELETE FROM org_people p WHERE p.id = :p AND p.source = 'hand' AND p.unit_id IS NULL "
-                "AND NOT EXISTS (SELECT 1 FROM org_company_leads l WHERE l.person_id = p.id)"), {"p": row.person_id})
+            await _drop_loose_person(conn, row.person_id)
     return _redirect(request, _company_url(row.company_id) if row else PAGE, ok="Entfernt.")
 
 
@@ -1261,11 +1423,19 @@ async def toggle_approver(request: Request, person_id: int, unit_id: str = Form(
 
 @router.post(PAGE + "/personen/{person_id}/loeschen", dependencies=[Depends(csrf_protect)])
 async def delete_person(request: Request, person_id: int, unit_id: str = Form(""), user: User = EDITOR):
-    """Von Hand angelegt: löschen. Aus dem Verzeichnis und von Hand eingeordnet: wieder dem Verzeichnis überlassen.
+    """Von Hand angelegt: löschen – steht die Person noch woanders (weitere Stelle, Position, Geschäftsführung), verlässt
+    sie nur ihren Platz und bleibt dort. Aus dem Verzeichnis und von Hand eingeordnet: wieder dem Verzeichnis überlassen.
     Sonst aus dem Verzeichnis: ausblenden (löschen ginge nicht, der nächste Abgleich brächte die Person zurück)."""
     hidden = False
     async with request.app.state.engine.begin() as conn:
-        done = await conn.execute(text("DELETE FROM org_people WHERE id = :id AND source = 'hand'"), {"id": person_id})
+        done = await conn.execute(text(
+            "WITH old AS (SELECT p.id, p.unit_id FROM org_people p WHERE p.id = :id AND p.source = 'hand' AND NOT p.vacant "
+            f"AND p.unit_id IS NOT NULL AND {ELSEWHERE}), "
+            "lead AS (UPDATE org_units u SET lead_id = NULL, lead_fixed = false FROM old "
+            "WHERE u.id = old.unit_id AND u.lead_id = old.id) "
+            "UPDATE org_people p SET unit_id = NULL, title = '' FROM old WHERE p.id = old.id"), {"id": person_id})
+        if not done.rowcount:
+            done = await conn.execute(text("DELETE FROM org_people WHERE id = :id AND source = 'hand'"), {"id": person_id})
         if not done.rowcount:
             done = await conn.execute(text(
                 "WITH old AS (SELECT id, unit_id FROM org_people WHERE id = :id AND placed), "
@@ -1282,6 +1452,7 @@ async def delete_person(request: Request, person_id: int, unit_id: str = Form(""
                 for statement in ("UPDATE org_units SET lead_id = NULL, lead_fixed = false WHERE lead_id = :id",
                                   "UPDATE org_units SET deputy_id = NULL WHERE deputy_id = :id",
                                   "DELETE FROM org_company_leads WHERE person_id = :id",
+                                  "DELETE FROM org_assignments WHERE person_id = :id",
                                   "UPDATE org_positions SET person_id = NULL WHERE person_id = :id"):
                     await conn.execute(text(statement), {"id": person_id})
     target = _unit_url(int(unit_id)) if unit_id.isdigit() else f"{PAGE}?ansicht=personen"
@@ -1292,6 +1463,34 @@ async def delete_person(request: Request, person_id: int, unit_id: str = Form(""
         _resync(request)  # die Abteilung bekommt gleich eine andere Leitung aus dem Verzeichnis
         return _redirect(request, target, ok="Person ausgeblendet. Beim Bearbeiten steht sie unter „Ausgeblendet“.")
     return _redirect(request, target, ok="Position entfernt.")
+
+
+@router.post(PAGE + "/zuordnungen/{assignment_id}/loeschen", dependencies=[Depends(csrf_protect)])
+async def leave_stelle(request: Request, assignment_id: int, user: User = EDITOR):
+    """Eine Person von einer Stelle nehmen, an der sie zusätzlich steht; ihr Platz bleibt."""
+    async with request.app.state.engine.begin() as conn:
+        row = (await conn.execute(text("DELETE FROM org_assignments WHERE id = :id AND unit_id IS NOT NULL "
+                                       "RETURNING unit_id, title"), {"id": assignment_id})).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
+    return _redirect(request, _unit_url(row.unit_id), ok="Entfernt.")
+
+
+@router.post(PAGE + "/zuordnungen/{assignment_id}/platz", dependencies=[Depends(csrf_protect)])
+async def move_here(request: Request, assignment_id: int, user: User = EDITOR):
+    """Die Stelle, an der eine Person zusätzlich steht, zu ihrem Platz machen: Sie steht danach nur noch hier, nicht
+    mehr an ihrer bisherigen Stelle. Eine Person aus dem Verzeichnis bleibt dann auch beim Abgleich hier."""
+    async with request.app.state.engine.begin() as conn:
+        row = (await conn.execute(text("DELETE FROM org_assignments WHERE id = :id AND unit_id IS NOT NULL "
+                                       "RETURNING person_id, unit_id, title"), {"id": assignment_id})).one_or_none()
+        if row is None:
+            raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
+        await conn.execute(text("UPDATE org_units SET lead_id = NULL, lead_fixed = false WHERE lead_id = :p AND id <> :u "
+                                "AND id = (SELECT unit_id FROM org_people WHERE id = :p)"), {"p": row.person_id, "u": row.unit_id})
+        await conn.execute(text("UPDATE org_people SET unit_id = :u, title = :t, placed = (source <> 'hand') WHERE id = :p"),
+                           {"u": row.unit_id, "t": row.title, "p": row.person_id})
+    log.info("Person versetzt", extra={"by": user.id, "person_id": row.person_id, "unit_id": row.unit_id})
+    return _redirect(request, f"{PAGE}?{urlencode({'einheit': row.unit_id, 'stelle': row.title})}", ok="Steht jetzt nur noch hier.")
 
 
 def _resync(request: Request) -> None:

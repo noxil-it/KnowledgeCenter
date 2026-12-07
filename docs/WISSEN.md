@@ -125,14 +125,33 @@ Gesellschaft mit Treffern zum Anklicken.
   „Systemadministration“ mit fünf Personen); die Stelle der Leitung steht vorn und ist farblich abgesetzt. Ein
   Klick auf eine Stelle zeigt ihre Personen mit Kontakt. Die Geschäftsführung einer Gesellschaft steht im Kasten
   der Gesellschaft und als Stelle darunter.
-- **Positionen**: Eine Position ist eine einzelne Rolle ohne eigene Abteilung (z. B. Inhaber, Datenschutz, eine
-  Stabsstelle) mit höchstens einer Person; ohne Person steht sie als „unbesetzt“ da. Sie hängt unter einer
-  Gesellschaft, unter einer Abteilung oder steht ganz oben, hat nichts unter sich und ist im Baum und im Bild
-  rund und grün mit einem Personen-Zeichen. Angelegt wird sie in der Leiste „Hinzufügen“ (Bezeichnung und
-  Person) oder über „Mehrere auf einmal“ (`Bezeichnung: Person`); ein Klick zeigt die Person mit Kontakt, dort
-  lassen sich Bezeichnung, Person, Platz („Gehört zu“) und Reihenfolge ändern und die Position löschen. Die Suche
-  findet sie über Bezeichnung und Person. Der Abgleich lässt Positionen stehen: Der Name der Person kommt weiter
-  aus dem Verzeichnis; fehlt sie dort oder ist sie deaktiviert, ist die Position unbesetzt. Eine von Hand
+- **Eine Person an mehreren Stellen**: An jede Stelle – aus dem Verzeichnis oder von Hand angelegt –, an jede
+  Position und in jede Geschäftsführung lässt sich jede Person setzen: Stelle, Position, Abteilung oder
+  Gesellschaft anklicken und im Steckbrief unter **Person hinzufügen** die Person aus der Liste wählen (beim
+  Bearbeiten geht dasselbe in der Leiste „Hinzufügen“). Ein Name, den es noch nicht gibt, legt die Person von Hand
+  an. Gemeint ist die gewählte Person, nicht ihr Name: Zwei Personen dürfen gleich heißen, die Liste zeigt zu jeder
+  Stelle, Abteilung und E-Mail. Wer einen solchen Namen nur eintippt, bekommt die Meldung „Mehrfach vorhanden,
+  bitte in der Liste wählen“, und nichts wird eingetragen.
+  Eine Person aus dem Verzeichnis behält dabei ihren Platz und steht zusätzlich an der neuen Stelle – sie hat dann
+  eben zwei Stellen; gezählt wird jede Person einmal. **Der Abgleich ändert an Einträgen von Hand nichts:**
+  Liefert das Verzeichnis die Abteilung A mit X und Y, kommt Z von Hand dazu, und wechseln X und Y im Verzeichnis
+  nach B, dann steht danach A mit Z und B mit X und Y. Die Abteilung A bleibt stehen, solange von Hand etwas an ihr
+  hängt. Im Steckbrief der Stelle steht bei einer zusätzlichen Person **entfernen** (nur dieser Eintrag geht, ihr
+  Platz bleibt) und **nur hier** (die Stelle wird ihr Platz, an der bisherigen steht sie nicht mehr, auch nach dem
+  Abgleich). Eine von Hand angelegte Person ohne Platz (etwa nur Geschäftsführung) bekommt ihn mit dem ersten
+  Eintrag. Für Zielgruppen, Genehmigungen und den Sprung aus der Telefonliste zählt der Platz der Person, nicht
+  eine weitere Stelle (nur der Sprung aus der Telefonliste führt ohne eigenen Platz zur ersten Stelle von Hand). Bringt der Abgleich jemanden genau an eine Stelle, an der er zusätzlich steht,
+  steht er dort einmal.
+- **Positionen**: Eine Position ist eine einzelne Rolle ohne eigene Abteilung (z. B. Inhaber, Datenschutz,
+  Ersthelfer, eine Stabsstelle) mit beliebig vielen Personen; ohne Person steht sie als „unbesetzt“ da. Sie hängt
+  unter einer Gesellschaft, unter einer Abteilung oder steht ganz oben, hat nichts unter sich und ist im Baum und
+  im Bild rund und grün mit einem Personen-Zeichen. Angelegt wird sie in der Leiste „Hinzufügen“ (Bezeichnung und
+  Person) oder über „Mehrere auf einmal“ (`Bezeichnung: Name, Name`). Ein Klick zeigt ihre Personen mit Kontakt
+  und „entfernen“, darunter das Feld „Person hinzufügen“ (beim Bearbeiten nimmt auch die Leiste weitere auf:
+  „Hinzufügen zur Position“). Unter „Bearbeiten“ lassen sich Bezeichnung, Platz („Gehört zu“) und
+  Reihenfolge ändern und die Position löschen. Die Suche
+  findet sie über Bezeichnung und Personen. Der Abgleich lässt Positionen stehen: Der Name einer Person kommt weiter
+  aus dem Verzeichnis; fehlt sie dort oder ist sie deaktiviert, steht sie nicht mehr an der Position. Eine von Hand
   angelegte Abteilung, die nur für eine Rolle steht (keine Unterabteilung, höchstens eine Person), lässt sich
   unter „Bearbeiten“ mit **In Position umwandeln** umstellen; von selbst geschieht das nicht.
 - **Bearbeiten** (mit dem Recht „Organigramm bearbeiten“, Vorgabe: Redakteure; ein leeres Organigramm öffnet sich gleich so): Der ganze
@@ -140,12 +159,12 @@ Gesellschaft mit Treffern zum Anklicken.
   wählen (Gesellschaft, Abteilung, Stelle / Person, Geschäftsführung, Position), Name eintragen, Eingabetaste – der Eintrag
   entsteht unter dem gewählten Kasten, und der Cursor steht wieder im Feld für den nächsten. Bei einer Stelle
   gibt es zwei Felder (Stelle und Person; ohne Person ist sie unbesetzt), vorhandene Stellen werden
-  vorgeschlagen; ist eine Stelle gewählt, kommt die nächste Person direkt dazu. Das Feld Person schlägt alle
-  bekannten Personen vor, auch die aus Microsoft 365 oder Active Directory: Eine Person aus dem Verzeichnis wird
-  damit in diese Abteilung und Stelle eingeordnet und bleibt dort auch nach dem nächsten Abgleich; Name, E-Mail,
-  Telefon und Standort kommen weiter aus dem Verzeichnis. „entfernen“ überlässt sie wieder dem Verzeichnis.
+  vorgeschlagen; ist eine Stelle oder eine Position gewählt, kommt die nächste Person direkt dazu. Das Feld Person
+  schlägt alle bekannten Personen vor, auch die aus Microsoft 365 oder Active Directory; Name, E-Mail, Telefon und
+  Standort einer Person aus dem Verzeichnis kommen weiter von dort (siehe „Eine Person an mehreren Stellen“).
   Ist kein Verzeichnis angebunden, führt „Verzeichnis anbinden“ unter der Überschrift zu den Anbindungen.
-  „Mehrere auf einmal“ nimmt eine Liste, ein Eintrag je Zeile (`Name | Quote`, `Stelle: Name, Name`). Der gewählte
+  „Mehrere auf einmal“ nimmt eine Liste, ein Eintrag je Zeile (`Name | Quote`, `Stelle: Name, Name`); dort trennt
+  das Komma die Namen, in der Leiste darf ein Name ein Komma tragen („Nachname, Vorname“). Der gewählte
   Kasten lässt sich in der
   Leiste löschen, wenn er von Hand angelegt ist; umbenennen, Reihenfolge und alles Weitere stehen darunter.
   Eine Bezeichnung wie „Leitung IT“ macht die Person zur Leitung der Abteilung, solange keine eingetragen ist.

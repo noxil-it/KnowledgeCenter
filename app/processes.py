@@ -515,6 +515,9 @@ async def org_roles(conn: AsyncConnection) -> dict[str, tuple[str, str]]:
         "SELECT name, 'position' AS key, id, 1 AS rank FROM org_positions "
         "UNION ALL SELECT p.title, 'einheit', p.unit_id, 2 FROM org_people p "
         "JOIN org_units u ON u.id = p.unit_id AND NOT u.hidden WHERE p.title <> '' AND NOT p.hidden "
+        "UNION ALL SELECT a.title, 'einheit', a.unit_id, 2 FROM org_assignments a "  # Stelle nur mit weiteren Personen
+        "JOIN org_units u ON u.id = a.unit_id AND NOT u.hidden JOIN org_people p ON p.id = a.person_id AND NOT p.hidden "
+        "WHERE a.title <> '' "
         "UNION ALL SELECT l.title, 'gesellschaft', l.company_id, 3 "
         "FROM org_company_leads l JOIN org_companies c ON c.id = l.company_id AND NOT c.hidden WHERE l.title <> '' "
         "ORDER BY 4, 1"))).all()

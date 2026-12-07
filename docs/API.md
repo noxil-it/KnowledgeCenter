@@ -303,12 +303,15 @@ Gibt es im Ordner schon ein Dokument dieses Namens, lehnt die Ablage ab (400); e
 | POST | `/org/companies` | Organigramm bearbeiten | Gesellschaft: `name`, `parent_id`, `share`, `location`, `description`, `domains`; Gruppe über Gesellschaften: `is_group: true` (die Gesellschaften nennen sie als `parent_id`) |
 | PATCH | `/org/companies/{id}` | Organigramm bearbeiten | |
 | DELETE | `/org/companies/{id}` | Organigramm bearbeiten | |
-| POST | `/org/companies/{id}/leads` | Organigramm bearbeiten | Geschäftsführung: `name`, `title` |
+| POST | `/org/companies/{id}/leads` | Organigramm bearbeiten | Geschäftsführung: `name`, `title`, bei gleichen Namen `person_id` |
 | DELETE | `/org/leads/{id}` | Organigramm bearbeiten | |
-| POST | `/org/people` | Organigramm bearbeiten | Person auf eine Stelle setzen: `name`, `title`, `unit_id` |
+| POST | `/org/people` | Organigramm bearbeiten | Person auf eine Stelle setzen: `name`, `title`, `unit_id`. Eine Person aus dem Verzeichnis behält ihren Platz (`unit_id`, `title`) und steht zusätzlich dort (`assignments`); der Abgleich lässt den Eintrag stehen. Heißen mehrere so, nennt `person_id` die gemeinte (Nummer aus `people`), sonst 400 |
 | DELETE | `/org/people/{id}` | Organigramm bearbeiten | |
+| DELETE | `/org/assignments/{id}` | Organigramm bearbeiten | Person von einer weiteren Stelle nehmen (Nummer aus `assignments` der Person) |
 | POST | `/org/positions` | Organigramm bearbeiten | Position: `name`, `person`, `unit_id` oder `company_id` |
-| PATCH | `/org/positions/{id}` | Organigramm bearbeiten | `person` leer: unbesetzt |
+| PATCH | `/org/positions/{id}` | Organigramm bearbeiten | mit `person`: genau diese Person (leer: unbesetzt); ohne: Personen bleiben |
+| POST | `/org/positions/{id}/people` | Organigramm bearbeiten | weitere Person: `name`, bei gleichen Namen `person_id`; die Antwort nennt alle unter `people`, die erste auch unter `person` |
+| DELETE | `/org/positions/{id}/people/{person}` | Organigramm bearbeiten | |
 | DELETE | `/org/positions/{id}` | Organigramm bearbeiten | |
 
 Was aus dem Verzeichnis kommt, behält seinen Namen. „Löschen“ blendet es aus, weil der nächste Abgleich es sonst

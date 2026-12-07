@@ -61,12 +61,19 @@ class CompanyChange(Body):
 class Lead(Body):
     name: str  # Name der Person
     title: str = "Geschäftsführung"
+    person_id: int | None = None  # bei gleichen Namen: welche Person gemeint ist (Nummer aus people)
 
 
 class PersonIn(Body):
     name: str  # Name der Person
     title: str  # Bezeichnung der Stelle
     unit_id: int
+    person_id: int | None = None  # bei gleichen Namen: welche Person gemeint ist (Nummer aus people)
+
+
+class PositionPerson(Body):
+    name: str  # Name der Person
+    person_id: int | None = None  # bei gleichen Namen: welche Person gemeint ist (Nummer aus people)
 
 
 class PositionIn(Body):
@@ -112,6 +119,10 @@ async def _structure(request: Request) -> dict:
         people = (await conn.execute(text(
             "SELECT id, name, title, unit_id, email, phone, location, source FROM org_people "
             "WHERE NOT hidden AND NOT vacant ORDER BY lower(name), id"))).mappings().all()
+        more: dict[int, list] = {}  # an welchen Stellen eine Person zusätzlich steht
+        for r in (await conn.execute(text(
+                "SELECT id, person_id, unit_id, title FROM org_assignments WHERE unit_id IS NOT NULL ORDER BY id"))).mappings():
+            more.setdefault(r["person_id"], []).append({k: r[k] for k in ("id", "unit_id", "title")})
 
     def above(node) -> dict | None:
         kinds = {"u": "unit", "c": "company"}
@@ -131,8 +142,9 @@ async def _structure(request: Request) -> dict:
             "staff": u.staff, "staff_total": u.total} for u in units.values()],
         "positions": [{
             "id": p.id, "name": p.name, "above": above(p), "position": p.order,
-            "person": {k: p.person[k] for k in ("id", "name", "email")} if p.person else None} for p in posts.values()],
-        "people": [dict(p) for p in people],
+            "person": {k: p.person[k] for k in ("id", "name", "email")} if p.person else None,
+            "people": [{k: person[k] for k in ("id", "name", "email")} for person in p.people]} for p in posts.values()],
+        "people": [{**p, "assignments": more.get(p["id"], [])} for p in people],
     }
 
 
@@ -250,7 +262,8 @@ async def add_lead(request: Request, company_id: int, body: Lead, user: User = E
     """Nimmt die vorhandene Person dieses Namens, sonst entsteht sie."""
     await _one(request, "companies", company_id, "Gesellschaft")
     await call_page(pages.quick_add, request, user, {"kind": "leitung", "parent": f"c:{company_id}",
-                                                     "name": _line(body.name, ","), "title": _line(body.title, ":")})
+                                                     "name": _line(body.name), "title": _line(body.title, ":"),
+                                                     "person_id": str(body.person_id or "")})
     return await _one(request, "companies", company_id, "Gesellschaft")
 
 
@@ -265,16 +278,25 @@ async def delete_lead(request: Request, lead_id: int, user: User = EDITOR):
 
 @router.post("/people", status_code=201, summary="Person auf eine Stelle einer Abteilung setzen")
 async def add_person(request: Request, body: PersonIn, user: User = EDITOR):
-    """Eine Person aus dem Verzeichnis wird in die Abteilung eingeordnet und bleibt beim Abgleich dort; gibt es die
-    Person noch nicht, entsteht sie von Hand."""
-    name, title = _line(body.name, ","), _line(body.title, ":")
+    """Gibt es die Person noch nicht, entsteht sie von Hand. Eine Person aus dem Verzeichnis behält ihren Platz
+    (`unit_id`, `title`) und steht zusätzlich hier (`assignments`); der Abgleich lässt das stehen. Heißen mehrere so,
+    sagt `person_id`, wer gemeint ist (sonst 400)."""
+    name, title = _line(body.name), _line(body.title, ":")
     if not name or not title:
         raise HTTPException(400, "Name und Bezeichnung der Stelle sind nötig.")
     await _one(request, "units", body.unit_id, "Abteilung")
-    await _quick(request, user, "stelle", f"u:{body.unit_id}", title=title, person=name)
-    person_id = await _scalar(request, "SELECT id FROM org_people WHERE unit_id = :u AND lower(name) = lower(:n) "
-                              "AND NOT vacant AND NOT hidden ORDER BY id DESC LIMIT 1", u=body.unit_id, n=name)
+    await _quick(request, user, "stelle", f"u:{body.unit_id}", title=title, person=name, person_id=str(body.person_id or ""))
+    person_id = await _scalar(
+        request, "SELECT p.id FROM org_people p WHERE lower(p.name) = lower(:n) AND NOT p.vacant AND NOT p.hidden "
+        "AND (p.unit_id = :u OR EXISTS (SELECT 1 FROM org_assignments a WHERE a.person_id = p.id AND a.unit_id = :u)) "
+        "ORDER BY (p.id = :pick) DESC, p.id DESC LIMIT 1", u=body.unit_id, n=name, pick=body.person_id or 0)
     return await _one(request, "people", person_id, "Person")
+
+
+@router.delete("/assignments/{assignment_id}", status_code=204, summary="Person von einer weiteren Stelle nehmen")
+async def delete_assignment(request: Request, assignment_id: int, user: User = EDITOR):
+    """Die Nummer steht bei der Person unter `assignments`. Ihr Platz bleibt."""
+    await call_page(pages.leave_stelle, request, user, assignment_id=assignment_id)
 
 
 @router.delete("/people/{person_id}", status_code=204, summary="Person von ihrer Stelle nehmen")
@@ -288,10 +310,11 @@ async def delete_person(request: Request, person_id: int, user: User = EDITOR):
 
 @router.post("/positions", status_code=201, summary="Position anlegen")
 async def create_position(request: Request, body: PositionIn, user: User = EDITOR):
-    """Eine einzelne Rolle mit höchstens einer Person: unter einer Abteilung, einer Gesellschaft oder ganz oben."""
+    """Eine einzelne Rolle ohne eigene Abteilung: unter einer Abteilung, einer Gesellschaft oder ganz oben. Weitere
+    Personen kommen über `/positions/{id}/people` dazu."""
     name = _line(body.name, ":", "|")
     await _quick(request, user, "position", _place(body.unit_id, body.company_id), name=name,
-                 person=_line(body.person, ","))
+                 person=_line(body.person))
     post_id = await _scalar(request, "SELECT id FROM org_positions WHERE lower(name) = lower(:n) AND unit_id IS NOT "
                             "DISTINCT FROM :u AND company_id IS NOT DISTINCT FROM :c ORDER BY id DESC LIMIT 1",
                             n=name, u=body.unit_id, c=body.company_id)
@@ -301,18 +324,35 @@ async def create_position(request: Request, body: PositionIn, user: User = EDITO
 @router.patch("/positions/{post_id}", summary="Position ändern")
 @router.put("/positions/{post_id}", include_in_schema=False)
 async def update_position(request: Request, post_id: int, body: PositionChange, user: User = EDITOR):
-    """`person` leer: unbesetzt. `unit_id` oder `company_id` setzt den Platz; beide `null`: ganz oben."""
+    """`person`: Die Position hat danach genau diese Person (leer: unbesetzt); ohne die Angabe bleiben ihre Personen.
+    `unit_id` oder `company_id` setzt den Platz; beide `null`: ganz oben."""
     current = await _one(request, "positions", post_id, "Position")
     changes = changed(body)
     if "unit_id" in changes or "company_id" in changes:
         parent = _place(changes.get("unit_id"), changes.get("company_id"))
     else:
         parent = f"{current['above']['type'][0]}:{current['above']['id']}" if current["above"] else ""
-    person = changes["person"] if "person" in changes else (current["person"] or {}).get("name", "")
     await call_page(pages.update_post, request, user, {
-        "name": changes.get("name") or current["name"], "person": _line(person or ""), "parent": parent,
+        "name": changes.get("name") or current["name"], "parent": parent,
+        "person": _line(changes["person"] or "") if "person" in changes else None,
         "position": str(changes.get("position", current["position"]) or 0)}, post_id=post_id)
     return await _one(request, "positions", post_id, "Position")
+
+
+@router.post("/positions/{post_id}/people", status_code=201, summary="Weitere Person an eine Position setzen")
+async def add_position_person(request: Request, post_id: int, body: PositionPerson, user: User = EDITOR):
+    """Die Person behält, wo sie sonst steht. Steht sie schon an der Position: 409."""
+    await _one(request, "positions", post_id, "Position")
+    name = _line(body.name)
+    if not name:
+        raise HTTPException(400, "Der Name der Person ist nötig.")
+    await _quick(request, user, "besetzung", f"p:{post_id}", person=name, person_id=str(body.person_id or ""))
+    return await _one(request, "positions", post_id, "Position")
+
+
+@router.delete("/positions/{post_id}/people/{person_id}", status_code=204, summary="Person von einer Position nehmen")
+async def delete_position_person(request: Request, post_id: int, person_id: int, user: User = EDITOR):
+    await call_page(pages.leave_post, request, user, post_id=post_id, person_id=person_id)
 
 
 @router.delete("/positions/{post_id}", status_code=204, summary="Position löschen")

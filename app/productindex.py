@@ -116,7 +116,7 @@ def _stellen(positions) -> list[str]:
 
 
 def _posts(posts) -> list[str]:
-    return [f"- {post.name}: {post.person['name'] if post.person else 'unbesetzt'}" for post in posts]
+    return [f"- {post.name}: {post.person_name or 'unbesetzt'}" for post in posts]
 
 
 async def _org(conn: AsyncConnection, settings: Settings) -> list[Item]:

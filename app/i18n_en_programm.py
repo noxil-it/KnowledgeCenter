@@ -371,6 +371,8 @@ TEXTS = {
     'Position entfernt.': 'Position removed.',
     'Position gelöscht.': 'Position deleted.',
     'Position gespeichert.': 'Position saved.',
+    'Steht jetzt nur noch hier.': 'Now stays only here.',
+    'Diese Person steht nicht an der Position.': 'This person is not assigned to the position.',
     'Position nicht gefunden': 'Position not found',
     'Position und Turnus sind Zahlen.': 'Position and interval are numbers.',
     'Prozess angelegt. Jetzt Steckbrief und Schritte ausfüllen.': 'Process created. Now fill in the profile and the steps.',
@@ -565,6 +567,7 @@ PATTERNS = (
     ('„{}“ ist leer.', '“{}” is empty.'),
     ('{} antwortet.', '{} answers.'),
     ('{} angelegt.', '{} created.'),
+    ('Mehrfach vorhanden, bitte in der Liste wählen: {}.', 'Exists more than once, please choose from the list: {}.'),
     ('Antrag {}.', 'Request {t}.'),
 )
 

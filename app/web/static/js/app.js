@@ -60,6 +60,9 @@ document.addEventListener("DOMContentLoaded", () => {
 // in einer eigenen Liste statt in der des Browsers. Die Einträge stehen als <option value> in der datalist, eine
 // zweite Zeile (z. B. E-Mail) in label; gesucht wird in beidem. Gewählt wird mit der Maus oder mit Pfeiltasten und
 // Enter; ein freier Wert bleibt möglich. Eine Auswahl meldet sich am Feld mit input und change, wie eine Eingabe.
+// Meint ein Eintrag mehr als seinen Text (eine Person, von der es zwei gleichen Namens geben kann), trägt die option
+// data-id und das Feld data-suggest-id="<Name eines Felds im selben Formular>": Die Nummer des gewählten Eintrags
+// geht dort mit; wer danach weitertippt, wählt neu.
 (() => {
   const LIMIT = 50;
   const FIELD = "input[data-suggest]";
@@ -77,7 +80,13 @@ document.addEventListener("DOMContentLoaded", () => {
   function options(input) {
     const list = document.getElementById(input.dataset.suggest);
     if (!list) return [];
-    return [...list.options].filter((o) => o.value).map((o) => ({ value: o.value, label: o.getAttribute("label") || "" }));
+    return [...list.options].filter((o) => o.value)
+      .map((o) => ({ value: o.value, label: o.getAttribute("label") || "", id: o.dataset.id || "" }));
+  }
+
+  function remember(input, id) {
+    const target = input.dataset.suggestId && input.form ? input.form.elements[input.dataset.suggestId] : null;
+    if (target) target.value = id;
   }
 
   function hide() {
@@ -170,6 +179,7 @@ document.addEventListener("DOMContentLoaded", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
     choosing = false;
+    remember(input, item.id);
   }
 
   document.addEventListener("focusin", (event) => {
@@ -178,7 +188,9 @@ document.addEventListener("DOMContentLoaded", () => {
     show(event.target);
   });
   document.addEventListener("input", (event) => {
-    if (!choosing && event.target.matches(FIELD)) show(event.target);
+    if (choosing || !event.target.matches(FIELD)) return;
+    remember(event.target, "");
+    show(event.target);
   });
   document.addEventListener("click", (event) => {
     if (event.target !== field && event.target.matches(FIELD)) show(event.target); // Klick ins Feld, das schon den Fokus hat

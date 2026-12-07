@@ -290,9 +290,11 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
         parents[units[group]] = units.get(parent) if parent else None
         await conn.execute(text("UPDATE org_units SET lead_id = :l WHERE id = :u AND NOT lead_fixed"),
                            {"l": people_ids.get(lead_key), "u": units[group]})
-    # eine von Hand angelegte Abteilung, die der Abgleich nicht mehr füllt: Die Leitung, die er eingetragen hatte, geht mit
+    # eine Abteilung, die der Abgleich nicht mehr füllt – von Hand angelegt, oder aus dem Verzeichnis und noch da, weil
+    # von Hand etwas an ihr hängt (etwa eine dort zusätzlich eingetragene Person): Die Leitung, die er eingetragen
+    # hatte, geht mit
     await conn.execute(text(
-        "UPDATE org_units u SET lead_id = NULL WHERE u.source = 'hand' AND NOT u.lead_fixed AND NOT (u.id = ANY(:taken)) "
+        "UPDATE org_units u SET lead_id = NULL WHERE NOT u.lead_fixed AND NOT (u.id = ANY(:taken)) "
         "AND EXISTS (SELECT 1 FROM org_people p WHERE p.id = u.lead_id AND p.source = :s AND NOT p.placed "
         "AND p.unit_id IS DISTINCT FROM u.id)"), {"taken": list(units.values()), "s": source})
     for unit_id, parent_id in parents.items():
@@ -322,6 +324,7 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
         "DELETE FROM org_units u WHERE u.source = 'verzeichnis' AND NOT (u.id = ANY(:taken)) "
         "AND u.deputy_id IS NULL AND u.location = '' AND u.description = '' AND NOT u.lead_fixed AND NOT u.company_fixed "
         "AND NOT EXISTS (SELECT 1 FROM org_people p WHERE p.unit_id = u.id) "
+        "AND NOT EXISTS (SELECT 1 FROM org_assignments a WHERE a.unit_id = u.id) "
         "AND NOT EXISTS (SELECT 1 FROM org_units c WHERE c.parent_id = u.id) "
         "AND NOT EXISTS (SELECT 1 FROM org_links l WHERE l.unit_id = u.id) "
         "AND NOT EXISTS (SELECT 1 FROM org_matrix m WHERE m.unit_id = u.id OR m.target_unit_id = u.id) "
@@ -340,8 +343,13 @@ async def person_places(conn: AsyncConnection) -> tuple[dict[str, dict], dict[st
     und nach Name (nur Namen, die genau einmal vorkommen), beides klein geschrieben."""
     rows = await conn.execute(text(
         "SELECT lower(p.email) AS email, lower(p.name) AS name, p.title, u.id AS unit_id, l.company_id, "
-        "l.title AS lead_title, (SELECT min(o.id) FROM org_positions o WHERE o.person_id = p.id) AS post_id "
+        "l.title AS lead_title, LEAST((SELECT min(o.id) FROM org_positions o WHERE o.person_id = p.id), "
+        "(SELECT min(a.position_id) FROM org_assignments a WHERE a.person_id = p.id)) AS post_id, "
+        "more.unit_id AS more_unit, more.title AS more_title "
         "FROM org_people p LEFT JOIN org_units u ON u.id = p.unit_id AND NOT u.hidden "
+        # ohne eigenen Platz: die erste Stelle, an der die Person von Hand eingetragen ist
+        "LEFT JOIN LATERAL (SELECT a.unit_id, a.title FROM org_assignments a JOIN org_units au ON au.id = a.unit_id "
+        "AND NOT au.hidden WHERE a.person_id = p.id ORDER BY a.id LIMIT 1) more ON true "
         "LEFT JOIN LATERAL (SELECT cl.company_id, cl.title FROM org_company_leads cl JOIN org_companies c "
         "ON c.id = cl.company_id AND NOT c.hidden WHERE cl.person_id = p.id ORDER BY cl.id LIMIT 1) l ON true "
         "WHERE NOT p.hidden AND NOT p.vacant ORDER BY p.id"))
@@ -351,6 +359,8 @@ async def person_places(conn: AsyncConnection) -> tuple[dict[str, dict], dict[st
     for r in rows.mappings():
         if r["unit_id"]:
             place = {"einheit": r["unit_id"], **({"stelle": r["title"]} if r["title"] else {})}
+        elif r["more_unit"]:
+            place = {"einheit": r["more_unit"], **({"stelle": r["more_title"]} if r["more_title"] else {})}
         elif r["post_id"]:
             place = {"position": r["post_id"]}
         elif r["company_id"]:
