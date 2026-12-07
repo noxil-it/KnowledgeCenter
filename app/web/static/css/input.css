@@ -396,6 +396,16 @@
   .news-row-important {
     @apply border-danger;
   }
+  /* Schon geöffnet (und nichts mehr offen): leicht ausgegraut */
+  .news-row-seen {
+    @apply bg-bg;
+  }
+  .news-row-seen .news-row-title {
+    @apply text-muted;
+  }
+  .news-row-seen img {
+    @apply opacity-60 grayscale-50;
+  }
   /* Seitentext der Bereiche und Nachrichten (app/richtext.py) */
   .page-text {
     @apply max-w-3xl leading-relaxed [overflow-wrap:anywhere];

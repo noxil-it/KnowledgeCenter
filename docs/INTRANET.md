@@ -87,7 +87,8 @@ Nachrichten gehen an alle, an eine Abteilung oder an einen Standort; jede zeigt,
 untergeht:
 
 - **Neu**: Eine Nachricht bleibt für eine Person „Neu“, bis sie sie geöffnet hat. Die Zahl der neuen Nachrichten
-  steht in der Seitenleiste; „Alle als gelesen vermerken“ räumt auf.
+  steht in der Seitenleiste; „Alle als gelesen vermerken“ räumt auf. Geöffnete Nachrichten erscheinen auf der
+  Startseite und unter Nachrichten leicht ausgegraut, eine mit Lesebestätigung erst, wenn sie bestätigt ist.
 - **Wichtig**: Wichtige Nachrichten stehen in der Übersicht und auf der Startseite oben, bis sie ablaufen
   („Anzeigen bis“) oder die Markierung entfernt wird.
 - **Lesebestätigung**: Mit „Lesebestätigung erforderlich“ bleibt die Nachricht unter „Bestätigung offen“, bis
