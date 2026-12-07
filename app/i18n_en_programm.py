@@ -9,6 +9,7 @@ tests/test_i18n_programm.py meldet Texte, die hier fehlen.
 
 TEXTS = {
     'Abgleich aus; Dateneigentümer werden von Hand eingetragen.': 'Sync is off; data owners are entered manually.',
+    'Abgleich fehlgeschlagen. Den Grund sieht die Verwaltung unter Anbindungen.': 'Sync failed. Administrators see the reason under Connections.',
     'Abgleich: Bitte eine Zahl von 0 bis 10080 Minuten.': 'Sync: please enter a number from 0 to 10080 minutes.',
     'Abgleich: Bitte eine Zahl von 0 bis 1440 Minuten.': 'Sync: please enter a number from 0 to 1440 minutes.',
     'Abteilung angelegt.': 'Department created.',

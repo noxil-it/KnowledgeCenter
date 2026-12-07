@@ -622,7 +622,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         "detail": detail, "company_detail": company_detail, "synced": synced,
         "synced_from": dict(org.SOURCES).get(meta.get("org_synced_from", ""), ""),
         "source": request.app.state.settings.org_source, "can_edit": user.can("org.edit"),
-        "can_sync": user.has("admin"), "hidden": hidden, "role_processes": role_processes, "initials": initials, "connection": CONNECTION,
+        "can_sync": user.has("admin"), "may_sync": user.can("org.edit"), "hidden": hidden, "role_processes": role_processes, "initials": initials, "connection": CONNECTION,
         "photo": lambda photo_id, version: photos.url(PAGE, photo_id, version),
         "sync_error": meta.get("org_sync_error", "") if user.has("admin") else "",
         "all_people": (await _all_people(request)) if user.can("org.edit") and (focus or editing) else [],
@@ -668,13 +668,16 @@ CONNECTION = connection_url("organigramm")  # dort stehen Quelle, Uhrzeit, Stand
 
 
 @router.post(PAGE + "/abgleich", dependencies=[Depends(csrf_protect)])
-async def sync_now(request: Request, zurueck: str = Form(""), user: User = Depends(require("admin"))):
+async def sync_now(request: Request, zurueck: str = Form(""), user: User = EDITOR):
     """Sofort abgleichen (Knopf im Organigramm und unter Verwaltung › Anbindungen); läuft gerade ein Abgleich, dessen
-    Ende abwarten. `zurueck`: die Ansicht des Organigramms, aus der der Knopf kam."""
-    back = zurueck if zurueck == PAGE or zurueck.startswith((PAGE + "?", PAGE + "/")) else CONNECTION
+    Ende abwarten. Darf, wer das Organigramm bearbeiten darf (C-142). `zurueck`: die Ansicht des Organigramms, aus
+    der der Knopf kam; sonst die Anbindung (nur Administratoren kommen dorthin) bzw. das Organigramm."""
+    fallback = CONNECTION if user.has("admin") else PAGE
+    back = zurueck if zurueck == PAGE or zurueck.startswith((PAGE + "?", PAGE + "/")) else fallback
     done = await syncjobs.run(request.app, org.JOB)
-    if done.status != "ok":
-        return redirect(back, error=f"Abgleich fehlgeschlagen: {done.error}")
+    if done.status != "ok":  # den Grund (Dienst, Zugang) sehen nur Administratoren, wie auf der Seite
+        return redirect(back, error=f"Abgleich fehlgeschlagen: {done.error}" if user.has("admin") else
+                        "Abgleich fehlgeschlagen. Den Grund sieht die Verwaltung unter Anbindungen.")
     counts = done.counts
     return redirect(back, ok=f"Abgeglichen: {counts['personen']} Personen in {counts['abteilungen']} Abteilungen.")
 

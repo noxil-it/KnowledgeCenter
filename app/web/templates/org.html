@@ -171,7 +171,7 @@
 {# kcOrgChart umfasst die ganze Ansicht: der Knopf „Als PDF exportieren“ oben gehört zum Diagramm #}
 <div {% if ansicht == "abteilungen" %}x-data='kcOrgChart({{ chart_options | tojson }})' @keydown.escape.window="if (full) toggleFull()"{% endif %}>
 <div class="mt-4 flex flex-wrap items-center gap-2 print:hidden">
-  {% if can_sync and source %}
+  {% if may_sync and source %}
   <form method="post" action="/organigramm/abgleich">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="zurueck" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
