@@ -400,6 +400,10 @@
   .news-row-seen {
     @apply bg-bg;
   }
+  /* Dunkel ist der Seitenhintergrund fast schwarz: nur ein Stück dorthin */
+  :root[data-theme="dark"] .news-row-seen {
+    background-color: color-mix(in srgb, var(--nkc-surface) 70%, var(--nkc-bg));
+  }
   .news-row-seen .news-row-title {
     @apply text-muted;
   }
