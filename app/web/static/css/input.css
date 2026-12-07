@@ -701,6 +701,15 @@
       @apply inline-flex;
     }
   }
+  /* Kästen im Organigramm: Ein langes Wort („Qualitätsmanagementbeauftragter“) passt nicht in die Breite. Es wird
+     getrennt (hyphens, Sprache der Seite) und bricht notfalls an beliebiger Stelle um, statt über den Rand zu laufen. */
+  .org-box,
+  .org-company,
+  .org-stelle,
+  .org-position {
+    hyphens: auto;
+    overflow-wrap: anywhere;
+  }
   .org-box {
     @apply block min-w-[9rem] max-w-[14rem] rounded-xl border border-line bg-surface px-3 py-2 text-center hover:border-link;
   }

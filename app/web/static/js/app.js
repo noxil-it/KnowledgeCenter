@@ -1100,6 +1100,7 @@ document.addEventListener("alpine:init", () => {
     const PRINT_HEAD = 120; // Platz für die Überschrift auf der Druckseite in px
     const FOCUS = ".org-box-on, .org-company-on, .org-stelle-on, .org-position-on";
     const AUTO_FROM = 2; // so viele Ebenen stehen immer offen, auch wenn sie nicht in den Ausschnitt passen
+    const SNAP = 16; // so nah am Abgang des Kastens rückt ein Kind genau darunter (align)
     const clamp = (z) => Math.min(MAX, Math.max(MIN, z));
     const read = (area, key) => {
       try {
@@ -1236,8 +1237,49 @@ document.addEventListener("alpine:init", () => {
 
       // --- Größe und Lage ---------------------------------------------------------------------------------
       measure() {
+        this.align();
         size.w = chart.offsetWidth;
         size.h = chart.offsetHeight;
+      },
+      // Die Linie vom Kasten nach unten sitzt in der Mitte seiner Kinder, die Linie zu einem Kind in dessen Mitte.
+      // Sind die Geschwister ungleich breit, liegen beide oft nur wenige Pixel auseinander: ein kleiner Versatz, der
+      // wie ein Fehler aussieht. Liegt ein Kind so nah (SNAP), bekommt die Reihe auf einer Seite so viel Rand, dass
+      // es genau unter dem Kasten steht. Gerechnet wird von unten nach oben aus den gemessenen Breiten, damit der
+      // Browser das Diagramm nur einmal neu setzt.
+      align() {
+        const lists = [...chart.querySelectorAll("ul ul:not(.org-stack)")];
+        for (const ul of lists) ul.style.paddingLeft = ul.style.paddingRight = "";
+        const z = chart.getBoundingClientRect().width / chart.offsetWidth || 1;
+        const width = (el) => el.getBoundingClientRect().width / z;
+        const grown = new Map(); // Liste -> ihre Breite mit dem Rand
+        const pads = [];
+        for (const ul of lists.reverse()) {
+          if (!ul.offsetParent) continue; // eingeklappt
+          const items = [...ul.children];
+          const widths = items.map((li) => {
+            const own = width(li);
+            const below = li.querySelector(":scope > ul");
+            if (!below || !grown.has(below)) return own;
+            const style = getComputedStyle(li);
+            return Math.max(own, grown.get(below) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight));
+          });
+          const total = widths.reduce((sum, w) => sum + w, 0);
+          let shift = 0;
+          // Spalten einer Liste (.org-stackcol) hängen links an ihrer Linie, nicht in der Mitte
+          if (items.length > 1 && !items.some((li) => li.classList.contains("org-stackcol"))) {
+            let left = 0;
+            let nearest = Infinity;
+            for (const w of widths) {
+              const off = total / 2 - (left + w / 2);
+              if (Math.abs(off) < Math.abs(nearest)) nearest = off;
+              left += w;
+            }
+            if (Math.abs(nearest) > 0.5 && Math.abs(nearest) <= SNAP) shift = nearest;
+          }
+          if (shift) pads.push([ul, shift > 0 ? "paddingLeft" : "paddingRight", 2 * Math.abs(shift)]);
+          grown.set(ul, total + 2 * Math.abs(shift));
+        }
+        for (const [ul, side, pad] of pads) ul.style[side] = pad + "px";
       },
       // Höhe des Ausschnitts: bis zum unteren Fensterrand; steht der Steckbrief darunter, bleibt er in Sicht
       resize() {
