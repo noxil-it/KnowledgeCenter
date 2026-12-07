@@ -1,5 +1,11 @@
 // Verhalten der Oberfläche. Alpine wird danach geladen und findet die Komponenten über alpine:init.
 
+// Seiten mit <meta name="kc-fresh"> (Startseite, Nachrichten): stellt der Browser sie beim Zurückgehen aus seinem
+// Speicher wieder her, neu laden, damit z. B. eben geöffnete Nachrichten nicht mehr als neu dastehen
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && document.querySelector('meta[name="kc-fresh"]')) location.reload();
+});
+
 /** Liest einen Ereignisstrom (SSE) aus fetch() und ruft onEvent(name, daten) je Ereignis auf. */
 async function readEventStream(response, onEvent) {
   const reader = response.body.getReader();

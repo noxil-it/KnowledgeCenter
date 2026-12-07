@@ -73,7 +73,7 @@ async def start_page(request: Request, bearbeiten: str = "", user: User = READER
         "counts": {zone: len(keys) for zone, keys in layout.items()},
         "spare": [key for key in visible if key not in placed] if can_edit else [],
         "widgets": {key: {"label": intranet.WIDGETS[key][0], "kind": intranet.WIDGETS[key][1]} for key in visible},
-    }, session=session, active="start")
+    }, session=session, active="start", fresh=True)
 
 
 async def _save_layout(request: Request, user: User, value: str) -> None:

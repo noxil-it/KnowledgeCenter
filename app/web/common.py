@@ -157,8 +157,11 @@ def nav_for(session: Session | None) -> list[tuple[str, list[tuple[str, str, str
 
 
 def render(request: Request, name: str, context: dict | None = None, *, session: Session | None = None,
-           active: str = "", status_code: int = 200) -> HTMLResponse:
-    """Seite rendern. Eine wartende Meldung (siehe redirect) wird angezeigt und danach verworfen."""
+           active: str = "", status_code: int = 200, fresh: bool = False) -> HTMLResponse:
+    """Seite rendern. Eine wartende Meldung (siehe redirect) wird angezeigt und danach verworfen.
+
+    `fresh`: Der Browser hebt die Seite nicht auf und lädt sie beim Zurückgehen neu (Seiten, deren Stand sich durch
+    einen Klick weiter ändert, etwa „Neu“ bei Nachrichten)."""
     flash = None
     raw = request.cookies.get(FLASH_COOKIE)
     if raw:
@@ -185,12 +188,15 @@ def render(request: Request, name: str, context: dict | None = None, *, session:
         "nav_groups": nav_groups,
         # Namen der Standardgruppen (Leser, Redakteure, Administratoren), wie die Verwaltung sie genannt hat
         "role_labels": getattr(request.app.state, "group_labels", None) or ROLE_LABELS,
+        "fresh": fresh,
         **(context or {}),
     }
     chosen = templates_en if lang == "en" else templates
     response = chosen.TemplateResponse(request, name, values, status_code=status_code)
     if raw:
         response.delete_cookie(FLASH_COOKIE)
+    if fresh:
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 

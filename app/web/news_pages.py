@@ -47,7 +47,7 @@ async def news_page(request: Request, ansicht: str = "", user: User = READER,
     return render(request, "news.html", {
         "items": items, "templates": templates, "view": view, "counts": counts, "can_write": can_write,
         "views": VIEWS + (EDITOR_VIEWS if can_write else ()), "is_admin": user.has("admin"),
-    }, session=session, active="news")
+    }, session=session, active="news", fresh=True)
 
 
 @router.post(PAGE + "/gelesen", dependencies=[Depends(csrf_protect)])
