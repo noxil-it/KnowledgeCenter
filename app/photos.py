@@ -46,6 +46,20 @@ def url(prefix: str, photo_id: int | None, version: int | None) -> str:
     return f"{prefix}/bild/{photo_id}?v={version}" if photo_id else ""
 
 
+async def of_accounts(conn: AsyncConnection) -> tuple[dict[str, tuple[int, int]], dict[str, tuple[int, int]]]:
+    """Bilder für Benutzerkonten: (Kennung in Microsoft 365 -> Bild, E-Mail-Adresse klein geschrieben -> Bild), je
+    (Nummer, Version). Ein Konto hat kein eigenes Bild; es zeigt das seines Eintrags in Telefonliste oder Organigramm."""
+    by_key = {r.external_key: (r.id, r.version) for r in await conn.execute(text(
+        "SELECT external_key, id, version FROM directory_photos WHERE source = 'm365' AND image IS NOT NULL"))}
+    by_mail = {r.email: (r.id, r.version) for r in await conn.execute(text(
+        "SELECT lower(e.email) AS email, d.id, d.version FROM directory_photos d JOIN ("
+        "SELECT source, external_key, email FROM phone_entries UNION "
+        "SELECT source, external_key, email FROM org_people WHERE NOT hidden) e "
+        "ON e.source = d.source AND e.external_key = d.external_key "
+        "WHERE d.image IS NOT NULL AND COALESCE(e.email, '') <> '' ORDER BY d.id DESC"))}
+    return by_key, by_mail
+
+
 async def response(conn: AsyncConnection, photo_id: int) -> Response:
     row = (await conn.execute(text("SELECT image, image_type FROM directory_photos WHERE id = :id AND image IS NOT NULL"),
                               {"id": photo_id})).one_or_none()

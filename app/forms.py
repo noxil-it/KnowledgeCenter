@@ -23,6 +23,8 @@ KINDS = (("auswahl", "Auswahl (einfach)"), ("mehrfach", "Auswahl (mehrfach)"), (
 KIND_LABELS = dict(KINDS)
 STATUS_LABELS = {"entwurf": "Entwurf", "laeuft": "Läuft", "beendet": "Beendet"}
 ANONYMOUS_MIN = 5
+# SQL auf forms f: Das Formular läuft (gesendet, keine Vorlage, Frist nicht vorbei)
+RUNNING = "f.status = 'laeuft' AND NOT f.is_template AND (f.deadline IS NULL OR f.deadline >= current_date)"
 OTHER = "Sonstiges"
 
 
@@ -102,8 +104,7 @@ async def open_for(conn: AsyncConnection, user_id: int) -> list:
     """Laufende Formulare, die diese Person noch nicht beantwortet hat, nach Frist."""
     return (await conn.execute(text(
         f"SELECT f.id, f.title, f.deadline, f.anonymous FROM forms f, ({audience.PROFILES}) prof "
-        "WHERE prof.id = :u AND f.status = 'laeuft' AND NOT f.is_template AND NOT f.approval "
-        "AND (f.deadline IS NULL OR f.deadline >= current_date) "
+        f"WHERE prof.id = :u AND {RUNNING} AND NOT f.approval "
         f"AND EXISTS (SELECT 1 FROM form_recipients r WHERE r.form_id = f.id AND {audience.matches()}) "
         "AND NOT EXISTS (SELECT 1 FROM form_done d WHERE d.form_id = f.id AND d.user_id = :u) "
         "ORDER BY f.deadline NULLS LAST, f.id"), {"u": user_id})).mappings().all()
@@ -113,8 +114,7 @@ async def applications_for(conn: AsyncConnection, user_id: int) -> list:
     """Laufende Anträge (Formulare mit Genehmigung), die diese Person stellen kann; beliebig oft."""
     return (await conn.execute(text(
         f"SELECT f.id, f.title FROM forms f, ({audience.PROFILES}) prof "
-        "WHERE prof.id = :u AND f.status = 'laeuft' AND NOT f.is_template AND f.approval "
-        "AND (f.deadline IS NULL OR f.deadline >= current_date) "
+        f"WHERE prof.id = :u AND {RUNNING} AND f.approval "
         f"AND EXISTS (SELECT 1 FROM form_recipients r WHERE r.form_id = f.id AND {audience.matches()}) "
         "ORDER BY lower(f.title)"), {"u": user_id})).mappings().all()
 

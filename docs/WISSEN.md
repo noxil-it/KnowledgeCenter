@@ -6,9 +6,9 @@ Quellen angebunden werden, [QUELLEN.md](QUELLEN.md); wer was darf, [BERECHTIGUNG
 
 ## Fragen & Suchen
 
-Die Suche geht über Inhalt und Dateiname aller Quellen, die die angemeldete Person sehen darf: Ablage, Freigaben,
-Microsoft 365, Seiten der Bereiche, freigegebene Prozesse, Nachrichten, Telefonliste und Organigramm
-([QUELLEN.md](QUELLEN.md), „Angaben aus dem Produkt“). Jeder Treffer zeigt die Fundstelle. Ohne KI ist es
+Die Suche geht über Inhalt, Dateiname und Ordner aller Quellen, die die angemeldete Person sehen darf: Ablage,
+Freigaben, Microsoft 365, Seiten der Bereiche, freigegebene Prozesse, Nachrichten, Telefonliste, Organigramm,
+laufende Formulare, Dateneigentümer und IT-Infrastruktur ([QUELLEN.md](QUELLEN.md), „Angaben aus dem Produkt“). Jeder Treffer zeigt die Fundstelle. Ohne KI ist es
 eine Volltextsuche; mit zugeschalteter KI kommen Bedeutungssuche, Reranking und eine Antwort mit Quellenangabe
 dazu ([KI.md](KI.md)). Die Quellen lassen sich in der Suche an- und abwählen.
 
@@ -190,16 +190,20 @@ Gesellschaft mit Treffern zum Anklicken.
   Telefonliste). Gäste und deaktivierte Konten kommen nicht hinein.
 - **Wie die Abteilungen entstehen**: je Wert im Feld „Abteilung“ eine Abteilung. Leitung ist, wer darin arbeitet
   und dessen Vorgesetzter nicht darin arbeitet; die Abteilung dieses Vorgesetzten ist die Oberabteilung. Die
-  Gesellschaft einer Abteilung ist die der meisten ihrer Personen; Muttergesellschaft und Quote werden von Hand
-  gepflegt.
+  Gesellschaft einer Abteilung ist die ihrer Personen; Muttergesellschaft und Quote werden von Hand gepflegt.
+- **Gleicher Name in zwei Gesellschaften**: Eine Abteilung des Verzeichnisses ist durch ihren Namen und ihre
+  Gesellschaft bestimmt. Führen zwei Gesellschaften beide eine „IT“, entstehen zwei Abteilungen „IT“, jede unter
+  ihrer Gesellschaft, mit eigener Leitung. Wer im Verzeichnis keine Gesellschaft trägt, zählt zur häufigsten seiner
+  Abteilung. Nennt das Verzeichnis dieselbe Gesellschaft in zwei Schreibweisen („Firma GmbH“, „Firma“), sind das
+  zwei Gesellschaften und damit zwei Abteilungen – dann die Angabe im Verzeichnis vereinheitlichen oder die
+  Gesellschaft über die E-Mail-Domain festlegen (siehe unten).
 - **Gleicher Name wie eine Abteilung von Hand**: Gibt es genau eine von Hand angelegte Abteilung mit dem Namen aus
   dem Verzeichnis, füllt der Abgleich diese, statt eine zweite anzulegen. Das gilt nicht, wenn sie von Hand zu einer
   anderen Gesellschaft gehört als die Personen des Verzeichnisses (an ihr selbst festgelegt oder über ihre
   Oberabteilung): Dann entsteht daneben die Abteilung aus dem Verzeichnis, unter ihrer Gesellschaft. So bleiben
   etwa die „Geschäftsführung“ zweier Gesellschaften getrennt. Gibt es mehrere gleichnamige von Hand, nimmt der
   Abgleich die eine, die zur Gesellschaft passt. Ohne Angabe einer Gesellschaft im Verzeichnis (keine Domain, kein
-  Feld „Firma“) zählt allein der Name. Im Verzeichnis selbst ist der Name der Abteilung der Schlüssel: Zwei
-  Gesellschaften, die dort beide eine Abteilung „IT“ führen, ergeben eine Abteilung.
+  Feld „Firma“) zählt allein der Name.
 - **Gesellschaft über die E-Mail-Domain**: Unter „Bearbeiten“ an einer Gesellschaft stehen ihre **E-Mail-Domains**
   (z. B. `firma.de`, mehrere mit Komma). Wer im Verzeichnis eine Adresse mit dieser Domain hat, gehört beim Abgleich
   zu dieser Gesellschaft, und damit auch seine Abteilung. Hat ein Konto kein Postfach und damit keine

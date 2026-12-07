@@ -67,6 +67,11 @@ class Matcher:
             names = re.compile("|".join(translate(p) for p in patterns)) if patterns else None
             self._folders.append((rule.folder.lower() + "/" if rule.folder else "", names, rank))
 
+    @property
+    def lifts(self) -> bool:
+        """Hebt irgendeine Regel etwas über die Stufe der Quelle?"""
+        return bool(self._files or self._folders)
+
     def depth(self, path: str) -> str:
         low = path.lower()
         rank = max(RANK[self.base], self._files.get(low, 0))

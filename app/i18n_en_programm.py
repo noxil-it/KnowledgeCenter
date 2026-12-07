@@ -798,3 +798,12 @@ PATTERNS += (
     ('kein Benutzername: {}', 'not a user name: {}'),
     ('Konto aus einer anderen Domäne ({})', 'account from another domain ({})'),
 )
+
+# Sicherheit (C-128 bis C-131)
+TEXTS.update({
+    'Die Anfrage ist zu groß.': 'The request is too large.',
+    'Der Server hat sich geändert – bitte das Kennwort neu eingeben.': 'The server has changed – please enter the password again.',
+})
+PATTERNS += (
+    ('{}: Der Server hat sich geändert – bitte neu eingeben.', '{t}: The server has changed – please enter it again.'),
+)

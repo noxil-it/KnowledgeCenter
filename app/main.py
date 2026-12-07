@@ -39,6 +39,7 @@ from app.api.health import router as health_router
 from app.api.v1 import routers as api_v1_routers
 from app.auth.deps import SESSION_COOKIE, Forbidden, NotAuthenticated, PasswordChangeRequired, current_session, is_api
 from app.auth.service import LoginThrottle, ensure_first_admin
+from app.bodylimit import BodyLimit
 from app.config import Settings, get_settings
 from app.logsetup import RequestContextMiddleware, setup_logging
 from app.m365 import remind_secret_expiry
@@ -194,7 +195,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.version = read_version()
     app.state.engine = None
     app.state.has_users = True
-    app.state.throttle = LoginThrottle(settings.login_max_failures, settings.login_lock_minutes)
+    app.state.throttle = LoginThrottle(settings.login_max_failures, settings.login_lock_minutes,
+                                       settings.login_address_failures)
     app.state.api_limiter = ApiLimiter()
     app.state.challenges = Challenges()  # Aufgaben an Passkeys und Sicherheitsschlüssel (app/passkeys.py)
     app.state.mail_codes = MailCodes()  # Codes per E-Mail beim zweiten Schritt der Anmeldung (app/mailcode.py)
@@ -203,6 +205,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.http = httpx.AsyncClient(verify=tls.context())
     rebuild_services(app, settings)  # Mailer, KI, Anmeldung; nach dem Start mit den Werten aus der Datenbank
     app.add_middleware(licensing.LicenseGate)  # zuerst eingehängt = innen: Jede Anfrage an eine Route kommt hier vorbei
+    app.add_middleware(BodyLimit)  # Größe der Anfragen, noch vor dem Lesen des Inhalts
     app.add_middleware(RequestContextMiddleware)
 
     @app.exception_handler(NotAuthenticated)

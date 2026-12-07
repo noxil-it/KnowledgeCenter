@@ -1706,9 +1706,12 @@ document.addEventListener("alpine:init", () => {
     formatDate(value) {
       return new Date(value).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
     },
-    ownKinds: ["seite", "prozess", "nachricht", "kontakt", "organigramm"],  // Angaben aus dem Produkt: Sie haben einen Titel, keinen Dateinamen
+    ownKinds: ["seite", "prozess", "nachricht", "kontakt", "organigramm", "formular", "eigentuemer", "it"],  // Angaben aus dem Produkt: Sie haben einen Titel, keinen Dateinamen
     badgeClass(ext) {
-      return { pdf: "badge-pdf", xlsx: "badge-sheet", docx: "badge-doc", pptx: "badge-slide", prozess: "badge-process", seite: "badge-process", nachricht: "badge-process", kontakt: "badge-process", organigramm: "badge-process" }[ext] || "";
+      return { pdf: "badge-pdf", xlsx: "badge-sheet", docx: "badge-doc", pptx: "badge-slide", prozess: "badge-process", seite: "badge-process", nachricht: "badge-process", kontakt: "badge-process", organigramm: "badge-process", formular: "badge-process", eigentuemer: "badge-process", it: "badge-process" }[ext] || "";
+    },
+    badgeLabel(ext) {  // die Art steht ohne Umlaut in der Datenbank
+      return { eigentuemer: "Eigentümer" }[ext] || ext;
     },
   }));
 });

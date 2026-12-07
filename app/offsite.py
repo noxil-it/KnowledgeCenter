@@ -156,9 +156,12 @@ class SmbStore:
 
     def put(self, source: Path, name: str) -> None:
         def action(c, auth):
-            with source.open("rb") as plain, c.open_file(self.target.unc(name), mode="wb", **auth) as out:
+            # erst unter anderem Namen, dann umbenennen: Eine abgebrochene Übertragung sieht nie vollständig aus
+            part = self.target.unc(name + ".teil")
+            with source.open("rb") as plain, c.open_file(part, mode="wb", **auth) as out:
                 while block := plain.read(BLOCK):
                     out.write(block)
+            c.replace(part, self.target.unc(name), **auth)
         self._run(action)
 
     def delete(self, name: str) -> None:

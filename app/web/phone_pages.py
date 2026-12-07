@@ -22,7 +22,7 @@ READER = Depends(require("leser"))
 EDITOR = Depends(require("phones.edit"))
 EXPORT = Depends(require("phones.export"))
 ADMIN = Depends(require("admin"))
-SOURCE_FILTERS = (("", "Alle"), ("m365", "Microsoft 365"), ("ldap", "Active Directory"), ("hand", "Manuell"))
+SOURCE_FILTERS = (("", "Alle"), ("m365", "Microsoft 365"), ("ldap", "Active Directory"), ("hand", "Von Hand"))
 SORT_LABELS = (("durchwahl", "Durchwahl"), ("name", "Name"), ("abteilung", "Abteilung"))
 
 

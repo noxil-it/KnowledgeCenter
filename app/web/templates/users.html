@@ -48,10 +48,12 @@
         {% for row in users %}
         <tr>
           <td>
+            {% if photos_on %}<div class="flex items-start gap-3">{% if row.photo %}<img class="avatar object-cover" src="{{ row.photo }}" alt="" loading="lazy">{% else %}<span class="avatar" aria-hidden="true">{{ row.display_name | initials }}</span>{% endif %}<div class="min-w-0">{% endif %}
             <span class="font-medium">{{ row.username }}</span>
             <p class="text-xs text-muted">{{ row.display_name }}{% if row.auth_provider == "api" %} · Dienstkonto (API){% elif row.auth_provider != "local" %} · {{ "Microsoft 365" if row.auth_provider == "oidc" else "Verzeichnis" }}{% endif %}{% if row.waiting %} · noch nicht angemeldet{% endif %}{% if row.must_change_password %} · muss Kennwort ändern{% endif %}{% if row.totp %} · Zwei-Faktor{% endif %}</p>
             {% if row.dir_locked_at %}<p class="text-xs text-danger" title="Im Verzeichnis gesperrt oder gelöscht; wird wieder frei, sobald das Verzeichnis es freigibt">vom Verzeichnis gesperrt {{ row.dir_locked_at | dt }}</p>{% endif %}
             {% if row.groups %}<p class="text-xs text-muted" title="{{ row.groups | join(', ') }}">{{ row.groups | length }} {{ "Gruppe" if row.groups | length == 1 else "Gruppen" }}</p>{% endif %}
+            {% if photos_on %}</div></div>{% endif %}
           </td>
           <td>
             <form method="post" action="/verwaltung/benutzer/{{ row.id }}" class="flex flex-wrap items-center gap-2">

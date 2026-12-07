@@ -7,7 +7,7 @@ from datetime import date, datetime
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 
-from app import audience, forms, intranet, it, news, notify, phones, reviews, spaces
+from app import audience, forms, intranet, it, news, notify, phones, photos, reviews, spaces
 from app.admin_settings import START_AREA, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -35,7 +35,9 @@ async def start_page(request: Request, bearbeiten: str = "", user: User = READER
         status = await it.current(conn)
         # „Neu im Team“ verweist auf die Nachricht zum Eintritt, wenn es eine gibt, die der Leser sehen darf
         welcome = items if user.sees("nachrichten") else []
-        colleagues = [{**c, "news_id": intranet.welcome_news(c["name"], welcome)}
+        colleagues = [{**c, "news_id": intranet.welcome_news(c["name"], welcome),
+                       "ini": phones.initials(c["name"], "person"),
+                       "photo": photos.url("/telefonliste", c["photo_id"], c["photo_v"])}
                       for c in await intranet.new_colleagues(conn)]
         due = [r for r in await reviews.list_reviews(conn, user=user, only_mine=True)
                if reviews.status_of(r["next_due"], today, settings.review_notice_days) != "planned"]
@@ -62,7 +64,7 @@ async def start_page(request: Request, bearbeiten: str = "", user: User = READER
     return render(request, "start.html", {
         "greeting": intranet.greeting(user.display_name, datetime.now().astimezone()),
         "today": intranet.long_date(today), "profile": profile, "news": shown, "news_more": len(items) - len(shown),
-        "tiles": tiles, "status": status, "colleagues": colleagues, "due": due[:3], "due_count": len(due),
+        "tiles": tiles, "status": status, "colleagues": colleagues, "photos_on": settings.directory_photos, "due": due[:3], "due_count": len(due),
         "recent_pages": recent_pages, "open_forms": open_forms[:3], "open_forms_count": len(open_forms),
         "favorites": phones.sort_rows(favorites, "durchwahl", False)[:6],
         "can_write": user.can("news.write"), "is_admin": user.has("admin"), "layout": layout, "tasks": tasks,

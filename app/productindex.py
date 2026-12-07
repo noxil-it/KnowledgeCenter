@@ -1,15 +1,17 @@
-"""Angaben aus dem Produkt in Suche und KI: Nachrichten, Telefonliste und Organigramm (mit Stellen) stehen als eigene
-Quellen im Index, wie die Seiten der Bereiche und die Prozesse. Die KI antwortet damit auch auf „Wer leitet die IT?“
-oder „Wie ist die Durchwahl von …?“.
+"""Angaben aus dem Produkt in Suche und KI: Nachrichten, Telefonliste, Organigramm (mit Stellen), laufende Formulare,
+Dateneigentümer und die Systeme der IT-Infrastruktur stehen als eigene Quellen im Index, wie die Seiten der Bereiche
+und die Prozesse. Die KI antwortet damit auch auf „Wer leitet die IT?“, „Wie ist die Durchwahl von …?“, „Wo stelle
+ich einen Urlaubsantrag?“ oder „Wer ist für das Laufwerk Vertrieb verantwortlich?“.
 
-Je Nachricht, Eintrag der Telefonliste, Abteilung und Gesellschaft gibt es ein Dokument mit Abschnitten; die Vektoren
-rechnet der Indexer nach. refresh() gleicht den Index an den Bestand an: Es schreibt nur, was sich geändert hat
+Je Nachricht, Eintrag der Telefonliste, Abteilung, Gesellschaft, Formular, Ort der Dateneigentümer und System gibt es
+ein Dokument mit Abschnitten; die Vektoren rechnet der Indexer nach. refresh() gleicht den Index an den Bestand an: Es schreibt nur, was sich geändert hat
 (Vergleich über eine Prüfsumme in documents.sha256), und entfernt, was es nicht mehr gibt. Es läuft im Hintergrund
-(loop) und sofort nach einer Änderung an den Nachrichten (kick).
+(loop) und sofort nach einer Änderung im Produkt (kick).
 
-Wer was findet: Nachrichten nach ihrer Zielgruppe (search/fulltext.py, scope_sql), alles nur, wenn das Modul für die
-Person offen ist (access.SOURCE_MODULES). Jede der drei Quellen lässt sich in der Verwaltung ausschalten; dann
-stehen ihre Angaben nicht im Index.
+Wer was findet: Nachrichten nach ihrer Zielgruppe, Formulare nur ihre Empfänger (search/fulltext.py, scope_sql), die
+IT-Infrastruktur nur, wer sie ansehen darf (access.SOURCE_RIGHTS), alles nur, wenn das Modul für die Person offen ist
+(access.SOURCE_MODULES). Jede dieser Quellen lässt sich in der Verwaltung ausschalten; dann stehen ihre Angaben nicht
+im Index.
 """
 
 import asyncio
@@ -17,11 +19,12 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import licensing, phones, richtext
+from app import forms, it, licensing, owners, phones, richtext
 from app.config import Settings
 from app.news import CURRENT
 
@@ -29,8 +32,10 @@ log = logging.getLogger("kc.productindex")
 INTERVAL_S = 300  # so oft gleicht die Anwendung den Index an den Bestand an
 LOCK_KEY = 772_125  # nur ein Angleichen zur Zeit (pg_advisory_xact_lock)
 TEXT_MAX = 20000
-NEWS, CONTACT, ORG = "nachricht", "kontakt", "organigramm"
-NAMES = {NEWS: "Nachrichten", CONTACT: "Telefonliste", ORG: "Organigramm"}
+NEWS, CONTACT, ORG, FORM, OWNER, IT = "nachricht", "kontakt", "organigramm", "formular", "eigentuemer", "it"
+NAMES = {NEWS: "Nachrichten", CONTACT: "Telefonliste", ORG: "Organigramm", FORM: "Formulare", OWNER: "Dateneigentümer",
+         IT: "IT-Infrastruktur"}
+IT_PAST_DAYS = 90  # so lange nennt ein System seine beendeten Störungen und Wartungen
 KINDS = tuple(NAMES)
 
 
@@ -59,6 +64,12 @@ def target_url(kind: str, path: str) -> str | None:
         if ident.isdigit():
             return f"/organigramm?einheit={ident}#einheit" if scope == "u" else f"/organigramm?gesellschaft={ident}"
         return "/organigramm"
+    if kind == FORM and path.isdigit():
+        return f"/formulare/{path}"
+    if kind == OWNER and path.isdigit():
+        return f"/dateneigentuemer?eintrag={path}"
+    if kind == IT and path.isdigit():
+        return f"/it-infrastruktur?system={path}"
     return None
 
 
@@ -168,7 +179,81 @@ async def _org(conn: AsyncConnection, settings: Settings) -> list[Item]:
     return items
 
 
-LOADERS = {NEWS: _news, CONTACT: _contacts, ORG: _org}
+async def _forms(conn: AsyncConnection, settings: Settings) -> list[Item]:
+    """Laufende Formulare und Anträge: Titel, Beschreibung, Frist und die Fragen. Antworten stehen nie im Index."""
+    questions: dict[int, list[str]] = {}
+    for q in await conn.execute(text(
+            f"SELECT q.form_id, q.kind, q.label FROM form_questions q JOIN forms f ON f.id = q.form_id WHERE {forms.RUNNING} "
+            "ORDER BY q.form_id, q.position")):
+        questions.setdefault(q.form_id, []).append(f"{q.label}:" if q.kind == "abschnitt" else f"- {q.label}")
+    items = []
+    for f in await conn.execute(text(
+            f"SELECT f.id, f.title, f.description, f.deadline, f.approval, f.anonymous FROM forms f WHERE {forms.RUNNING} ORDER BY f.id")):
+        what = "Antrag" if f.approval else "Formular"
+        body = _lines(((what, f.title), ("Frist", f"{f.deadline:%d.%m.%Y}" if f.deadline else ""),
+                       ("Antworten", "anonym" if f.anonymous else ""), ("Beschreibung", f.description.strip())))
+        sections = [(f.title, body)]
+        if questions.get(f.id):
+            sections.append(("Fragen", f"Fragen im {what} „{f.title}“:\n" + "\n".join(questions[f.id])))
+        items.append(Item(str(f.id), f.title, _place("Formulare", "Anträge" if f.approval else ""), sections))
+    return items
+
+
+async def _owners(conn: AsyncConnection, settings: Settings) -> list[Item]:
+    """Je Ort (Verzeichnis, SharePoint-Seite, Team, Gruppe) seine Dateneigentümer, wie die Liste sie allen zeigt:
+    ohne ausgeblendete Orte, ohne ausgeblendete Mobilnummern."""
+    items = []
+    for r in await owners.list_rows(conn, settings, editor=False):
+        if r["hidden"] or not r["id"]:
+            continue
+        people = [", ".join(part for part in (o["name"], o["email"], f"Telefon {o['phone']}" if o["phone"] else "",
+                                             f"Mobil {o['mobile']}" if o["mobile"] else "") if part) for o in r["owners"]]
+        body = _lines(((r["kind_label"], r["name"]), ("Ort", r["path"]), ("Hinweis", r["note"].strip()),
+                       ("Dateneigentümer", "; ".join(people) or "nicht eingetragen")))
+        items.append(Item(str(r["id"]), r["name"], _place("Dateneigentümer", r["kind_label"]), [(r["name"], body)]))
+    return items
+
+
+def _when(start: datetime, end: datetime | None, planned: bool) -> str:
+    first, last = start.astimezone(), end.astimezone() if end else None
+    if last is None:
+        return f"{'ab' if planned else 'seit'} {first:%d.%m.%Y %H:%M}"
+    if first.date() == last.date():
+        return f"{first:%d.%m.%Y %H:%M}–{last:%H:%M}"
+    return f"{first:%d.%m.%Y %H:%M} – {last:%d.%m.%Y %H:%M}"
+
+
+def _incident_lines(rows: list[dict]) -> str:
+    return "\n".join(f"- {i['kind_label']} {_when(i['started_at'], i['ended_at'], i['planned'])}: "
+                     + " – ".join(part for part in (i["title"], i["description"].strip()) if part) for i in rows)
+
+
+async def _it(conn: AsyncConnection, settings: Settings) -> list[Item]:
+    """Je System der IT-Infrastruktur: Beschreibung, Stand, laufende Störungen, geplante Wartungen und was in den
+    letzten Wochen war. Zeiten stehen als Zeitpunkt da, nicht als Dauer: Sonst änderte sich der Text laufend."""
+    now = datetime.now().astimezone()
+    found: dict[int, list[dict]] = {}
+    for i in await it.incidents(conn, now - timedelta(days=IT_PAST_DAYS), now + timedelta(days=365)):
+        found.setdefault(i["system_id"], []).append(i)
+    states = {"ok": "in Betrieb", "ausfall": "Ausfall", "beeintraechtigung": "beeinträchtigt", "wartung": "in Wartung"}
+    items = []
+    for s in await conn.execute(text(
+            "SELECT id, name, category, description FROM it_systems WHERE active ORDER BY id")):
+        own = found.get(s.id, [])
+        running = [i for i in own if i["open"]]
+        state = next((k for k in ("ausfall", "beeintraechtigung", "wartung") if k in {i["kind"] for i in running}), "ok")
+        body = _lines((("System", s.name), ("Kategorie", s.category), ("Stand", states[state]),
+                       ("Beschreibung", s.description.strip())))
+        sections = [(s.name, body)]
+        for heading, rows in (("Aktuell", running), ("Geplant", [i for i in own if i["planned"]][::-1]),
+                              ("Verlauf", [i for i in own if not i["open"] and not i["planned"]][:20])):
+            if rows:
+                sections.append((heading, f"{heading} bei {s.name}:\n{_incident_lines(rows)}"))
+        items.append(Item(str(s.id), s.name, _place("IT-Infrastruktur", s.category), sections))
+    return items
+
+
+LOADERS = {NEWS: _news, CONTACT: _contacts, ORG: _org, FORM: _forms, OWNER: _owners, IT: _it}
 
 
 # --- Index angleichen -----------------------------------------------------------------------------------
@@ -221,7 +306,8 @@ async def refresh(conn: AsyncConnection, settings: Settings, kinds: tuple[str, .
 
 
 def kick(app) -> None:
-    """Nach einer Änderung (Nachricht gespeichert oder gelöscht): nicht auf den nächsten Lauf warten."""
+    """Nach einer Änderung im Produkt (Nachricht, Formular, Dateneigentümer, System, Störung): nicht auf den nächsten
+    Lauf warten."""
     event = getattr(app.state, "productindex_event", None)
     if event is not None:
         event.set()
@@ -243,5 +329,6 @@ async def loop(app) -> None:
             log.error("Angleichen des Index fehlgeschlagen", exc_info=exc)
         try:
             await asyncio.wait_for(event.wait(), INTERVAL_S)
+            await asyncio.sleep(1)  # geweckt aus einer laufenden Anfrage: Ihre Änderung ist dann gespeichert
         except TimeoutError:
             pass

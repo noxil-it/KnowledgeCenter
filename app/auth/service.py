@@ -111,17 +111,28 @@ def token_hash(token: str) -> str:
 
 
 class LoginThrottle:
-    """Sperrt einen Benutzernamen nach mehreren Fehlversuchen für einige Minuten.
+    """Sperrt einen Benutzernamen nach mehreren Fehlversuchen für einige Minuten – und eine Adresse, von der in
+    einer Minute zu viele Fehlversuche kommen (gleich, unter welchen Namen: sonst ließen sich viele Namen mit
+    je wenigen Kennwörtern durchprobieren).
 
-    Der Zähler liegt im Arbeitsspeicher des App-Prozesses; nach einem Neustart beginnt er neu.
+    Wer sich vor kurzem richtig angemeldet hat, kommt auch von einer gesperrten Adresse durch: Hinter einem
+    Reverse-Proxy oder einem gemeinsamen Internetzugang teilen sich viele Personen eine Adresse, und ein Angriff von
+    dort soll sie nicht aussperren. Für ihren Namen gilt weiter die Sperre je Name.
+
+    Die Zähler liegen im Arbeitsspeicher des App-Prozesses; nach einem Neustart beginnen sie neu.
     """
 
     MAX_NAMES = 10_000
+    KNOWN_SECONDS = 12 * 3600  # so lange gilt ein Name nach einer gelungenen Anmeldung als bekannt
 
-    def __init__(self, max_failures: int, lock_minutes: int):
+    def __init__(self, max_failures: int, lock_minutes: int, address_failures: int = 0):
         self.max_failures = max_failures
         self.lock_seconds = lock_minutes * 60
+        self.address_failures = address_failures  # je Minute und Adresse; 0: nicht zählen
         self._failures: dict[str, tuple[int, float]] = {}
+        self._address: dict[str, tuple[int, float]] = {}  # Adresse → (Fehlversuche, Beginn der Minute)
+        self._address_locked: dict[str, float] = {}  # Adresse → gesperrt bis
+        self._known: dict[str, float] = {}  # Name → zuletzt richtig angemeldet
 
     def locked(self, username: str) -> bool:
         count, since = self._failures.get(username, (0, 0.0))
@@ -131,19 +142,49 @@ class LoginThrottle:
             self._failures.pop(username, None)
         return False
 
-    def failed(self, username: str) -> None:
+    def address_locked(self, address: str, username: str) -> bool:
+        until = self._address_locked.get(address)
+        if until is None:
+            return False
+        now = time.monotonic()
+        if now >= until:
+            del self._address_locked[address]
+            return False
+        return now - self._known.get(username, -self.KNOWN_SECONDS) >= self.KNOWN_SECONDS
+
+    def failed(self, username: str, address: str = "") -> bool:
+        """Fehlversuch zählen. Liefert True, wenn die Adresse damit gesperrt wurde."""
         count, _ = self._failures.get(username, (0, 0.0))
-        self._failures[username] = (count + 1, time.monotonic())
+        now = time.monotonic()
+        self._failures[username] = (count + 1, now)
         if len(self._failures) > self.MAX_NAMES:
             # Begrenzt den Speicher bei massenhaft erfundenen Namen. Es gehen die ältesten Einträge, nicht alle:
             # Sonst ließe sich die Sperre eines Kontos mit einer Flut erfundener Namen aufheben.
-            now = time.monotonic()
             fresh = {name: entry for name, entry in self._failures.items() if now - entry[1] < self.lock_seconds}
             newest = sorted(fresh.items(), key=lambda item: item[1][1], reverse=True)[: self.MAX_NAMES // 2]
             self._failures = dict(newest)
+        if not address or self.address_failures <= 0:
+            return False
+        tries, since = self._address.get(address, (0, now))
+        if now - since >= 60:
+            tries, since = 0, now
+        tries += 1
+        if tries < self.address_failures:
+            self._address[address] = (tries, since)
+            if len(self._address) > self.MAX_NAMES:
+                self._address.clear()
+            return False
+        self._address.pop(address, None)
+        if len(self._address_locked) >= self.MAX_NAMES:
+            self._address_locked.clear()
+        self._address_locked[address] = now + self.lock_seconds
+        return True
 
     def succeeded(self, username: str) -> None:
         self._failures.pop(username, None)
+        if len(self._known) >= self.MAX_NAMES:
+            self._known.clear()
+        self._known[username] = time.monotonic()
 
 
 _USER_COLUMNS = ("u.id, u.username, u.display_name, u.role, u.must_change_password, u.auth_provider, u.groups, "

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import accounts, apikeys, audit, mailtemplates, productindex, syncjobs
+from app import accounts, apikeys, audit, mailtemplates, photos, productindex, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import (
     LAST_ADMIN_MESSAGE,
@@ -148,6 +148,13 @@ async def services_fragment(request: Request, neu: IntOrZero = 0, user: User = A
     return response
 
 
+@router.get("/verwaltung/benutzer/bild/{photo_id}")
+async def user_photo(request: Request, photo_id: int, user: User = ADMIN):
+    """Profilbild aus dem Verzeichnis für die Benutzerliste (app/photos.py)."""
+    async with request.app.state.engine.connect() as conn:
+        return await photos.response(conn, photo_id)
+
+
 @router.get("/verwaltung/benutzer")
 async def users_page(request: Request, user: User = ADMIN, session: Session = Depends(current_session)):
     settings = request.app.state.settings
@@ -159,11 +166,17 @@ async def users_page(request: Request, user: User = ADMIN, session: Session = De
             "totp_enabled_at IS NOT NULL OR EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = users.id) "
             "AS totp, EXISTS (SELECT 1 FROM api_keys k WHERE k.user_id = users.id) AS has_keys "
             "FROM users ORDER BY lower(username)"))).mappings().all()
+        if settings.directory_photos:  # das Bild des Eintrags in Telefonliste oder Organigramm, sonst die Initialen
+            by_key, by_mail = await photos.of_accounts(conn)
+            oids = dict((await conn.execute(text("SELECT id, m365_oid FROM users WHERE m365_oid IS NOT NULL"))).all())
+            users = [{**row, "photo": photos.url("/verwaltung/benutzer", *(
+                by_key.get(oids.get(row["id"])) or by_mail.get((row["email"] or "").lower()) or (None, None)))}
+                for row in users]
         account_sync = await syncjobs.state(conn, accounts.JOB)
     account_sync_on = accounts.next_due(settings, account_sync, datetime.now(UTC)) is not None
     return render(
         request, "users.html",
-        {"users": users, "min_length": settings.password_min_length, "service_roles": apikeys.SERVICE_ROLES,
+        {"users": users, "photos_on": settings.directory_photos, "min_length": settings.password_min_length, "service_roles": apikeys.SERVICE_ROLES,
          "signin": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
                     "kerberos": request.app.state.kerberos.enabled,
                     "oidc_label": settings.oidc_label,
@@ -484,6 +497,8 @@ async def _smb_from_form(request: Request, form, stored: dict | None, *, saving:
         else:
             encrypted = box.encrypt(password)
     elif stored and stored.get("password"):
+        if server.lower() != str(stored.get("server", "")).lower():  # das gespeicherte Kennwort bleibt bei seinem Server
+            raise smb.SmbError("Der Server hat sich geändert – bitte das Kennwort neu eingeben.")
         encrypted = stored["password"]
         password = smb.target_from_stored(stored, box).password
     else:

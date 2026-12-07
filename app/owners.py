@@ -35,7 +35,7 @@ log = logging.getLogger("kc.owners")
 KINDS = (("verzeichnis", "Verzeichnis"), ("sharepoint", "SharePoint"), ("team", "Teams"),
          ("gruppe", "Microsoft-365-Gruppe"))
 KIND_LABELS = dict(KINDS)
-SOURCE_LABELS = {"m365": "M365", "hand": "Manuell"}
+SOURCE_LABELS = {"m365": "M365", "hand": "Von Hand"}
 PARALLEL = 6  # so viele Anfragen an Microsoft Graph laufen zugleich
 OWNER_FIELDS = "id,displayName,mail,userPrincipalName,businessPhones,mobilePhone,accountEnabled"
 GROUPS_URL = (f"{GRAPH}/groups?$filter=groupTypes/any(c:c eq 'Unified')"

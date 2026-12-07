@@ -7,7 +7,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import text
 
-from app import audit, owners, phones, recert, syncjobs
+from app import audit, owners, phones, productindex, recert, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.connections import connection_url
@@ -25,7 +25,7 @@ MAIL = re.compile(r"[^@\s]+@[^@\s]+")
 
 
 @router.get(PAGE)
-async def owners_page(request: Request, q: str = "", art: str = "", user: User = READER,
+async def owners_page(request: Request, q: str = "", art: str = "", eintrag: OptInt = None, user: User = READER,
                       session: Session = Depends(current_session)):
     settings = request.app.state.settings
     editor = user.can("owners.edit")
@@ -37,6 +37,8 @@ async def owners_page(request: Request, q: str = "", art: str = "", user: User =
         recert.annotate(r, settings.owners_recert_months, date.today(), email, editor)
     hidden = [r for r in rows if r["hidden"]]
     visible = [r for r in rows if not r["hidden"]]
+    if eintrag is not None:  # aus der Suche: die Liste zeigt diesen Ort
+        q = next((r["name"] for r in visible if r["id"] == eintrag), q)
     unowned = [r for r in visible if not r["owners"]]
     chips = [("", "Alle", len(visible))]
     chips += [(key, label, n) for key, label in owners.KINDS if (n := sum(r["kind"] == key for r in visible))]
@@ -70,6 +72,7 @@ async def sync_now(request: Request, user: User = ADMIN):
     if done.status != "ok":
         return redirect(back, error=f"Abgleich fehlgeschlagen: {done.error}")
     counts = done.counts
+    productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
     return redirect(back, ok=f"Abgeglichen: {counts['orte']} Orte, {counts['entfernt']} entfernt.")
 
 
@@ -172,6 +175,7 @@ async def save_entry(request: Request, location_id: int | None = None, quelle: O
         name = (await conn.execute(text("SELECT name FROM data_locations WHERE id = :l"), {"l": saved})).scalar_one()
         await audit.record(conn, "dateneigentuemer.geaendert", user, name, eigentuemer=[p["name"] for p in people],
                            ausgeblendet=values["hidden"] or None)
+    productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
     return redirect(PAGE, ok="Eintrag gespeichert.")
 
 
@@ -183,4 +187,5 @@ async def delete_entry(request: Request, location_id: int, user: User = EDITOR):
         if name is None:
             raise HTTPException(404, "Diesen Eintrag gibt es nicht oder er kommt aus Microsoft 365.")
         await audit.record(conn, "dateneigentuemer.geloescht", user, name)
+    productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
     return redirect(PAGE, ok="Eintrag gelöscht.")

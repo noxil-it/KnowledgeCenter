@@ -511,6 +511,10 @@ def _load_parts(pg, archive: zipfile.ZipFile, manifest: dict, parts: list[Part],
             pg.execute("INSERT INTO meta (key, value) VALUES (%s, %s)", (key, value))
     if "jobs" in chosen:  # was beim Sichern gerade lief, beginnt neu
         pg.execute("UPDATE jobs SET status = 'queued', started_at = NULL WHERE status = 'running'")
+    if "users" in chosen:
+        # Die Nummer eines Kontos kann jetzt zu einer anderen Person gehören (Sicherung einer anderen Installation,
+        # älterer Stand): Eine bestehende Sitzung gälte dann für ein fremdes Konto. Alle melden sich neu an.
+        pg.execute("DELETE FROM sessions")
     cleared, removed = _settle(pg, crossing)
     for key in crossing:
         alter(key, sql.SQL("ADD CONSTRAINT {} {}").format(sql.Identifier(key["name"]), sql.SQL(key["definition"])))

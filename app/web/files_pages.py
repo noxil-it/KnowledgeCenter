@@ -47,7 +47,8 @@ async def _visible(request: Request, user: User, *, folders: tuple[int, ...] = (
 
 
 async def limit_body(request: Request) -> None:
-    """Zu große Anfragen ablehnen, bevor der Server sie entgegennimmt und zwischenspeichert."""
+    """Uploads müssen ihre Größe nennen. Die Grenze selbst setzt app/bodylimit.py schon durch, bevor der Inhalt
+    gelesen wird (eine Abhängigkeit wie diese läuft erst danach)."""
     limit = request.app.state.settings.upload_request_max_mb << 20
     length = request.headers.get("content-length")
     if length is None or not length.isdigit():

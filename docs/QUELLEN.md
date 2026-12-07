@@ -120,11 +120,13 @@ auf (`VACUUM ANALYZE`), damit der Platz wieder genutzt wird und die Suche schnel
 steht anschließend wieder unter den neuen Freigaben zur Auswahl; eine SMB-Freigabe lässt sich neu eintragen. Wer
 eine Freigabe nur vorübergehend aus der Suche nehmen will, schaltet sie stattdessen aus.
 
-## Angaben aus dem Produkt: Nachrichten, Telefonliste, Organigramm
+## Angaben aus dem Produkt: Nachrichten, Telefonliste, Organigramm, Formulare, Dateneigentümer, IT
 
 Was im Produkt selbst gepflegt wird, steht mit in Suche und KI. Die KI beantwortet damit auch Fragen wie „Wer leitet
-die IT?“, „Wie ist die Durchwahl von …?“ oder „Wann ist das Sommerfest?“ und nennt den Eintrag als Quelle. Ein Klick
-auf den Treffer führt zur Nachricht, zum Eintrag der Telefonliste oder zur Abteilung im Organigramm.
+die IT?“, „Wie ist die Durchwahl von …?“, „Wann ist das Sommerfest?“, „Wo stelle ich einen Urlaubsantrag?“ oder „Wer
+ist für das Laufwerk Vertrieb verantwortlich?“ und nennt den Eintrag als Quelle. Ein Klick auf den Treffer führt zur
+Nachricht, zum Eintrag der Telefonliste, zur Abteilung im Organigramm, zum Formular, zum Ort in der Liste der
+Dateneigentümer oder zum System der IT-Infrastruktur.
 
 - **Nachrichten**: Titel und Text mit Datum und Zielgruppe. Eine Nachricht an eine Abteilung oder einen Standort
   findet nur, wer dazugehört (und Administratoren). Abgelaufene Nachrichten sind sofort nicht mehr zu finden.
@@ -134,29 +136,41 @@ auf den Treffer führt zur Nachricht, zum Eintrag der Telefonliste oder zur Abte
   Unterabteilungen, Beschreibung, die Stellen mit ihren Personen (auch unbesetzte) und die Positionen; je
   Gesellschaft Geschäftsführung, Abteilungen und Töchter. Ausgeblendete Abteilungen, Gesellschaften und Personen
   fehlen.
+- **Formulare**: laufende Formulare und Anträge mit Titel, Beschreibung, Frist und den Fragen; nie die Antworten.
+  Ein Formular findet nur, wer es empfangen hat (und Administratoren). Entwürfe, Vorlagen und beendete Formulare
+  stehen nicht im Index; mit dem Ablauf der Frist ist ein Formular sofort nicht mehr zu finden.
+- **Dateneigentümer**: je Ort (Verzeichnis, SharePoint-Seite, Team, Microsoft-365-Gruppe) Name, Pfad, Hinweis und
+  die Eigentümer mit E-Mail und Telefon, wie die Liste sie zeigt. Ausgeblendete Orte fehlen, ebenso eine
+  Mobilnummer, die die Person ausgeblendet hat.
+- **IT-Infrastruktur**: je System Kategorie, Beschreibung, Stand (in Betrieb, Ausfall, beeinträchtigt, in Wartung),
+  laufende Störungen, geplante Wartungen und der Verlauf der letzten 90 Tage. Stillgelegte Systeme fehlen, ebenso
+  die Adresse der automatischen Prüfung. Zu finden nur mit dem Recht „IT-Infrastruktur ansehen“.
 
 Die Anwendung gleicht den Index alle fünf Minuten an den Bestand an und schreibt nur, was sich geändert hat; nach
-dem Speichern oder Löschen einer Nachricht sofort. Die Vektoren rechnet der Indexer nach (mit KI), bis dahin sind
+einer Änderung an Nachrichten, Formularen, Dateneigentümern, Systemen oder Störungen sofort. Die Vektoren rechnet der Indexer nach (mit KI), bis dahin sind
 neue Einträge über ihre Wörter zu finden.
 
 Wer ein Modul nicht sieht (Verwaltung › Benutzer und Rechte › Module), findet dessen Angaben auch in der Suche
-nicht. Jede der drei Quellen lässt sich unter Verwaltung › Anbindungen › Quellen ausschalten („eingeschaltet“);
+nicht. Jede dieser Quellen lässt sich unter Verwaltung › Anbindungen › Quellen ausschalten („eingeschaltet“);
 dann verlassen ihre Angaben den Index und kommen nach dem Einschalten wieder. In der Suche lassen sie sich wie
 jede Quelle an- und abwählen.
 
 ## Umfang einer Freigabe: Stufen und Regeln
 
 Nicht jede Freigabe muss bis zum letzten Satz erschlossen sein. Unter Verwaltung › Anbindungen › Quellen führt an
-jeder Freigabe der Verweis „Umfang“ zu ihrer Stufe und ihren Regeln.
+jeder Freigabe und an den Quellen aus Microsoft 365 (SharePoint und Teams, OneDrive) der Verweis „Umfang“ zu ihrer
+Stufe und ihren Regeln. Was hier für Freigaben steht, gilt für Microsoft 365 ebenso; die Unterschiede nennt der
+Abschnitt „Microsoft 365“ weiter unten.
 
 | Stufe | Der Indexer | Zu finden über | Antworten der KI |
 |---|---|---|---|
-| nur Titel | kennt Dateiname, Ordner und Rechte, liest die Datei nicht | den Dateinamen | nein |
-| Volltext | liest die Datei (auch mit Texterkennung), rechnet keine Vektoren | Dateiname und Inhalt (Wörter) | nein |
-| Volltext und KI | liest die Datei und rechnet Vektoren | Dateiname, Inhalt und Bedeutung | ja |
+| nur Titel | kennt Dateiname, Ordner und Rechte, liest die Datei nicht | Dateiname und Ordner | nein |
+| Volltext | liest die Datei (auch mit Texterkennung), rechnet keine Vektoren | Dateiname, Ordner und Inhalt (Wörter) | nein |
+| Volltext und KI | liest die Datei und rechnet Vektoren | Dateiname, Ordner, Inhalt und Bedeutung | ja |
 
-Neue und bestehende Freigaben stehen auf „Volltext und KI“; so war es bis 0.89. Die Ablage, die Seiten der Bereiche,
-Prozesse, Nachrichten, Telefonliste, Organigramm und Dateien aus Microsoft 365 sind immer auf dieser Stufe.
+Neue und bestehende Freigaben und Quellen aus Microsoft 365 stehen auf „Volltext und KI“; so war es bis 0.89 (bei
+Microsoft 365 bis 0.91). Die Ablage, die Seiten der Bereiche, Prozesse und die Angaben aus dem Produkt
+(Nachrichten, Telefonliste, Organigramm, Formulare, Dateneigentümer, IT-Infrastruktur) sind immer auf dieser Stufe.
 
 Wofür welche Stufe:
 
@@ -199,6 +213,19 @@ Quelle, bei „Rechte je Datei“ die Rechte vom Server).
 In der Suche stehen Dokumente der Stufe „Volltext“ in der Trefferliste wie alle anderen. Die Antwort der KI nennt
 und verwendet sie nicht. Liegt dieselbe Datei zugleich in einer Quelle der Stufe „Volltext und KI“ (etwa in der
 Ablage), antwortet die KI aus dieser Kopie.
+
+**Suche über den Ordner.** Die Suche nimmt neben dem Dateinamen den Ordner: „Bauvorhaben Nord Angebot“ findet
+`Angebot.pdf` im Ordner `Projekte/Bauvorhaben Nord`, auch auf der Stufe „nur Titel“. Jedes Wort der Suche muss im
+Dateinamen oder im Ordner stehen (bei einer Freigabe der Pfad, bei Microsoft 365 Seite, Bibliothek und Ordner, in
+der Ablage der Name des Ordners). Diese Treffer stehen hinter denen im Dateinamen und im Inhalt, die neuesten
+Dateien zuerst, und tragen den Hinweis „Treffer im Ordner“.
+
+**Microsoft 365.** Der Pfad für Regeln ist dort „Seite/Bibliothek/Ordner/Datei“, so wie die Trefferliste den Ort
+zeigt, mit `/` statt „ / “: `Team Vertrieb/Dokumente/Angebote` für einen Ordner,
+`Intranet/Dokumente/Richtlinien/Hausordnung.pdf` für eine Datei; bei OneDrive beginnt er mit
+„OneDrive von Vorname Nachname“. Auf „nur Titel“ lädt der Indexer keine Datei herunter; Name, Ort und Rechte kommen
+weiter mit jedem Abgleich. Eine neue Stufe oder Regel greift mit dem nächsten Abgleich für alle Dateien, auch wenn
+Microsoft keine Änderung meldet. Die Übernahme in die Ablage gibt es nur für Freigaben.
 
 ## Dateien einer Freigabe in die Ablage übernehmen
 

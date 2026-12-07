@@ -254,7 +254,7 @@ docker compose up -d
 ```
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
-bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.91.0`); im Produktivbetrieb ist das zu empfehlen, damit
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.92.0`); im Produktivbetrieb ist das zu empfehlen, damit
 ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt.
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
@@ -410,6 +410,9 @@ die Sicherung auch vor dem Ausfall des Servers.
 - **Verschlüsselung**: Mit einem „Kennwort der Verschlüsselung“ liegt die Kopie am Ziel verschlüsselt
   (AES-256-GCM, Endung `.zip.enc`). Das Kennwort getrennt aufbewahren: Ohne es ist die Kopie nicht lesbar, und auf
   dem Server liegt es nur verschlüsselt mit `SETTINGS_KEY`.
+- **Übertragung**: Auf SMB und SFTP schreibt die Anwendung die Kopie zuerst als `….teil` und benennt sie am Ende
+  um; eine abgebrochene Übertragung hinterlässt nur die Teildatei, die nicht als Sicherung zählt und beim nächsten
+  Mal überschrieben wird.
 - **SFTP**: Beim ersten Speichern oder Testen merkt sich die Anwendung den Fingerabdruck des Servers und sendet das
   Kennwort später nur an einen Server, der sich damit ausweist. Nach einem Wechsel des Servers das Feld
   „Fingerabdruck“ unter „Erweitert“ leeren und neu speichern.
@@ -435,7 +438,8 @@ Teile oder alles. In beiden Fällen sichert die Anwendung zuerst den jetzigen St
 eine Sicherung aus einer neueren Version lehnt sie ab (dann zuerst die Anwendung aktualisieren).
 
 **Einzelne Teile** ersetzt nur das Gewählte durch den Stand der Sicherung; alles andere bleibt, wie es ist, und
-niemand wird abgemeldet.
+niemand wird abgemeldet – außer mit dem Teil „Benutzer und Rechte“: Dann melden sich alle neu an, auch wer die
+Wiederherstellung gestartet hat (die Nummer eines Kontos kann in der Sicherung zu einer anderen Person gehören).
 
 | Teil | Inhalt |
 |---|---|
@@ -580,9 +584,22 @@ wie man sie an ein SIEM weitergibt, steht in `BERECHTIGUNGEN.md` unter „Protok
 - Kennwörter und Schlüssel aus der Verwaltung (Freigaben, Verzeichnis, Microsoft 365, E-Mail, KI) liegen
   verschlüsselt in der Datenbank und werden nie wieder angezeigt; das Protokoll enthält nur die Namen
   der Einstellungen
+- Ein gespeichertes Kennwort geht nur an den Server, für den es eingegeben wurde: Wer die Adresse eines Dienstes
+  oder einer Freigabe auf einen anderen Server ändert, gibt das Kennwort neu ein (oder entfernt es) – sonst
+  lehnen „Verbindung testen“ und Speichern ab. Das gilt auch für Kennwörter und Schlüssel aus `.env`. Ein anderer
+  Port oder Ordner auf demselben Server zählt nicht als Änderung.
 - Der Zugriff des Microsoft-Administrators bei „Mit Microsoft einrichten“ wird nur für diesen Vorgang genutzt
   und nicht gespeichert; die angelegte App-Registrierung liest nur
-- Sperre nach wiederholten Fehlversuchen bei der Anmeldung
+- Sperre nach wiederholten Fehlversuchen bei der Anmeldung: je Benutzername (`LOGIN_MAX_FAILURES`,
+  `LOGIN_LOCK_MINUTES`) und je Adresse (`LOGIN_ADDRESS_FAILURES` Fehlversuche in einer Minute, gleich unter welchen
+  Namen; `0` zählt nicht). Von einer gesperrten Adresse kommt weiter durch, wer sich in den letzten zwölf Stunden
+  richtig angemeldet hat – hinter einem Reverse-Proxy oder gemeinsamen Internetzugang teilen sich viele eine
+  Adresse. Damit die Anwendung die Adresse der Benutzer und nicht die des Proxys zählt, muss `FORWARDED_ALLOW_IPS`
+  stimmen. Die Sperren liegen im Arbeitsspeicher und beginnen nach einem Neustart neu.
+- Größe von Anfragen: Ohne Anmeldung (Sitzung oder API-Schlüssel) nimmt die Anwendung höchstens 1 MB an; sonst
+  Formulare und Aufrufe der Schnittstelle bis `REQUEST_MAX_MB` (Vorgabe 100), Uploads zusammen bis
+  `UPLOAD_REQUEST_MAX_MB` (Vorgabe 1024), die einzelne Datei bis `UPLOAD_MAX_MB`. Gezählt wird, was ankommt, nicht
+  die Angabe der Anfrage; darüber antwortet sie mit 413. Das Hochladen einer Sicherung ist ausgenommen.
 - Hochgeladene und eingebundene HTML-Dateien werden nie im Browser gerendert, sondern heruntergeladen
 - Die Seiten tragen eine Content-Security-Policy: Der Browser lädt Skripte, Stile, Bilder und Schriften nur von
   der Anwendung selbst, sendet Formulare und Abrufe nur an sie und bettet sie nirgends ein. Das gilt unabhängig

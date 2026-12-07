@@ -39,8 +39,8 @@ from shared.ntacl import sid_text
 log = logging.getLogger("kc.phones")
 
 KINDS = (("person", "Person"), ("raum", "Raum"), ("funktion", "Funktion"))
-SOURCE_LABELS = {"m365": "M365", "ldap": "AD", "hand": "Manuell"}
-SOURCE_NAMES = {"m365": "Microsoft 365", "ldap": "Active Directory", "hand": "Manuell"}
+SOURCE_LABELS = {"m365": "M365", "ldap": "AD", "hand": "Von Hand"}
+SOURCE_NAMES = {"m365": "Microsoft 365", "ldap": "Active Directory", "hand": "Von Hand"}
 SORTS = ("durchwahl", "name", "abteilung")
 LDAP_FILTER = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 LDAP_ATTRIBUTES = ["displayName", "cn", "mail", "telephoneNumber", "mobile", "ipPhone", "memberOf",

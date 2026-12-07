@@ -688,7 +688,7 @@ class Indexer:
         note = self._step_notes(run_id)
         try:
             if source.kind == "m365":
-                summary.update(self.sync_m365(source))
+                summary.update(self.sync_m365(source, Matcher(source.depth, rules)))
                 status = "ok"
                 return summary
             excluded = frozenset(n.strip() for n in self.settings.scan_exclude_dirs.split(",") if n.strip())
@@ -935,9 +935,11 @@ class Indexer:
             self._graph_key = key
         return self._graph
 
-    def sync_m365(self, source) -> dict:
+    def sync_m365(self, source, matcher: Matcher | None = None) -> dict:
         """Eine Quelle aus Microsoft 365 abgleichen (SharePoint und Teams oder OneDrive). Liefert die Zahlen für
-        index_runs."""
+        index_runs. matcher: Stufe je Datei aus der Stufe der Quelle und ihren Regeln (shared/depth.py); der Pfad
+        einer Datei ist dafür „Seite/Bibliothek/Ordner/Datei“ (m365_rule_path)."""
+        matcher = matcher or Matcher(AI, [])
         graph = self.graph()
         if source.root == "sharepoint":
             try:  # zum Zuordnen von SharePoint-Benutzern ohne Objekt-ID; ohne Leserecht für Benutzer bleiben sie zu
@@ -968,7 +970,7 @@ class Indexer:
                     {"d": drive.drive_id, "s": source.id, "site": drive.site_id, "n": drive.name, "l": drive.location,
                      "w": drive.web_url})
             try:
-                self._sync_drive(graph, source.id, drive, summary, logins)
+                self._sync_drive(graph, source.id, drive, summary, logins, matcher)
             except m365.GraphError as exc:
                 failures.append(str(exc))
                 with self.engine.begin() as conn:
@@ -995,13 +997,35 @@ class Indexer:
                     text("DELETE FROM documents WHERE source_id = :s AND starts_with(path, :prefix)"),
                     {"s": source.id, "prefix": drive_id + "/"}).rowcount
                 conn.execute(text("DELETE FROM m365_drives WHERE drive_id = :d"), {"d": drive_id})
+        summary["files_queued"] += self._level_m365(source.id, matcher)
         self.refresh_m365_principals()
         if failures:
             raise RuntimeError(f"{len(failures)} von {len(drives)} {what} nicht abgeglichen: {failures[0]}")
         return summary
 
+    def _level_m365(self, source_id: int, matcher: Matcher) -> int:
+        """Bekannte Dokumente an Stufe und Regeln der Quelle angleichen. Der Abgleich mit Microsoft 365 nennt nur,
+        was sich dort geändert hat; eine neue Stufe oder Regel betrifft aber alle Dateien. Ihr Ort steht schon in
+        der Datenbank, gefragt wird Microsoft dafür nicht. Liefert, wie viele Dokumente jetzt gelesen werden."""
+        with self.engine.connect() as conn:
+            plain = matcher.base == AI and not conn.execute(text(
+                "SELECT EXISTS (SELECT 1 FROM documents WHERE source_id = :s AND depth <> 'ki')"), {"s": source_id}).scalar_one()
+            if plain and not matcher.lifts:  # die Vorgabe: alles „Volltext und KI“, nichts umzustufen
+                return 0
+            wanted = {r.path: matcher.depth(m365_rule_path(r.location, r.filename)) for r in conn.execute(text(
+                "SELECT path, location, filename FROM documents WHERE source_id = :s"), {"s": source_id})}
+        raised = self._apply_depth(source_id, wanted)
+        if raised:
+            with self.engine.begin() as conn:  # bisher nur mit Titel bekannt: jetzt lesen
+                conn.execute(
+                    text(f"INSERT INTO jobs (kind, document_id, priority) SELECT 'index', d.id, {INDEX_PRIORITY_SQL} "
+                         "FROM documents d WHERE d.source_id = :s AND d.depth <> 'titel' AND d.status = 'pending' "
+                         "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'index' AND j.document_id = d.id "
+                         "AND j.status = 'queued') ORDER BY d.size_bytes, d.path"), {"s": source_id})
+        return raised
+
     def _sync_drive(self, graph: m365.GraphClient, source_id: int, drive: m365.Drive, summary: dict,
-                    logins: dict[str, str]) -> None:
+                    logins: dict[str, str], matcher: Matcher) -> None:
         s = self.settings
         with self.engine.connect() as conn:
             state = conn.execute(text("SELECT delta_link, full_sync_at FROM m365_drives WHERE drive_id = :d"),
@@ -1038,7 +1062,7 @@ class Indexer:
                     continue
                 seen.add(path)
                 summary["files_found"] += 1
-                queued = self._upsert_m365_item(graph, source_id, drive, item, path, logins,
+                queued = self._upsert_m365_item(graph, source_id, drive, item, path, logins, matcher,
                                                 force_rights=full or bool(item.get("@microsoft.graph.sharedChanged")))
                 summary["files_queued" if queued else "files_unchanged"] += 1
             delta_link = page.get("@odata.deltaLink") or delta_link
@@ -1059,31 +1083,37 @@ class Indexer:
                 {"link": delta_link, "refresh": refresh_all_next_time, "full": full, "d": drive.drive_id})
 
     def _upsert_m365_item(self, graph: m365.GraphClient, source_id: int, drive: m365.Drive, item: dict, path: str,
-                          logins: dict[str, str], force_rights: bool) -> bool:
-        """Dokument anlegen oder nachziehen; liefert True, wenn der Inhalt neu gelesen werden muss."""
+                          logins: dict[str, str], matcher: Matcher, force_rights: bool) -> bool:
+        """Dokument anlegen oder nachziehen; liefert True, wenn der Inhalt neu gelesen werden muss.
+
+        Ein neues Dokument bekommt die Stufe aus Quelle und Regeln. Ein bekanntes behält seine hier: Umgestuft wird
+        nach dem Abgleich für alle auf einmal (_level_m365), samt Aufräumen der Abschnitte. „Nur Titel“ wird nie
+        gelesen; die Prüfsumme bleibt leer, damit ein späteres Hochstufen das Lesen auslöst."""
         marker = m365.content_marker(item)
+        name, location = item["name"], m365.item_location(drive, item)
         with self.engine.connect() as conn:
             existing = conn.execute(
-                text("SELECT id, sha256, filename, location FROM documents WHERE source_id = :s AND path = :p"),
+                text("SELECT id, sha256, filename, location, depth FROM documents WHERE source_id = :s AND path = :p"),
                 {"s": source_id, "p": path}).one_or_none()
-        changed = existing is None or existing.sha256 != marker
+        depth = existing.depth if existing is not None else matcher.depth(m365_rule_path(location, name))
+        title = depth == TITLE
+        changed = not title and (existing is None or existing.sha256 != marker)
         principals, unresolved = None, 0
-        if changed or force_rights:
+        if changed or force_rights or title or existing is None:  # „nur Titel“: jede Meldung von Microsoft zählt
             principals = {f"u:{drive.owner}"} if drive.owner else set()  # OneDrive: der Besitzer sieht alles
             for permission in graph.items(f"/drives/{quote(drive.drive_id)}/items/{quote(item['id'])}/permissions"):
                 found, missing = m365.map_permission(permission, drive.site_group, logins,
                                                      links_for_everyone=drive.owner is None)
                 principals |= found
                 unresolved += missing
-        name = item["name"]
         values = {"s": source_id, "p": path, "name": name, "ext": PurePosixPath(name).suffix.lower().lstrip("."),
                   "size": int(item.get("size") or 0), "mtime": m365.parse_time(item.get("lastModifiedDateTime")),
-                  "sha": marker, "loc": m365.item_location(drive, item), "url": item.get("webUrl"),
-                  "changed": changed}
+                  "sha": "" if title else marker, "loc": location, "url": item.get("webUrl"),
+                  "changed": changed, "depth": depth, "status": "titel" if title else "pending"}
         with self.engine.begin() as conn:
             document_id = conn.execute(
                 text("INSERT INTO documents (source_id, path, filename, ext, size_bytes, mtime, sha256, status, location, "
-                     "web_url) VALUES (:s, :p, :name, :ext, :size, :mtime, :sha, 'pending', :loc, :url) "
+                     "web_url, depth) VALUES (:s, :p, :name, :ext, :size, :mtime, :sha, :status, :loc, :url, :depth) "
                      "ON CONFLICT (source_id, path) DO UPDATE SET filename = EXCLUDED.filename, ext = EXCLUDED.ext, "
                      "size_bytes = EXCLUDED.size_bytes, mtime = EXCLUDED.mtime, sha256 = EXCLUDED.sha256, "
                      "location = EXCLUDED.location, web_url = EXCLUDED.web_url, "
@@ -1142,6 +1172,13 @@ class Indexer:
                                   "WHERE id = :id"), {"p": principals, "s": sids, "id": user.id})
             updated += 1
         return updated
+
+
+def m365_rule_path(location: str | None, filename: str) -> str:
+    """Pfad einer Datei aus Microsoft 365 für die Regeln: „Seite/Bibliothek/Ordner/Datei“ aus dem Ort, wie ihn die
+    Trefferliste zeigt („Seite / Bibliothek / Ordner“)."""
+    parts = [part.strip() for part in (location or "").split(" / ")]
+    return "/".join([*[part for part in parts if part], filename])
 
 
 def _patterns(value: str) -> list[str]:

@@ -8,7 +8,7 @@
 <div class="mt-6 grid gap-5 xl:grid-cols-2">
   <form method="post" action="{{ url }}" class="card grid content-start gap-4 p-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <h2 class="label-caps">Stufe der Freigabe</h2>
+    <h2 class="label-caps">{{ ("Stufe der Freigabe" if is_share else "Stufe der Quelle") | t }}</h2>
     <div class="grid gap-2">
       {% for depth, label, count in depths %}
       <label class="flex items-center gap-2">
@@ -26,7 +26,7 @@
     <h2 class="label-caps">Ordner hochstufen</h2>
     <div>
       <label class="field-label" for="r-ordner">Ordner (mit Unterordnern)</label>
-      <input class="input" id="r-ordner" name="folder" type="text" maxlength="1000" placeholder="Verträge/Kunden" spellcheck="false">
+      <input class="input" id="r-ordner" name="folder" type="text" maxlength="1000" placeholder="{{ "Verträge/Kunden" if is_share else ("Seite/Bibliothek/Ordner" | t) }}" spellcheck="false">
     </div>
     <div>
       <label class="field-label" for="r-muster">Dateien</label>
@@ -44,7 +44,7 @@
     <h2 class="label-caps">Einzelne Dateien hochstufen</h2>
     <div>
       <label class="field-label" for="l-dateien">Dateien, eine je Zeile</label>
-      <textarea class="input min-h-40 py-2 font-mono text-sm" id="l-dateien" name="files" spellcheck="false" placeholder="Verträge/Rahmenvertrag.pdf"></textarea>
+      <textarea class="input min-h-40 py-2 font-mono text-sm" id="l-dateien" name="files" spellcheck="false" placeholder="{{ "Verträge/Rahmenvertrag.pdf" if is_share else ("Seite/Bibliothek/Ordner/Datei.pdf" | t) }}"></textarea>
     </div>
     <div>
       <label class="field-label" for="l-stufe">Stufe</label>
@@ -53,6 +53,7 @@
     <div><button type="submit" class="btn btn-primary">Hinzufügen</button></div>
   </form>
 
+  {% if is_share %}
   <form method="post" action="{{ url }}/ablage" class="card grid content-start gap-4 p-6" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <h2 class="label-caps">In die Ablage übernehmen</h2>
@@ -82,6 +83,7 @@
     </div>
     <div><button type="submit" class="btn btn-primary">Hinzufügen</button></div>
   </form>
+  {% endif %}
 
   <section class="card content-start p-6" aria-labelledby="regeln-titel">
     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -99,7 +101,7 @@
       <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
         <span class="min-w-[9rem] flex-1 [overflow-wrap:anywhere]">
           {% if rule.kind == "datei" %}{{ rule.folder }}
-          {% else %}{% if rule.folder %}{{ rule.folder }}{% else %}ganze Freigabe{% endif %}{% if rule.pattern %} · <span class="font-mono text-xs">{{ rule.pattern }}</span>{% endif %}{% endif %}
+          {% else %}{% if rule.folder %}{{ rule.folder }}{% else %}{{ ("ganze Freigabe" if is_share else "ganze Quelle") | t }}{% endif %}{% if rule.pattern %} · <span class="font-mono text-xs">{{ rule.pattern }}</span>{% endif %}{% endif %}
         </span>
         {% if rule.action == "ablage" %}
         <span class="text-xs text-muted [overflow-wrap:anywhere]">{{ folder_names[rule.target_folder_id] or "Ohne Ordner" }}{% if rule.responsible %} · {{ rule.responsible }}{% endif %} · {{ rule.copies | thousands }} übernommen</span>

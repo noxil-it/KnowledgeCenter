@@ -75,7 +75,9 @@ MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), (
                    ("/api/v1/documents", "dokumente"), ("/api/v1/reviews", "ueberpruefungen"))
 # Quellenarten der Suche, die zu einem Modul gehören: Ist es zu, erscheinen ihre Treffer nicht
 SOURCE_MODULES = {"seite": "bereiche", "prozess": "prozesse", "nachricht": "nachrichten", "kontakt": "telefonliste",
-                  "organigramm": "organigramm"}
+                  "organigramm": "organigramm", "formular": "formulare", "eigentuemer": "dateneigentuemer", "it": "it"}
+# Quellenarten, die zusätzlich ein Recht brauchen: Die IT-Infrastruktur sieht nur, wer sie ansehen darf
+SOURCE_RIGHTS = {"it": "it.view"}
 
 MAX_DIRECTORY = 50  # so viele Gruppen aus dem Verzeichnis lassen sich einer Gruppe zuordnen
 MAX_DEPARTMENTS = 30  # so viele Abteilungen lassen sich einer Gruppe zuordnen

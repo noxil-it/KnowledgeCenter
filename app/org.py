@@ -152,21 +152,25 @@ async def fetch(app) -> tuple[str, list[DirectoryPerson]]:
 
 # --- Abteilungen ableiten -----------------------------------------------------------------------------
 
-def plan_units(people: list[DirectoryPerson]) -> dict[str, tuple[str | None, str | None]]:
-    """Abteilung -> (Leitung, Oberabteilung) aus Abteilung und Vorgesetzten."""
+def plan_units(people: list[DirectoryPerson], groups: dict[str, tuple[str, str]] | None = None) -> dict:
+    """Abteilung -> (Leitung, Oberabteilung) aus Abteilung und Vorgesetzten. Mit `groups` (Person -> Abteilung
+    samt Gesellschaft, siehe company_groups) zählt diese Zuordnung statt des bloßen Namens der Abteilung."""
+    def group(p: DirectoryPerson):
+        return groups.get(p.key) if groups is not None else p.department or None
+
     by_key = {p.key: p for p in people}
     reports = Counter(p.manager_key for p in people if p.manager_key)
-    members: dict[str, list[DirectoryPerson]] = defaultdict(list)
+    members: dict = defaultdict(list)
     for p in people:
-        if p.department:
-            members[p.department].append(p)
+        if group(p):
+            members[group(p)].append(p)
     plan = {}
     for department, staff in members.items():
-        heads = [p for p in staff if not (p.manager_key in by_key and by_key[p.manager_key].department == department)]
+        heads = [p for p in staff if not (p.manager_key in by_key and group(by_key[p.manager_key]) == department)]
         candidates = heads or staff
         lead = sorted(candidates, key=lambda p: (-reports[p.key], p.name.lower()))[0]
         boss = by_key.get(lead.manager_key or "")
-        parent = boss.department if boss and boss.department and boss.department != department else None
+        parent = group(boss) if boss and group(boss) and group(boss) != department else None
         plan[department] = (lead.key, parent)
     return plan
 
@@ -175,13 +179,16 @@ def email_domain(email: str) -> str:
     return email.rpartition("@")[2].strip().lower() if "@" in email else ""
 
 
-def plan_companies(people: list[DirectoryPerson]) -> dict[str, str]:
-    """Abteilung -> Gesellschaft (die häufigste Angabe ihrer Personen; Abteilungen ohne Angabe fehlen)."""
+def company_groups(people: list[DirectoryPerson]) -> dict[str, tuple[str, str]]:
+    """Person -> (Abteilung, Gesellschaft). Eine Abteilung des Verzeichnisses ist durch Namen und Gesellschaft
+    bestimmt: Führen zwei Gesellschaften beide eine „IT“, sind das zwei Abteilungen. Wer keine Gesellschaft nennt,
+    zählt zur häufigsten seiner Abteilung; nennt sie niemand, bleibt die Gesellschaft leer."""
     names: dict[str, Counter] = defaultdict(Counter)
     for p in people:
         if p.department and p.company:
             names[p.department][p.company] += 1
-    return {department: sorted(c.items(), key=lambda i: (-i[1], i[0].lower()))[0][0] for department, c in names.items()}
+    most = {department: sorted(c.items(), key=lambda i: (-i[1], i[0].lower()))[0][0] for department, c in names.items()}
+    return {p.key: (p.department, p.company or most.get(p.department, "")) for p in people if p.department}
 
 
 async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson]) -> dict[str, int]:
@@ -218,17 +225,19 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
     placed = set((await conn.execute(text(
         "SELECT external_key FROM org_people WHERE source = :s AND (placed OR hidden)"), {"s": source})).scalars().all())
     derived = [p for p in people if p.key not in placed]  # auch Ausgeblendete zählen nicht
-    plan = plan_units(derived)
     # Gesellschaft über die E-Mail-Domain: was dort von Hand eingetragen ist, gilt vor der Angabe im Verzeichnis
     domains = {domain: r.name for r in await conn.execute(text(
         "SELECT name, domains FROM org_companies WHERE domains <> '' AND NOT hidden")) for domain in r.domains.split(",")}
     # (Konten ohne Postfach, etwa ein Administratorkonto ohne Lizenz, haben keine Adresse: dann zählt der Anmeldename)
-    company_plan = plan_companies([replace(p, company=domains.get(email_domain(p.email) or email_domain(p.login), p.company))
-                                   for p in derived])
-    # Abteilung des Verzeichnisses -> Abteilung hier: die aus dem Verzeichnis, sonst die eine von Hand angelegte
-    # gleichen Namens, sonst eine neue (von Hand angelegte dürfen mehrfach gleich heißen). Eine von Hand angelegte,
-    # die von Hand zu einer anderen Gesellschaft gehört als die Personen des Verzeichnisses, ist eine andere
-    # Abteilung: Zwei Gesellschaften haben oft beide eine „Geschäftsführung“ oder eine „IT“.
+    groups = company_groups([replace(p, company=domains.get(email_domain(p.email) or email_domain(p.login), p.company))
+                             for p in derived])
+    plan = plan_units(derived, groups)  # (Abteilung, Gesellschaft) -> (Leitung, Oberabteilung)
+    company_plan = {group: group[1] for group in plan if group[1]}
+    # Abteilung des Verzeichnisses -> Abteilung hier: die aus dem Verzeichnis (bei mehreren gleichen Namens die
+    # ihrer Gesellschaft), sonst die eine von Hand angelegte gleichen Namens, sonst eine neue (von Hand angelegte
+    # dürfen mehrfach gleich heißen). Eine von Hand angelegte, die von Hand zu einer anderen Gesellschaft gehört
+    # als die Personen des Verzeichnisses, ist eine andere Abteilung: Zwei Gesellschaften haben oft beide eine
+    # „Geschäftsführung“ oder eine „IT“. Jede Abteilung hier nimmt höchstens eine des Verzeichnisses auf.
     existing: dict[str, list] = defaultdict(list)
     by_unit = {}
     for r in await conn.execute(text(
@@ -248,32 +257,39 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
             unit = by_unit.get(unit.parent_id)
         return None
 
-    units = {}
-    for department in plan:
-        rows = existing.get(department, [])
+    units: dict[tuple[str, str], int] = {}
+    sizes = Counter(groups.values())
+    for group in sorted(plan, key=lambda g: (-sizes[g], g[1].lower())):  # die größere wählt zuerst
+        department, wanted = group
+        rows = [r for r in existing.get(department, []) if r.id not in units.values()]
+        others = {g[1] for g in plan if g[0] == department and g != group}
         from_directory = [r for r in rows if r.source == "verzeichnis"]
-        wanted = company_plan.get(department)
-        fitting = [r for r in rows if not (wanted and fixed_company(r) not in (None, wanted))]
+        # bei gleichem Namen die der eigenen Gesellschaft; sonst eine, die keiner anderen Gesellschaft zusteht
+        own = [r for r in from_directory if wanted and r.company == wanted] or \
+              [r for r in from_directory if not (r.company and r.company in others)]
+        by_hand = [r for r in rows if r.source != "verzeichnis"]
+        fitting = [r for r in by_hand if not (wanted and fixed_company(r) not in (None, wanted))]
         same = [r for r in fitting if wanted and fixed_company(r) == wanted]
-        if from_directory:
-            units[department] = from_directory[0].id
+        if own:
+            units[group] = own[0].id
         elif len(same) == 1 or len(fitting) == 1:
-            units[department] = (same if len(same) == 1 else fitting)[0].id
+            units[group] = (same if len(same) == 1 else fitting)[0].id
         else:
-            units[department] = (await conn.execute(text(
+            units[group] = (await conn.execute(text(
                 "INSERT INTO org_units (name, source) VALUES (:n, 'verzeichnis') RETURNING id"),
                 {"n": department})).scalar_one()
     await conn.execute(text("UPDATE org_people SET unit_id = NULL WHERE source = :s AND NOT placed"), {"s": source})
-    for department, unit_id in units.items():
-        await conn.execute(text("UPDATE org_people SET unit_id = :u WHERE source = :s AND department = :d AND NOT placed "
-                                "AND NOT hidden"), {"u": unit_id, "s": source, "d": department})
+    for group, unit_id in units.items():
+        await conn.execute(text("UPDATE org_people SET unit_id = :u WHERE source = :s AND external_key = ANY(:keys) "
+                                "AND NOT placed AND NOT hidden"),
+                           {"u": unit_id, "s": source, "keys": [key for key, g in groups.items() if g == group]})
     people_ids = {r.external_key: r.id for r in await conn.execute(
         text("SELECT id, external_key FROM org_people WHERE source = :s"), {"s": source})}
     parents = {}
-    for department, (lead_key, parent) in plan.items():
-        parents[units[department]] = units.get(parent) if parent else None
+    for group, (lead_key, parent) in plan.items():
+        parents[units[group]] = units.get(parent) if parent else None
         await conn.execute(text("UPDATE org_units SET lead_id = :l WHERE id = :u AND NOT lead_fixed"),
-                           {"l": people_ids.get(lead_key), "u": units[department]})
+                           {"l": people_ids.get(lead_key), "u": units[group]})
     # eine von Hand angelegte Abteilung, die der Abgleich nicht mehr füllt: Die Leitung, die er eingetragen hatte, geht mit
     await conn.execute(text(
         "UPDATE org_units u SET lead_id = NULL WHERE u.source = 'hand' AND NOT u.lead_fixed AND NOT (u.id = ANY(:taken)) "
@@ -288,9 +304,9 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
         await conn.execute(text("INSERT INTO org_companies (name, source) VALUES (:n, 'verzeichnis') "
                                 "ON CONFLICT (name) DO NOTHING"), {"n": name})
     companies = {r.name: r.id for r in await conn.execute(text("SELECT id, name FROM org_companies WHERE NOT hidden"))}
-    for department in plan:
+    for group in plan:
         await conn.execute(text("UPDATE org_units SET company_id = :c WHERE id = :u AND NOT company_fixed"),
-                           {"c": companies.get(company_plan.get(department, "")), "u": units[department]})
+                           {"c": companies.get(group[1]), "u": units[group]})
     # Gesellschaften aus dem Verzeichnis, die keiner mehr nutzt und an denen nichts von Hand hängt
     await conn.execute(text(
         "DELETE FROM org_companies c WHERE c.source = 'verzeichnis' AND NOT (c.name = ANY(:names)) "
@@ -303,14 +319,14 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
         {"names": sorted(set(company_plan.values()))})
     # Abteilungen aus dem Verzeichnis, die es dort nicht mehr gibt und an denen nichts von Hand hängt
     gone = (await conn.execute(text(
-        "DELETE FROM org_units u WHERE u.source = 'verzeichnis' AND NOT (u.name = ANY(:names)) "
+        "DELETE FROM org_units u WHERE u.source = 'verzeichnis' AND NOT (u.id = ANY(:taken)) "
         "AND u.deputy_id IS NULL AND u.location = '' AND u.description = '' AND NOT u.lead_fixed AND NOT u.company_fixed "
         "AND NOT EXISTS (SELECT 1 FROM org_people p WHERE p.unit_id = u.id) "
         "AND NOT EXISTS (SELECT 1 FROM org_units c WHERE c.parent_id = u.id) "
         "AND NOT EXISTS (SELECT 1 FROM org_links l WHERE l.unit_id = u.id) "
         "AND NOT EXISTS (SELECT 1 FROM org_matrix m WHERE m.unit_id = u.id OR m.target_unit_id = u.id) "
         "AND NOT EXISTS (SELECT 1 FROM org_positions o WHERE o.unit_id = u.id)"),
-        {"names": list(plan)})).rowcount
+        {"taken": list(units.values())})).rowcount
     for key, value in (("org_synced_at", now.isoformat()), ("org_synced_from", source)):
         await conn.execute(text("INSERT INTO meta (key, value) VALUES (:k, :v) "
                                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"k": key, "v": value})

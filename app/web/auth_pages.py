@@ -31,6 +31,7 @@ from app.auth.service import (
     set_password,
     verify_password,
 )
+from app.logsetup import client_ip_var
 from app.m365 import with_m365_principals
 from app.web.common import redirect, render
 
@@ -129,8 +130,8 @@ async def login(request: Request, username: str = Form(""), password: str = Form
     if not _same_token(cookie_token, login_token):
         return _login_page(request, target=target, username=username, status_code=400,
                            error="Die Anmeldeseite war abgelaufen. Bitte versuchen Sie es noch einmal.")
-    name = username.strip().lower()
-    if state.throttle.locked(name):
+    name, address = username.strip().lower(), client_ip_var.get()
+    if state.throttle.locked(name) or state.throttle.address_locked(address, name):
         return _login_page(request, target=target, username=username, status_code=429,
                            error="Zu viele Fehlversuche. Bitte warten Sie einige Minuten.")
     async with state.engine.begin() as conn:
@@ -156,7 +157,8 @@ async def login(request: Request, username: str = Form(""), password: str = Form
     if user is None:
         await _refused(request, name, "Active Directory" if not is_local and state.ldap.enabled else "lokal",
                        "Benutzername oder Kennwort falsch")
-        state.throttle.failed(name)
+        if state.throttle.failed(name, address):
+            log.warning("Anmeldung: Adresse nach vielen Fehlversuchen gesperrt", extra={"ip": address})
         return _login_page(request, target=target, username=username, status_code=401,
                            error="Benutzername oder Kennwort stimmt nicht.")
     state.throttle.succeeded(name)

@@ -11,6 +11,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 from sqlalchemy import text
@@ -411,7 +412,39 @@ def read_form(area: Area, form, settings: Settings) -> dict[str, str]:
         values[f.key] = raw
     if area.key == "email" and values.get("smtp_ssl") == "true" and values.get("smtp_starttls") == "true":
         raise SettingsError("Bitte nur eine Art der Verschlüsselung wählen: STARTTLS oder SSL/TLS.")
+    _keep_secrets_at_their_server(area, values, settings)
     return values
+
+
+# Kennwort oder Schlüssel -> das Feld mit der Adresse, an die er geht
+SECRET_SERVERS = {
+    "oidc_client_secret": "oidc_issuer", "ldap_bind_password": "ldap_url", "smtp_password": "smtp_host",
+    "embed_api_key": "embed_base_url", "rerank_api_key": "rerank_base_url", "llm_api_key": "llm_base_url",
+    "backup_target_password": "backup_target_location",
+}
+
+
+def server_of(address: str) -> str:
+    """Der Server einer Adresse, klein geschrieben: aus einer URL, einem Pfad wie \\\\server\\freigabe oder einem Namen."""
+    address = (address or "").strip()
+    if address.startswith(("\\\\", "//")):
+        return address.replace("/", "\\").lstrip("\\").split("\\", 1)[0].lower()
+    if "://" in address:
+        return (urlsplit(address).hostname or "").lower()
+    return address.split("/", 1)[0].rsplit("@", 1)[-1].split(":", 1)[0].lower()
+
+
+def _keep_secrets_at_their_server(area: Area, values: dict[str, str], settings: Settings) -> None:
+    """Ein gespeichertes Kennwort geht nicht an einen anderen Server: Ändert sich der Server und bleibt das
+    Kennwortfeld leer, ist es neu einzugeben. Sonst ließe es sich über „Verbindung testen“ oder Speichern an einen
+    fremden Server schicken, obwohl die Oberfläche es nie zeigt."""
+    for f in area.fields:
+        address = SECRET_SERVERS.get(f.key)
+        if not address or address not in values or f.key in values or not getattr(settings, f.key):
+            continue
+        new = server_of(values[address])
+        if new and new != server_of(display_value(settings, address)):
+            raise SettingsError(f"{f.label}: Der Server hat sich geändert – bitte neu eingeben.")
 
 
 def candidate(settings: Settings, values: dict[str, str]) -> Settings:

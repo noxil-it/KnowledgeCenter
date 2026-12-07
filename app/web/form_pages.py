@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy import text
 
-from app import approvals, audience, forms
+from app import approvals, audience, forms, productindex
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.web.common import redirect, render
@@ -142,6 +142,7 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
                 await conn.execute(text("INSERT INTO form_recipients (form_id, kind, value) VALUES (:f, :k, :v)"),
                                    {"f": form_id, "k": kind, "v": value})
         if not send or form["is_template"]:
+            productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
             return redirect(back, ok="Gespeichert.")
         # erst nach dem Speichern prüfen: Ein abgelehntes Senden verwirft die Eingaben nicht
         problem = ("Dieses Formular ist schon gesendet." if not draft else
@@ -162,6 +163,7 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
                         {"t": form["title"], "b": form["description"], "a": kind, "v": value,
                          "l": f"{PAGE}/{form_id}", "x": form["deadline"], "u": user.id})
     log.info("Formular gesendet", extra={"by": user.id, "form_id": form_id, "empfaenger": count})
+    productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
     return redirect(back, ok=f"Gesendet an {count} {'Person' if count == 1 else 'Personen'}.")
 
 
@@ -213,11 +215,13 @@ async def form_action(request: Request, form_id: int, action: str, user: User = 
         if action == "loeschen":
             await conn.execute(text("DELETE FROM forms WHERE id = :f"), {"f": form_id})
             log.info("Formular gelöscht", extra={"by": user.id, "form_id": form_id})
+            productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
             return redirect(f"{PAGE}?ansicht={'vorlagen' if form['is_template'] else 'meine'}", ok="Formular gelöscht.")
         if form["status"] != "laeuft":
             return redirect(f"{PAGE}/{form_id}/bearbeiten", error="Das Formular läuft nicht.")
         if action == "beenden":
             await conn.execute(text("UPDATE forms SET status = 'beendet' WHERE id = :f"), {"f": form_id})
+            productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
             return redirect(f"{PAGE}/{form_id}/bearbeiten", ok="Formular beendet.")
         count = await forms.notify_recipients(conn, form, reminder=True)
     return redirect(f"{PAGE}/{form_id}/bearbeiten", ok=f"Erinnerung an {count} {'Person' if count == 1 else 'Personen'}.")

@@ -195,6 +195,9 @@ LDAP_EDITOR_GROUPS=KC-Redaktion
 - Die Sperre nach Fehlversuchen gilt auch hier, damit die Anwendung nicht zum Sperren von Windows-Konten
   taugt: Nach `LOGIN_MAX_FAILURES` falschen Kennwörtern fragt sie das Verzeichnis für diesen Namen einige
   Minuten nicht mehr.
+  Kommen von einer Adresse in einer Minute `LOGIN_ADDRESS_FAILURES` Fehlversuche (Vorgabe 20, gleich unter
+  welchen Namen), wartet die Adresse ebenso lange – ausgenommen, wer sich in den letzten zwölf Stunden richtig
+  angemeldet hat ([PRODUKTION.md](PRODUKTION.md), Abschnitt Sicherheit).
 
 ## Anmeldung ohne Eingabe (Kerberos)
 

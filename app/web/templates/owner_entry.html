@@ -4,7 +4,7 @@
 {% set kind = entry.kind if entry else "verzeichnis" %}
 {% block content %}
 <p class="text-sm"><a class="text-link hover:underline" href="/dateneigentuemer">← Dateneigentümer</a></p>
-<h1 class="page-title mt-2">{{ "Eintrag bearbeiten" if entry and entry.id else "Neuer manueller Eintrag" }}</h1>
+<h1 class="page-title mt-2">{{ "Eintrag bearbeiten" if entry and entry.id else "Neuer Eintrag von Hand" }}</h1>
 
 <script type="application/json" id="owner-people">{{ people | tojson }}</script>
 <form method="post" action="/dateneigentuemer/eintrag{{ '/' ~ entry.id if entry and entry.id }}{{ '?quelle=' ~ entry.source_id if entry and not entry.id }}" class="card mt-6 grid max-w-5xl content-start gap-4 p-6 sm:grid-cols-2" autocomplete="off"

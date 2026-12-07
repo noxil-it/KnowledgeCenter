@@ -13,10 +13,11 @@ from pathlib import PurePosixPath
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.access import SOURCE_MODULES
+from app.access import SOURCE_MODULES, SOURCE_RIGHTS
 from app.audience import PROFILES, matches
 from app.auth.service import User
 from app.files import CLOSED_FOLDERS
+from app.forms import RUNNING as FORMS_RUNNING
 from app.news import CURRENT as NEWS_CURRENT
 from app.news import VISIBLE as NEWS_VISIBLE
 from shared.smb import unc_of_stored
@@ -38,12 +39,14 @@ class AccessScope:
     groups: tuple[str, ...] = ()
     m365: tuple[str, ...] = ()  # Kennungen aus Microsoft 365 (u:…, g:…, org); leer: keine Dokumente aus M365
     user_id: int = 0  # für Seiten der Bereiche: Leserecht je Bereich; 0: keine Seiten
-    off: tuple[str, ...] = ()  # Quellenarten, deren Modul für die Person zu ist (seite, prozess)
+    off: tuple[str, ...] = ()  # Quellenarten, deren Modul für die Person zu ist oder deren Recht ihr fehlt
     sids: tuple[str, ...] = ()  # Windows-Kennungen (SID) für Freigaben mit Rechten je Datei; leer: dort nichts
 
     @classmethod
     def of(cls, user: User) -> "AccessScope":
-        off = tuple(sorted(kind for kind, module in SOURCE_MODULES.items() if not user.sees(module)))
+        off = {kind for kind, module in SOURCE_MODULES.items() if not user.sees(module)}
+        off |= {kind for kind, right in SOURCE_RIGHTS.items() if not user.can(right)}
+        off = tuple(sorted(off))
         return cls(user.roles, user.groups, user.m365_principals, user.id, off, user.sids)
 
 
@@ -59,7 +62,8 @@ def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[
     Server für eine Windows-Kennung des Benutzers (s:<SID>), und keine seiner Kennungen darf ein Verbot haben
     (x:<SID>). Ohne Kennungen sieht er aus diesen Freigaben nichts.
 
-    Nachrichten (app/productindex.py) findet nur ihre Zielgruppe, und nur solange sie gelten.
+    Nachrichten (app/productindex.py) findet nur ihre Zielgruppe, und nur solange sie gelten; Formulare finden nur
+    ihre Empfänger, solange sie laufen.
 
     Dokumente der Ablage in einem Ordner, der auf Abteilungen eingeschränkt ist (files.CLOSED_FOLDERS), sieht nur,
     wer zu einer dieser Abteilungen gehört, und Administratoren."""
@@ -78,6 +82,10 @@ def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[
                f"(s.kind <> 'nachricht' OR EXISTS (SELECT 1 FROM news n, ({PROFILES}) prof WHERE prof.id = :scope_user "
                f"AND CAST(n.id AS text) = d.path AND {NEWS_CURRENT} "
                f"AND ('admin' = ANY(CAST(:scope_roles AS text[])) OR {NEWS_VISIBLE})))",
+               # Formulare: nur laufende und nur für ihre Empfänger (Administratoren: alle)
+               f"(s.kind <> 'formular' OR EXISTS (SELECT 1 FROM forms f, ({PROFILES}) prof WHERE prof.id = :scope_user "
+               f"AND CAST(f.id AS text) = d.path AND {FORMS_RUNNING} AND ('admin' = ANY(CAST(:scope_roles AS text[])) "
+               f"OR EXISTS (SELECT 1 FROM form_recipients r WHERE r.form_id = f.id AND {matches()}))))",
                # Ablage: nichts aus Ordnern, die auf Abteilungen eingeschränkt sind, zu denen die Person nicht gehört
                # (Administratoren sehen alle). Die Unterabfrage hängt nicht am Dokument und läuft je Abfrage einmal.
                "(d.folder_id IS NULL OR 'admin' = ANY(CAST(:scope_roles AS text[])) "
@@ -103,7 +111,7 @@ class Hit:
     source_kind: str
     location: str  # Ordner in der Ablage bzw. Ordner innerhalb der Freigabe
     mtime: datetime
-    match: str  # "name" (Treffer im Dateinamen) oder "inhalt"
+    match: str  # "name" (Treffer im Dateinamen), "ordner" (erst mit dem Ordner) oder "inhalt"
     page: int | None = None
     heading_path: str | None = None
     snippet_html: str | None = None
@@ -158,25 +166,55 @@ def _like_pattern(word: str) -> str:
 _UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 
 
+# Ordner eines Dokuments, wie ihn die Trefferliste zeigt: bei einer Freigabe der Pfad, bei Microsoft 365 „Seite /
+# Bibliothek / Ordner“ (documents.path ist dort eine Kennung), in der Ablage der Name des Ordners.
+PLACE = ("CASE s.kind WHEN 'share' THEN d.path WHEN 'm365' THEN coalesce(d.location, '') WHEN 'upload' THEN "
+         "coalesce((SELECT f.name FROM folders f WHERE f.id = d.folder_id), '') ELSE '' END")
+
+
+def _name_clauses(query: str, params: dict) -> tuple[str, str]:
+    """SQL für „alle Wörter stehen im Dateinamen“ und „alle Wörter stehen im Dateinamen oder im Ordner“; leer,
+    wenn die Suche kein brauchbares Wort hat. Umlaute gelten auch in der Schreibweise ae, oe, ue, ss."""
+    words = [w for w in re.findall(r"[\w.-]+", query.lower()) if len(w) >= 2][:12]
+    in_name, anywhere = [], []
+    for number, word in enumerate(words):
+        variants = list(dict.fromkeys([word, word.translate(_UMLAUTS)]))
+        params[f"name_{number}"] = [_like_pattern(v) for v in variants]
+        match = f"ILIKE ANY(CAST(:name_{number} AS text[]))"
+        in_name.append(f"d.filename {match}")
+        anywhere.append(f"(d.filename {match} OR {PLACE} {match})")
+    return " AND ".join(in_name), " AND ".join(anywhere)
+
+
 async def filename_hits(conn: AsyncConnection, query: str, limit: int, scope: AccessScope,
                         source_ids: list[int] | None = None) -> list[int]:
     """Dokumente, deren Dateiname alle Wörter der Suche enthält, kürzeste Namen zuerst.
 
     Umlaute gelten auch in der Schreibweise ae, oe, ue, ss: Dateinamen werden oft ohne Umlaute vergeben.
     """
-    words = [w for w in re.findall(r"[\w.-]+", query.lower()) if len(w) >= 2][:12]
-    if not words:
-        return []
     where, params = scope_sql(scope, source_ids)
-    where = f"{where} AND {NOT_TAKEN}"
-    clauses = []
-    for number, word in enumerate(words):
-        variants = list(dict.fromkeys([word, word.translate(_UMLAUTS)]))
-        params[f"name_{number}"] = [_like_pattern(v) for v in variants]
-        clauses.append(f"d.filename ILIKE ANY(CAST(:name_{number} AS text[]))")
+    in_name, _ = _name_clauses(query, params)
+    if not in_name:
+        return []
     result = await conn.execute(
-        text(f"SELECT d.id FROM {FROM_DOCUMENTS} WHERE {' AND '.join(clauses)} AND {where} "
+        text(f"SELECT d.id FROM {FROM_DOCUMENTS} WHERE {in_name} AND {where} AND {NOT_TAKEN} "
              "ORDER BY length(d.filename), d.id LIMIT :limit"),
+        {**params, "limit": limit},
+    )
+    return [row.id for row in result]
+
+
+async def folder_hits(conn: AsyncConnection, query: str, limit: int, scope: AccessScope,
+                      source_ids: list[int] | None = None) -> list[int]:
+    """Dokumente, bei denen die Wörter der Suche erst mit dem Ordner zusammenkommen („Bauvorhaben Nord Angebot“
+    findet Angebot.pdf im Ordner „Bauvorhaben Nord“), neueste zuerst. Ohne die Treffer von filename_hits."""
+    where, params = scope_sql(scope, source_ids)
+    in_name, anywhere = _name_clauses(query, params)
+    if not in_name or limit <= 0:
+        return []
+    result = await conn.execute(
+        text(f"SELECT d.id FROM {FROM_DOCUMENTS} WHERE {anywhere} AND NOT ({in_name}) AND {where} AND {NOT_TAKEN} "
+             "ORDER BY d.mtime DESC NULLS LAST, d.id LIMIT :limit"),
         {**params, "limit": limit},
     )
     return [row.id for row in result]
@@ -215,7 +253,7 @@ async def assemble_hits(conn: AsyncConnection, query: str, ranked_chunks: list[t
                         scope: AccessScope, *, source_ids: list[int] | None = None, max_hits: int = 20) -> list[Hit]:
     """Trefferliste aus einer Rangfolge von (Abschnitt, Dokument): je Dokument die beste Fundstelle.
 
-    Treffer im Dateinamen stehen vorn. `highlight` ist die Volltextabfrage zum Hervorheben; fehlt sie
+    Treffer im Dateinamen stehen vorn, Treffer nur über den Ordner hinten. `highlight` ist die Volltextabfrage zum Hervorheben; fehlt sie
     (die Frage besteht nur aus Füllwörtern), zeigt der Ausschnitt den Anfang des Abschnitts.
     """
     best_chunk: dict[int, int] = {}
@@ -223,6 +261,10 @@ async def assemble_hits(conn: AsyncConnection, query: str, ranked_chunks: list[t
         best_chunk.setdefault(document_id, chunk_id)
     by_name = await filename_hits(conn, query, max_hits, scope, source_ids)
     order = list(dict.fromkeys(by_name + list(best_chunk)))[:max_hits]
+    by_folder: list[int] = []
+    if len(order) < max_hits:  # Platz übrig: was nur über den Ordner passt, steht hinten
+        by_folder = await folder_hits(conn, query, max_hits, scope, source_ids)
+        order = list(dict.fromkeys(order + by_folder))[:max_hits]
     if not order:
         return []
 
@@ -268,7 +310,7 @@ async def assemble_hits(conn: AsyncConnection, query: str, ranked_chunks: list[t
             continue
         if doc.source_kind == "upload":
             location = paths.get(doc.folder_id, "")
-        elif doc.source_kind in ("nachricht", "kontakt", "organigramm"):
+        elif doc.source_kind in SOURCE_MODULES and doc.source_kind not in ("seite", "prozess"):
             location = (doc.location or "").partition(" › ")[2]  # vorn steht der Name der Quelle, den zeigt der Treffer schon
         elif doc.source_kind in ("m365", "prozess", *SOURCE_MODULES):
             location = doc.location or ""
@@ -279,7 +321,7 @@ async def assemble_hits(conn: AsyncConnection, query: str, ranked_chunks: list[t
         hits.append(Hit(
             document_id=doc.id, filename=doc.filename, ext=doc.ext, source_name=doc.source_name,
             source_kind=doc.source_kind, location=location, mtime=doc.mtime,
-            match="name" if document_id in name_matches else "inhalt",
+            match="name" if document_id in name_matches else "inhalt" if document_id in best_chunk else "ordner",
             page=snippet.page if snippet else None, heading_path=snippet.heading_path if snippet else None,
             snippet_html=render_snippet(snippet.headline) if snippet else None,
             unc=unc_of_stored(doc.smb, doc.path) if doc.source_kind == "share" and doc.access == "smb" else None,

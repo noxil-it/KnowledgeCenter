@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import audience, it, itcheck, teams
+from app import audience, it, itcheck, productindex, teams
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.web.common import OptInt, redirect, render
@@ -144,6 +144,7 @@ async def handle_report(request: Request, report_id: int, aktion: str = Form("")
                 {"s": row.system_id, "t": row.title, "d": row.description, "at": row.created_at, "u": user.id})).scalar_one()
         await itcheck.close_report(conn, report_id, user, incident)
     if incident:
+        productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
         return redirect(f"{PAGE}/stoerung/{incident}", ok="Als Störung übernommen. Art, Beginn und Text lassen sich hier anpassen.")
     return redirect(PAGE, ok="Meldung geschlossen.")
 
@@ -178,6 +179,7 @@ async def save_system(request: Request, system_id: int | None = None, name: str 
     except IntegrityError:
         return redirect(back, error="Ein System mit diesem Namen gibt es schon.")
     log.info("IT-System gespeichert", extra={"by": user.id, "system_id": system_id})
+    productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
     return redirect(PAGE, ok="System gespeichert.", new_id=system_id)
 
 
@@ -188,6 +190,7 @@ async def delete_system(request: Request, system_id: int, user: User = ADMIN):
     if not gone:
         raise HTTPException(404, "Dieses System gibt es nicht.")
     log.info("IT-System gelöscht", extra={"by": user.id, "system_id": system_id})
+    productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
     return redirect(PAGE, ok="System mit seinen Störungen gelöscht.")
 
 
@@ -318,6 +321,7 @@ async def save_incident(request: Request, incident_id: int | None = None, system
     if posted:
         teams.kick(request.app)
     log.info("Störung gespeichert", extra={"by": user.id, "incident_id": incident_id, "benachrichtigt": sent})
+    productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
     return redirect(PAGE, ok="Gespeichert." + (f" {sent} {'Person' if sent == 1 else 'Personen'} benachrichtigt." if sent else ""),
                     new_id=incident_id)
 
@@ -335,6 +339,7 @@ async def resolve_incident(request: Request, incident_id: int, notify: str = For
     if posted:
         teams.kick(request.app)
     log.info("Störung behoben", extra={"by": user.id, "incident_id": incident_id, "benachrichtigt": sent})
+    productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
     return redirect(PAGE, ok="Als behoben vermerkt." + (f" {sent} {'Person' if sent == 1 else 'Personen'} benachrichtigt." if sent else ""))
 
 
@@ -345,4 +350,5 @@ async def delete_incident(request: Request, incident_id: int, user: User = ADMIN
     if not gone:
         raise HTTPException(404, "Diese Störung gibt es nicht.")
     log.info("Störung gelöscht", extra={"by": user.id, "incident_id": incident_id})
+    productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
     return redirect(PAGE, ok="Eintrag gelöscht.")

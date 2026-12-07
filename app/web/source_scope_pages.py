@@ -27,12 +27,18 @@ def _page(source_id: int) -> str:
     return f"/verwaltung/quellen/{source_id}/umfang"
 
 
-async def _share(conn, source_id: int):
-    source = (await conn.execute(text("SELECT id, name, depth, enabled FROM sources WHERE id = :id AND kind = 'share'"),
-                                 {"id": source_id})).one_or_none()
+async def _source(conn, source_id: int, kinds: tuple[str, ...] = ("share", "m365")):
+    """Die Quelle, deren Umfang sich einstellen lässt: eine Freigabe oder Microsoft 365 (SharePoint, OneDrive)."""
+    source = (await conn.execute(text("SELECT id, name, depth, enabled, kind FROM sources WHERE id = :id AND kind = ANY(:k)"),
+                                 {"id": source_id, "k": list(kinds)})).one_or_none()
     if source is None:
         raise HTTPException(404, "Freigabe nicht gefunden")
     return source
+
+
+async def _share(conn, source_id: int):
+    """Nur Freigaben: Die Übernahme in die Ablage kopiert Dateien von dort."""
+    return await _source(conn, source_id, ("share",))
 
 
 async def _queue_scan(conn, source_id: int) -> None:
@@ -50,7 +56,7 @@ def _saved(source) -> str:
 @router.get("/verwaltung/quellen/{source_id}/umfang")
 async def scope_page(request: Request, source_id: int, user: User = ADMIN, session: Session = Depends(current_session)):
     async with request.app.state.engine.connect() as conn:
-        source = await _share(conn, source_id)
+        source = await _source(conn, source_id)
         counts = {row.depth: row.n for row in await conn.execute(
             text("SELECT depth, count(*) AS n FROM documents WHERE source_id = :s GROUP BY depth"), {"s": source_id})}
         rules = (await conn.execute(
@@ -64,7 +70,7 @@ async def scope_page(request: Request, source_id: int, user: User = ADMIN, sessi
         last = await intake.last(conn)
     names = {folder.id: " / ".join(f.name for f in files.breadcrumb(by_id, folder.id)[1:]) for folder in by_id.values()}
     return render(request, "source_scope.html", {
-        "source": source, "depths": [(depth, LABELS[depth], counts.get(depth, 0)) for depth in DEPTHS],
+        "source": source, "is_share": source.kind == "share", "depths": [(depth, LABELS[depth], counts.get(depth, 0)) for depth in DEPTHS],
         "labels": LABELS, "rules": rules, "raise_to": [(d, LABELS[d]) for d in (AI, FULLTEXT)], "back": SOURCES,
         "folders": sorted(((name, folder_id) for folder_id, name in names.items()), key=lambda item: item[0].lower()),
         "folder_names": names, "people": people, "me": user.id, "intake": last, "intake_running": intake.running(request.app),
@@ -76,7 +82,7 @@ async def set_depth(request: Request, source_id: int, depth: str = Form(...), us
     if depth not in DEPTHS:
         return redirect(_page(source_id), error="Unbekannte Auswahl.")
     async with request.app.state.engine.begin() as conn:
-        source = await _share(conn, source_id)
+        source = await _source(conn, source_id)
         if depth != source.depth:
             await conn.execute(text("UPDATE sources SET depth = :d WHERE id = :id"), {"d": depth, "id": source_id})
             await _queue_scan(conn, source_id)
@@ -113,7 +119,7 @@ async def add_folder_rule(request: Request, source_id: int, folder: str = Form("
     if not folder and not pattern:
         return redirect(_page(source_id), error="Bitte einen Ordner oder ein Dateimuster angeben.")
     async with request.app.state.engine.begin() as conn:
-        source = await _share(conn, source_id)
+        source = await _source(conn, source_id)
         added = await _add_rules(conn, source, user, [{"kind": FOLDER, "folder": folder, "pattern": pattern, "depth": depth}])
         if added:
             await audit.record(conn, "quelle.regel", user, source.name, ordner=folder or "(ganze Freigabe)",
@@ -134,7 +140,7 @@ async def add_file_rules(request: Request, source_id: int, files: str = Form("")
     if len(paths) > LIST_MAX or any(len(path) >= PATH_MAX for path in paths):
         return redirect(_page(source_id), error="Die Liste ist zu lang. Bitte in mehreren Teilen eintragen.")
     async with request.app.state.engine.begin() as conn:
-        source = await _share(conn, source_id)
+        source = await _source(conn, source_id)
         added = await _add_rules(conn, source, user, [{"kind": FILE, "folder": path, "pattern": "", "depth": depth}
                                                       for path in paths])
         if added:
@@ -147,7 +153,7 @@ async def add_file_rules(request: Request, source_id: int, files: str = Form("")
 @router.post("/verwaltung/quellen/{source_id}/umfang/regel/{rule_id}/loeschen", dependencies=[Depends(csrf_protect)])
 async def delete_rule(request: Request, source_id: int, rule_id: int, user: User = ADMIN):
     async with request.app.state.engine.begin() as conn:
-        source = await _share(conn, source_id)
+        source = await _source(conn, source_id)
         rule = (await conn.execute(text("DELETE FROM source_rules WHERE id = :id AND source_id = :s "
                                         "RETURNING action, kind, folder, pattern"), {"id": rule_id, "s": source_id})).one_or_none()
         if rule is not None:
@@ -166,7 +172,7 @@ async def delete_rule(request: Request, source_id: int, rule_id: int, user: User
 async def delete_file_rules(request: Request, source_id: int, user: User = ADMIN):
     """Alle einzeln eingetragenen Dateien auf einmal entfernen."""
     async with request.app.state.engine.begin() as conn:
-        source = await _share(conn, source_id)
+        source = await _source(conn, source_id)
         removed = (await conn.execute(text("DELETE FROM source_rules WHERE source_id = :s AND kind = 'datei' AND action = 'stufe'"),
                                       {"s": source_id})).rowcount
         if removed:

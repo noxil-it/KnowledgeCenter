@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     upload_dir: str = "/data/uploads"
     shares_dir: str = "/data/shares"
     upload_max_mb: int = 100
+    request_max_mb: int = 100  # Anfragen ohne Datei (Formulare, JSON)
     upload_request_max_mb: int = 1024  # ganze Anfrage, auch bei mehreren Dateien auf einmal
     upload_allowed_exts: str = "pdf,docx,xlsx,pptx,txt,md,html,htm"
     # Virenprüfung der Uploads mit ClamAV (Dienst clamav). Eingeschaltet und nicht erreichbar: Upload abgelehnt
@@ -40,6 +41,7 @@ class Settings(BaseSettings):
     hsts_max_age: int = 0
     login_max_failures: int = 5
     login_lock_minutes: int = 5
+    login_address_failures: int = 20  # Fehlversuche je Minute und Adresse, danach dieselbe Pause; 0: nicht zählen
 
     # Anmeldung über OpenID Connect, z. B. Microsoft 365 (Entra ID). Leerer Aussteller = aus.
     oidc_issuer: str = ""  # z. B. https://login.microsoftonline.com/<Mandant>/v2.0

@@ -121,7 +121,7 @@ Einträge kommen aus drei Quellen, erkennbar an der Marke in der Liste:
 |---|---|---|
 | Microsoft 365 (M365) | `businessPhones`, `mobilePhone`, `faxNumber` | im Benutzerkonto |
 | Active Directory (AD) | `telephoneNumber`, `mobile`, `ipPhone`, `facsimileTelephoneNumber` | im Active Directory |
-| Manuell | Person ohne Konto, Raum oder Funktionsnummer | in der Anwendung, mit dem Recht „Telefonliste bearbeiten“ (Vorgabe: Redakteure) |
+| Von Hand | Person ohne Konto, Raum oder Funktionsnummer | in der Anwendung, mit dem Recht „Telefonliste bearbeiten“ (Vorgabe: Redakteure) |
 
 Aus beiden Verzeichnissen kommen außerdem Name, Position, Firma, Abteilung, Standort und E-Mail-Adresse.
 Dazu liest der Abgleich das Eintrittsdatum (für „Neu im Team“ auf der Startseite).
@@ -218,7 +218,9 @@ bevorzugten Quelle, sonst das der anderen.
 
 ### Profilbilder aus dem Verzeichnis
 
-Telefonliste und Organigramm können statt der Initialen das Profilbild der Person zeigen. Der Schalter steht unter
+Telefonliste und Organigramm können statt der Initialen das Profilbild der Person zeigen; eingeschaltet steht es
+auch bei „Neu im Team“ auf der Startseite und in der Benutzerliste der Verwaltung (dort das Bild des Eintrags in
+Telefonliste oder Organigramm, gefunden über die Kennung in Microsoft 365 oder die E-Mail-Adresse). Der Schalter steht unter
 **Verwaltung › Anbindungen › Anmeldung › Benutzer aus dem Verzeichnis › „Profilbilder übernehmen“** und ist in der
 Vorgabe aus (in `.env`: `DIRECTORY_PHOTOS`). Vor dem Einschalten ist zu klären, ob die Bilder der Beschäftigten im
 Intranet gezeigt werden dürfen (Datenschutz, Betriebsrat).
@@ -305,7 +307,7 @@ beim nächsten Abgleich; schlägt er fehl, bleibt alles, wie es war. Wird der Ab
 Einträge auf dem letzten Stand stehen.
 
 **Von Hand.** Wer „Dateneigentümer eintragen und bearbeiten“ darf (Vorgabe: nur Administratoren), legt mit
-„+ Manueller Eintrag“ einen Ort an (Art, Name, Pfad oder Adresse, Hinweis) und trägt beliebig viele Eigentümer mit
+„+ Eintrag von Hand“ einen Ort an (Art, Name, Pfad oder Adresse, Hinweis) und trägt beliebig viele Eigentümer mit
 Name, E-Mail und Telefon ein. Beim Tippen im Namensfeld erscheinen passende Personen der Telefonliste und der Konten;
 wer eine wählt, übernimmt ihre E-Mail und ihr Telefon, auch anstelle der Angaben einer Person davor. Ein freier
 Name bleibt möglich. Bleibt die Telefonnummer leer, zeigt die Liste die aus der Telefonliste (gleiche
