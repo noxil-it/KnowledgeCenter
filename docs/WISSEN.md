@@ -205,7 +205,8 @@ Gesellschaft mit Treffern zum Anklicken.
   mit Ergebnis und Zahl der Änderungen, der nächste geplante Abgleich und nach einem Fehlschlag der Grund. Schlägt
   ein Abgleich fehl, bleibt das Organigramm, wie es war, und der nächste Versuch folgt nach einer Stunde. Auf der
   Organigramm-Seite steht „Abgeglichen aus … · Zeit“ (für Administratoren ein Verweis zur Anbindung, nach einem
-  Fehlschlag mit Hinweis). Es läuft nie mehr als ein Abgleich zugleich (`app/syncjobs.py`, wie bei der
+  Fehlschlag mit Hinweis); Administratoren haben dort, wenn eine Quelle gewählt ist, ebenfalls **Jetzt
+  abgleichen**, danach bleibt die Ansicht, wie sie war. Es läuft nie mehr als ein Abgleich zugleich (`app/syncjobs.py`, wie bei der
   Telefonliste). Gäste und deaktivierte Konten kommen nicht hinein.
 - **Wie die Abteilungen entstehen**: je Wert im Feld „Abteilung“ eine Abteilung. Leitung ist, wer darin arbeitet
   und dessen Vorgesetzter nicht darin arbeitet; die Abteilung dieses Vorgesetzten ist die Oberabteilung. Die

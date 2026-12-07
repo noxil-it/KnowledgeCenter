@@ -668,13 +668,15 @@ CONNECTION = connection_url("organigramm")  # dort stehen Quelle, Uhrzeit, Stand
 
 
 @router.post(PAGE + "/abgleich", dependencies=[Depends(csrf_protect)])
-async def sync_now(request: Request, user: User = Depends(require("admin"))):
-    """Sofort abgleichen (Knopf unter Verwaltung › Anbindungen); läuft gerade ein Abgleich, dessen Ende abwarten."""
+async def sync_now(request: Request, zurueck: str = Form(""), user: User = Depends(require("admin"))):
+    """Sofort abgleichen (Knopf im Organigramm und unter Verwaltung › Anbindungen); läuft gerade ein Abgleich, dessen
+    Ende abwarten. `zurueck`: die Ansicht des Organigramms, aus der der Knopf kam."""
+    back = zurueck if zurueck == PAGE or zurueck.startswith((PAGE + "?", PAGE + "/")) else CONNECTION
     done = await syncjobs.run(request.app, org.JOB)
     if done.status != "ok":
-        return redirect(CONNECTION, error=f"Abgleich fehlgeschlagen: {done.error}")
+        return redirect(back, error=f"Abgleich fehlgeschlagen: {done.error}")
     counts = done.counts
-    return redirect(CONNECTION, ok=f"Abgeglichen: {counts['personen']} Personen in {counts['abteilungen']} Abteilungen.")
+    return redirect(back, ok=f"Abgeglichen: {counts['personen']} Personen in {counts['abteilungen']} Abteilungen.")
 
 
 # --- Von Hand pflegen ---------------------------------------------------------------------------------
