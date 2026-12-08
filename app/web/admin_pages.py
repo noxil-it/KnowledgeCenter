@@ -5,6 +5,7 @@ import json
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
@@ -155,8 +156,23 @@ async def user_photo(request: Request, photo_id: int, user: User = ADMIN):
         return await photos.response(conn, photo_id)
 
 
-@router.get("/verwaltung/benutzer")
-async def users_page(request: Request, user: User = ADMIN, session: Session = Depends(current_session)):
+USERS = "/verwaltung/benutzer"
+# Filter der Benutzerliste: Schlüssel in der Adresse, Anmeldeweg (users.auth_provider), Beschriftung
+USER_SOURCES = (("ad", "ldap", "Active Directory"), ("m365", "oidc", "Microsoft 365"), ("lokal", "local", "Lokal"),
+                ("api", "api", "Dienstkonten"))
+
+
+def _users_back(request: Request) -> str:
+    """Nach dem Speichern zurück in die Liste, wie sie gefiltert war: Die Seite hält Suche und Quelle in der Adresse,
+    der Browser schickt sie als Referer mit (Referrer-Policy same-origin). Übernommen werden nur diese beiden."""
+    ref = urlsplit(request.headers.get("referer", ""))
+    keep = [(k, v) for k, v in parse_qsl(ref.query) if k in ("q", "quelle")] if ref.path == USERS else []
+    return f"{USERS}?{urlencode(keep)}" if keep else USERS
+
+
+@router.get(USERS)
+async def users_page(request: Request, q: str = "", quelle: str = "", user: User = ADMIN,
+                     session: Session = Depends(current_session)):
     settings = request.app.state.settings
     async with request.app.state.engine.connect() as conn:
         users = (await conn.execute(text(
@@ -175,9 +191,13 @@ async def users_page(request: Request, user: User = ADMIN, session: Session = De
         account_sync = await syncjobs.state(conn, accounts.JOB)
         duplicates = await merge.duplicate_pairs(conn)
     account_sync_on = accounts.next_due(settings, account_sync, datetime.now(UTC)) is not None
+    keys = {provider: key for key, provider, _ in USER_SOURCES}
+    users = [{**row, "source": keys.get(row["auth_provider"], "")} for row in users]
+    counts = {key: sum(1 for row in users if row["source"] == key) for key, _, _ in USER_SOURCES}
+    sources = [(key, label, counts[key]) for key, _, label in USER_SOURCES if counts[key]]
     return render(
         request, "users.html",
-        {"users": users, "photos_on": settings.directory_photos, "min_length": settings.password_min_length, "service_roles": apikeys.SERVICE_ROLES,
+        {"users": users, "sources": sources, "q": q.strip(), "quelle": quelle if counts.get(quelle) else "", "photos_on": settings.directory_photos, "min_length": settings.password_min_length, "service_roles": apikeys.SERVICE_ROLES,
          "signin": {"oidc": request.app.state.oidc.enabled,
                     "oidc_off": request.app.state.oidc.configured and not request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
                     "kerberos": request.app.state.kerberos.enabled,
@@ -203,30 +223,30 @@ async def add_user(request: Request, username: str = Form(""), display_name: str
                                        password=password, must_change_password=True, settings=request.app.state.settings)
             await audit.record(conn, "benutzer.angelegt", user, username.strip().lower(), gruppe=_group_name(request, role))
     except ValueError as exc:
-        return redirect("/verwaltung/benutzer", error=str(exc))
+        return redirect(_users_back(request), error=str(exc))
     log.info("Benutzer angelegt", extra={"by": user.id, "role": role})
-    return redirect("/verwaltung/benutzer", ok="Benutzer angelegt. Beim ersten Anmelden muss das Kennwort geändert werden.",
+    return redirect(_users_back(request), ok="Benutzer angelegt. Beim ersten Anmelden muss das Kennwort geändert werden.",
                     new_id=new_id)
 
 
 @router.post("/verwaltung/m365-benutzer", dependencies=[Depends(csrf_protect)])
 async def import_m365_users(request: Request, user: User = ADMIN):
     if not request.app.state.settings.oidc_login:  # Konten, mit denen niemand sich anmelden kann (C-143)
-        return redirect("/verwaltung/benutzer", error="Die Anmeldung über Microsoft 365 ist abgeschaltet.")
+        return redirect(_users_back(request), error="Die Anmeldung über Microsoft 365 ist abgeschaltet.")
     try:
         counts = await import_users(request.app)
     except M365Error as exc:
-        return redirect("/verwaltung/benutzer", error=str(exc))
+        return redirect(_users_back(request), error=str(exc))
     except Exception as exc:
         log.warning("Benutzer aus Microsoft 365 nicht abrufbar", extra={"error_type": type(exc).__name__})
-        return redirect("/verwaltung/benutzer", error=f"Microsoft 365 antwortet nicht wie erwartet ({type(exc).__name__}).")
+        return redirect(_users_back(request), error=f"Microsoft 365 antwortet nicht wie erwartet ({type(exc).__name__}).")
     await audit.record_now(request.app.state.engine, "benutzer.uebernommen", user, "Microsoft 365", neu=counts["neu"],
                            vorhanden=counts["vorhanden"], belegt=counts["belegt"])
     message = f"Aus Microsoft 365: {counts['neu']} neu, {counts['vorhanden']} schon vorhanden."
     if counts["belegt"]:
         message += (f" {counts['belegt']} nicht übernommen, weil es den Benutzernamen schon als lokales Konto oder aus "
                     "Active Directory gibt.")
-    return redirect("/verwaltung/benutzer", ok=message)
+    return redirect(_users_back(request), ok=message)
 
 
 @router.post("/verwaltung/benutzer/abgleich", dependencies=[Depends(csrf_protect)])
@@ -234,7 +254,7 @@ async def sync_accounts(request: Request, user: User = ADMIN):
     """Gesperrte Konten jetzt mit dem Verzeichnis abgleichen (B-12)."""
     done = await syncjobs.run(request.app, accounts.JOB)
     if done.status == "failed":
-        return redirect("/verwaltung/benutzer", error=done.error)
+        return redirect(_users_back(request), error=done.error)
     c = done.counts
     message = (f"Abgeglichen: {c.get('geprueft', 0)} Konten geprüft, {c.get('gesperrt', 0)} gesperrt, "
                f"{c.get('freigegeben', 0)} freigegeben")
@@ -242,7 +262,7 @@ async def sync_accounts(request: Request, user: User = ADMIN):
         message += f", {c['neu']} neu angelegt"
     if c.get("belegt"):
         message += (f". {c['belegt']} nicht angelegt, weil es den Benutzernamen schon als anderes Konto gibt")
-    return redirect("/verwaltung/benutzer", ok=message + ".")
+    return redirect(_users_back(request), ok=message + ".")
 
 
 @router.post("/verwaltung/benutzer/zusammenfuehren", dependencies=[Depends(csrf_protect)])
@@ -252,19 +272,19 @@ async def merge_accounts(request: Request, konto: int | None = Form(None), user:
     async with request.app.state.engine.begin() as conn:
         pairs = [p for p in await merge.duplicate_pairs(conn) if konto is None or konto in (p.keep.id, p.drop.id)]
         if not pairs:
-            return redirect("/verwaltung/benutzer", error="Dieses Paar gibt es nicht mehr.")
+            return redirect(_users_back(request), error="Dieses Paar gibt es nicht mehr.")
         for pair in pairs:
             if pair.drop.id == user.id:
-                return redirect("/verwaltung/benutzer", error=f"Ihr eigenes Konto würde dabei aufgelöst. Bitte "
+                return redirect(_users_back(request), error=f"Ihr eigenes Konto würde dabei aufgelöst. Bitte "
                                                               f"zuerst als „{pair.keep.username}“ anmelden.")
             try:
                 await merge.merge(conn, pair)
             except merge.MergeError as exc:
-                return redirect("/verwaltung/benutzer", error=str(exc))
+                return redirect(_users_back(request), error=str(exc))
             await audit.record(conn, "benutzer.zusammengefuehrt", user, pair.keep.username, aufgeloest=pair.drop.username)
             done.append(pair)
     log.info("Konten zusammengeführt", extra={"by": user.id, "paare": len(done)})
-    return redirect("/verwaltung/benutzer", ok=f"Zusammengeführt: {len(done)}.")
+    return redirect(_users_back(request), ok=f"Zusammengeführt: {len(done)}.")
 
 
 @router.post("/verwaltung/benutzer/{user_id}", dependencies=[Depends(csrf_protect)])
@@ -272,22 +292,22 @@ async def update_user(request: Request, user_id: int, role: str = Form(""), acti
                       email: str = Form(""), user: User = ADMIN):
     """role leer: bei Benutzern aus einem Verzeichnis folgt die Rolle wieder den Gruppen; sonst ist sie fest."""
     if role not in ROLES and role != "":
-        return redirect("/verwaltung/benutzer", error="Unbekannte Gruppe.")
+        return redirect(_users_back(request), error="Unbekannte Gruppe.")
     is_active = active == "on"
     async with request.app.state.engine.begin() as conn:
         if user_id == user.id and (role != "admin" or not is_active):
-            return redirect("/verwaltung/benutzer", error="Das eigene Konto lässt sich nicht herabstufen oder sperren.")
+            return redirect(_users_back(request), error="Das eigene Konto lässt sich nicht herabstufen oder sperren.")
         provider = (await conn.execute(text("SELECT auth_provider FROM users WHERE id = :id"),
                                        {"id": user_id})).scalar_one_or_none()
         if provider == "local" and role == "":
-            return redirect("/verwaltung/benutzer", error="Lokale Benutzer brauchen eine feste Gruppe.")
+            return redirect(_users_back(request), error="Lokale Benutzer brauchen eine feste Gruppe.")
         if provider == apikeys.SERVICE and role not in apikeys.SERVICE_ROLES:
-            return redirect("/verwaltung/benutzer", error="Ein Dienstkonto gehört zu den Lesern oder den Redakteuren.")
+            return redirect(_users_back(request), error="Ein Dienstkonto gehört zu den Lesern oder den Redakteuren.")
         if role != "admin" or not is_active:  # der letzte aktive Administrator bleibt es (C-44)
             last = (await conn.execute(text(f"SELECT 1 FROM users u WHERE u.id = :id AND {LAST_ADMIN_SQL}"),
                                        {"id": user_id})).scalar_one_or_none()
             if last:
-                return redirect("/verwaltung/benutzer", error=LAST_ADMIN_MESSAGE + " Zuerst ein anderes Konto zum "
+                return redirect(_users_back(request), error=LAST_ADMIN_MESSAGE + " Zuerst ein anderes Konto zum "
                                                               "Administrator machen.")
         done = await conn.execute(
             text("UPDATE users SET role = COALESCE(CAST(NULLIF(:r, '') AS text), role), "
@@ -302,9 +322,9 @@ async def update_user(request: Request, user_id: int, role: str = Form(""), acti
             await audit.record(conn, "benutzer.geaendert", user, name, gruppe=_group_name(request, role) if role else "nach Verzeichnis", aktiv=is_active,
                                email=email.strip() or "–")
     if done.rowcount == 0:
-        return redirect("/verwaltung/benutzer", error="Diesen Benutzer gibt es nicht mehr.")
+        return redirect(_users_back(request), error="Diesen Benutzer gibt es nicht mehr.")
     log.info("Benutzer geändert", extra={"by": user.id, "user_id": user_id, "role": role, "active": is_active})
-    return redirect("/verwaltung/benutzer", ok="Benutzer gespeichert.")
+    return redirect(_users_back(request), ok="Benutzer gespeichert.")
 
 
 @router.post("/verwaltung/benutzer/{user_id}/loeschen", dependencies=[Depends(csrf_protect)])
@@ -314,17 +334,17 @@ async def delete_service_account(request: Request, user_id: int, user: User = AD
         try:
             name = await apikeys.delete_account(conn, user_id)
         except apikeys.ApiKeyError as exc:
-            return redirect("/verwaltung/benutzer", error=str(exc))
+            return redirect(_users_back(request), error=str(exc))
         await audit.record(conn, "benutzer.geloescht", user, name)
     log.info("Dienstkonto gelöscht", extra={"by": user.id, "user_id": user_id})
-    return redirect("/verwaltung/benutzer", ok="Dienstkonto gelöscht.")
+    return redirect(_users_back(request), ok="Dienstkonto gelöscht.")
 
 
 @router.post("/verwaltung/benutzer/{user_id}/kennwort", dependencies=[Depends(csrf_protect)])
 async def reset_password(request: Request, user_id: int, password: str = Form(""), user: User = ADMIN):
     problem = password_problem(password, request.app.state.settings)
     if problem:
-        return redirect("/verwaltung/benutzer", error=problem)
+        return redirect(_users_back(request), error=problem)
     async with request.app.state.engine.begin() as conn:
         await set_password(conn, user_id, password, must_change_password=user_id != user.id)
         await delete_user_sessions(conn, user_id, keep=None if user_id != user.id else
@@ -332,7 +352,7 @@ async def reset_password(request: Request, user_id: int, password: str = Form(""
         name = (await conn.execute(text("SELECT username FROM users WHERE id = :id"), {"id": user_id})).scalar_one_or_none()
         await audit.record(conn, "benutzer.kennwort", user, name or str(user_id))
     log.info("Kennwort zurückgesetzt", extra={"by": user.id, "user_id": user_id})
-    return redirect("/verwaltung/benutzer", ok="Kennwort gesetzt. Der Benutzer muss es beim nächsten Anmelden ändern.")
+    return redirect(_users_back(request), ok="Kennwort gesetzt. Der Benutzer muss es beim nächsten Anmelden ändern.")
 
 
 @router.post("/verwaltung/benutzer/{user_id}/zweifaktor", dependencies=[Depends(csrf_protect)])
@@ -346,14 +366,14 @@ async def reset_two_factor(request: Request, user_id: int, user: User = ADMIN):
         removed = await passkeys.remove_all(conn, user_id) if name is not None else 0
         disabled = await totp.disable(conn, user_id) if name is not None else False
         if not removed and not disabled:
-            return redirect("/verwaltung/benutzer", error="Für dieses Konto ist kein zweiter Faktor eingerichtet.")
+            return redirect(_users_back(request), error="Für dieses Konto ist kein zweiter Faktor eingerichtet.")
         await totp.drop_unused_recovery(conn, user_id)
         if user_id != user.id:
             await delete_user_sessions(conn, user_id)
         await audit.record(conn, "zweifaktor.zurueckgesetzt", user, name, schluessel=removed or None)
     request.app.state.passkeys_exist = None
     log.info("Zwei-Faktor zurückgesetzt", extra={"by": user.id, "user_id": user_id})
-    return redirect("/verwaltung/benutzer", ok=f"Zwei-Faktor-Anmeldung von „{name}“ zurückgesetzt.")
+    return redirect(_users_back(request), ok=f"Zwei-Faktor-Anmeldung von „{name}“ zurückgesetzt.")
 
 
 # --- Freigaben --------------------------------------------------------------------------------------

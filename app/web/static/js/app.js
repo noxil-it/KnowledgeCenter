@@ -694,6 +694,41 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Benutzerliste (Verwaltung): Suche und Filter nach Quelle über die Zeilen der Seite. Beides steht in der Adresse,
+  // damit die Liste nach dem Speichern einer Zeile so gefiltert zurückkommt (_users_back in admin_pages.py).
+  Alpine.data("kcUsers", (q, source) => {
+    let rows = [];
+    return {
+      q,
+      source,
+      shown: 0,
+      total: 0,
+      init() {
+        rows = [...this.$root.querySelectorAll("[data-konto]")];
+        this.total = rows.length;
+        this.$watch("q", () => this.update());
+        this.$watch("source", () => this.update());
+        this.update();
+      },
+      get words() {
+        return this.q.toLowerCase().split(/\s+/).filter(Boolean);
+      },
+      show(row) {
+        const text = row.dataset.text;
+        return (!this.source || row.dataset.quelle === this.source) && this.words.every((word) => text.includes(word));
+      },
+      update() {
+        this.shown = rows.filter((row) => this.show(row)).length;
+        const url = new URL(window.location.href);
+        for (const [key, value] of [["q", this.q.trim()], ["quelle", this.source]]) {
+          if (value) url.searchParams.set(key, value);
+          else url.searchParams.delete(key);
+        }
+        window.history.replaceState(window.history.state, "", url);
+      },
+    };
+  });
+
   // Telefonliste: Suche über die geladenen Zeilen, Details zum gewählten Eintrag
   // live: Stand der Liste (stamp) und ob ein Abgleich läuft. Die Seite fragt nach und lädt Kopfzeile und Liste neu,
   // sobald sich der Stand ändert: nach einem Abgleich oder wenn jemand einen Eintrag von Hand ändert.

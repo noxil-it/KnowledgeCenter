@@ -65,12 +65,26 @@
   </div>
   {% endif %}
   {# die Liste steht unter „Benutzer anlegen“ und dem Verzeichnis: Sie wird mit dem Abgleich der Konten lang #}
+  <div x-data='kcUsers({{ q | tojson }}, {{ quelle | tojson }})'>
+  <div class="mt-6 flex flex-wrap items-center gap-2.5" role="search">
+    <label class="sr-only" for="benutzer-suche">Suchen</label>
+    <input class="input max-w-md flex-1 basis-64" id="benutzer-suche" type="search" x-model="q" value="{{ q }}" placeholder="Name, E-Mail oder Gruppe" autocomplete="off">
+    {% if sources | length > 1 %}
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Quelle">
+      <button type="button" class="chip" :class="!source && 'chip-on'" :aria-pressed="(!source).toString()" @click="source = ''">Alle <span class="ml-1.5 text-muted">{{ users | length }}</span></button>
+      {% for key, label, n in sources %}
+      <button type="button" class="chip" :class="source === '{{ key }}' && 'chip-on'" :aria-pressed="(source === '{{ key }}').toString()" @click="source = '{{ key }}'">{{ label | t }} <span class="ml-1.5 text-muted">{{ n }}</span></button>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <span class="ml-auto text-sm text-muted" x-show="shown !== total" x-cloak role="status"><span x-text="shown"></span> / {{ users | length }}</span>
+  </div>
   <div class="card relative mt-4 overflow-x-auto">
     <table class="data-table">
       <thead><tr><th>Benutzer</th><th>Gruppe und Stand</th><th>Letzte Anmeldung</th><th>Kennwort</th></tr></thead>
       <tbody>
         {% for row in users %}
-        <tr>
+        <tr data-konto data-quelle="{{ row.source }}" data-text="{{ [row.username, row.display_name, row.email or '', row.groups | join(' ')] | join(' ') | lower }}" x-show="show($el)">
           <td>
             {% if photos_on %}<div class="flex items-start gap-3">{% if row.photo %}<img class="avatar object-cover" src="{{ row.photo }}" alt="" loading="lazy">{% else %}<span class="avatar" aria-hidden="true">{{ row.display_name | initials }}</span>{% endif %}<div class="min-w-0">{% endif %}
             <span class="font-medium">{{ row.username }}</span>
@@ -128,8 +142,10 @@
           </td>
         </tr>
         {% endfor %}
+        <tr x-show="!shown" x-cloak><td colspan="4" class="text-muted">Keine Benutzer gefunden.</td></tr>
       </tbody>
     </table>
+  </div>
   </div>
 </section>
 

@@ -232,7 +232,8 @@ Alles Weitere wird in der Oberfläche eingerichtet. Die **Verwaltung** in der Se
   dazu Indexierung und Dokumente mit Fehler. Die Seite lädt sofort und prüft die Dienste im Hintergrund; der Stand
   gilt eine Minute, „Neu prüfen“ prüft sofort.
 - **Benutzer und Rechte**: Benutzer anlegen und sperren, Kennwörter zurücksetzen, Benutzer aus Microsoft 365
-  übernehmen; Gruppen (auch die Standardgruppen Leser, Redakteure, Administratoren), Rechte und Module
+  übernehmen, die Liste durchsuchen und nach Quelle filtern (Active Directory, Microsoft 365, lokal, Dienstkonten;
+  Suche und Filter stehen in der Adresse und bleiben nach dem Speichern); Gruppen (auch die Standardgruppen Leser, Redakteure, Administratoren), Rechte und Module
   ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)).
 - **Anbindungen** in Reitern, jeweils mit „Verbindung testen“: Allgemein (Adresse der Anwendung, E-Mail-Versand,
   Virenprüfung), Quellen (Freigaben über SMB, Dateien aus Microsoft 365; [QUELLEN.md](QUELLEN.md)), Anmeldung
@@ -254,7 +255,7 @@ docker compose up -d
 ```
 
 Das Datenbankschema bringt die App beim Start selbst auf den neuen Stand. Um bei einer bestimmten Version zu
-bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.96.0`); im Produktivbetrieb ist das zu empfehlen, damit
+bleiben, `KC_VERSION` in `.env` setzen (zum Beispiel `0.97.0`); im Produktivbetrieb ist das zu empfehlen, damit
 ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt.
 
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
