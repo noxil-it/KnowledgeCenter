@@ -124,6 +124,47 @@ Geht etwas schief, steht der Grund in der Karte, bei Fehlern von Microsoft mit d
   Abgleich; hat ein Benutzer mehr als 200 Gruppen, stehen im Token keine, und er bekommt die Gruppe aus „Ohne
   passende Verzeichnisgruppe“.
 
+### Ein Konto je Person: Active Directory und Microsoft 365
+
+Wer sich mal über das Active Directory (Formular oder Kerberos) und mal über Microsoft 365 anmeldet, landet
+beide Male im selben Konto – in dem, das es zuerst gab. Erkannt wird die Person an ihrer Windows-Kennung (SID):
+Microsoft 365 kennt sie bei Konten, die aus dem Active Directory abgeglichen werden (Entra Connect). Fehlt sie auf
+einer Seite, zählt die E-Mail-Adresse (bei Microsoft 365 auch der Anmeldename). Verknüpft wird nur, wenn genau ein
+Konto passt; nie mit einem Konto, dessen SID eine andere ist, nie für Gäste und nie mit einem Konto, das schon mit
+einem anderen Konto des anderen Wegs verknüpft ist. Passt keins, entsteht wie bisher ein neues Konto.
+
+Für das verknüpfte Konto bestimmt das Verzeichnis, aus dem es stammt, weiter Name, Gruppen und Standardgruppe.
+Die Anmeldung über Microsoft 365 bringt die Rechte für Dateien aus Microsoft 365 mit, die über das Active Directory
+die Windows-Kennungen für Freigaben. Ein gesperrtes Konto bleibt auch auf dem anderen Weg gesperrt. Das Protokoll
+hält jede neue Verknüpfung fest („Anmeldeweg mit vorhandenem Konto verknüpft“).
+
+**Doppelte Konten zusammenführen:** Sind vorher schon zwei Konten für dieselbe Person entstanden, zeigt Verwaltung ›
+Benutzer und Rechte sie unter „Doppelte Konten“ (gleiche E-Mail-Adresse, bei Microsoft 365 auch als Anmeldename;
+nur eindeutige Paare). „Zusammenführen“ behält das ältere Konto; alles, was am anderen hängt – Favoriten der
+Telefonliste, Gruppen, Lesestände, Aufgaben, Verantwortung, Protokoll –, geht darauf über, Doppeltes (derselbe
+Favorit in beiden) einmal. Danach führen beide Anmeldewege in dieses Konto. Eine von Hand fest vergebene
+Standardgruppe des anderen Kontos geht mit, wenn das bleibende keine hat. Das Zusammenführen lässt sich nicht
+rückgängig machen (außer über eine Sicherung).
+
+### Nur anbinden, nicht darüber anmelden
+
+Läuft die Anmeldung über das Active Directory, soll Microsoft 365 aber nur für Teams, Telefonliste, Organigramm,
+Profilbilder oder Dateien angebunden sein, lässt sich die Anmeldung über Microsoft 365 abschalten: **Verwaltung ›
+Anbindungen › Anmeldung › Microsoft 365 › Anmeldung über Microsoft 365** oder `OIDC_LOGIN=false` in `.env`. Sonst
+leitet die Anmeldeseite zu Microsoft weiter.
+
+Abgeschaltet gilt:
+
+- Die Anmeldeseite leitet nicht weiter und zeigt keine Schaltfläche für Microsoft; die Rückkehr vom Anbieter wird
+  abgewiesen.
+- Wer mit einem Konto aus Microsoft 365 angemeldet ist, ist mit dem nächsten Aufruf abgemeldet und meldet sich über
+  das Active Directory an.
+- Der Abgleich legt keine Konten aus Microsoft 365 an, der Knopf „Benutzer aus Microsoft 365 übernehmen“ entfällt.
+  Das Active Directory legt auch an, wen es mit derselben Adresse schon als Konto aus Microsoft 365 gibt; solche
+  Paare führt „Doppelte Konten“ zusammen.
+- Teams-Chat, Telefonliste, Organigramm, Dateneigentümer, Profilbilder und Dateien aus Microsoft 365 laufen
+  unverändert über die App-Registrierung.
+
 ### Einrichtung von Hand
 
 1. Im Entra Admin Center unter „App-Registrierungen“ eine neue Registrierung anlegen: Kontotyp „Nur Konten
@@ -403,7 +444,7 @@ Benutzer und Rechte. In der Liste stehen diese Benutzer mit „noch nicht angeme
 das Konto über die Kennung des Verzeichnisses, es entsteht kein zweites.
 
 - **Microsoft 365:** alle aktiven Mitglieder des Mandanten, ohne Gäste und gesperrte Konten. Voraussetzung: die
-  Anmeldung über Microsoft 365 ist eingerichtet, und die App-Registrierung darf Benutzer und Gruppen lesen
+  Anmeldung über Microsoft 365 ist eingerichtet und nicht abgeschaltet (`OIDC_LOGIN`), und die App-Registrierung darf Benutzer und Gruppen lesen
   (`User.Read.All`, `Group.Read.All`; „Schlüssel erneuern“ trägt sie nach).
 - **Active Directory:** alle nicht gesperrten Personen unter der Suchbasis, die der Filter für Benutzer findet
   (`{username}` durch `*` ersetzt), ohne Computerkonten. Voraussetzung: ein Dienstkonto.

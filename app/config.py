@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     oidc_admin_groups: str = ""  # Werte, die zum Administrator machen (kommagetrennt)
     oidc_editor_groups: str = ""
     oidc_default_role: str = "leser"  # Rolle ohne passende Gruppe; leer: Anmeldung wird abgelehnt
+    # false: Microsoft 365 bleibt angebunden (Teams, Telefonliste, Organigramm, Dateien), angemeldet wird aber nicht
+    # darüber und Konten kommen nicht von dort, etwa wenn die Anmeldung über das Active Directory läuft (C-143)
+    oidc_login: bool = True
 
     # Microsoft 365 per Anmeldung einrichten (Verwaltung › Anbindungen). Kennung der Einrichtungs-App von NOXIL;
     # sie ist kein Geheimnis und wird in der Verwaltung eingetragen. Leer: Einrichtung nur von Hand.

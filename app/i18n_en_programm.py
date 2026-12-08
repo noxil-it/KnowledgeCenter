@@ -144,6 +144,7 @@ TEXTS = {
     'Die Adresse des Webhooks muss mit https:// beginnen (aus Teams › Workflows kopieren).': 'The address of the webhook must start with https:// (copy it from Teams › Workflows).',
     'Die Anfrage konnte nicht geprüft werden. Bitte laden Sie die Seite neu.': 'The request could not be verified. Please reload the page.',
     'Die Anfrage nennt ihre Größe nicht': 'The request does not state its size',
+    'Die Anmeldung über Microsoft 365 ist abgeschaltet.': 'Sign-in with Microsoft 365 is switched off.',
     'Die Anmeldung hat keinen Mandanten geliefert (privates Microsoft-Konto?).': 'The sign-in returned no tenant (personal Microsoft account?).',
     'Die Anordnung war nicht lesbar und wurde nicht gespeichert.': 'The arrangement could not be read and was not saved.',
     'Die Antwort des Anbieters enthält kein Anmeldetoken': "The provider's answer contains no ID token",
@@ -745,7 +746,7 @@ PATTERNS += (
 
 # Einzelheiten eines Protokolleintrags: die Namen der Angaben (app/audit.py, describe)
 AUDIT_KEYS = {
-    'aktion': 'action', 'fassung': 'version', 'zielordner': 'target_folder',
+    'aktion': 'action', 'fassung': 'version', 'zielordner': 'target_folder', 'aufgeloest': 'dissolved', 'ueber': 'by',
     'ablauf': 'expiry', 'abteilungen': 'departments', 'aktiv': 'active', 'am_ziel_geloescht': 'deleted_at_target',
     'anfragen_je_minute': 'requests_per_minute', 'art': 'kind', 'ausgeblendet': 'hidden', 'bemerkung': 'note',
     'darf_genehmigen': 'may_approve', 'datei': 'file', 'dateien': 'files', 'dokumente': 'documents',
@@ -810,4 +811,16 @@ TEXTS.update({
 })
 PATTERNS += (
     ('{}: Der Server hat sich geändert – bitte neu eingeben.', '{t}: The server has changed – please enter it again.'),
+)
+
+TEXTS.update({
+    'Anmeldeweg mit vorhandenem Konto verknüpft': 'Sign-in method linked to an existing account',
+    'Konten zusammengeführt': 'Accounts merged',
+    'Eines der Konten gibt es nicht mehr.': 'One of the accounts no longer exists.',
+    'Dieses Paar gibt es nicht mehr.': 'This pair no longer exists.',
+})
+
+PATTERNS += (
+    ('Ihr eigenes Konto würde dabei aufgelöst. Bitte zuerst als „{}“ anmelden.', 'Your own account would be dissolved. Please sign in as “{}” first.'),
+    ('Zusammengeführt: {}.', 'Merged: {}.'),
 )

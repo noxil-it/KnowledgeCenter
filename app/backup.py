@@ -73,7 +73,7 @@ PARTS = (
     Part("konten", "Benutzer und Rechte", "Konten, Gruppen, Rechte, Module, API-Schlüssel",
          ("users", "user_groups", "user_group_members", "user_group_directory", "user_group_departments",
           "right_grants", "modules", "api_keys",
-          "webauthn_credentials")),
+          "webauthn_credentials", "user_links")),
     Part("einstellungen", "Einstellungen", "Anbindungen, Design, Startseite, Zeitplan",
          ("settings", "teams_channels", "mail_templates")),
     Part("dokumente", "Dokumente und Suche", "Ablage mit Dateien, Quellen, Suchindex",

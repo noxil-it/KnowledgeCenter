@@ -29,6 +29,7 @@ class ExternalIdentity:
     tenant_id: str | None = None  # Microsoft 365: Mandant (tid)
     m365_principals: tuple[str, ...] | None = None  # None: unverändert lassen
     sids: tuple[str, ...] | None = None  # Windows-Kennungen (shared.ntacl.account_sids); None: unverändert lassen
+    sid: str | None = None  # die eigene Windows-Kennung (objectSid), daran erkennt die Anmeldung dieselbe Person (C-144)
 
 
 def split_values(value: str) -> set[str]:
@@ -63,7 +64,8 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
     angenommen. Von Hand gesperrte Konten bleiben gesperrt.
 
     Gefunden wird der Benutzer über seine Kennung beim Anbieter; ein aus Microsoft 365 vorab übernommener Benutzer
-    (noch ohne Kennung) über seine Objekt-ID. role None heißt: nach den Gruppen keine Berechtigung."""
+    (noch ohne Kennung) über seine Objekt-ID; sonst das Konto derselben Person aus dem anderen Verzeichnis
+    (`linked_account`). role None heißt: nach den Gruppen keine Berechtigung."""
     values = {"p": identity.provider, "x": identity.external_id, "n": identity.display_name or identity.username,
               "e": identity.email, "r": role, "g": list(identity.groups), "oid": identity.object_id,
               "mp": list(identity.m365_principals) if identity.m365_principals is not None else None,
@@ -72,6 +74,11 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
         text("SELECT id, role_fixed FROM users WHERE auth_provider = :p AND (external_id = :x OR (external_id IS NULL "
              "AND m365_oid IS NOT NULL AND m365_oid = CAST(:oid AS text))) ORDER BY external_id IS NULL LIMIT 1"),
         values)).one_or_none()
+    if existing is None:
+        # dieselbe Person hat schon ein Konto über den anderen Weg (C-144): Das gilt, mit seiner Rolle und seinen Gruppen
+        linked = await linked_account(conn, identity)
+        if linked is not None:
+            return await _sign_in_linked(conn, identity, linked)
     if role is None and not (existing is not None and existing.role_fixed):
         raise LoginRefused("Ihr Konto ist für diese Anwendung nicht freigeschaltet. Bitte wenden Sie sich an die Verwaltung.")
     if existing is not None:
@@ -101,6 +108,92 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
             raise LoginRefused("Zu Ihrem Benutzernamen gibt es in der Anwendung schon ein anderes Konto. "
                                "Bitte wenden Sie sich an die Verwaltung.") from None
         log.info("Benutzer aus dem Verzeichnis angelegt", extra={"provider": identity.provider, "role": role})
+    if not row.active:
+        raise LoginRefused("Ihr Konto ist in dieser Anwendung gesperrt.")
+    return user_from_row(row)
+
+
+# --- Eine Person, ein Konto (C-144) ------------------------------------------------------------------
+
+OTHER = {"oidc": "ldap", "ldap": "oidc"}
+
+
+async def linked_account(conn: AsyncConnection, identity: ExternalIdentity) -> int | None:
+    """Konto derselben Person aus dem anderen Verzeichnis (Active Directory ↔ Microsoft 365), oder None.
+
+    Schon verknüpft (user_links, bei Microsoft 365 auch über die Objekt-ID) gilt die Verknüpfung. Sonst zählt die
+    eigene Windows-Kennung (SID): Microsoft 365 kennt sie bei Konten, die aus dem Active Directory abgeglichen
+    werden, und unter den Kennungen eines Kontos aus dem Active Directory steht sie genau bei diesem. Fehlt sie auf
+    einer Seite, zählt die E-Mail-Adresse (bei Microsoft 365 auch der Anmeldename). Verknüpft wird nur bei genau
+    einem Treffer, nie mit einem Konto, das schon an einer anderen Kennung desselben Wegs hängt, und bei Microsoft
+    365 nur für Mitglieder des Mandanten (Gäste und ungeprüfte Anmeldungen nicht)."""
+    other = OTHER.get(identity.provider)
+    if other is None:
+        return None
+    values = {"p": identity.provider, "x": identity.external_id, "o": other, "oid": identity.object_id,
+              "sid": identity.sid}
+    found = (await conn.execute(text("SELECT user_id FROM user_links WHERE provider = :p AND external_id = :x"),
+                                values)).scalar_one_or_none()
+    if found is not None:
+        return found
+    if identity.provider == "oidc" and identity.object_id:
+        found = (await conn.execute(text("SELECT id FROM users WHERE m365_oid = :oid AND auth_provider = :o"),
+                                    values)).scalar_one_or_none()
+        if found is not None:
+            return await _link(conn, identity, found, "Objekt-ID")
+    if identity.provider == "oidc" and "org" not in (identity.m365_principals or ()):
+        return None
+    # noch frei: nicht schon mit einer anderen Kennung desselben Wegs verknüpft; Gäste aus Microsoft 365 nie
+    free = ("NOT EXISTS (SELECT 1 FROM user_links k WHERE k.user_id = u.id AND k.provider = :p)"
+            + (" AND u.m365_oid IS NULL" if identity.provider == "oidc" else
+               " AND (cardinality(u.m365_principals) = 0 OR 'org' = ANY(u.m365_principals))"))
+    if identity.sid:
+        rows = (await conn.execute(text(
+            f"SELECT u.id, {free} AS free FROM users u WHERE u.auth_provider = :o AND :sid = ANY(u.sids)"),
+            values)).all()
+        if rows:  # die SID entscheidet: dieselbe Person, ob frei oder nicht
+            return await _link(conn, identity, rows[0].id, "SID") if len(rows) == 1 and rows[0].free else None
+    addresses = sorted({a.strip().lower() for a in (identity.email, identity.username if identity.provider == "oidc"
+                                                     else None) if a and "@" in a})
+    if not addresses:
+        return None
+    match = "lower(u.email) = ANY(:a)" + (" OR u.username = ANY(:a)" if other == "oidc" else "")
+    # mit SID nur Konten, die keine kennen: Kennt das Konto eine und ist es nicht diese, ist es ein anderes
+    ids = (await conn.execute(text(
+        f"SELECT u.id FROM users u WHERE u.auth_provider = :o AND ({match}) AND {free}"
+        + (" AND cardinality(u.sids) = 0" if identity.sid else "")), {**values, "a": addresses})).scalars().all()
+    return await _link(conn, identity, ids[0], "E-Mail-Adresse") if len(ids) == 1 else None
+
+
+async def _link(conn: AsyncConnection, identity: ExternalIdentity, user_id: int, by: str) -> int:
+    from app import audit
+
+    await conn.execute(text("INSERT INTO user_links (provider, external_id, user_id) VALUES (:p, :x, :u) "
+                            "ON CONFLICT DO NOTHING"),
+                       {"p": identity.provider, "x": identity.external_id, "u": user_id})
+    name = (await conn.execute(text("SELECT username FROM users WHERE id = :u"), {"u": user_id})).scalar_one()
+    await audit.record(conn, "benutzer.verknuepft", None, name,
+                       weg="Microsoft 365" if identity.provider == "oidc" else "Active Directory", ueber=by)
+    log.info("Anmeldung mit vorhandenem Konto verknüpft", extra={"provider": identity.provider, "ueber": by})
+    return user_id
+
+
+async def _sign_in_linked(conn: AsyncConnection, identity: ExternalIdentity, user_id: int) -> User:
+    """Anmeldung über den zweiten Weg: Rolle, Gruppen und Name bestimmt weiter das Verzeichnis, aus dem das Konto
+    stammt. Microsoft 365 bringt die Rechte für Dateien aus Microsoft 365 mit, das Active Directory die
+    Windows-Kennungen für Freigaben. Eine Sperre hebt der zweite Weg nicht auf."""
+    values = {"id": user_id, "oid": identity.object_id,
+              "mp": list(identity.m365_principals) if identity.m365_principals is not None else None,
+              "sids": list(identity.sids) if identity.sids is not None else None}
+    if identity.provider == "oidc":
+        change = ("m365_oid = CASE WHEN u.m365_oid IS NULL AND NOT EXISTS (SELECT 1 FROM users o WHERE o.m365_oid = "
+                  "CAST(:oid AS text)) THEN CAST(:oid AS text) ELSE u.m365_oid END, "
+                  "m365_principals = COALESCE(CAST(:mp AS text[]), m365_principals), "
+                  "m365_principals_at = CASE WHEN CAST(:mp AS text[]) IS NULL THEN m365_principals_at ELSE now() END")
+    else:
+        change = "sids = COALESCE(CAST(:sids AS text[]), sids)"
+    row = (await conn.execute(text(f"UPDATE users u SET {change}, last_login_at = now() WHERE u.id = :id " + RETURNING),
+                              values)).one()
     if not row.active:
         raise LoginRefused("Ihr Konto ist in dieser Anwendung gesperrt.")
     return user_from_row(row)

@@ -7,7 +7,7 @@ from fastapi import Depends, HTTPException, Request
 
 from app import apikeys, licensing
 from app.access import module_of, standard_labels
-from app.auth.service import Session, User, load_session
+from app.auth.service import Session, User, delete_session, load_session
 from app.logsetup import client_ip_var
 
 SESSION_COOKIE = "kc_session"
@@ -76,6 +76,10 @@ async def current_session(request: Request) -> Session:
             raise NotAuthenticated
         async with request.app.state.engine.begin() as conn:
             session = await load_session(conn, token, request.app.state.settings.session_hours)
+            if session is not None and session.user.auth_provider == "oidc" and not request.app.state.settings.oidc_login:
+                # Anmeldung über Microsoft 365 abgeschaltet: wer so angemeldet ist, meldet sich neu an (C-143)
+                await delete_session(conn, session.token_hash)
+                session = None
             if getattr(request.app.state, "group_labels", None) is None:  # Namen der Standardgruppen, bis einer sich ändert
                 request.app.state.group_labels = await standard_labels(conn)
         if session is None:

@@ -10,7 +10,7 @@ import math
 from app.auth.external import ExternalIdentity
 from app.config import Settings
 from shared import tls
-from shared.ntacl import account_sids
+from shared.ntacl import account_sids, sid_text
 
 log = logging.getLogger("kc.auth")
 
@@ -136,7 +136,7 @@ class LdapAuthenticator:
             entry = search.entries[0]
             attributes = entry.entry_attributes_as_dict
             dn = entry.entry_dn
-            sids = self._sids(search, dn)
+            own_sid, sids = self._sids(search, dn)
         finally:
             search.unbind()
 
@@ -156,25 +156,27 @@ class LdapAuthenticator:
             email=first("mail"),
             groups=tuple(sorted({group_name(str(g)) for g in attributes.get("memberOf") or []})),
             sids=sids,
+            sid=own_sid,
         ), dn, disabled
 
     @staticmethod
-    def _sids(conn, dn: str) -> tuple[str, ...]:
+    def _sids(conn, dn: str) -> tuple[str | None, tuple[str, ...]]:
         """Windows-Kennungen des Benutzers für Freigaben mit Rechten je Datei: objectSid und tokenGroups (alle
         Sicherheitsgruppen, auch über mehrere Stufen; Active Directory liefert sie nur bei einer Suche genau auf
-        dem Eintrag). Andere Verzeichnisse kennen beides nicht: dann keine Kennungen."""
+        dem Eintrag). Andere Verzeichnisse kennen beides nicht: dann keine Kennungen. Erster Wert: die eigene."""
         try:
             conn.search(dn, "(objectClass=*)", search_scope="BASE", attributes=["objectSid", "tokenGroups"])
             if len(conn.entries) != 1:
-                return ()
+                return None, ()
             found = conn.entries[0].entry_attributes_as_dict
             raw = conn.response[0].get("raw_attributes", {}) if getattr(conn, "response", None) else {}
         except Exception as exc:
             log.warning("Windows-Kennungen nicht lesbar", extra={"error_type": type(exc).__name__})
-            return ()
+            return None, ()
 
         def values(name: str) -> list:
             return list(raw.get(name) or found.get(name) or [])
 
         own = values("objectSid")
-        return account_sids(own[0] if own else None, values("tokenGroups"))
+        sids = account_sids(own[0] if own else None, values("tokenGroups"))
+        return (sid_text(own[0]) if own else None), sids

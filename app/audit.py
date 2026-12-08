@@ -35,6 +35,8 @@ EVENTS = {
     "benutzer.uebernommen": "Benutzer aus dem Verzeichnis übernommen",
     "benutzer.gesperrt": "Vom Verzeichnis gesperrt",
     "benutzer.freigegeben": "Vom Verzeichnis freigegeben",
+    "benutzer.verknuepft": "Anmeldeweg mit vorhandenem Konto verknüpft",
+    "benutzer.zusammengefuehrt": "Konten zusammengeführt",
     "apischluessel.angelegt": "API-Schlüssel angelegt",
     "apischluessel.geaendert": "API-Schlüssel gesperrt oder freigegeben",
     "apischluessel.geloescht": "API-Schlüssel gelöscht",

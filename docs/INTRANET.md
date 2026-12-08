@@ -281,6 +281,8 @@ irgendwo in die Zeile zeigt die Details mit Anrufen (`tel:`), vCard, Verweis ins
 ist der eigene Eintrag gewählt. „Im Organigramm“ führt zur Stelle der Person in ihrer Abteilung (bei einer Position
 oder der Geschäftsführung dorthin); zugeordnet wird über die E-Mail-Adresse, ohne Treffer über den Namen, wenn es ihn
 im Organigramm genau einmal gibt. Wer dort nicht steht, hat den Knopf nicht. „Drucken / PDF“ druckt die Liste ohne Bedienelemente und mit Festnetznummer.
+Favoriten gehören zum Konto. Active Directory und Microsoft 365 führen dieselbe Person ins selbe Konto; früher
+entstandene doppelte Konten führt die Verwaltung zusammen, die Favoriten gehen mit ([ANMELDUNG.md](ANMELDUNG.md#ein-konto-je-person-active-directory-und-microsoft-365)).
 
 **Datenschutz**: Mitarbeitende blenden ihre Mobilnummer unter „Mein Konto“ aus (abschaltbar). Das Drucken lässt
 sich abschalten.

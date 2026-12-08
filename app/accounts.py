@@ -201,8 +201,10 @@ async def import_ldap(app) -> dict[str, int]:
     async with app.state.engine.begin() as conn:
         known = set((await conn.execute(text(
             "SELECT external_id FROM users WHERE auth_provider = 'ldap' AND external_id IS NOT NULL"))).scalars())
+        # ohne Anmeldung über Microsoft 365 sind dessen Konten keine Anmeldung mehr wert (C-143)
         elsewhere = set((await conn.execute(text(
-            "SELECT lower(email) FROM users WHERE auth_provider = 'oidc' AND email IS NOT NULL"))).scalars())
+            "SELECT lower(email) FROM users WHERE auth_provider = 'oidc' AND email IS NOT NULL"))).scalars()) \
+            if app.state.oidc.enabled else set()
         for p in people:
             if p["key"] in known or p["dn"] in known or (p["email"] or "").lower() in elsewhere:
                 counts["vorhanden"] += 1

@@ -49,9 +49,15 @@ class OidcClient:
         self._keys: dict[str, dict] = {}
 
     @property
-    def enabled(self) -> bool:
+    def configured(self) -> bool:
+        """Anbindung eingetragen; ob darüber angemeldet wird, sagt `enabled`."""
         s = self.settings
         return bool(s.oidc_issuer and s.oidc_client_id and s.app_base_url)
+
+    @property
+    def enabled(self) -> bool:
+        """Anmeldung über den Anbieter: eingetragen und nicht abgeschaltet (OIDC_LOGIN, C-143)."""
+        return self.configured and self.settings.oidc_login
 
     @property
     def redirect_uri(self) -> str:

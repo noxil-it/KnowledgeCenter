@@ -96,7 +96,7 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
          # in der Verwaltung geändert: je Bereich der letzte Zeitpunkt (dann gibt es „Werte aus .env“)
          "changed": {key: max((values[k]["updated_at"] for k in AREAS_BY_KEY[key].keys if values[k]["updated_at"]),
                               default=None) for key in current.areas},
-         "status": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
+         "status": {"oidc": request.app.state.oidc.configured, "ldap": request.app.state.ldap.enabled,
                     "kerberos": request.app.state.kerberos.enabled,
                     "email": request.app.state.mailer.enabled, "virenschutz": settings.virus_scan, "zweifaktor": settings.totp_required,
                     "konten": settings.account_import,

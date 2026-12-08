@@ -91,6 +91,8 @@ AREAS: tuple[Area, ...] = (
           Field("oidc_issuer", "Aussteller", "url", placeholder="https://login.microsoftonline.com/<Mandant>/v2.0"),
           Field("oidc_client_id", "Client-ID (Anwendungs-ID)"),
           Field("oidc_client_secret", "Geheimer Clientschlüssel", "password"),
+          Field("oidc_login", "Anmeldung über Microsoft 365", "bool",
+                help="Aus: nur angebunden (Teams, Telefonliste, Dateien), keine Anmeldung und keine Konten von dort."),
           Field("oidc_label", "Beschriftung der Schaltfläche", advanced=True),
           Field("oidc_scopes", "Bereiche (scopes)", advanced=True),
           Field("oidc_groups_claim", "Feld mit den Gruppen im Token", help="Bei Entra ID „groups“ oder „roles“.",

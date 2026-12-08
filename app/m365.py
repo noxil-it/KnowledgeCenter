@@ -418,7 +418,7 @@ async def user_access(app, object_id: str) -> tuple[tuple[str, ...], tuple[str, 
 
     Dazu die Windows-Kennungen (SID) für Freigaben mit Rechten je Datei: Sie gibt es nur, wenn das Konto und seine
     Gruppen aus dem Active Directory nach Microsoft 365 abgeglichen werden (onPremisesSecurityIdentifier)."""
-    from shared.ntacl import account_sids
+    from shared.ntacl import account_sids, sid_text
 
     token = await app_token(app)
     headers = {"Authorization": f"Bearer {token}"}
@@ -444,7 +444,7 @@ async def user_access(app, object_id: str) -> tuple[tuple[str, ...], tuple[str, 
         if not url:
             break
     principals = tuple(sorted({*(["org"] if member else []), f"u:{object_id.lower()}", *(f"g:{g}" for g in groups)}))
-    return principals, account_sids(own_sid, group_sids)
+    return principals, account_sids(own_sid, group_sids), (sid_text(own_sid) if own_sid else None)
 
 
 async def with_m365_principals(app, identity):
@@ -458,7 +458,7 @@ async def with_m365_principals(app, identity):
     if identity.provider != "oidc" or not identity.object_id or not tenant or identity.tenant_id != tenant:
         return identity
     try:
-        principals, sids = await user_access(app, identity.object_id)
+        principals, sids, own_sid = await user_access(app, identity.object_id)
     except Exception as exc:
         log.warning("Gruppen aus Microsoft 365 nicht abrufbar, es gelten die Gruppen aus dem Token",
                     extra={"error_type": type(exc).__name__})
@@ -467,7 +467,7 @@ async def with_m365_principals(app, identity):
     # Gruppen aus Graph auch für Rollen und Quellen: das Token nennt nur Sicherheitsgruppen (und höchstens 200),
     # Graph auch Microsoft-365-Gruppen (Teams)
     groups = tuple(sorted(set(identity.groups) | {p[2:] for p in principals if p.startswith("g:")}))
-    return replace(identity, m365_principals=principals, groups=groups, sids=sids)
+    return replace(identity, m365_principals=principals, groups=groups, sids=sids, sid=own_sid)
 
 
 # --- Benutzer vorab übernehmen ----------------------------------------------------------------------

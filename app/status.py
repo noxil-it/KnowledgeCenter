@@ -145,6 +145,8 @@ async def _oidc_status(app: FastAPI, s: Settings) -> Status:
     link = connection_url("oidc")
     if not (s.oidc_issuer and s.oidc_client_id):
         return Status("Anmeldung", "Microsoft 365", "aus", "nicht eingerichtet", link)
+    if not s.oidc_login:
+        return Status("Anmeldung", "Microsoft 365", "aus", "abgeschaltet, Microsoft 365 nur angebunden", link)
     ok, result = await _timed(OidcClient(app.state.http, s).metadata())
     if not ok:
         return Status("Anmeldung", "Microsoft 365", "fehler", f"Anbieter nicht erreichbar ({result})", link)

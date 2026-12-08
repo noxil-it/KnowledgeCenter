@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import accounts, apikeys, audit, mailtemplates, photos, productindex, syncjobs
+from app import accounts, apikeys, audit, mailtemplates, merge, photos, productindex, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import (
     LAST_ADMIN_MESSAGE,
@@ -173,17 +173,20 @@ async def users_page(request: Request, user: User = ADMIN, session: Session = De
                 by_key.get(oids.get(row["id"])) or by_mail.get((row["email"] or "").lower()) or (None, None)))}
                 for row in users]
         account_sync = await syncjobs.state(conn, accounts.JOB)
+        duplicates = await merge.duplicate_pairs(conn)
     account_sync_on = accounts.next_due(settings, account_sync, datetime.now(UTC)) is not None
     return render(
         request, "users.html",
         {"users": users, "photos_on": settings.directory_photos, "min_length": settings.password_min_length, "service_roles": apikeys.SERVICE_ROLES,
-         "signin": {"oidc": request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
+         "signin": {"oidc": request.app.state.oidc.enabled,
+                    "oidc_off": request.app.state.oidc.configured and not request.app.state.oidc.enabled, "ldap": request.app.state.ldap.enabled,
                     "kerberos": request.app.state.kerberos.enabled,
                     "oidc_label": settings.oidc_label,
                     # von Hand nur, solange der Abgleich nicht selbst anlegt
-                    "m365_import": bool(tenant_of(settings) and settings.oidc_client_id and settings.oidc_client_secret)
+                    "m365_import": bool(tenant_of(settings) and settings.oidc_client_id and settings.oidc_client_secret
+                                        and settings.oidc_login)
                                    and not (settings.account_import and account_sync_on)},
-         "account_sync": account_sync, "account_sync_on": account_sync_on,
+         "account_sync": account_sync, "account_sync_on": account_sync_on, "duplicates": duplicates,
          "account_sync_running": syncjobs.running(request.app, accounts.JOB)},
         session=session, active="admin-users",
     )
@@ -208,6 +211,8 @@ async def add_user(request: Request, username: str = Form(""), display_name: str
 
 @router.post("/verwaltung/m365-benutzer", dependencies=[Depends(csrf_protect)])
 async def import_m365_users(request: Request, user: User = ADMIN):
+    if not request.app.state.settings.oidc_login:  # Konten, mit denen niemand sich anmelden kann (C-143)
+        return redirect("/verwaltung/benutzer", error="Die Anmeldung über Microsoft 365 ist abgeschaltet.")
     try:
         counts = await import_users(request.app)
     except M365Error as exc:
@@ -238,6 +243,28 @@ async def sync_accounts(request: Request, user: User = ADMIN):
     if c.get("belegt"):
         message += (f". {c['belegt']} nicht angelegt, weil es den Benutzernamen schon als anderes Konto gibt")
     return redirect("/verwaltung/benutzer", ok=message + ".")
+
+
+@router.post("/verwaltung/benutzer/zusammenfuehren", dependencies=[Depends(csrf_protect)])
+async def merge_accounts(request: Request, konto: int | None = Form(None), user: User = ADMIN):
+    """Doppelte Konten zusammenführen (C-144): das Paar mit diesem Konto, ohne Angabe alle gefundenen Paare."""
+    done = []
+    async with request.app.state.engine.begin() as conn:
+        pairs = [p for p in await merge.duplicate_pairs(conn) if konto is None or konto in (p.keep.id, p.drop.id)]
+        if not pairs:
+            return redirect("/verwaltung/benutzer", error="Dieses Paar gibt es nicht mehr.")
+        for pair in pairs:
+            if pair.drop.id == user.id:
+                return redirect("/verwaltung/benutzer", error=f"Ihr eigenes Konto würde dabei aufgelöst. Bitte "
+                                                              f"zuerst als „{pair.keep.username}“ anmelden.")
+            try:
+                await merge.merge(conn, pair)
+            except merge.MergeError as exc:
+                return redirect("/verwaltung/benutzer", error=str(exc))
+            await audit.record(conn, "benutzer.zusammengefuehrt", user, pair.keep.username, aufgeloest=pair.drop.username)
+            done.append(pair)
+    log.info("Konten zusammengeführt", extra={"by": user.id, "paare": len(done)})
+    return redirect("/verwaltung/benutzer", ok=f"Zusammengeführt: {len(done)}.")
 
 
 @router.post("/verwaltung/benutzer/{user_id}", dependencies=[Depends(csrf_protect)])
