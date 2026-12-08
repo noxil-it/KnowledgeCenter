@@ -824,3 +824,11 @@ PATTERNS += (
     ('Ihr eigenes Konto würde dabei aufgelöst. Bitte zuerst als „{}“ anmelden.', 'Your own account would be dissolved. Please sign in as “{}” first.'),
     ('Zusammengeführt: {}.', 'Merged: {}.'),
 )
+
+TEXTS.update({  # Tätigkeitsfelder und Anlaufstelle (C-146)
+    'Tätigkeitsfelder gespeichert.': 'Areas of responsibility saved.',
+    'Die Tätigkeitsfelder dieser Person pflegen sie selbst, ihre Führungskräfte und Administratoren.':
+        'Areas of responsibility are maintained by the person, their managers and administrators.',
+    'Diesen Eintrag gibt es in der Telefonliste nicht.': 'This entry does not exist in the phone list.',
+    'Anlaufstelle gespeichert.': 'Contact point saved.',
+})

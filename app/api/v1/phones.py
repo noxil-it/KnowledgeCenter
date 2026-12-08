@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app import phones
+from app import phones, topics
 from app.api.v1.common import PREFIX, Body, call_page, changed, items
 from app.auth.deps import require
 from app.auth.service import User
@@ -48,12 +48,12 @@ class EntryChange(Body):
 
 def _out(row: dict) -> dict:
     return {"id": row["id"], **{key: row[key] for key in FIELDS}, "extension": row["ext"], "source": row["source"],
-            "editable": row["hand"]}
+            "editable": row["hand"], "topics": row["topics"]}
 
 
 async def _rows(request: Request, user: User) -> list[dict]:
     async with request.app.state.engine.connect() as conn:
-        return await phones.list_rows(conn, request.app.state.settings, user.id)
+        return await phones.list_rows(conn, request.app.state.settings, user.id, with_topics=user.sees(topics.MODULE))
 
 
 async def _one(request: Request, entry_id: int, user: User) -> dict:
@@ -66,8 +66,9 @@ async def _one(request: Request, entry_id: int, user: User) -> dict:
 @router.get("", summary="Telefonliste lesen")
 async def list_entries(request: Request, q: str = "", source: Literal["", "m365", "ldap", "hand"] = "",
                        user: User = READER):
-    """`q` sucht in Name, Funktion, Firma, Abteilung, Standort, Kurzwahl und Nummern; `source` grenzt auf eine
-    Herkunft ein."""
+    """`q` sucht in Name, Funktion, Firma, Abteilung, Standort, Kurzwahl, Nummern und Tätigkeitsfeldern; `source`
+    grenzt auf eine Herkunft ein. `topics` sind die Tätigkeitsfelder der Person (lesen; pflegen nur in der Oberfläche; leer, wenn das
+    Modul „Tätigkeitsfelder“ für das Konto des Schlüssels zu ist)."""
     words = q.lower().split()
     rows = [r for r in await _rows(request, user)
             if (not source or r["source"] == source) and all(w in r["text"] for w in words)]

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "_topics.html" import topic_editor with context %}
+{% block title %}Tätigkeitsfelder{% endblock %}
+{% block content %}
+<div class="max-w-xl">
+  <p class="text-sm"><a class="text-link hover:underline" href="{{ back }}">← Zurück</a></p>
+  <p class="label-caps mt-4">Tätigkeitsfelder</p>
+  <h1 class="page-title mt-1">{{ name }}</h1>
+  <p class="mt-1 text-muted">{{ email }}</p>
+  <div class="card mt-6 p-6">{{ topic_editor(email, topics, back, max_topics, max_length) }}</div>
+</div>
+{% endblock %}

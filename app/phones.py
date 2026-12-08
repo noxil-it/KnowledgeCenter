@@ -291,24 +291,27 @@ def vcard(row: dict) -> str:
 
 # --- Lesen für die Seiten -----------------------------------------------------------------------------
 
-async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int) -> list[dict]:
-    """Alle Einträge, wie die Liste sie zeigt: mit Durchwahl, Anruf-Verweis und ausgeblendeter Mobilnummer."""
+async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int, with_topics: bool = True) -> list[dict]:
+    """Alle Einträge, wie die Liste sie zeigt: mit Durchwahl, Anruf-Verweis und ausgeblendeter Mobilnummer.
+    `with_topics`: mit den Tätigkeitsfeldern (Modul „Tätigkeitsfelder“, app/topics.py)."""
     result = await conn.execute(text(
         "SELECT e.id, e.source, e.kind, e.name, e.title, e.department, e.location, e.landline, e.mobile, e.extension, "
         "e.email, e.company, e.speed_dial, e.fax, e.teams, e.updated_at, e.created_at, w.display_name AS updated_name, "
         "EXISTS (SELECT 1 FROM users u WHERE u.hide_mobile AND e.email <> '' AND lower(u.email) = lower(e.email)) "
         "AS hidden, EXISTS (SELECT 1 FROM phone_favorites f WHERE f.entry_id = e.id AND f.user_id = :u) AS fav, "
-        "ph.id AS photo_id, ph.version AS photo_v "
-        f"FROM phone_entries e LEFT JOIN users w ON w.id = e.updated_by {photos.JOIN.format(p='e')}"), {"u": user_id})
+        "ph.id AS photo_id, ph.version AS photo_v, coalesce(pt.topics, '{}') AS topics "
+        f"FROM phone_entries e LEFT JOIN users w ON w.id = e.updated_by {photos.JOIN.format(p='e')} "
+        "LEFT JOIN person_topics pt ON e.email <> '' AND pt.email = lower(e.email)"), {"u": user_id})
     rows = []
     for r in result.mappings():
         mobile = "" if r["hidden"] and settings.phone_hide_mobile and r["source"] != "hand" else r["mobile"]
         ext = extension_of(r["landline"], r["extension"], settings)
+        shown_topics = list(r["topics"]) if with_topics else []
         rows.append({
             "id": r["id"], "source": r["source"], "source_label": SOURCE_LABELS[r["source"]], "kind": r["kind"],
             "name": r["name"], "title": r["title"], "department": r["department"], "location": r["location"],
             "company": r["company"], "landline": r["landline"], "mobile": mobile, "email": r["email"], "ext": ext,
-            "speed_dial": r["speed_dial"], "fax": r["fax"], "fav": r["fav"],
+            "speed_dial": r["speed_dial"], "fax": r["fax"], "fav": r["fav"], "topics": shown_topics,
             "ini": initials(r["name"], r["kind"]), "photo": photos.url("/telefonliste", r["photo_id"], r["photo_v"]),
             "tel": tel_link(r["landline"] or mobile),
             "teams": teams_link(settings, r["teams"]),
@@ -316,7 +319,8 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int) -> 
             "note": (f"Von Hand gepflegt · {r['updated_name'] or 'unbekannt'} · {r['updated_at']:%d.%m.%Y}"
                      if r["source"] == "hand" else f"Aus {SOURCE_NAMES[r['source']]} · Änderungen dort pflegen"),
             "text": " ".join([r["name"], r["title"], r["company"], r["department"], r["location"], ext, r["speed_dial"],
-                              digits(r["speed_dial"]), digits(r["landline"]), digits(mobile), digits(r["fax"])]).lower(),
+                              digits(r["speed_dial"]), digits(r["landline"]), digits(mobile), digits(r["fax"]),
+                              *shown_topics]).lower(),
         })
     return rows
 

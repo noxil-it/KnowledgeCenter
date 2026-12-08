@@ -165,7 +165,7 @@ Geschrieben werden nur Einträge von Hand. Was aus Microsoft 365 oder Active Dir
 
 | | Adresse | Verlangt | |
 |---|---|---|---|
-| GET | `/phones` | – | `q` sucht in Name, Funktion, Firma, Abteilung, Standort, Kurzwahl, Nummern; `source` = `m365`, `ldap`, `hand` |
+| GET | `/phones` | – | `q` sucht in Name, Funktion, Firma, Abteilung, Standort, Kurzwahl, Nummern, Tätigkeitsfeldern; `source` = `m365`, `ldap`, `hand`; jeder Eintrag nennt seine Tätigkeitsfelder (`topics`, nur lesen) |
 | GET | `/phones/{id}` | – | |
 | POST | `/phones` | Telefonliste bearbeiten | `name`, `kind` (`person`, `raum`, `funktion`), `title`, `company`, `department`, `location`, `landline`, `mobile`, `speed_dial` (Kurzwahl), `fax`, `email` |
 | PATCH | `/phones/{id}` | Telefonliste bearbeiten | |

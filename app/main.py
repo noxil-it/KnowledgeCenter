@@ -76,6 +76,7 @@ from app.web.settings_pages import router as settings_router
 from app.web.source_scope_pages import router as source_scope_router
 from app.web.space_pages import router as space_router
 from app.web.teams_pages import router as teams_router
+from app.web.topic_pages import router as topic_router
 from shared import tls
 from shared.secretbox import SecretBox
 
@@ -305,6 +306,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(org_router)
     app.include_router(owner_router)
     app.include_router(phone_router)
+    app.include_router(topic_router)
     app.include_router(form_router)
     app.include_router(space_router)
     app.include_router(it_router)

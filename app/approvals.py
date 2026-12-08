@@ -22,9 +22,15 @@ STATES = {"offen": "offen", "genehmigt": "genehmigt", "abgelehnt": "abgelehnt"}
 MAX_LEVELS = 12
 
 
-def superiors(person_id: int, people: dict[int, dict], units: dict[int, dict], leads: dict[int, list[int]]) -> list[int]:
-    """Vorgesetzte einer Person in der Reihenfolge der Nähe (ohne sie selbst, jede nur einmal)."""
-    by_key = {(p["source"], p["external_key"]): p["id"] for p in people.values() if p["external_key"]}
+def person_keys(people: dict[int, dict]) -> dict[tuple, int]:
+    return {(p["source"], p["external_key"]): p["id"] for p in people.values() if p["external_key"]}
+
+
+def superiors(person_id: int, people: dict[int, dict], units: dict[int, dict], leads: dict[int, list[int]],
+              by_key: dict[tuple, int] | None = None) -> list[int]:
+    """Vorgesetzte einer Person in der Reihenfolge der Nähe (ohne sie selbst, jede nur einmal). `by_key` (aus
+    person_keys) lässt sich mitgeben, wenn viele Personen nacheinander gefragt werden."""
+    by_key = person_keys(people) if by_key is None else by_key
     found: list[int] = []
 
     def add(candidate: int | None) -> None:
@@ -51,22 +57,28 @@ def superiors(person_id: int, people: dict[int, dict], units: dict[int, dict], l
     return found
 
 
-async def approver_for(conn: AsyncConnection, user_id: int) -> int | None:
-    """Konto der vorgesetzten Person mit Genehmigungsrecht für dieses Konto; None, wenn es keine gibt."""
-    email = (await conn.execute(text("SELECT lower(email) FROM users WHERE id = :u"), {"u": user_id})).scalar_one_or_none()
-    if not email:
-        return None
+async def structure(conn: AsyncConnection) -> tuple[dict[int, dict], dict[int, dict], dict[int, list[int]]]:
+    """Was superiors() braucht: Personen (E-Mail klein geschrieben), Abteilungen, Geschäftsführung je Gesellschaft."""
     people = {r["id"]: dict(r) for r in (await conn.execute(text(
         "SELECT id, source, external_key, manager_key, unit_id, lower(email) AS email, can_approve FROM org_people "
         "WHERE NOT hidden AND NOT vacant"))).mappings()}
-    me = next((p["id"] for p in people.values() if p["email"] == email), None)
-    if me is None:
-        return None
     units = {r["id"]: dict(r) for r in (await conn.execute(text(
         "SELECT id, parent_id, lead_id, company_id FROM org_units WHERE NOT hidden"))).mappings()}
     leads: dict[int, list[int]] = {}
     for row in await conn.execute(text("SELECT company_id, person_id FROM org_company_leads ORDER BY id")):
         leads.setdefault(row.company_id, []).append(row.person_id)
+    return people, units, leads
+
+
+async def approver_for(conn: AsyncConnection, user_id: int) -> int | None:
+    """Konto der vorgesetzten Person mit Genehmigungsrecht für dieses Konto; None, wenn es keine gibt."""
+    email = (await conn.execute(text("SELECT lower(email) FROM users WHERE id = :u"), {"u": user_id})).scalar_one_or_none()
+    if not email:
+        return None
+    people, units, leads = await structure(conn)
+    me = next((p["id"] for p in people.values() if p["email"] == email), None)
+    if me is None:
+        return None
     accounts = {r.email: r.id for r in await conn.execute(text(
         "SELECT lower(email) AS email, id FROM users WHERE active AND email IS NOT NULL AND email <> ''"))}
     for candidate in superiors(me, people, units, leads):

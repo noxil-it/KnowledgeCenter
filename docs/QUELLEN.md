@@ -124,16 +124,22 @@ eine Freigabe nur vorübergehend aus der Suche nehmen will, schaltet sie stattde
 
 Was im Produkt selbst gepflegt wird, steht mit in Suche und KI. Die KI beantwortet damit auch Fragen wie „Wer leitet
 die IT?“, „Wie ist die Durchwahl von …?“, „Wann ist das Sommerfest?“, „Wo stelle ich einen Urlaubsantrag?“ oder „Wer
-ist für das Laufwerk Vertrieb verantwortlich?“ und nennt den Eintrag als Quelle. Ein Klick auf den Treffer führt zur
+ist für das Laufwerk Vertrieb verantwortlich?“ oder „Ich habe eine Automatisierungsidee, an wen wende ich mich?“ und
+nennt den Eintrag als Quelle. Ein Klick auf den Treffer führt zur
 Nachricht, zum Eintrag der Telefonliste, zur Abteilung im Organigramm, zum Formular, zum Ort in der Liste der
 Dateneigentümer oder zum System der IT-Infrastruktur.
 
 - **Nachrichten**: Titel und Text mit Datum und Zielgruppe. Eine Nachricht an eine Abteilung oder einen Standort
   findet nur, wer dazugehört (und Administratoren). Abgelaufene Nachrichten sind sofort nicht mehr zu finden.
 - **Telefonliste**: Name, Position, Abteilung, Firma, Standort, Durchwahl, Nummern, Kurzwahl, Fax und E-Mail. Eine
-  Mobilnummer, die die Person ausgeblendet hat, steht nicht darin.
+  Mobilnummer, die die Person ausgeblendet hat, steht nicht darin. Bei einer Person dazu ihre Tätigkeitsfelder
+  und die Anlaufstelle ihrer Abteilung mit Telefon und E-Mail, als Sätze („… ist zuständig für …, mit Fragen und
+  Ideen zu diesen Themen wenden Sie sich an …“); ein Eintrag, der Anlaufstelle ist, nennt die Abteilungen dazu
+  ([INTRANET.md](INTRANET.md#tätigkeitsfelder-und-anlaufstelle)). Sätze statt „Feld: Wert“, weil der Reranker nur so
+  „an wen wende ich mich mit meiner Automatisierungsidee?“ mit „Automatisierungen“ verbindet.
 - **Organigramm**: je Abteilung Gesellschaft, übergeordnete Einheit, Leitung, Stellvertretung, Standort,
-  Unterabteilungen, Beschreibung, die Stellen mit ihren Personen (auch unbesetzte) und die Positionen; je
+  Unterabteilungen, Anlaufstelle, Beschreibung, die Stellen mit ihren Personen (auch unbesetzte), die Positionen und
+  den Abschnitt „Ansprechpartner“ (wer wofür zuständig ist, mit der Anlaufstelle im selben Abschnitt); je
   Gesellschaft Geschäftsführung, Abteilungen und Töchter. Ausgeblendete Abteilungen, Gesellschaften und Personen
   fehlen.
 - **Formulare**: laufende Formulare und Anträge mit Titel, Beschreibung, Frist und den Fragen; nie die Antworten.
@@ -147,7 +153,8 @@ Dateneigentümer oder zum System der IT-Infrastruktur.
   die Adresse der automatischen Prüfung. Zu finden nur mit dem Recht „IT-Infrastruktur ansehen“.
 
 Die Anwendung gleicht den Index alle fünf Minuten an den Bestand an und schreibt nur, was sich geändert hat; nach
-einer Änderung an Nachrichten, Formularen, Dateneigentümern, Systemen oder Störungen sofort. Die Vektoren rechnet der Indexer nach (mit KI), bis dahin sind
+einer Änderung an Nachrichten, Formularen, Dateneigentümern, Systemen, Störungen, Tätigkeitsfeldern oder
+Anlaufstellen sofort. Die Vektoren rechnet der Indexer nach (mit KI), bis dahin sind
 neue Einträge über ihre Wörter zu finden.
 
 Wer ein Modul nicht sieht (Verwaltung › Benutzer und Rechte › Module), findet dessen Angaben auch in der Suche

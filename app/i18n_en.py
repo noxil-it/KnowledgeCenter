@@ -1610,6 +1610,17 @@ TEXTS = {
     'laufende Formulare und Anträge': 'running forms and requests',
     'Orte mit ihren Dateneigentümern': 'Places with their data owners',
     'Systeme mit Störungen und Wartungen': 'Systems with incidents and maintenance',
+    # Tätigkeitsfelder und Anlaufstelle (C-146)
+    'Tätigkeitsfelder': 'Areas of responsibility',
+    'Tätigkeitsfeld': 'Area of responsibility',
+    'Meine Tätigkeitsfelder': 'My areas of responsibility',
+    'Tätigkeitsfelder bearbeiten': 'Edit areas of responsibility',
+    'Tätigkeitsfelder eintragen': 'Add areas of responsibility',
+    'Noch keine Tätigkeitsfelder.': 'No areas of responsibility yet.',
+    'z. B. Automatisierungen': 'e.g. Automation',
+    'Anlaufstelle': 'Contact point',
+    'Noch nicht gespeichert': 'Not saved yet',
+    'Zurück': 'Back',
 }
 
 PATTERNS = (

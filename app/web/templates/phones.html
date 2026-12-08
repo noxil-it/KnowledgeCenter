@@ -118,6 +118,11 @@
         <dt class="text-muted">E-Mail</dt><dd class="[overflow-wrap:anywhere]"><a class="hover:underline" href="mailto:{{ selected.email }}" :href="'mailto:' + cur.email" x-text="cur.email">{{ selected.email }}</a></dd>
       </div>
     </dl>
+    <div class="mt-5" x-show="cur.topics.length || cur.topics_edit" {% if not (selected.topics or selected.topics_edit) %}x-cloak{% endif %}>
+      <p class="label-caps">Tätigkeitsfelder</p>
+      <ul class="mt-2 flex flex-wrap gap-1.5"><template x-for="item in cur.topics" :key="item"><li class="topic" x-text="item"></li></template></ul>
+      <a class="mt-2 inline-block text-sm text-link hover:underline" href="{{ selected.topics_edit }}" :href="cur.topics_edit" x-show="cur.topics_edit" {% if not selected.topics_edit %}x-cloak{% endif %}>Tätigkeitsfelder bearbeiten</a>
+    </div>
     <p class="mt-5 rounded-xl border border-line bg-bg px-3 py-2.5 text-xs text-muted" x-text="cur.note">{{ selected.note }}</p>
     <div class="mt-5 flex flex-wrap gap-2">
       <a class="btn btn-primary" href="{{ selected.tel }}" :href="cur.tel" x-show="cur.tel">Anrufen</a>

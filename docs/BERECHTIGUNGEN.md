@@ -141,8 +141,13 @@ Jedes Modul ist **an**, **aus** oder im **Testbetrieb**:
 | aus | niemand, auch kein Administrator; einschalten lässt es sich jederzeit wieder |
 
 Module: Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur, Fragen & Suchen,
-Dokumente, Organigramm, Prozesse, Überprüfungen, Kenntnisnahme, Maßnahmen. Start, Mitteilungen und die Verwaltung sind immer
-an. Kenntnisnahme ist zuschaltbar und nach der Installation aus.
+Dokumente, Organigramm, Tätigkeitsfelder, Prozesse, Überprüfungen, Kenntnisnahme, Maßnahmen. Start, Mitteilungen und
+die Verwaltung sind immer an. Kenntnisnahme ist zuschaltbar und nach der Installation aus.
+
+**Tätigkeitsfelder** hat keinen eigenen Reiter: Das Modul schaltet Tätigkeitsfelder und Anlaufstellen in Mein Konto,
+Telefonliste, Organigramm und an der Schnittstelle. In Suche und KI stehen sie nur, solange das Modul **an** ist;
+im Testbetrieb sehen die Tester sie in der Oberfläche, die KI kennt sie noch nicht (der Index gilt für alle).
+Eingetragenes bleibt beim Ausschalten erhalten ([INTRANET.md](INTRANET.md#tätigkeitsfelder-und-anlaufstelle)).
 
 Ist ein Modul für eine Person zu, fehlt sein Reiter, seine Seiten antworten mit „Diese Seite gibt es nicht“, und
 seine Felder auf der Startseite entfallen. Seiten der Bereiche und Prozesse erscheinen dann auch nicht in der

@@ -1,7 +1,9 @@
-"""Angaben aus dem Produkt in Suche und KI: Nachrichten, Telefonliste, Organigramm (mit Stellen), laufende Formulare,
+"""Angaben aus dem Produkt in Suche und KI: Nachrichten, Telefonliste (mit Tätigkeitsfeldern und Anlaufstellen),
+Organigramm (mit Stellen und Zuständigkeiten), laufende Formulare,
 Dateneigentümer und die Systeme der IT-Infrastruktur stehen als eigene Quellen im Index, wie die Seiten der Bereiche
 und die Prozesse. Die KI antwortet damit auch auf „Wer leitet die IT?“, „Wie ist die Durchwahl von …?“, „Wo stelle
-ich einen Urlaubsantrag?“ oder „Wer ist für das Laufwerk Vertrieb verantwortlich?“.
+ich einen Urlaubsantrag?“, „Wer ist für das Laufwerk Vertrieb verantwortlich?“ oder „Ich habe eine
+Automatisierungsidee, an wen wende ich mich?“.
 
 Je Nachricht, Eintrag der Telefonliste, Abteilung, Gesellschaft, Formular, Ort der Dateneigentümer und System gibt es
 ein Dokument mit Abschnitten; die Vektoren rechnet der Indexer nach. refresh() gleicht den Index an den Bestand an: Es schreibt nur, was sich geändert hat
@@ -24,7 +26,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import forms, it, licensing, owners, phones, richtext
+from app import access, forms, it, licensing, owners, phones, richtext, topics
 from app.config import Settings
 from app.news import CURRENT
 
@@ -80,6 +82,11 @@ def _place(prefix: str, *parts: str) -> str:
     return " › ".join([prefix, *below]) if below else ""
 
 
+async def _topics_on(conn: AsyncConnection) -> bool:
+    """Tätigkeitsfelder und Anlaufstellen nur, solange ihr Modul „an“ ist (app/topics.py)."""
+    return (await access.module_states(conn))[topics.MODULE] == "an"
+
+
 def _lines(pairs) -> str:
     return "\n".join(f"{label}: {value}" for label, value in pairs if value)
 
@@ -98,14 +105,36 @@ async def _news(conn: AsyncConnection, settings: Settings) -> list[Item]:
 
 
 async def _contacts(conn: AsyncConnection, settings: Settings) -> list[Item]:
-    """Einträge der Telefonliste mit dem, was die Liste zeigt; eine ausgeblendete Mobilnummer steht nicht darin."""
+    """Einträge der Telefonliste mit dem, was die Liste zeigt; eine ausgeblendete Mobilnummer steht nicht darin. Bei
+    einer Person dazu ihre Tätigkeitsfelder und die Anlaufstelle ihrer Abteilung (app/topics.py): So nennt die KI
+    auf „An wen wende ich mich mit …?“ die zuständige Person und die Anlaufstelle. Ein Eintrag, der Anlaufstelle
+    ist, nennt die Abteilungen, für die er es ist."""
     items = []
     labels = dict(phones.KINDS)
-    for r in await phones.list_rows(conn, settings, 0):
+    on = await _topics_on(conn)
+    contacts = await topics.unit_contacts(conn) if on else {}
+    places = await topics.person_units(conn)
+    units = await topics.unit_names(conn)
+    serves: dict[int, list[str]] = {}
+    for contact in {c["unit_id"]: c for c in contacts.values()}.values():
+        serves.setdefault(contact["id"], []).append(contact["unit"])
+    for r in await phones.list_rows(conn, settings, 0, with_topics=on):
+        email = r["email"].lower()
+        unit = places.get(email) if email else None
+        if unit is None and r["department"]:
+            unit = units.get(r["department"].lower())
+        contact = contacts.get(unit) if r["kind"] == "person" and unit is not None else None
+        if contact and contact["id"] == r["id"]:
+            contact = None
         body = _lines((
             (labels.get(r["kind"], "Person"), r["name"]), ("Position", r["title"]), ("Abteilung", r["department"]),
             ("Firma", r["company"]), ("Standort", r["location"]), ("Durchwahl", r["ext"]), ("Telefon", r["landline"]),
-            ("Mobil", r["mobile"]), ("Kurzwahl", r["speed_dial"]), ("Fax", r["fax"]), ("E-Mail", r["email"])))
+            ("Mobil", r["mobile"]), ("Kurzwahl", r["speed_dial"]), ("Fax", r["fax"]), ("E-Mail", r["email"]),
+            ("Anlaufstelle für", ", ".join(f"Abteilung {name}" for name in sorted(serves.get(r["id"], []))))))
+        if r["topics"]:  # zuerst, wofür die Person zuständig ist (siehe topics.ASK)
+            body = f"{topics.ASK}? {topics.responsible(r['name'], r['topics'], contact)}\n{body}"
+        elif contact:
+            body = f"{body}\n{topics.help_text(contact)}"
         items.append(Item(str(r["id"]), r["name"], _place("Telefonliste", r["company"], r["department"]), [(r["name"], body)]))
     return items
 
@@ -130,6 +159,16 @@ async def _org(conn: AsyncConnection, settings: Settings) -> list[Item]:
         "SELECT u.id, u.description, d.name AS deputy FROM org_units u "
         "LEFT JOIN org_people d ON d.id = u.deputy_id AND NOT d.hidden"))}
     notes = {r.id: r.description for r in await conn.execute(text("SELECT id, description FROM org_companies"))}
+    on = await _topics_on(conn)
+    contacts = await topics.unit_contacts(conn) if on else {}
+    person_topics = await topics.all_topics(conn) if on else {}
+    duties: dict[int, list[str]] = {}  # Abteilung -> wofür ihre Personen zuständig sind
+    for p in await conn.execute(text(
+            "SELECT unit_id, name, lower(email) AS email FROM org_people WHERE unit_id IS NOT NULL AND email <> '' "
+            "AND NOT hidden AND NOT vacant ORDER BY lower(name)")):
+        if person_topics.get(p.email):
+            duties.setdefault(p.unit_id, []).append(
+                f"- {topics.responsible(p.name, person_topics[p.email], contacts.get(p.unit_id))}")
     matrix: dict[int, list[str]] = {}
     for m in await conn.execute(text(
             "SELECT m.unit_id, m.label, coalesce(t.name, c.name) AS target FROM org_matrix m "
@@ -156,8 +195,12 @@ async def _org(conn: AsyncConnection, settings: Settings) -> list[Item]:
                        ("Mitarbeitende", str(unit.total) if unit.total else ""),
                        ("Unterabteilungen", ", ".join(child.name for child in unit.children)),
                        ("Fachlich zuständig für", ", ".join(matrix.get(unit.id, []))),
+                       ("Allgemeine Anlaufstelle", topics.describe(contacts[unit.id]) if unit.id in contacts else ""),
                        ("Beschreibung", info.description.strip() if info else "")))
         sections = [(unit.name, body)]
+        if duties.get(unit.id):  # jede Person mit der Anlaufstelle im selben Satz: Die KI nennt dann beide
+            sections.append(("Ansprechpartner", "\n".join([f"{topics.ASK} in der Abteilung {unit.name}?",
+                                                            *duties[unit.id]])))
         if unit.positions:
             sections.append(("Stellen", f"Stellen der Abteilung {unit.name}:\n" + "\n".join(_stellen(unit.positions))))
         if unit.posts:

@@ -276,7 +276,8 @@ und zeigt eine Vorschau. Wahlweise gilt das Feld `ipPhone` aus dem Active Direct
 Liste ist nach Durchwahl sortiert (als Zahl), Einträge ohne Festnetz stehen am Ende; umstellbar auf Name oder
 Abteilung, auf Wunsch gruppiert nach Standort.
 
-**Liste**: Das Suchfeld filtert sofort über Name, Position, Abteilung, Standort, Durchwahl und Nummern. Ein Klick
+**Liste**: Das Suchfeld filtert sofort über Name, Position, Abteilung, Standort, Durchwahl, Nummern und
+[Tätigkeitsfelder](#tätigkeitsfelder-und-anlaufstelle). Ein Klick
 irgendwo in die Zeile zeigt die Details mit Anrufen (`tel:`), vCard, Verweis ins Organigramm und Favorit. Beim Öffnen
 ist der eigene Eintrag gewählt. „Im Organigramm“ führt zur Stelle der Person in ihrer Abteilung (bei einer Position
 oder der Geschäftsführung dorthin); zugeordnet wird über die E-Mail-Adresse, ohne Treffer über den Namen, wenn es ihn
@@ -286,6 +287,39 @@ entstandene doppelte Konten führt die Verwaltung zusammen, die Favoriten gehen 
 
 **Datenschutz**: Mitarbeitende blenden ihre Mobilnummer unter „Mein Konto“ aus (abschaltbar). Das Drucken lässt
 sich abschalten.
+
+## Tätigkeitsfelder und Anlaufstelle
+
+Eigenes Modul (Verwaltung › Benutzer und Rechte › Module: an, Testbetrieb, aus); im Testbetrieb nicht in Suche und
+KI ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md#module)).
+
+**Tätigkeitsfelder** sagen, wofür eine Person zuständig ist, etwa „Automatisierungen“, „KI/AI“, „M365“,
+„Client-Management“: eine freie Liste von Stichpunkten (höchstens 20, je bis 60 Zeichen; ein Semikolon trennt wie
+ein neuer Stichpunkt). Sie hängen an der E-Mail-Adresse der Person und erscheinen überall, wo sie steht:
+
+- in der **Telefonliste** in den Details des Eintrags; das Suchfeld der Liste findet sie mit,
+- im **Organigramm** im Steckbrief bei der Person (Stelle, Position, „Personen direkt in der Abteilung“) und in der
+  Ansicht Personen; deren Suche findet sie ebenfalls,
+- in **Suche und KI** (siehe [QUELLEN.md](QUELLEN.md#angaben-aus-dem-produkt-nachrichten-telefonliste-organigramm-formulare-dateneigentümer-it)).
+
+Pflegen dürfen sie
+
+| Wer | Wo |
+|---|---|
+| die Person selbst (E-Mail-Adresse ihres Kontos) | Mein Konto › Meine Tätigkeitsfelder, oder „Tätigkeitsfelder bearbeiten“ an ihrem Eintrag |
+| ihre Führungskräfte | „Tätigkeitsfelder bearbeiten“ in Telefonliste oder Organigramm |
+| Administratoren | ebenda, für alle |
+
+Führungskraft ist, wer laut Organigramm über der Person steht: ihre Vorgesetzten laut Verzeichnis (`manager`), Stufe
+um Stufe, die Leitungen ihrer Abteilung und der Abteilungen darüber und die Geschäftsführung der Gesellschaft ihrer
+Abteilung (dieselbe Regel wie bei der [Genehmigung von Anträgen](#formulare)). Zugeordnet wird über die E-Mail-Adresse;
+eine Person ohne E-Mail-Adresse hat keine Tätigkeitsfelder. Eine leere Liste speichern löscht sie.
+
+Die **Anlaufstelle** einer Abteilung ist ein Eintrag der Telefonliste, meist eine Funktion wie „IT-Support“. Sie wird
+im Organigramm unter Abteilung › Bearbeiten › Anlaufstelle gewählt (Recht „Organigramm bearbeiten“), steht im
+Steckbrief der Abteilung und gilt für ihre Unterabteilungen, solange die keine eigene haben. Im Index steht sie bei
+jeder Person der Abteilung und im Abschnitt „Ansprechpartner“ der Abteilung: Auf „Ich habe eine Automatisierungsidee, an wen muss ich mich
+wenden?“ nennt die KI die Person mit dem Tätigkeitsfeld „Automatisierungen“ und die Anlaufstelle ihrer Abteilung.
 
 ## Dateneigentümer
 

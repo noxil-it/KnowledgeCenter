@@ -44,6 +44,7 @@ RIGHT_KEYS = {key for key, _module, _label in RIGHTS}
 MODULES = (("nachrichten", "Nachrichten"), ("bereiche", "Bereiche"), ("formulare", "Formulare"),
            ("telefonliste", "Telefonliste"), ("dateneigentuemer", "Dateneigentümer"), ("it", "IT-Infrastruktur"),
            ("suche", "Fragen & Suchen"), ("dokumente", "Dokumente"), ("organigramm", "Organigramm"),
+           ("taetigkeitsfelder", "Tätigkeitsfelder"),
            ("prozesse", "Prozesse"), ("ueberpruefungen", "Überprüfungen"), ("kenntnisnahme", "Kenntnisnahme"), ("massnahmen", "Maßnahmen"))
 MODULE_LABELS = dict(MODULES)
 # wozu ein Recht gehört: ein Modul oder die Startseite (die ist kein Modul, sie lässt sich nicht abschalten)
@@ -66,7 +67,7 @@ MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), (
                    ("/api/search", "suche"), ("/api/answer", "suche"), ("/api/feedback", "suche"),
                    ("/ablage", "dokumente"), ("/organigramm", "organigramm"), ("/prozesse", "prozesse"),
                    ("/ueberpruefungen", "ueberpruefungen"), ("/kenntnisnahme", "kenntnisnahme"),
-                   ("/massnahmen", "massnahmen"),
+                   ("/massnahmen", "massnahmen"), ("/taetigkeitsfelder", "taetigkeitsfelder"),
                    # Schnittstelle für andere Programme (app/api/v1): dieselben Module
                    ("/api/v1/news", "nachrichten"), ("/api/v1/spaces", "bereiche"), ("/api/v1/pages", "bereiche"),
                    ("/api/v1/forms", "formulare"), ("/api/v1/phones", "telefonliste"),

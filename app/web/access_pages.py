@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import access, audience, audit
+from app import access, audience, audit, productindex, topics
 from app.accounts import ldap_groups
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -145,6 +145,8 @@ async def set_module(request: Request, key: str, state: str = Form(""), user: Us
                                 "ON CONFLICT (key) DO UPDATE SET state = EXCLUDED.state"), {"k": key, "s": state})
         await audit.record(conn, "modul.geaendert", user, access.MODULE_LABELS[key], stand=dict(access.STATES)[state])
     log.info("Modul umgestellt", extra={"by": user.id, "modul": key, "stand": state})
+    if key == topics.MODULE:  # Tätigkeitsfelder stehen nur bei „an“ im Index: gleich angleichen
+        productindex.kick(request.app)
     return redirect(f"{PAGE}?ansicht=module#{key}", ok=f"{access.MODULE_LABELS[key]}: {dict(access.STATES)[state]}.")
 
 

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import text
 
-from app import audit, i18n, mailcode, passkeys, totp
+from app import audit, i18n, mailcode, passkeys, topics, totp
 from app.auth.deps import SESSION_COOKIE, csrf_protect, current_session
 from app.auth.external import ExternalIdentity, LoginRefused, map_role, provision
 from app.auth.kerberos import SCHEME, KerberosError, NoTicket, header_token
@@ -527,6 +527,8 @@ async def _account(request: Request, session: Session, recovery_codes: list[str]
             "cardinality(totp_recovery) AS recovery_left FROM users WHERE id = :id"), {"id": session.user.id})).one()
         secret = await totp.pending_secret(conn, session.user.id, state.box) if row.totp_begun else None
         keys = await passkeys.credentials(conn, session.user.id)
+        topics_on = session.user.sees(topics.MODULE)
+        own_topics = await topics.of(conn, row.email) if row.email and topics_on else []
     # nach dem ersten Schlüssel ohne App: die Ersatzcodes genau einmal, auf der Seite nach dem Speichern
     recovery_codes = recovery_codes or state.fresh_codes.pop(session.token_hash, None)
     two_factor = {"enabled_at": row.totp_enabled_at, "required": state.settings.totp_required,
@@ -536,7 +538,8 @@ async def _account(request: Request, session: Session, recovery_codes: list[str]
     context = {"min_length": state.settings.password_min_length, "email": row.email or "",
                "hide_mobile": row.hide_mobile, "may_hide_mobile": state.settings.phone_hide_mobile,
                "mail_enabled": state.mailer.enabled, "is_local": session.user.auth_provider == "local",
-               "two_factor": two_factor}
+               "two_factor": two_factor, "topics": own_topics, "topics_on": topics_on, "max_topics": topics.MAX_TOPICS,
+               "max_length": topics.MAX_LENGTH}
     if error:
         context["error"] = error
     response = render(request, "account.html", context, session=session, active="account",

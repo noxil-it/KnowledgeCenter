@@ -94,8 +94,10 @@ fachliche Zuständigkeiten, Dokumente und Prozesse, dazu „KI fragen“ und bei
 **Steckbrief** in einem Fenster über dem Diagramm, oben rechts. Es lässt sich mit „×“ schließen und mit
 „Steckbrief“ in der Leiste des Diagramms wieder öffnen; ist Platz, steht das Diagramm daneben statt darunter. Auf
 schmalen Bildschirmen (unter 1024 px) und im Druck steht der Steckbrief als Block unter dem Diagramm. Beim Bearbeiten bleibt der ganze Aufbau stehen. Dazu die Ansichten **Personen**
-(Position, Abteilung, Standort, Kontakt) und **Standorte** sowie eine Suche nach Person, Abteilung, Position oder
-Gesellschaft mit Treffern zum Anklicken.
+(Position, Abteilung, Standort, Kontakt) und **Standorte** sowie eine Suche nach Person, Abteilung, Position,
+Gesellschaft oder Tätigkeitsfeld mit Treffern zum Anklicken. Personen zeigen im Steckbrief ihre Tätigkeitsfelder,
+Abteilungen ihre Anlaufstelle (z. B. „IT-Support“); wer sie pflegt, steht in
+[INTRANET.md](INTRANET.md#tätigkeitsfelder-und-anlaufstelle).
 
 - **Ansicht**: Beim Öffnen ist das Diagramm so verkleinert, dass es in den Ausschnitt passt („Einpassen“). Wäre
   es dafür kleiner als 70 %, bleibt es bei 70 %, und die Spitze steht oben in der Mitte. Über dem Diagramm

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_topics.html" import topic_editor with context %}
 {% block title %}Mein Konto{% endblock %}
 {% block content %}
 <div class="max-w-xl">
@@ -172,6 +173,12 @@
     <label class="flex items-center gap-2"><input type="checkbox" name="hide" {{ "checked" if hide_mobile }}> Meine Mobilnummer in der Telefonliste ausblenden</label>
     <button type="submit" class="btn btn-quiet">Speichern</button>
   </form>
+  {% endif %}
+  {% if email and topics_on and not user.totp_due %}
+  <section id="taetigkeitsfelder" class="card mt-6 space-y-4 p-6" aria-labelledby="tf-titel">
+    <h2 id="tf-titel" class="heading text-lg">Meine Tätigkeitsfelder</h2>
+    {{ topic_editor(email, topics, "/konto#taetigkeitsfelder", max_topics, max_length) }}
+  </section>
   {% endif %}
   {% endif %}
 </div>

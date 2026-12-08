@@ -1,0 +1,32 @@
+{# Tätigkeitsfelder: als Stichpunkte zeigen (list) und als Liste bearbeiten (editor, eigenes Formular) #}
+{% macro topic_list(items, extra="") %}
+{% if items %}<ul class="flex flex-wrap gap-1.5 {{ extra }}" aria-label="Tätigkeitsfelder">{% for item in items %}<li class="topic">{{ item }}</li>{% endfor %}</ul>{% endif %}
+{% endmacro %}
+
+{% macro topic_editor(email, items, back, max_topics, max_length) %}
+<form method="post" action="/taetigkeitsfelder" class="space-y-3"
+      x-data='{ items: {{ items | tojson }}, saved: {{ items | tojson }}, next: "", sending: false,
+                add() { const v = this.next.trim(); if (v && !this.items.some((i) => i.toLowerCase() === v.toLowerCase()) && this.items.length < {{ max_topics }}) this.items.push(v); this.next = ""; },
+                get dirty() { return this.next.trim() !== "" || JSON.stringify(this.items) !== JSON.stringify(this.saved); } }'
+      @submit="sending = true" @beforeunload.window="if (dirty && !sending) { $event.preventDefault(); $event.returnValue = ''; }">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="email" value="{{ email }}">
+  <input type="hidden" name="zurueck" value="{{ back }}">
+  <ul class="flex flex-wrap gap-1.5" aria-label="Tätigkeitsfelder">
+    <template x-for="(item, i) in items" :key="item">
+      <li class="topic"><span x-text="item"></span><input type="hidden" name="topic" :value="item">
+        <button type="button" class="topic-remove" @click="items.splice(i, 1)" :aria-label="'Entfernen: ' + item" title="Entfernen">×</button></li>
+    </template>
+    <li class="text-sm text-muted" x-show="!items.length" x-cloak>Noch keine Tätigkeitsfelder.</li>
+  </ul>
+  <div class="flex gap-2">
+    <label class="sr-only" for="topic-next">Tätigkeitsfeld</label>
+    <input class="input" id="topic-next" x-model="next" @keydown.enter.prevent="add()" maxlength="{{ max_length }}" autocomplete="off" placeholder="z. B. Automatisierungen">
+    <button type="button" class="btn btn-quiet shrink-0" @click="add()">Hinzufügen</button>
+  </div>
+  <div class="flex items-center gap-3">
+    <button type="submit" class="btn btn-primary" @click="add()">Speichern</button>
+    <span class="text-sm text-danger" x-show="dirty" x-cloak>Noch nicht gespeichert</span>
+  </div>
+</form>
+{% endmacro %}

@@ -8,10 +8,11 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 
-from app import org, phones, photos, syncjobs
+from app import org, phones, photos, syncjobs, topics
 from app.admin_settings import PHONE_AREA, SettingsError, page_state, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.web import topic_pages
 from app.web.common import OptInt, redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -39,12 +40,14 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
     settings = request.app.state.settings
     order = sortierung if sortierung in phones.SORTS else settings.phone_sort
     async with request.app.state.engine.connect() as conn:
-        rows = await phones.list_rows(conn, settings, user.id)
+        topics_on = user.sees(topics.MODULE)
+        rows = await phones.list_rows(conn, settings, user.id, with_topics=topics_on)
         state = await phones.sync_state(conn)
         stamp = await phones.stamp(conn)
         own_email = (await conn.execute(text("SELECT lower(email) FROM users WHERE id = :u"),
                                         {"u": user.id})).scalar_one_or_none()
         by_email, by_name = await org.person_places(conn) if user.sees("organigramm") else ({}, {})
+        allowed = await topics.editable(conn, user) if topics_on else frozenset()
     used = {r["source"] for r in rows}
     total = len(rows)
     columns = phones.visible_columns(settings, rows)
@@ -60,6 +63,9 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
         if place is None:
             place = by_name.get(r["name"].lower())
         r["org"] = "" if place is None else "/organigramm?" + urlencode(place or {"ansicht": "personen", "q": r["name"]})
+        # Tätigkeitsfelder pflegen: die Person selbst, ihre Führungskräfte, Administratoren
+        r["topics_edit"] = (topic_pages.edit_url(r["email"], f"{PAGE}?eintrag={r['id']}")
+                            if r["kind"] == "person" and topics.may_edit(allowed, r["email"]) else "")
         # mit sich selbst chattet niemand
         if own_email and r["email"].lower() == own_email:
             r["teams"] = ""

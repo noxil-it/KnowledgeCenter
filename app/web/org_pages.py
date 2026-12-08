@@ -11,13 +11,14 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from sqlalchemy import text
 
-from app import audit, org, photos, syncjobs, virus
+from app import audit, org, photos, productindex, syncjobs, topics, virus
 from app import processes as proc
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.connections import connection_url
 from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
 from app.storage import UploadError
+from app.web import topic_pages
 from app.web.common import IntOrZero, OptInt, redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -477,6 +478,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
     ebenen = max(1, min(20, ebenen)) if ebenen else None  # ohne Angabe: Vorgabe des Ausschnitts (siehe _chart)
     stelle = " ".join(stelle.split())[:120]
     editing = bool(bearbeiten) and user.can("org.edit")
+    topics_on = user.sees(topics.MODULE)  # Tätigkeitsfelder und Anlaufstellen (eigenes Modul)
     drafts = proc.sees_drafts(user)  # Prozess-Entwürfe nennt das Organigramm nur denen, die sie sehen dürfen
 
     def link(**target) -> str:
@@ -491,13 +493,15 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         people = (await conn.execute(text(
             "SELECT p.id, p.name, p.title, p.location, p.email, p.phone, p.source, p.vacant, u.id AS unit_id, "
             "u.name AS unit FROM org_people p LEFT JOIN org_units u ON u.id = p.unit_id AND NOT u.hidden "
-            "WHERE NOT p.hidden AND (:q = '' OR p.name ILIKE :p OR p.title ILIKE :p OR u.name ILIKE :p OR p.location ILIKE :p) "
-            "ORDER BY lower(p.name) LIMIT 2000"), {"q": q, "p": pattern})).mappings().all()
+            "WHERE NOT p.hidden AND (:q = '' OR p.name ILIKE :p OR p.title ILIKE :p OR u.name ILIKE :p OR p.location ILIKE :p "
+            "OR (:t AND EXISTS (SELECT 1 FROM person_topics t WHERE p.email <> '' AND t.email = lower(p.email) "
+            "AND array_to_string(t.topics, ' ') ILIKE :p))) "
+            "ORDER BY lower(p.name) LIMIT 2000"), {"q": q, "p": pattern, "t": topics_on})).mappings().all()
         meta = dict((await conn.execute(text("SELECT key, value FROM meta WHERE key LIKE 'org_%'"))).all())
         detail = company_detail = None
         if einheit in by_id:
             row = (await conn.execute(text(
-                "SELECT u.*, l.name AS lead_name, l.title AS lead_title, d.name AS deputy_name, "
+                "SELECT u.*, l.name AS lead_name, l.title AS lead_title, l.email AS lead_email, d.name AS deputy_name, "
                 "pu.name AS parent_name, c.name AS company_name, ph.id AS lead_photo_id, ph.version AS lead_photo_v "
                 "FROM org_units u LEFT JOIN org_people l ON l.id = u.lead_id AND NOT l.hidden "
                 f"{photos.JOIN.format(p='l')} "
@@ -505,7 +509,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 "LEFT JOIN org_units pu ON pu.id = u.parent_id LEFT JOIN org_companies c ON c.id = u.company_id "
                 "WHERE u.id = :id"), {"id": einheit})).mappings().one()
             members = (await conn.execute(text(
-                "SELECT id, name, title, source, vacant, placed, can_approve FROM org_people WHERE unit_id = :u "
+                "SELECT id, name, title, email, source, vacant, placed, can_approve FROM org_people WHERE unit_id = :u "
                 "ORDER BY lower(name)"),
                 {"u": einheit})).mappings().all()
             where, params = scope_sql(AccessScope.of(user))  # nur verknüpfte Dokumente, die er auch finden darf
@@ -520,7 +524,13 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 "SELECT p.id, p.title FROM process_units pu JOIN processes p ON p.id = pu.process_id "
                 f"WHERE pu.unit_id = :u AND {proc.RELEASED_SQL} ORDER BY lower(p.title)"),
                 {"u": einheit, "drafts": drafts})).mappings().all()
+            contact_choices = []
+            if user.can("org.edit") and topics_on:  # Anlaufstelle: Funktionen und Räume zuerst, dann Personen
+                contact_choices = (await conn.execute(text(
+                    "SELECT id, name, department FROM phone_entries ORDER BY kind = 'person', lower(name)"))).mappings().all()
             detail = {"unit": row, "members": members, "links": links, "children": by_id[einheit].children,
+                      "contact": (await topics.unit_contacts(conn)).get(einheit) if topics_on else None,
+                      "contact_choices": contact_choices,
                       "total": by_id[einheit].total, "processes": owned, "scoped": scoped,
                       **await _matrix(conn, unit_id=einheit)}
         elif gesellschaft in companies:
@@ -536,6 +546,8 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
             company_detail = {"company": row, "node": companies[gesellschaft], "processes": scoped,
                               "choices": _member_choices(companies, gesellschaft) if row["is_group"] else [],
                               **await _matrix(conn, company_id=gesellschaft)}
+        person_topics = await topics.all_topics(conn) if topics_on else {}
+        allowed = await topics.editable(conn, user) if topics_on else frozenset()
         hidden = []
         if editing:  # was aus dem Verzeichnis kommt und ausgeblendet ist, zum Wiederanzeigen
             hidden = (await conn.execute(text(
@@ -583,6 +595,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                   **({"bearbeiten": 1} if edit else {})}
         return PAGE + ("?" + urlencode(values) if values else "")
 
+    here = request.url.path + (f"?{request.url.query}" if request.url.query else "")  # zurück nach dem Pflegen
     depth = _levels(chart, visible=False)  # so viele Ebenen hat der Ausschnitt
     shown = _levels(chart, visible=True)  # so viele sind aufgeklappt: das zeigt „Ebenen“, von dort geht es − und +
 
@@ -626,6 +639,9 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         "photo": lambda photo_id, version: photos.url(PAGE, photo_id, version),
         "sync_error": meta.get("org_sync_error", "") if user.has("admin") else "",
         "all_people": (await _all_people(request)) if user.can("org.edit") and (focus or editing) else [],
+        # Tätigkeitsfelder der Personen (nach E-Mail, klein) und wer sie hier pflegen darf
+        "topics": person_topics, "topics_on": topics_on, "topic_may": lambda email: topics.may_edit(allowed, email),
+        "topic_url": lambda email: topic_pages.edit_url(email, here),
     }, session=session, active="org")
 
 
@@ -758,6 +774,24 @@ async def update_unit(request: Request, unit_id: int, parent_id: str = Form(""),
              "loc": " ".join(location.split())[:120], "desc": description.strip()[:2000], "id": unit_id})
     return _redirect(request, _unit_url(unit_id), ok="Abteilung gespeichert. Leitung und Oberabteilung „aus dem Verzeichnis“ "
                                             "stellt der nächste Abgleich ein." if automatic else "Abteilung gespeichert.")
+
+
+@router.post(PAGE + "/einheiten/{unit_id}/anlaufstelle", dependencies=[Depends(csrf_protect)])
+async def set_contact(request: Request, unit_id: int, entry_id: str = Form(""), user: User = EDITOR):
+    """Anlaufstelle der Abteilung: ein Eintrag der Telefonliste; leer: die der Oberabteilung (app/topics.py)."""
+    if not user.sees(topics.MODULE):
+        raise HTTPException(404, "Diese Seite gibt es nicht.")
+    entry = int(entry_id) if entry_id.isdigit() else None
+    async with request.app.state.engine.begin() as conn:
+        if entry is not None and (await conn.execute(text("SELECT 1 FROM phone_entries WHERE id = :e"),
+                                                     {"e": entry})).first() is None:
+            return _redirect(request, _unit_url(unit_id), error="Diesen Eintrag gibt es in der Telefonliste nicht.")
+        if not (await conn.execute(text("UPDATE org_units SET contact_entry_id = :e WHERE id = :u"),
+                                   {"e": entry, "u": unit_id})).rowcount:
+            raise HTTPException(404, "Abteilung nicht gefunden")
+    log.info("Anlaufstelle gespeichert", extra={"by": user.id, "unit_id": unit_id, "entry_id": entry})
+    productindex.kick(request.app)
+    return _redirect(request, _unit_url(unit_id), ok="Anlaufstelle gespeichert.")
 
 
 @router.post(PAGE + "/einheiten/{unit_id}/loeschen", dependencies=[Depends(csrf_protect)])
