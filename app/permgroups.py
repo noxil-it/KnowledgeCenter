@@ -510,54 +510,81 @@ JOB = syncjobs.Job("permreq", "Berechtigungsgruppen", sync, next_due, known_erro
 
 # --- Lesen für die Seiten -------------------------------------------------------------------------------
 
-def _place_of(group: dict, explicit: dict[int, dict], prefixes: list[tuple[str, dict]], m365: dict[str, dict],
+def plain(name: str) -> str:
+    """Nur Buchstaben und Ziffern, klein: So werden Namensanfang und Gruppenname verglichen, damit Trennzeichen
+    (`_`, `-`, Leerzeichen, `\\`, `>`) keine Rolle spielen."""
+    return "".join(ch for ch in name.lower() if ch.isalnum())
+
+
+def _starts(name: str) -> list[str]:
+    """Alle Anfänge eines Gruppennamens, die an einer Wortgrenze enden, in der Form von plain(); der längste zuerst."""
+    found, word, before = [], "", False
+    for ch in name.lower():
+        if ch.isalnum():
+            word += ch
+            before = True
+        elif before:
+            found.append(word)
+            before = False
+    if before:
+        found.append(word)
+    return found[::-1]
+
+
+def _place_of(group: dict, explicit: dict[int, dict], prefixes: dict[str, dict], m365: dict[str, dict],
               display: str = "") -> dict | None:
     """Ort der Dateneigentümer, zu dem die Gruppe gehört. Der Namensanfang gilt für den Namen im Verzeichnis und
-    für den Anzeigenamen (display): Orte heißen oft wie die Anzeige, nicht wie die Gruppe im Verzeichnis (B-39)."""
+    für den Anzeigenamen (display): Orte heißen oft wie die Anzeige, nicht wie die Gruppe im Verzeichnis (B-39).
+    Es gilt der längste Anfang, der an einer Wortgrenze endet; Trennzeichen zählen nicht (B-40)."""
     if group["area"] == "m365":
         return m365.get(f"g:{group['external_key']}")
     if group["location_id"] in explicit:
         return explicit[group["location_id"]]
-    names = list(dict.fromkeys((group["name"].lower(), " ".join(display.split()).lower() or group["name"].lower())))
-    for prefix, place in prefixes:  # längster Anfang zuerst
-        if any(low == prefix or (low.startswith(prefix) and low[len(prefix)] in SEPARATORS) for low in names):
-            return place
-    return None
+    best = ""
+    for name in dict.fromkeys((group["name"], display or group["name"])):
+        best = max(best, next((start for start in _starts(name) if start in prefixes), ""), key=len)
+    return prefixes.get(best) if best else None
 
 
-async def _places(conn: AsyncConnection) -> tuple[dict[int, dict], list[tuple[str, dict]], dict[str, dict]]:
-    """Orte der Dateneigentümer mit ihrem ersten Eigentümer (Reihenfolge wie in der Liste)."""
+async def _places(conn: AsyncConnection) -> tuple[dict[int, dict], dict[str, dict], dict[str, dict]]:
+    """Orte der Dateneigentümer mit ihrem ersten Eigentümer (Reihenfolge wie in der Liste) und die Namensanfänge
+    (in der Form von plain()), über die Gruppen zu ihnen gehören."""
     first: dict[int, dict] = {}
     for o in (await conn.execute(text(
             "SELECT location_id, name, email FROM data_owners ORDER BY position, lower(name), id"))).mappings():
         first.setdefault(o["location_id"], {"name": o["name"], "email": o["email"]})
     explicit, m365 = {}, {}
-    stated: list[tuple[str, dict]] = []
-    by_name: list[tuple[str, dict]] = []
+    stated: dict[str, dict] = {}
+    by_name: dict[str, list[dict]] = {}
     for r in (await conn.execute(text(
             "SELECT id, source, external_key, kind, name, path, group_prefix FROM data_locations ORDER BY id"))).mappings():
         place = {"id": r["id"], "name": r["name"], "owner": first.get(r["id"])}
         explicit[r["id"]] = place
-        if r["group_prefix"].strip():
-            stated.append((r["group_prefix"].strip().lower(), place))
+        if plain(r["group_prefix"]):
+            stated.setdefault(plain(r["group_prefix"]), place)
         elif r["source"] == "hand" and r["kind"] == "verzeichnis":
-            # ohne eingetragenen Namensanfang gilt der Name des Verzeichnisses und der seines Ordners (C-157)
-            for name in dict.fromkeys((" ".join(r["name"].split()).lower(), folder_of(r["path"] or "").lower())):
-                if name:
-                    by_name.append((name, place))
+            # ohne eingetragenen Namensanfang: der Name des Verzeichnisses und sein Pfad, auch ab jedem Ordner darin
+            # (C-157, B-40): „0_Rat > PB“ oder 0_Rat\PB passt auf 0_Rat_PB_lesen
+            for start in dict.fromkeys([plain(r["name"]), *folder_starts(r["path"] or "")]):
+                if start:
+                    by_name.setdefault(start, []).append(place)
         if r["source"] == "m365" and r["external_key"]:
             m365[r["external_key"]] = place
-    # der längste Anfang zuerst; bei gleicher Länge geht der eingetragene dem Namen vor (sort ist stabil)
-    prefixes = sorted(stated + by_name, key=lambda item: -len(item[0]))
+    # ein Anfang aus Name oder Pfad zählt nur, wenn er auf genau einen Ort zeigt (zwei Ordner „Archiv“: keiner);
+    # der eingetragene geht ihm vor
+    prefixes = {start: places[0] for start, places in by_name.items() if len(places) == 1}
+    prefixes.update(stated)
     return explicit, prefixes, m365
 
 
-def folder_of(path: str) -> str:
-    """Der letzte Ordner eines Pfads (\\\\server\\freigabe\\ordner oder mit /); für eine Adresse (https://…) leer."""
+def folder_starts(path: str) -> list[str]:
+    """Namensanfänge aus einem Pfad, in der Form von plain(): die Ordner ab jeder Stelle bis zum letzten, der
+    längste zuerst (a\\b\\c: abc, bc, c). Für eine Adresse (https://…) keine."""
     if "://" in path:
-        return ""
-    parts = [part for part in re.split(r"[\\/]+", path.strip()) if part.strip()]
-    return " ".join(parts[-1].split()) if parts else ""
+        return []
+    parts = [plain(part) for part in re.split(r"[\\/]+", path.strip())]
+    parts = [part for part in parts if part]
+    return ["".join(parts[i:]) for i in range(len(parts))]
 
 
 async def catalog(conn: AsyncConnection, settings: Settings, only: str | None = None) -> list[dict]:
@@ -568,7 +595,7 @@ async def catalog(conn: AsyncConnection, settings: Settings, only: str | None = 
         return []
     rule = rules(settings)
     module = settings.permreq_owner_source == "modul"
-    explicit, prefixes, m365 = await _places(conn) if module else ({}, [], {})
+    explicit, prefixes, m365 = await _places(conn) if module else ({}, {}, {})
     accounts = {e for e in (await conn.execute(text(  # wie permreq.account_is: E-Mail, bei Microsoft 365 der Anmeldename
         "SELECT lower(email) FROM users WHERE active AND email IS NOT NULL AND email <> '' UNION "
         "SELECT lower(username) FROM users WHERE active AND auth_provider = 'oidc'"))).scalars()}

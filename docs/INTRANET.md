@@ -549,18 +549,23 @@ es war. Gruppen, die es nicht mehr gibt, verschwinden, ebenso die eines ausgesch
 **Mit dem Schalter „Dateneigentümer“.** Gruppen aus Microsoft 365 gehören zu ihrem Ort aus dem Abgleich der
 Dateneigentümer. Gruppen aus dem Active Directory ordnet man am Ort zu (Dateneigentümer › Eintrag bearbeiten ›
 Berechtigungsgruppen): einzeln, oder über den **Namensanfang der Gruppen**. Mit Namensanfang gehören alle Gruppen
-dazu, deren Name so beginnt (ohne Groß- und Kleinschreibung, danach `_`, `-`, Leerzeichen, Punkt oder Ende), auch
-später angelegte. Passen mehrere Orte, gilt der längste Anfang; eine einzeln zugeordnete Gruppe geht dem vor. Die
-Liste der Dateneigentümer zeigt am Ort die Zahl seiner Gruppen. Verglichen wird der Name der Gruppe im Verzeichnis
-**und** ihr Anzeigename: Heißt die Gruppe im Verzeichnis `40_FM_lesen` und in der Anwendung
-`40_Facility Management_lesen`, gehört sie zum Ort mit dem Namensanfang `40_FM` ebenso wie zu einem mit
-`40_Facility Management`.
+dazu, deren Name so beginnt, auch später angelegte. Die Liste der Dateneigentümer zeigt am Ort die Zahl seiner
+Gruppen. So wird verglichen:
 
-Bleibt der Namensanfang an einem von Hand eingetragenen **Verzeichnis** leer, gilt sein Name als Namensanfang,
-ebenso der Name seines Ordners (der letzte Teil des Pfads): Heißt das Verzeichnis `0_Einkauf`, gehören
-`0_Einkauf_lesen` und `0_Einkauf_Archiv_ändern` von selbst dazu. Heißen die Gruppen anders als das Verzeichnis,
-trägt man den Namensanfang ein; er ersetzt dann den Namen. Für SharePoint-Seiten, Teams und Gruppen aus
-Microsoft 365 gilt das nicht.
+- **Ohne Trennzeichen, an einer Wortgrenze.** Es zählen nur Buchstaben und Ziffern, ohne Groß- und
+  Kleinschreibung: `0_Einkauf-Archiv`, `0 Einkauf > Archiv` und `0_Einkauf\Archiv` sind derselbe Anfang. Er muss an
+  einer Wortgrenze der Gruppe enden: `0_Einkauf_PC` passt auf `0_Einkauf_PC_lesen`, nicht auf `0_Einkauf_PCX_lesen`.
+- **Der längste Anfang gilt.** Hat ein Unterverzeichnis einen eigenen Eintrag, gehören seine Gruppen zu ihm; alle
+  übrigen bleiben beim Verzeichnis darüber. Eine einzeln zugeordnete Gruppe geht allem vor.
+- **Name im Verzeichnis und Anzeigename.** Heißt die Gruppe im Verzeichnis `40_FM_lesen` und in der Anwendung
+  `40_Facility Management_lesen`, gehört sie zum Ort mit dem Anfang `40_FM` ebenso wie zu `40_Facility Management`.
+
+Bleibt der Namensanfang an einem von Hand eingetragenen **Verzeichnis** leer, gilt sein Name als Namensanfang und
+sein Pfad, auch ab jedem Ordner darin: Das Verzeichnis „0_Einkauf > Archiv“ mit dem Pfad `0_Einkauf\Archiv` oder
+`\\server\daten\0_Einkauf\Archiv` bekommt von selbst `0_Einkauf_Archiv_lesen`. Ein Anfang aus Name oder Pfad zählt
+nur, wenn er auf genau ein Verzeichnis zeigt: Gibt es zwei Ordner „Archiv“, entscheidet der Name „Archiv“ allein
+nichts. Heißen die Gruppen anders als das Verzeichnis, trägt man den Namensanfang ein; er ersetzt dann Name und
+Pfad. Für SharePoint-Seiten, Teams und Gruppen aus Microsoft 365 gilt das nicht.
 
 Im Antrag steht unter jeder Gruppe, wer entscheidet. „IT“ steht dort, wenn die Gruppe zu keinem Ort gehört, der Ort
 keinen Eigentümer hat oder der 1. Dateneigentümer kein Konto mit seiner E-Mail-Adresse in der Anwendung hat. Welcher
