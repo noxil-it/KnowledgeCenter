@@ -521,9 +521,25 @@ zur Auswahl“. Müssen sie eigens vergeben werden, gehören die Endungen unter 
 sind reguläre Ausdrücke und das Ausnehmen einer Organisationseinheit unterhalb einer gewählten; stattdessen die
 Organisationseinheiten einzeln ankreuzen.
 
-**Gruppen ansehen** (Verwaltung › Anbindungen › Berechtigungsanträge) listet alle gelesenen Gruppen mit Bereich,
-Pfad und der Person, die entscheidet; die Ansichten „Ohne Eigentümer“ und „Eigentümer ohne Konto“ zeigen, wo
-nachzutragen ist. Der Abgleich übernimmt nur, was er vollständig lesen konnte: Schlägt er fehl, bleibt alles, wie
+**Gruppen ansehen** (Verwaltung › Anbindungen › Berechtigungsanträge) listet die gelesenen Gruppen mit Bereich,
+Pfad und der Person, die entscheidet. Die Seite öffnet mit der Ansicht **Beantragbar**: was im Antrag unter
+„Einzelne Rechte“ zur Wahl steht. Weitere Ansichten, jeweils mit der Zahl der Gruppen:
+
+| Ansicht | Zeigt |
+|---|---|
+| Beantragbar | Gruppen, die im Antrag zur Wahl stehen (Vorgabe) |
+| Alle | alle gelesenen Gruppen |
+| Nicht zur Auswahl | durch ein Muster unter „Nicht zur Auswahl“ ausgenommen |
+| Wird mit beantragt | Begleitgruppen (Endung unter „Wird mit beantragt“) |
+| Nie beantragbar | durch ein Muster unter „Nie beantragbar“ gesperrt |
+| Ohne Eigentümer | niemand eingetragen oder ohne E-Mail-Adresse: Es entscheidet, wer Anträge verwaltet |
+| Eigentümer ohne Konto | der Eigentümer hat kein Konto mit seiner E-Mail-Adresse |
+| Ohne Ort | nur mit dem Schalter „Dateneigentümer“: Gruppen aus dem Active Directory, die zu keinem Ort gehören |
+
+Das **Suchfeld** grenzt nach Gruppe (Name im Verzeichnis und Anzeigename), Beschreibung, Pfad oder Ort und nach
+der Person ein, die entscheidet; mehrere Wörter müssen alle vorkommen. Sind Active Directory und Microsoft 365
+eingeschaltet, lässt sich zusätzlich der Bereich wählen. Suche, Bereich und Ansicht gelten zusammen; die Zahlen an
+den Ansichten zählen innerhalb von Suche und Bereich. Der Abgleich übernimmt nur, was er vollständig lesen konnte: Schlägt er fehl, bleibt alles, wie
 es war. Gruppen, die es nicht mehr gibt, verschwinden, ebenso die eines ausgeschalteten Bereichs.
 
 **Mit dem Schalter „Dateneigentümer“.** Gruppen aus Microsoft 365 gehören zu ihrem Ort aus dem Abgleich der

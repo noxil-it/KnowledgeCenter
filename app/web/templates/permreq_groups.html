@@ -3,7 +3,7 @@
 {% block content %}
 <p class="text-sm"><a class="text-link hover:underline" href="{{ connection }}">← Anbindungen › Berechtigungsanträge</a></p>
 <h1 class="page-title mt-2">Berechtigungsgruppen</h1>
-<p class="mt-3 text-[1.05rem] text-muted">{{ groups | length }} {{ "Gruppe" if groups | length == 1 else "Gruppen" }}{% if state.synced_at %} · abgeglichen {{ state.synced_at | dt }}{% endif %}
+<p class="mt-3 text-[1.05rem] text-muted">{{ groups | length }}{% if groups | length != total %} von {{ total }}{% endif %} {{ "Gruppe" if total == 1 else "Gruppen" }}{% if state.synced_at %} · abgeglichen {{ state.synced_at | dt }}{% endif %}
   {%- if state.error %} · <span class="text-sm text-warning" title="{{ state.error }}">letzter Versuch {{ state.tried_at | dt }} fehlgeschlagen</span>{% endif %}
   {%- if running %}<span class="text-sm" role="status"> · Abgleich läuft …</span>{% endif %}</p>
 
@@ -15,14 +15,29 @@
     <button type="submit" class="btn btn-quiet">Jetzt abgleichen</button>
   </form>
   {% endif %}
-  {% if chips | length > 1 %}
-  <div class="flex flex-wrap gap-2" role="group" aria-label="Ansicht">
-    {% for key, label, n in chips %}
-    <a class="chip {{ 'chip-on' if art == key }}" href="/verwaltung/berechtigungsgruppen{% if key %}?art={{ key }}{% endif %}" {% if art == key %}aria-current="true"{% endif %}>{{ label | t }}<span class="ml-1.5 opacity-70">{{ n }}</span></a>
-    {% endfor %}
-  </div>
-  {% endif %}
 </div>
+
+{# Suche, Bereich und Ansicht gelten zusammen; die Zahlen an den Ansichten zählen innerhalb von Suche und Bereich #}
+<form method="get" action="/verwaltung/berechtigungsgruppen" class="mt-4 flex flex-wrap items-center gap-2.5" role="search">
+  <label class="sr-only" for="bg-suche">Suchen</label>
+  <input class="input max-w-md flex-1 basis-64" id="bg-suche" name="q" type="search" value="{{ q }}" placeholder="Gruppe, Ort oder Person" autocomplete="off">
+  {% if art %}<input type="hidden" name="art" value="{{ art }}">{% endif %}
+  {% if bereich %}<input type="hidden" name="bereich" value="{{ bereich }}">{% endif %}
+  <button type="submit" class="btn btn-quiet">Suchen</button>
+  {% if q %}<a class="text-sm text-link hover:underline" href="{{ link(art, bereich, '') }}">Suche leeren</a>{% endif %}
+</form>
+<div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Ansicht">
+  {% for key, label, n in chips %}
+  <a class="chip {{ 'chip-on' if art == key }}" href="{{ link(key, bereich, q) }}" {% if art == key %}aria-current="true"{% endif %}>{{ label | t }}<span class="ml-1.5 opacity-70">{{ n }}</span></a>
+  {% endfor %}
+</div>
+{% if area_chips %}
+<div class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Bereich">
+  {% for key, label in area_chips %}
+  <a class="chip {{ 'chip-on' if bereich == key }}" href="{{ link(art, key, q) }}" {% if bereich == key %}aria-current="true"{% endif %}>{{ label | t }}</a>
+  {% endfor %}
+</div>
+{% endif %}
 
 <section class="card mt-5 overflow-x-auto" aria-label="Berechtigungsgruppen">
   {% if groups %}
@@ -55,7 +70,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="p-6 text-muted">{{ "Noch keine Gruppen gelesen." if areas else "Kein Bereich eingeschaltet." }}</p>
+  <p class="p-6 text-muted">{{ "Keine Gruppe gefunden." if total else ("Noch keine Gruppen gelesen." if areas else "Kein Bereich eingeschaltet.") }}</p>
   {% endif %}
 </section>
 {% endblock %}

@@ -1732,6 +1732,12 @@ TEXTS = {
     'Leer: der Name des Verzeichnisses': 'Empty: the name of the directory',
     'Angezeigt als': 'Shown as',
     'Name im Verzeichnis': 'Name in the directory',
+    'Beantragbar': 'Requestable',
+    'Ohne Ort': 'Without place',
+    'Beide Bereiche': 'Both areas',
+    'Gruppe, Ort oder Person': 'Group, place or person',
+    'Keine Gruppe gefunden': 'No group found',
+    'Suche leeren': 'Clear search',
 }
 
 PATTERNS = (
