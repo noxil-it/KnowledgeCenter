@@ -112,7 +112,7 @@
         <form method="post" action="/konto/schluessel" class="flex flex-wrap items-end gap-2" x-ref="form" x-show="available" @submit.prevent="run('create', '/konto/schluessel/optionen')">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="credential" x-ref="credential">
-          <div><label class="field-label" for="sk-name">Name (optional)</label><input class="input w-56" id="sk-name" name="name" maxlength="60" placeholder="z. B. Laptop, YubiKey"></div>
+          <div><label class="field-label" for="sk-name">Name (optional)</label><input class="input w-56" id="sk-name" name="name" maxlength="60" placeholder="z. B. Laptop, Sicherheitsschlüssel"></div>
           <button type="submit" class="btn {{ 'btn-quiet' if two_factor['keys'] or two_factor.enabled_at else 'btn-primary' }}" :disabled="busy">Hinzufügen</button>
         </form>
         <p class="text-sm text-muted" x-show="!available" x-cloak>Nur über https und in einem Browser, der Passkeys kann.</p>

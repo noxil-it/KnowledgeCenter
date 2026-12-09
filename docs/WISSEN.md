@@ -243,7 +243,7 @@ Abteilungen ihre Anlaufstelle (z. B. „IT-Support“); wer sie pflegt, steht in
   Profilbild aus dem Verzeichnis, wenn „Profilbilder übernehmen“ eingeschaltet ist (siehe
   [INTRANET.md](INTRANET.md#profilbilder-aus-dem-verzeichnis)); sonst die Initialen.
 - **Benutzer vom Abgleich ausnehmen** (Verwaltung › Anbindungen › Organigramm): Unter „Nicht aufnehmen: Benutzer“
-  stehen Teile von Anmeldename, E-Mail-Adresse oder Name, mit Komma getrennt (z. B. `admin, m365.`); wer dazu passt,
+  stehen Teile von Anmeldename, E-Mail-Adresse oder Name, mit Komma getrennt (z. B. `admin, test`); wer dazu passt,
   kommt nicht ins Organigramm. „Konten ohne Lizenz nicht aufnehmen“ nimmt bei Microsoft 365 alle Konten ohne Lizenz
   aus, etwa solche, die nur der Administration dienen. Nach dem Speichern läuft der Abgleich gleich an; die Anbindung
   zeigt, wie viele ausgenommen sind, „Verbindung testen“ zeigt es schon vor dem Speichern. Wären alle ausgenommen,

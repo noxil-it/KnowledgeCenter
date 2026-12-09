@@ -115,7 +115,7 @@ AREAS: tuple[Area, ...] = (
          (Field("org_source", "Personen und Abteilungen aus", "select",
                 options=(("", "nur von Hand"), ("m365", "Microsoft 365"), ("ldap", "Active Directory"))),
           Field("org_sync_time", "Täglicher Abgleich um", "time", help="Ortszeit des Servers. Leer: nur auf Knopfdruck."),
-          Field("org_exclude_users", "Nicht aufnehmen: Benutzer", placeholder="admin, m365.",
+          Field("org_exclude_users", "Nicht aufnehmen: Benutzer", placeholder="admin, test",
                 help="Teile von Anmeldename, E-Mail oder Name, kommagetrennt."),
           Field("org_exclude_unlicensed", "Konten ohne Lizenz nicht aufnehmen (Microsoft 365)", "bool"))),
     Area("dateneigentuemer", "Dateneigentümer",
@@ -147,7 +147,7 @@ AREAS: tuple[Area, ...] = (
                 help="Der ganze Name oder ein Teil davon.", advanced=True))),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",
          (Field("ldap_url", "Adresse des Servers", "url", placeholder="ldaps://dc01.firma.local:636"),
-          Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
+          Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=KnowledgeCenter,CN=Users,DC=firma,DC=local"),
           Field("ldap_bind_password", "Kennwort des Dienstkontos", "password"),
           Field("ldap_base_dn", "Suchbasis", placeholder="DC=firma,DC=local"),
           Field("ldap_user_filter", "Filter für Benutzer", help="{username} steht für den eingegebenen Namen.",
@@ -225,7 +225,7 @@ PHONE_AREA = Area("telefonliste", "Telefonliste", (
     Field("phone_hide_mobile", "Mitarbeitende dürfen ihre Mobilnummer ausblenden", "bool"),
     Field("phone_print", "Drucken und PDF erlauben", "bool"),
     Field("phone_teams", "Chat in Teams anbieten", "bool"),
-    Field("phone_exclude_group", "Nicht anzeigen: Mitglieder der Gruppe", placeholder="GG_Telefonliste_Ausblenden"),
+    Field("phone_exclude_group", "Nicht anzeigen: Mitglieder der Gruppe", placeholder="Telefonliste ausblenden"),
     *(Field(f"phone_attr_{source}_{name}", f"{label}: Feld in {where}", placeholder=" oder ".join(default))
       for name, label, m365, ldap in phones.MAPPED
       for source, where, default in (("m365", "Microsoft 365", (m365,)), ("ldap", "Active Directory", ldap))),
