@@ -352,6 +352,14 @@ E-Mail-Adresse) und bleibt so aktuell. An einem Ort aus Microsoft 365 lassen sic
 Hinweis ergänzen oder der Ort ausblenden (etwa technische Seiten); das übersteht den Abgleich. Ausgeblendetes sehen
 nur die, die eintragen dürfen, unter „Ausgeblendet“.
 
+**Rang.** Die Reihenfolge der Eigentümer im Eintrag ist ihr Rang: Oben steht der 1. Dateneigentümer, darunter der
+2. und so weiter. Belegt wird er im Eintrag mit den Pfeilen ↑ und ↓ je Zeile; die Liste zeigt die Eigentümer in
+dieser Reihenfolge und schreibt bei mehreren die Nummer davor. An einem Ort aus Microsoft 365 stehen die Besitzer
+aus Microsoft und die von Hand ergänzten in **einer** Reihenfolge: Die Besitzer lassen sich nicht ändern oder
+entfernen, aber umstellen. Der Abgleich lässt den Rang, wie er ist; wer in Microsoft 365 neu Besitzer wird, kommt
+ans Ende. Der Rang zählt bei den Berechtigungsanträgen: Mit dem Schalter „Dateneigentümer“ entscheidet der
+1. Dateneigentümer des Orts.
+
 **Verzeichnisse.** Windows kennt keine Angabe „Dateneigentümer“: Der NTFS-Besitzer eines Ordners ist, wer ihn
 angelegt hat, in der Regel die Administratoren. Auslesen lässt sich deshalb nichts Verlässliches. Damit kein
 Verzeichnis vergessen wird, stehen die eingebundenen Freigaben (Verwaltung › Anbindungen › Quellen) als
@@ -466,10 +474,10 @@ Eingestellt unter **Verwaltung › Anbindungen › Berechtigungsanträge**.
 |---|---|
 | Active Directory | Gruppen aus dem Active Directory lassen sich beantragen. Setzt die Anbindung unter Anbindungen › Anmeldung voraus (Dienstkonto mit Leserecht). |
 | Microsoft 365 | Teams und Microsoft-365-Gruppen lassen sich beantragen. Setzt die eingerichtete Anbindung an Microsoft 365 voraus ([ANMELDUNG.md](ANMELDUNG.md)). |
-| Organisationseinheiten | Die Organisationseinheiten, in denen die Berechtigungsgruppen liegen, zum Ankreuzen; beliebig viele, jeweils mit allem darunter. Keine angekreuzt: die Suchbasis der Anmeldung. Ist das Verzeichnis gerade nicht lesbar, steht dort ein Textfeld (ein Eintrag wie `OU=Gruppen,DC=firma,DC=local` je Zeile). |
+| Organisationseinheiten | Die Organisationseinheiten, in denen die Berechtigungsgruppen liegen, zum Ankreuzen; beliebig viele, jeweils mit allem darunter. Zur Wahl stehen die Organisationseinheiten der **ganzen Domäne**, nicht nur die unter der Suchbasis der Anmeldung: Die Gruppen liegen oft daneben. Unter **Weitere Einträge** steht, was das Verzeichnis nicht zur Auswahl gibt, je Zeile ein Eintrag (ein Container wie `CN=Users,DC=firma,DC=local`, eine andere Domäne, auf die das Dienstkonto zugreifen kann). Nichts gewählt: die Suchbasis der Anmeldung. Ist das Verzeichnis gerade nicht lesbar, steht dort ein Textfeld (ein Eintrag wie `OU=Gruppen,DC=firma,DC=local` je Zeile). Die Personen („Für wen“) kommen weiter aus der Suchbasis der Anmeldung. |
 | Wer entscheidet | **Verzeichnis** (Vorgabe): im Active Directory die Person aus „Verwaltet von“ (`managedBy`) der Gruppe, in Microsoft 365 der Besitzer der Gruppe. **Dateneigentümer**: der erste Eintrag am Ort der Gruppe in der Liste der Dateneigentümer. |
 | Täglicher Abgleich | Uhrzeit, zu der Gruppen und Personen neu gelesen werden (Vorgabe 03:30); leer: nur mit „Jetzt abgleichen“. |
-| Nicht zur Auswahl, Nie beantragbar, Wird mit beantragt, Anzeigename | Regeln für die Namen der Gruppen, unter „Erweitert“. Muster mit `*` und `?`, ohne Groß- und Kleinschreibung. „Nicht zur Auswahl“ steht im Antrag nicht zur Wahl, „Nie beantragbar“ kommt auf keinem Weg in einen Antrag. „Wird mit beantragt“ ist eine Endung (etwa `_Ordner_auflisten`): Eine Gruppe mit dieser Endung kommt von selbst dazu, wenn eine Gruppe mit demselben Namensanfang beantragt wird. „Anzeigename“ ersetzt einen Teil des Namens (`von => nach`); im Verzeichnis ändert sich nichts. |
+| Nicht zur Auswahl, Nie beantragbar, Wird mit beantragt, Anzeigename | Regeln für die Namen der Gruppen, unter „Erweitert“; Einzelheiten unter „Regeln für die Namen der Gruppen“. |
 
 Es entscheidet je Gruppe **eine** Person. Das Feld „Verwaltet von“ hält nur einen Eintrag; hat eine Gruppe in
 Microsoft 365 mehrere Besitzer, gilt der erste nach dem Namen, am Ort der Dateneigentümer der erste der Liste.
@@ -480,6 +488,34 @@ von“) oder die Person kein Konto, entscheidet, wer „Berechtigungsanträge um
 
 Weil die Entscheidung an der Adresse des Kontos hängt, kann sich unter „Konto“ niemand die Adresse einer Person
 aus dem Verzeichnis oder eines Eigentümers selbst eintragen; das ordnet die Verwaltung zu (Benutzer und Rechte).
+
+#### Regeln für die Namen der Gruppen
+
+Vier Felder unter „Erweitert“, je Zeile ein Eintrag, alles ohne Groß- und Kleinschreibung. Geprüft wird der Name
+der Gruppe im Verzeichnis, nicht der Anzeigename.
+
+| Feld | Eintrag | Wirkung |
+|---|---|---|
+| Nicht zur Auswahl | Muster | Steht bei „Einzelne Rechte“ nicht zur Wahl. Bei „Wie eine andere Person“ kommt die Gruppe mit, wenn die andere Person sie hat. |
+| Nie beantragbar | Muster | Kommt auf keinem Weg in einen Antrag, auch nicht bei „Wie eine andere Person“ und nicht als Begleitgruppe. |
+| Wird mit beantragt | Endung | Eine Gruppe mit dieser Endung (etwa `_Ordner_auflisten`) steht nicht zur Wahl und kommt von selbst dazu, wenn eine Gruppe mit demselben Namensanfang beantragt wird; sie folgt deren Entscheidung. |
+| Anzeigename | `von => nach` | Steht links der ganze Name einer Gruppe, heißt sie in der Anwendung wie rechts. Sonst wird der Teil des Namens ersetzt, in jeder Gruppe, die ihn enthält. Im Verzeichnis ändert sich nichts; der Name dort steht klein darunter. |
+
+Ein **Muster** gilt für den ganzen Namen: `*` steht für beliebig viele Zeichen, `?` für eines, `[abc]` für eines
+der genannten. So lassen sich die üblichen Arten von Filtern eintragen:
+
+| Gemeint | Muster |
+|---|---|
+| genau dieser Name | `0_Datenaustausch` |
+| beginnt mit | `zz*` |
+| endet mit | `*_verweigern` |
+| enthält | `*Archiv*` |
+
+Sind die Gruppen zum Auflisten der Ordner im Verzeichnis schon Mitglied der Lese- und Schreibgruppen oder umgekehrt
+(die Berechtigung kommt also von selbst mit), gehören ihre Endungen als Muster (`*_Ordner_auflisten`) unter „Nicht
+zur Auswahl“. Müssen sie eigens vergeben werden, gehören die Endungen unter „Wird mit beantragt“. Nicht möglich
+sind reguläre Ausdrücke und das Ausnehmen einer Organisationseinheit unterhalb einer gewählten; stattdessen die
+Organisationseinheiten einzeln ankreuzen.
 
 **Gruppen ansehen** (Verwaltung › Anbindungen › Berechtigungsanträge) listet alle gelesenen Gruppen mit Bereich,
 Pfad und der Person, die entscheidet; die Ansichten „Ohne Eigentümer“ und „Eigentümer ohne Konto“ zeigen, wo

@@ -15,8 +15,6 @@
     <dt class="text-muted">Art</dt><dd>{{ kind_labels[entry.kind] | t }} · aus Microsoft 365</dd>
     <dt class="text-muted">Name</dt><dd class="font-semibold [overflow-wrap:anywhere]">{{ entry.name }}</dd>
     <dt class="text-muted">Adresse</dt><dd class="[overflow-wrap:anywhere]">{% if entry.path %}<a class="text-link hover:underline" href="{{ entry.path }}" target="_blank" rel="noopener noreferrer">{{ entry.path }}</a>{% else %}–{% endif %}</dd>
-    <dt class="text-muted">Besitzer</dt>
-    <dd>{% for o in synced %}<span class="block">{{ o.name }}{% if o.email %} · {{ o.email }}{% endif %}</span>{% else %}keine{% endfor %}</dd>
   </dl>
   <input type="hidden" name="name" value="{{ entry.name }}">
   {% else %}
@@ -85,19 +83,27 @@
   {% endif %}
 
   <fieldset class="sm:col-span-2">
-    <legend class="field-label">{{ "Weitere Dateneigentümer" if m365 else "Dateneigentümer" }}</legend>
+    <legend class="field-label">Dateneigentümer</legend>
     <datalist id="de-personen">{% for p in people %}<option value="{{ p.name }}" label="{{ [p.email, p.phone] | select | join(' · ') }}"></option>{% endfor %}</datalist>
-    <div class="mt-1 grid gap-3">
+    {# die Reihenfolge ist der Rang: oben der 1. Dateneigentümer; Besitzer aus Microsoft 365 lassen sich nur umstellen #}
+    <ol class="mt-1 grid gap-3">
       <template x-for="(o, i) in owners" :key="i">
-        <div class="grid gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto]">
-          <input class="input" name="owner_name" type="text" x-model="o.name" @change="pick(o)" data-suggest="de-personen" maxlength="120" placeholder="Name" :aria-label="'Name ' + (i + 1)">
-          <input class="input" name="owner_email" type="email" x-model="o.email" maxlength="200" placeholder="E-Mail" :aria-label="'E-Mail ' + (i + 1)">
-          <input class="input font-mono" name="owner_phone" type="tel" x-model="o.phone" maxlength="40" placeholder="Telefon" :aria-label="'Telefon ' + (i + 1)">
-          <button type="button" class="btn btn-quiet btn-small" @click="remove(i)" :aria-label="'Zeile ' + (i + 1) + ' entfernen'">Entfernen</button>
-        </div>
+        <li class="grid items-center gap-2 sm:grid-cols-[2rem_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto]">
+          <span class="font-semibold tabular-nums text-muted" x-text="(i + 1) + '.'"></span>
+          <input type="hidden" name="owner_id" :value="o.id">
+          <input class="input" name="owner_name" type="text" x-model="o.name" @change="pick(o)" :data-suggest="o.synced ? null : 'de-personen'" maxlength="120" placeholder="Name" :aria-label="'Name ' + (i + 1)" :readonly="o.synced" :class="o.synced && 'text-muted'">
+          <input class="input" name="owner_email" type="email" x-model="o.email" maxlength="200" placeholder="E-Mail" :aria-label="'E-Mail ' + (i + 1)" :readonly="o.synced" :class="o.synced && 'text-muted'">
+          <input class="input font-mono" name="owner_phone" type="tel" x-model="o.phone" maxlength="40" placeholder="Telefon" :aria-label="'Telefon ' + (i + 1)" :readonly="o.synced" :class="o.synced && 'text-muted'">
+          <span class="flex items-center gap-2">
+            <button type="button" class="btn btn-quiet btn-small disabled:cursor-default disabled:opacity-40" aria-label="Nach oben" @click="move(i, -1)" :disabled="i === 0">↑</button>
+            <button type="button" class="btn btn-quiet btn-small disabled:cursor-default disabled:opacity-40" aria-label="Nach unten" @click="move(i, 1)" :disabled="i === owners.length - 1">↓</button>
+            <button type="button" class="btn btn-quiet btn-small" @click="remove(i)" x-show="!o.synced" :aria-label="'Zeile ' + (i + 1) + ' entfernen'">Entfernen</button>
+            <span class="text-xs text-muted" x-show="o.synced">Microsoft 365</span>
+          </span>
+        </li>
       </template>
-    </div>
-    <button type="button" class="btn btn-quiet btn-small mt-3" @click="add()" x-show="owners.length < max">+ Person</button>
+    </ol>
+    <button type="button" class="btn btn-quiet btn-small mt-3" @click="add()" x-show="byHand() < max">+ Person</button>
   </fieldset>
 
   {% if m365 %}

@@ -871,24 +871,36 @@ document.addEventListener("alpine:init", () => {
   Alpine.data("kcOwnerForm", (owners, kind, max) => ({
     kind,
     max,
-    owners: owners.length ? owners : [{ name: "", email: "", phone: "" }],
+    // in der Reihenfolge ihres Rangs (oben der 1. Dateneigentümer); synced: Besitzer aus Microsoft 365, nur umstellbar
+    owners: owners.length ? owners : [{ id: "", name: "", email: "", phone: "", synced: false }],
     people: {},
     init() {
       for (const person of JSON.parse(document.getElementById("owner-people").textContent))
         this.people[person.name.toLowerCase()] = person;
       for (const owner of this.owners) owner.person = this.people[owner.name.trim().toLowerCase()] || null;
     },
+    byHand() {
+      return this.owners.filter((owner) => !owner.synced).length;
+    },
     add() {
-      if (this.owners.length < this.max) this.owners.push({ name: "", email: "", phone: "" });
+      if (this.byHand() < this.max) this.owners.push({ id: "", name: "", email: "", phone: "", synced: false });
     },
     remove(index) {
+      if (this.owners[index].synced) return;
       this.owners.splice(index, 1);
       if (!this.owners.length) this.add();
+    },
+    move(index, step) {
+      const target = index + step;
+      if (target < 0 || target >= this.owners.length) return;
+      const [owner] = this.owners.splice(index, 1);
+      this.owners.splice(target, 0, owner);
     },
     // Name gewählt oder geändert. Passt er zu einer Person, bringt sie ihre E-Mail und ihr Telefon mit, auch wenn
     // dort schon etwas stand. Sonst gehen die Angaben der Person davor nicht auf den neuen Namen über; selbst
     // Eingetragenes bleibt stehen.
     pick(owner) {
+      if (owner.synced) return;
       const person = this.people[owner.name.trim().toLowerCase()];
       if (person) {
         owner.name = person.name;

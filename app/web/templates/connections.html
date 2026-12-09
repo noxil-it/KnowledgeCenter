@@ -47,10 +47,11 @@
     {% for dn, path in permreq_units %}
     <label class="flex items-center gap-2 py-0.5 text-sm" title="{{ dn }}"><input type="checkbox" name="{{ f.key }}" value="{{ dn }}" {{ "checked" if dn | lower in chosen_low }}> {{ path }}</label>
     {% endfor %}
-    {% for dn in chosen if dn | lower not in known %}
-    <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="{{ f.key }}" value="{{ dn }}" checked> <span class="font-mono text-xs [overflow-wrap:anywhere]">{{ dn }}</span> <span class="text-muted">(nicht gefunden)</span></label>
-    {% endfor %}
   </div>
+  {# was das Verzeichnis nicht zur Auswahl gibt: Container (CN=Users), andere Domäne #}
+  <label class="field-label mt-3" for="{{ fid }}-weitere">Weitere Einträge</label>
+  <textarea class="input min-h-0 py-2 font-mono text-sm" id="{{ fid }}-weitere" name="{{ f.key }}__weitere" rows="2" placeholder="CN=Users,DC=firma,DC=local" spellcheck="false" autocapitalize="none">{% for dn in chosen if dn | lower not in known %}{{ dn }}
+{% endfor %}</textarea>
   {% elif f.kind in ("units", "lines") %}
   <textarea class="input min-h-24 py-2 font-mono text-sm" id="{{ fid }}" name="{{ f.key }}" rows="4" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">{{ st.value }}</textarea>
   {% elif f.kind == "int" %}
@@ -61,7 +62,7 @@
   <input class="input" id="{{ fid }}" name="{{ f.key }}" type="text" value="{{ st.value }}" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">
   {% endif %}
   {% endif %}
-  {% if f.help and not pick %}<p class="mt-1 text-xs text-muted">{{ ("Keine angekreuzt: die Suchbasis der Anmeldung." if f.kind == "units" and permreq_units else f.help) | t }}</p>{% endif %}
+  {% if f.help and not pick %}<p class="mt-1 text-xs text-muted">{{ ("Alle Organisationseinheiten der Domäne, jeweils mit allem darunter. Nichts gewählt: die Suchbasis der Anmeldung." if f.kind == "units" and permreq_units else f.help) | t }}</p>{% endif %}
   {% if f.key == "oidc_admin_groups" and m365 is defined and m365.groups is none and m365.groups_problem %}<p class="mt-1 text-xs text-warning" role="status">Gruppen zum Ankreuzen nicht verfügbar: {{ m365.groups_problem }}</p>{% endif %}
 </div>
 {% endmacro %}

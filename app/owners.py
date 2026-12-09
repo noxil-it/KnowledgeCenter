@@ -172,14 +172,16 @@ async def store(conn: AsyncConnection, places: list[Place]) -> dict[str, int]:
             "kind = EXCLUDED.kind, name = EXCLUDED.name, path = EXCLUDED.path, synced_at = EXCLUDED.synced_at "
             "RETURNING id"), {"k": place.key, "kind": place.kind, "n": place.name[:200], "p": place.url, "now": now}
         )).scalar_one()
-        for position, person in enumerate(place.owners):
+        for person in place.owners:
+            # Der Rang am Ort wird von Hand belegt (save): Wer schon da ist, behält ihn, wer neu ist, kommt ans Ende
             await conn.execute(text(
                 "INSERT INTO data_owners (location_id, source, external_key, name, email, phone, mobile, position) "
-                "VALUES (:l, 'm365', :k, :n, :e, :f, :m, :pos) ON CONFLICT (location_id, source, external_key) "
+                "VALUES (:l, 'm365', :k, :n, :e, :f, :m, (SELECT coalesce(max(position), -1) + 1 FROM data_owners "
+                "WHERE location_id = :l)) ON CONFLICT (location_id, source, external_key) "
                 "DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email, phone = EXCLUDED.phone, "
-                "mobile = EXCLUDED.mobile, position = EXCLUDED.position"),
+                "mobile = EXCLUDED.mobile"),
                 {"l": location_id, "k": person.key, "n": person.name[:120], "e": person.email, "f": person.phone,
-                 "m": person.mobile, "pos": position})
+                 "m": person.mobile})
         await conn.execute(text("DELETE FROM data_owners WHERE location_id = :l AND source = 'm365' "
                                 "AND NOT (external_key = ANY(CAST(:keys AS text[])))"),
                            {"l": location_id, "keys": [p.key for p in place.owners]})
@@ -233,7 +235,7 @@ async def list_rows(conn: AsyncConnection, settings: Settings, *, editor: bool) 
             "EXISTS (SELECT 1 FROM users u WHERE u.hide_mobile AND o.email <> '' AND lower(u.email) = lower(o.email)) AS hide "
             "FROM data_owners o LEFT JOIN LATERAL (SELECT e.landline, e.mobile FROM phone_entries e "
             "WHERE o.email <> '' AND lower(e.email) = lower(o.email) ORDER BY e.source = 'hand', e.id LIMIT 1) p ON true "
-            "ORDER BY o.source = 'hand', o.position, lower(o.name), o.id"))).mappings():
+            "ORDER BY o.position, lower(o.name), o.id"))).mappings():  # der Rang am Ort: 1., 2., 3.
         people.setdefault(o["location_id"], []).append(_contact(o, settings))
     rows = []
     for r in (await conn.execute(text(
@@ -294,7 +296,7 @@ async def load(conn: AsyncConnection, location_id: int) -> dict | None:
         return None
     owners = (await conn.execute(text(
         "SELECT id, source, name, email, phone, mobile FROM data_owners WHERE location_id = :l "
-        "ORDER BY source = 'hand', position, lower(name), id"), {"l": location_id})).mappings().all()
+        "ORDER BY position, lower(name), id"), {"l": location_id})).mappings().all()
     return {**{k: v for k, v in row.items() if k != "smb"}, "share_path": unc_of_stored(row["smb"], "") or "",
             "owners": [dict(o) for o in owners]}
 
@@ -313,7 +315,11 @@ async def share(conn: AsyncConnection, source_id: int) -> dict | None:
 async def save(conn: AsyncConnection, location_id: int | None, values: dict, owners: list[dict], user_id: int,
                source_id: int | None = None) -> int | None:
     """Ort anlegen oder ändern und seine von Hand eingetragenen Eigentümer ersetzen. Bei einem Ort aus Microsoft 365
-    bleiben Art, Name und Adresse, wie der Abgleich sie liefert. None: Den Ort gibt es nicht."""
+    bleiben Art, Name und Adresse, wie der Abgleich sie liefert. None: Den Ort gibt es nicht.
+
+    owners in der Reihenfolge ihres Rangs (der erste ist der 1. Dateneigentümer): von Hand eingetragene mit name,
+    email, phone; ein Besitzer aus Microsoft 365 nur mit seiner Nummer (`id`), er bekommt hier seinen Rang. Besitzer
+    aus Microsoft 365, die nicht genannt sind, folgen danach in ihrer bisherigen Reihenfolge."""
     if location_id is None:
         location_id = (await conn.execute(text(
             "INSERT INTO data_locations (source, kind, name, path, note, hidden, source_id, updated_by) "
@@ -329,8 +335,35 @@ async def save(conn: AsyncConnection, location_id: int | None, values: dict, own
         if found is None:
             return None
     await conn.execute(text("DELETE FROM data_owners WHERE location_id = :l AND source = 'hand'"), {"l": location_id})
-    for position, owner in enumerate(owners):
-        await conn.execute(text(
-            "INSERT INTO data_owners (location_id, source, name, email, phone, position) "
-            "VALUES (:l, 'hand', :name, :email, :phone, :pos)"), {**owner, "l": location_id, "pos": position})
+    synced = list((await conn.execute(text(
+        "SELECT id FROM data_owners WHERE location_id = :l AND source = 'm365' ORDER BY position, lower(name), id"),
+        {"l": location_id})).scalars())
+    placed: set[int] = set()
+    position = 0
+    if synced and not any(owner.get("id") for owner in owners):
+        # der Aufrufer kennt die Besitzer aus Microsoft 365 nicht (kein Formular der Seite): Sie bleiben vorn
+        for owner_id in synced:
+            await conn.execute(text("UPDATE data_owners SET position = :pos WHERE id = :i"),
+                               {"pos": position, "i": owner_id})
+            position += 1
+        placed.update(synced)
+    for owner in owners:
+        if owner.get("id"):
+            if owner["id"] not in synced or owner["id"] in placed:
+                continue  # inzwischen nicht mehr Besitzer, oder doppelt genannt
+            await conn.execute(text("UPDATE data_owners SET position = :pos WHERE id = :i"),
+                               {"pos": position, "i": owner["id"]})
+            placed.add(owner["id"])
+        else:
+            await conn.execute(text(
+                "INSERT INTO data_owners (location_id, source, name, email, phone, position) "
+                "VALUES (:l, 'hand', :name, :email, :phone, :pos)"),
+                {"name": owner["name"], "email": owner["email"], "phone": owner["phone"], "l": location_id,
+                 "pos": position})
+        position += 1
+    for owner_id in synced:
+        if owner_id not in placed:
+            await conn.execute(text("UPDATE data_owners SET position = :pos WHERE id = :i"),
+                               {"pos": position, "i": owner_id})
+            position += 1
     return location_id

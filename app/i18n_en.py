@@ -1294,7 +1294,6 @@ TEXTS = {
     'Weiter zu': 'Continue to',
     'weitere': 'more',
     'Weitere Bilder': 'More images',
-    'Weitere Dateneigentümer': 'Further data owners',
     'Weitere Treffer: bitte genauer eingeben': 'More hits: please be more specific',
     'weiß ich nicht': "I don't know",
     'Wer': 'Who',
@@ -1637,7 +1636,6 @@ TEXTS = {
     'Kein Bereich eingeschaltet': 'No area switched on',
     'kein Konto': 'no account',
     'kein Ort': 'no location',
-    'Keine angekreuzt: die Suchbasis der Anmeldung': 'None ticked: the search base of the sign-in',
     'Namensanfang der Gruppen': 'Beginning of the group names',
     'nicht zur Auswahl': 'not offered',
     'nie beantragbar': 'never requestable',
@@ -1663,7 +1661,6 @@ TEXTS = {
     'Wird mit beantragt': 'Requested along',
     'Muster mit * und ?, eins je Zeile.': 'Patterns with * and ?, one per line.',
     'Endung des Namens, eine je Zeile.': 'Ending of the name, one per line.',
-    'Teil des Namens ersetzen: von => nach, eins je Zeile.': 'Replace part of the name: from => to, one per line.',
     'Orte, Eigentümer, Berechtigungsgruppen': 'Locations, owners, permission groups',
     'Zu entscheiden': 'To decide',
     '+ Antrag': '+ Request',
@@ -1727,6 +1724,10 @@ TEXTS = {
     'Erinnerung an einen Antrag': 'Reminder of a request',
     'Für wen beantragt wird': 'For whom the request is made',
     'Wer den Antrag gestellt hat': 'Who filed the request',
+    'Alle Organisationseinheiten der Domäne, jeweils mit allem darunter. Nichts gewählt: die Suchbasis der Anmeldung': 'All organisational units of the domain, each with everything below it. Nothing chosen: the search base of the sign-in',
+    'CN=Users,DC=firma,DC=local': 'CN=Users,DC=firma,DC=local',
+    'Weitere Einträge': 'Further entries',
+    'von => nach, eins je Zeile: der ganze Name oder ein Teil davon.': 'from => to, one per line: the whole name or a part of it.',
 }
 
 PATTERNS = (

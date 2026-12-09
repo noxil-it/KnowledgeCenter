@@ -142,7 +142,7 @@ AREAS: tuple[Area, ...] = (
           Field("permreq_companion", "Wird mit beantragt", "lines", placeholder="_Ordner_auflisten",
                 help="Endung des Namens, eine je Zeile.", advanced=True),
           Field("permreq_rename", "Anzeigename", "lines", placeholder="FacilityMgmt => Facility Management",
-                help="Teil des Namens ersetzen: von => nach, eins je Zeile.", advanced=True))),
+                help="von => nach, eins je Zeile: der ganze Name oder ein Teil davon.", advanced=True))),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",
          (Field("ldap_url", "Adresse des Servers", "url", placeholder="ldaps://dc01.firma.local:636"),
           Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
@@ -437,7 +437,13 @@ def read_form(area: Area, form, settings: Settings) -> dict[str, str]:
             raw = "true" if form.get(f.key) == "on" else "false"
         elif f.kind == "units" and form.get(f"{f.key}__liste"):
             # Auswahl aus den Organisationseinheiten des Verzeichnisses: je Einheit ein Kästchen mit ihrem Eintrag
-            raw = "\n".join(dict.fromkeys(str(v).strip() for v in form.getlist(f.key) if str(v).strip()))
+            # dazu „Weitere Einträge“: was das Verzeichnis nicht zur Auswahl gibt (Container, andere Domäne)
+            picked = [str(v) for v in form.getlist(f.key)] + str(form.get(f"{f.key}__weitere", "")).splitlines()
+            seen: dict[str, str] = {}
+            for line in picked:
+                if line.strip():
+                    seen.setdefault(line.strip().lower(), line.strip())
+            raw = "\n".join(seen.values())
         elif f.kind in ("units", "lines"):
             raw = "\n".join(line.strip() for line in str(form.get(f.key, "")).splitlines() if line.strip())
         elif f.key in GROUP_PICKER_KEYS and form.get(f"{f.key}__liste"):

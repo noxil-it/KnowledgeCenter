@@ -3,6 +3,7 @@
 import logging
 import re
 from datetime import date
+from itertools import zip_longest
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import text
@@ -106,8 +107,9 @@ async def entry_form(request: Request, location_id: int | None = None, quelle: O
         if entry is None and (location_id is not None or quelle is not None):
             raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
         people = await owners.suggestions(conn, settings, user.id)
-    own = [{"name": o["name"], "email": o["email"], "phone": o["phone"]}
-           for o in (entry["owners"] if entry else []) if o["source"] == "hand"]
+    # alle Eigentümer in der Reihenfolge ihres Rangs; die aus Microsoft 365 lassen sich nur umstellen
+    own = [{"id": o["id"] if o["source"] == "m365" else "", "name": o["name"], "email": o["email"],
+            "phone": o["phone"], "synced": o["source"] == "m365"} for o in (entry["owners"] if entry else [])]
     recert_own, recert_history = None, []
     group_mode = permgroups.uses_places(settings)
     groups, by_prefix, group_names, group_prefix = [], [], [], ""
@@ -129,7 +131,7 @@ async def entry_form(request: Request, location_id: int | None = None, quelle: O
     return render(request, "owner_entry.html", {
         "recert_own": recert_own, "recert_history": recert_history, "recert_default": settings.owners_recert_months,
         "entry": entry, "kinds": owners.KINDS, "kind_labels": owners.KIND_LABELS, "people": people, "own": own,
-        "synced": [o for o in (entry["owners"] if entry else []) if o["source"] == "m365"], "max_owners": MAX_OWNERS,
+        "max_owners": MAX_OWNERS,
         "path_hint": (entry or {}).get("share_path") or r"\\server\freigabe\ordner",
         "group_mode": group_mode, "groups": groups, "by_prefix": by_prefix, "group_names": group_names,
         "group_prefix": group_prefix,
@@ -147,10 +149,15 @@ def _values(form) -> dict:
 
 
 def _owners(form) -> list[dict]:
-    """Die Zeilen des Formulars; ganz leere Zeilen zählen nicht."""
+    """Die Zeilen des Formulars in der Reihenfolge ihres Rangs; ganz leere Zeilen zählen nicht. Eine Zeile mit
+    `owner_id` steht für einen Besitzer aus Microsoft 365: Von ihr zählt nur der Platz."""
     found = []
-    rows = zip(form.getlist("owner_name"), form.getlist("owner_email"), form.getlist("owner_phone"), strict=False)
-    for name, email, phone in rows:
+    rows = zip_longest(form.getlist("owner_id"), form.getlist("owner_name"), form.getlist("owner_email"),
+                       form.getlist("owner_phone"), fillvalue="")
+    for owner_id, name, email, phone in rows:
+        if str(owner_id).strip().isdigit():
+            found.append({"id": int(str(owner_id).strip())})
+            continue
         owner = {"name": " ".join(str(name).split())[:120], "email": str(email).strip()[:200],
                  "phone": str(phone).strip()[:40]}
         if not any(owner.values()):
@@ -162,7 +169,7 @@ def _owners(form) -> list[dict]:
         if owner["phone"] and not phones.digits(owner["phone"]):
             raise ValueError(f"{owner['name']}: Die Telefonnummer enthält keine Ziffern.")
         found.append(owner)
-    if len(found) > MAX_OWNERS:
+    if sum("id" not in owner for owner in found) > MAX_OWNERS:
         raise ValueError(f"Höchstens {MAX_OWNERS} Dateneigentümer je Eintrag.")
     return found
 
@@ -196,7 +203,10 @@ async def save_entry(request: Request, location_id: int | None = None, quelle: O
                 # Gruppen aus dem Active Directory, die zu diesem Ort gehören (Berechtigungsanträge)
                 groups = [str(g) for g in form.getlist("perm_group") if str(g).strip()]
                 await permgroups.assign(conn, saved, str(form.get("group_prefix", "")), groups)
-            await audit.record(conn, "dateneigentuemer.geaendert", user, name, eigentuemer=[p["name"] for p in people],
+            ranked = list((await conn.execute(text(
+                "SELECT name FROM data_owners WHERE location_id = :l ORDER BY position, lower(name), id"),
+                {"l": saved})).scalars())
+            await audit.record(conn, "dateneigentuemer.geaendert", user, name, eigentuemer=ranked,
                                ausgeblendet=values["hidden"] or None, gruppen=groups)
     except permgroups.PermGroupError as exc:  # nichts gespeichert
         return redirect(back, error=str(exc))

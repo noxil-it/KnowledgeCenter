@@ -74,7 +74,7 @@
       <ul class="mt-3 grid gap-3 text-sm">
         {% for o in r.owners %}
         <li>
-          <span class="block font-medium">{{ o.name }}{% if o.hand and r.source == "m365" %} <span class="text-xs font-normal text-muted">(ergänzt)</span>{% endif %}</span>
+          <span class="block font-medium">{% if r.owners | length > 1 %}<span class="font-normal tabular-nums text-muted">{{ loop.index }}.</span> {% endif %}{{ o.name }}{% if o.hand and r.source == "m365" %} <span class="text-xs font-normal text-muted">(ergänzt)</span>{% endif %}</span>
           {% if o.email %}<a class="block text-link hover:underline [overflow-wrap:anywhere]" href="mailto:{{ o.email }}">{{ o.email }}</a>{% endif %}
           {% if o.phone %}<a class="block font-mono text-xs hover:underline" href="{{ o.tel }}">{{ o.phone }}</a>{% endif %}
           {% if o.mobile %}<span class="block font-mono text-xs">{{ o.mobile }}</span>{% endif %}
@@ -108,7 +108,7 @@
         <td rowspan="{{ span }}" class="whitespace-nowrap"><span class="badge {{ kind_badges[r.kind] }}">{{ r.kind_label | t }}</span></td>
         {% endif %}
         {% if o %}
-        <td class="min-w-40 font-medium">{{ o.name }}{% if o.hand and r.source == "m365" %} <span class="text-xs font-normal text-muted">(ergänzt)</span>{% endif %}</td>
+        <td class="min-w-40 font-medium">{% if r.owners | length > 1 %}<span class="font-normal tabular-nums text-muted">{{ loop.index }}.</span> {% endif %}{{ o.name }}{% if o.hand and r.source == "m365" %} <span class="text-xs font-normal text-muted">(ergänzt)</span>{% endif %}</td>
         <td class="whitespace-nowrap">{% if o.email %}<a class="text-link hover:underline" href="mailto:{{ o.email }}">{{ o.email }}</a>{% else %}–{% endif %}</td>
         <td class="whitespace-nowrap font-mono text-xs">
           {% if o.phone %}<a class="hover:underline" href="{{ o.tel }}">{{ o.phone }}</a>{% endif %}

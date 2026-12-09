@@ -29,6 +29,7 @@ Die Anwendung liest nur. Mitgliedschaften trägt die IT im Verzeichnis ein (app/
 
 import asyncio
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -111,8 +112,14 @@ class Rules:
         return next((end for end in self.companion if low.endswith(end) and len(low) > len(end)), "")
 
     def display(self, name: str) -> str:
+        """Anzeigename, ohne Groß- und Kleinschreibung: Steht links der ganze Name, gilt allein diese Zeile; sonst
+        ersetzt jede Zeile ihren Teil des Namens, in der eingetragenen Reihenfolge."""
+        low = name.lower()
         for old, new in self.rename:
-            name = name.replace(old, new)
+            if old.lower() == low:
+                return new
+        for old, new in self.rename:
+            name = re.sub(re.escape(old), lambda _m, new=new: new, name, flags=re.IGNORECASE)
         return name
 
 
@@ -271,12 +278,23 @@ def _read(conn, dn: str, attributes: list[str]) -> dict | None:
     return conn.entries[0].entry_attributes_as_dict
 
 
+def domain_root(dn: str) -> str:
+    """Wurzel der Domäne zu einem Eintrag: „OU=Benutzer,DC=firma,DC=local“ -> „DC=firma,DC=local“; sonst leer."""
+    return ",".join(part for part in split_dn(dn) if part[:3].upper() == "DC=")
+
+
 def ldap_units(authenticator) -> list[tuple[str, str]]:
-    """Organisationseinheiten unter der Suchbasis zur Auswahl: (DN, Pfad), nach Pfad sortiert."""
+    """Organisationseinheiten der ganzen Domäne zur Auswahl: (DN, Pfad), nach Pfad sortiert. Die
+    Berechtigungsgruppen liegen oft neben der Suchbasis der Anmeldung, nicht darunter. Gibt die Wurzel dem
+    Dienstkonto nichts, bleibt es bei denen unter der Suchbasis."""
+    base = authenticator.settings.ldap_base_dn
     conn = _bound(authenticator)
     try:
-        found = [(dn, ou_path(dn)) for dn, _ in _search(conn, authenticator.settings.ldap_base_dn,
-                                                        "(objectClass=organizationalUnit)", ["ou"])]
+        found: list[tuple[str, str]] = []
+        for start in dict.fromkeys(b for b in (domain_root(base), base) if b):
+            found = [(dn, ou_path(dn)) for dn, _ in _search(conn, start, "(objectClass=organizationalUnit)", ["ou"])]
+            if found:
+                break
     finally:
         conn.unbind()
     return sorted(found, key=lambda unit: unit[1].lower())
@@ -465,7 +483,7 @@ async def _places(conn: AsyncConnection) -> tuple[dict[int, dict], list[tuple[st
     """Orte der Dateneigentümer mit ihrem ersten Eigentümer (Reihenfolge wie in der Liste)."""
     first: dict[int, dict] = {}
     for o in (await conn.execute(text(
-            "SELECT location_id, name, email FROM data_owners ORDER BY source = 'hand', position, lower(name), id"))).mappings():
+            "SELECT location_id, name, email FROM data_owners ORDER BY position, lower(name), id"))).mappings():
         first.setdefault(o["location_id"], {"name": o["name"], "email": o["email"]})
     explicit, prefixes, m365 = {}, [], {}
     for r in (await conn.execute(text(
