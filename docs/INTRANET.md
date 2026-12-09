@@ -503,7 +503,7 @@ der Gruppe im Verzeichnis, nicht der Anzeigename.
 |---|---|---|
 | Nicht zur Auswahl | Muster | Steht bei „Einzelne Rechte“ nicht zur Wahl. Bei „Wie eine andere Person“ kommt die Gruppe mit, wenn die andere Person sie hat. |
 | Nie beantragbar | Muster | Kommt auf keinem Weg in einen Antrag, auch nicht bei „Wie eine andere Person“ und nicht als Begleitgruppe. |
-| Wird mit beantragt | Endung | Eine Gruppe mit dieser Endung (etwa `_Ordner_auflisten`) steht nicht zur Wahl und kommt von selbst dazu, wenn eine Gruppe mit demselben Namensanfang beantragt wird; sie folgt deren Entscheidung. |
+| Wird mit beantragt | Endung | Eine Gruppe mit dieser Endung (etwa `_auflisten`) steht nicht zur Wahl und kommt von selbst dazu, wenn eine Gruppe mit demselben Namensanfang beantragt wird (verglichen wie bei den Orten: ohne Trennzeichen, an einer Wortgrenze); sie folgt deren Entscheidung. |
 | Anzeigename | zwei Felder je Zeile: „Name im Verzeichnis“ und „Angezeigt als“ | Steht links der ganze Name einer Gruppe, heißt sie in der Anwendung wie rechts. Sonst wird der Teil des Namens ersetzt, in jeder Gruppe, die ihn enthält. Im Verzeichnis ändert sich nichts; der Name dort steht klein darunter. |
 
 Beim Anzeigenamen legt „+ Zeile“ ein weiteres Paar an. Viele auf einmal: mehrere Zeilen kopieren und in ein Feld
@@ -514,13 +514,13 @@ der genannten. So lassen sich die üblichen Arten von Filtern eintragen:
 
 | Gemeint | Muster |
 |---|---|
-| genau dieser Name | `0_Datenaustausch` |
+| genau dieser Name | `Austausch` |
 | beginnt mit | `zz*` |
 | endet mit | `*_verweigern` |
 | enthält | `*Archiv*` |
 
 Sind die Gruppen zum Auflisten der Ordner im Verzeichnis schon Mitglied der Lese- und Schreibgruppen oder umgekehrt
-(die Berechtigung kommt also von selbst mit), gehören ihre Endungen als Muster (`*_Ordner_auflisten`) unter „Nicht
+(die Berechtigung kommt also von selbst mit), gehören ihre Endungen als Muster (`*_auflisten`) unter „Nicht
 zur Auswahl“. Müssen sie eigens vergeben werden, gehören die Endungen unter „Wird mit beantragt“. Nicht möglich
 sind reguläre Ausdrücke und das Ausnehmen einer Organisationseinheit unterhalb einer gewählten; stattdessen die
 Organisationseinheiten einzeln ankreuzen.
@@ -553,16 +553,21 @@ dazu, deren Name so beginnt, auch später angelegte. Die Liste der Dateneigentü
 Gruppen. So wird verglichen:
 
 - **Ohne Trennzeichen, an einer Wortgrenze.** Es zählen nur Buchstaben und Ziffern, ohne Groß- und
-  Kleinschreibung: `0_Einkauf-Archiv`, `0 Einkauf > Archiv` und `0_Einkauf\Archiv` sind derselbe Anfang. Er muss an
-  einer Wortgrenze der Gruppe enden: `0_Einkauf_PC` passt auf `0_Einkauf_PC_lesen`, nicht auf `0_Einkauf_PCX_lesen`.
+  Kleinschreibung: `Einkauf-Archiv`, `Einkauf > Archiv`, `Einkauf\Archiv` und `EinkaufArchiv` sind derselbe Anfang.
+  Er muss an einer Wortgrenze der Gruppe enden, also vor einem Zeichen, das weder Buchstabe noch Ziffer ist, oder
+  vor einem Großbuchstaben nach einem kleinen: `Einkauf_Alt` passt auf `Einkauf_Alt_lesen` und `EinkaufAltLesen`,
+  nicht auf `Einkauf_Altbau_lesen`. Welche Trennzeichen ein Haus verwendet, spielt keine Rolle.
 - **Der längste Anfang gilt.** Hat ein Unterverzeichnis einen eigenen Eintrag, gehören seine Gruppen zu ihm; alle
   übrigen bleiben beim Verzeichnis darüber. Eine einzeln zugeordnete Gruppe geht allem vor.
-- **Name im Verzeichnis und Anzeigename.** Heißt die Gruppe im Verzeichnis `40_FM_lesen` und in der Anwendung
-  `40_Facility Management_lesen`, gehört sie zum Ort mit dem Anfang `40_FM` ebenso wie zu `40_Facility Management`.
+- **Muster statt Anfang.** Steht im Feld ein `*` oder `?`, gilt der Eintrag als Muster für den ganzen Namen (wie
+  in den Regeln): `*_Einkauf_*` oder `R-?-Einkauf*`. So lassen sich auch Gruppen zuordnen, deren Name nicht mit
+  dem Ort beginnt. Passen Anfang und Muster, gilt, was mehr Buchstaben und Ziffern festlegt.
+- **Name im Verzeichnis und Anzeigename.** Heißt die Gruppe im Verzeichnis `VK_lesen` und in der Anwendung
+  `Verkauf_lesen`, gehört sie zum Ort mit dem Anfang `VK` ebenso wie zu `Verkauf`.
 
 Bleibt der Namensanfang an einem von Hand eingetragenen **Verzeichnis** leer, gilt sein Name als Namensanfang und
-sein Pfad, auch ab jedem Ordner darin: Das Verzeichnis „0_Einkauf > Archiv“ mit dem Pfad `0_Einkauf\Archiv` oder
-`\\server\daten\0_Einkauf\Archiv` bekommt von selbst `0_Einkauf_Archiv_lesen`. Ein Anfang aus Name oder Pfad zählt
+sein Pfad, auch ab jedem Ordner darin: Das Verzeichnis „Einkauf > Archiv“ mit dem Pfad `Einkauf\Archiv` oder
+`\\server\daten\Einkauf\Archiv` bekommt von selbst `Einkauf_Archiv_lesen`. Ein Anfang aus Name oder Pfad zählt
 nur, wenn er auf genau ein Verzeichnis zeigt: Gibt es zwei Ordner „Archiv“, entscheidet der Name „Archiv“ allein
 nichts. Heißen die Gruppen anders als das Verzeichnis, trägt man den Namensanfang ein; er ersetzt dann Name und
 Pfad. Für SharePoint-Seiten, Teams und Gruppen aus Microsoft 365 gilt das nicht.

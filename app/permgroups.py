@@ -51,7 +51,6 @@ OWNER_SOURCES = (("verzeichnis", "Verzeichnis: „Verwaltet von“ (managedBy) b
                  ("modul", "Dateneigentümer: erster Eintrag am Ort der Gruppe"))
 PAGES = 200  # je 500: höchstens 100.000 Einträge je Organisationseinheit
 M365_KINDS = {"team": "Teams", "gruppe": "Microsoft-365-Gruppe"}
-SEPARATORS = "_-. "
 
 
 class PermGroupError(RuntimeError):
@@ -160,18 +159,17 @@ def rules(settings: Settings) -> Rules:
 
 def companions(chosen: list[dict], everything: list[dict], rule: Rules) -> list[dict]:
     """Begleitgruppen zu den gewählten Gruppen: Der Name ohne die Endung ist der Name einer gewählten Gruppe oder
-    deren Anfang bis zu einem Trennzeichen (`FS_Einkauf` + `_Ordner_auflisten` zu `FS_Einkauf_lesen`). Nur im
-    selben Bereich; was nie beantragbar ist, kommt auch so nicht dazu."""
+    deren Anfang bis zu einer Wortgrenze (`Einkauf` + `_auflisten` zu `Einkauf_lesen`), verglichen
+    ohne Trennzeichen wie bei den Orten. Nur im selben Bereich; was nie beantragbar ist, kommt auch so nicht dazu."""
     have = {g["id"] for g in chosen}
-    names = [(g["area"], g["name"].lower()) for g in chosen]
+    names = [(g["area"], _starts(g["name"])) for g in chosen]
     found = []
     for group in everything:
         end = rule.ending(group["name"])
         if not end or group["id"] in have or rule.barred(group["name"]):
             continue
-        base = group["name"].lower()[:-len(end)].rstrip(SEPARATORS)
-        if base and any(area == group["area"] and (name == base or (name.startswith(base) and name[len(base)] in SEPARATORS))
-                        for area, name in names):
+        base = plain(group["name"][:-len(end)])
+        if base and any(area == group["area"] and base in starts for area, starts in names):
             found.append(group)
             have.add(group["id"])
     return found
@@ -517,22 +515,25 @@ def plain(name: str) -> str:
 
 
 def _starts(name: str) -> list[str]:
-    """Alle Anfänge eines Gruppennamens, die an einer Wortgrenze enden, in der Form von plain(); der längste zuerst."""
-    found, word, before = [], "", False
-    for ch in name.lower():
+    """Alle Anfänge eines Gruppennamens, die an einer Wortgrenze enden, in der Form von plain(); der längste zuerst.
+    Eine Wortgrenze ist jedes Zeichen, das weder Buchstabe noch Ziffer ist, und der Wechsel von klein zu groß
+    (FsEinkaufLesen): Die Schreibweise der Gruppen ist Sache des Hauses, nicht der Anwendung."""
+    found, word, last = [], "", ""
+    for ch in name:
         if ch.isalnum():
-            word += ch
-            before = True
-        elif before:
+            if word and last.islower() and ch.isupper():
+                found.append(word)
+            word += ch.lower()
+        elif word and (not found or found[-1] != word):
             found.append(word)
-            before = False
-    if before:
+        last = ch
+    if word and (not found or found[-1] != word):
         found.append(word)
     return found[::-1]
 
 
 def _place_of(group: dict, explicit: dict[int, dict], prefixes: dict[str, dict], m365: dict[str, dict],
-              display: str = "") -> dict | None:
+              display: str = "", patterns: tuple[tuple[str, dict], ...] = ()) -> dict | None:
     """Ort der Dateneigentümer, zu dem die Gruppe gehört. Der Namensanfang gilt für den Namen im Verzeichnis und
     für den Anzeigenamen (display): Orte heißen oft wie die Anzeige, nicht wie die Gruppe im Verzeichnis (B-39).
     Es gilt der längste Anfang, der an einer Wortgrenze endet; Trennzeichen zählen nicht (B-40)."""
@@ -540,31 +541,41 @@ def _place_of(group: dict, explicit: dict[int, dict], prefixes: dict[str, dict],
         return m365.get(f"g:{group['external_key']}")
     if group["location_id"] in explicit:
         return explicit[group["location_id"]]
+    names = list(dict.fromkeys((group["name"], display or group["name"])))
     best = ""
-    for name in dict.fromkeys((group["name"], display or group["name"])):
+    for name in names:
         best = max(best, next((start for start in _starts(name) if start in prefixes), ""), key=len)
-    return prefixes.get(best) if best else None
+    # ein eingetragenes Muster (mit * oder ?) gilt für den ganzen Namen; es zählt, wie viel es festlegt
+    weight, place = len(best), prefixes.get(best) if best else None
+    for pattern, target in patterns:
+        if len(plain(pattern)) >= max(weight, 1) and any(fnmatchcase(name.lower(), pattern) for name in names):
+            weight, place = len(plain(pattern)), target
+    return place
 
 
-async def _places(conn: AsyncConnection) -> tuple[dict[int, dict], dict[str, dict], dict[str, dict]]:
-    """Orte der Dateneigentümer mit ihrem ersten Eigentümer (Reihenfolge wie in der Liste) und die Namensanfänge
-    (in der Form von plain()), über die Gruppen zu ihnen gehören."""
+async def _places(conn: AsyncConnection) -> tuple[dict[int, dict], dict[str, dict], dict[str, dict], tuple]:
+    """Orte der Dateneigentümer mit ihrem ersten Eigentümer (Reihenfolge wie in der Liste), die Namensanfänge
+    (in der Form von plain()), über die Gruppen zu ihnen gehören, und die eingetragenen Muster (Muster klein, Ort),
+    das genaueste zuerst."""
     first: dict[int, dict] = {}
     for o in (await conn.execute(text(
             "SELECT location_id, name, email FROM data_owners ORDER BY position, lower(name), id"))).mappings():
         first.setdefault(o["location_id"], {"name": o["name"], "email": o["email"]})
     explicit, m365 = {}, {}
     stated: dict[str, dict] = {}
+    patterns: list[tuple[str, dict]] = []
     by_name: dict[str, list[dict]] = {}
     for r in (await conn.execute(text(
             "SELECT id, source, external_key, kind, name, path, group_prefix FROM data_locations ORDER BY id"))).mappings():
         place = {"id": r["id"], "name": r["name"], "owner": first.get(r["id"])}
         explicit[r["id"]] = place
-        if plain(r["group_prefix"]):
+        if any(sign in r["group_prefix"] for sign in "*?"):
+            patterns.append((" ".join(r["group_prefix"].split()).lower(), place))
+        elif plain(r["group_prefix"]):
             stated.setdefault(plain(r["group_prefix"]), place)
         elif r["source"] == "hand" and r["kind"] == "verzeichnis":
             # ohne eingetragenen Namensanfang: der Name des Verzeichnisses und sein Pfad, auch ab jedem Ordner darin
-            # (C-157, B-40): „0_Rat > PB“ oder 0_Rat\PB passt auf 0_Rat_PB_lesen
+            # (C-157, B-40): „Einkauf > Archiv“ oder Einkauf\Archiv passt auf Einkauf_Archiv_lesen
             for start in dict.fromkeys([plain(r["name"]), *folder_starts(r["path"] or "")]):
                 if start:
                     by_name.setdefault(start, []).append(place)
@@ -574,7 +585,8 @@ async def _places(conn: AsyncConnection) -> tuple[dict[int, dict], dict[str, dic
     # der eingetragene geht ihm vor
     prefixes = {start: places[0] for start, places in by_name.items() if len(places) == 1}
     prefixes.update(stated)
-    return explicit, prefixes, m365
+    patterns.sort(key=lambda item: -len(plain(item[0])))
+    return explicit, prefixes, m365, tuple(patterns)
 
 
 def folder_starts(path: str) -> list[str]:
@@ -595,7 +607,7 @@ async def catalog(conn: AsyncConnection, settings: Settings, only: str | None = 
         return []
     rule = rules(settings)
     module = settings.permreq_owner_source == "modul"
-    explicit, prefixes, m365 = await _places(conn) if module else ({}, {}, {})
+    explicit, prefixes, m365, patterns = await _places(conn) if module else ({}, {}, {}, ())
     accounts = {e for e in (await conn.execute(text(  # wie permreq.account_is: E-Mail, bei Microsoft 365 der Anmeldename
         "SELECT lower(email) FROM users WHERE active AND email IS NOT NULL AND email <> '' UNION "
         "SELECT lower(username) FROM users WHERE active AND auth_provider = 'oidc'"))).scalars()}
@@ -604,7 +616,7 @@ async def catalog(conn: AsyncConnection, settings: Settings, only: str | None = 
             "SELECT id, area, external_key, name, dn, path, description, owner_name, owner_email, location_id "
             "FROM permission_groups WHERE area = ANY(:a)"), {"a": wanted})).mappings():
         group = dict(r)
-        place = _place_of(group, explicit, prefixes, m365, rule.display(r["name"])) if module else None
+        place = _place_of(group, explicit, prefixes, m365, rule.display(r["name"]), patterns) if module else None
         if module:
             owner = (place or {}).get("owner") or {}
             group["owner_name"], group["owner_email"] = owner.get("name", ""), owner.get("email", "")

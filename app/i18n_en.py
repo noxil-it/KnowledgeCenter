@@ -1729,7 +1729,6 @@ TEXTS = {
     'Der ganze Name oder ein Teil davon.': 'The whole name or a part of it.',
     'Nichts gewählt: die Suchbasis der Anmeldung': 'Nothing chosen: the search base of the sign-in',
     'Untergeordnete Organisationseinheiten einschließen': 'Include subordinate organisational units',
-    'Leer: der Name des Verzeichnisses': 'Empty: the name of the directory',
     'Angezeigt als': 'Shown as',
     'Name im Verzeichnis': 'Name in the directory',
     'Beantragbar': 'Requestable',
@@ -1739,6 +1738,7 @@ TEXTS = {
     'Keine Gruppe gefunden': 'No group found',
     'Suche leeren': 'Clear search',
     'gewählt': 'selected',
+    'Leer: der Name des Verzeichnisses. Mit * oder ?: Muster für den ganzen Namen': 'Empty: the name of the directory. With * or ?: pattern for the whole name',
 }
 
 PATTERNS = (
