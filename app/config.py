@@ -117,6 +117,7 @@ class Settings(BaseSettings):
     permreq_ad: bool = False  # Gruppen aus dem Active Directory lassen sich beantragen
     permreq_m365: bool = False  # Teams und Microsoft-365-Gruppen lassen sich beantragen
     permreq_ad_bases: str = ""  # Organisationseinheiten mit den Berechtigungsgruppen (DN), eine je Zeile; leer: Suchbasis der Anmeldung
+    permreq_ad_subtree: bool = True  # gewählte Organisationseinheiten gelten mit allen untergeordneten; aus: nur die Gruppen unmittelbar darin
     # Wer über eine Gruppe entscheidet. verzeichnis: „Verwaltet von“ (managedBy) im Active Directory bzw. der Besitzer
     # der Gruppe in Microsoft 365; modul: der erste Dateneigentümer des Ortes, zu dem die Gruppe gehört
     permreq_owner_source: str = "verzeichnis"

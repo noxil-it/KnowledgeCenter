@@ -43,10 +43,22 @@
   {% set chosen_low = chosen | map("lower") | list %}
   {% set known = permreq_units | map(attribute=0) | map("lower") | list %}
   <input type="hidden" name="{{ f.key }}__liste" value="1">
-  <div class="mt-1 max-h-64 overflow-y-auto rounded-lg border border-line p-2" id="{{ fid }}" role="group" aria-label="{{ f.label }}">
-    {% for dn, path in permreq_units %}
-    <label class="flex items-center gap-2 py-0.5 text-sm" title="{{ dn }}"><input type="checkbox" name="{{ f.key }}" value="{{ dn }}" {{ "checked" if dn | lower in chosen_low }}> {{ path }}</label>
-    {% endfor %}
+  {# Baum zum Auf- und Zuklappen. Mit „Untergeordnete einschließen“ gilt eine gewählte Einheit für alles darunter:
+     Die untergeordneten stehen dann als eingeschlossen da und werden nicht eigens gespeichert. #}
+  <script type="application/json" id="{{ fid }}-daten">{{ permreq_tree | tojson }}</script>
+  <div class="mt-1 max-h-80 overflow-y-auto rounded-lg border border-line p-2" id="{{ fid }}" role="group" aria-label="{{ f.label }}"
+       x-data='kcUnitTree("{{ fid }}-daten", {{ chosen_low | tojson }}, "e-permreq_ad_subtree")'>
+    <template x-for="u in visible()" :key="u.key">
+      <div class="flex items-center gap-1 py-0.5 text-sm" :style="{ paddingLeft: (u.depth * 1.25) + 'rem' }" :title="u.dn">
+        <button type="button" class="w-5 shrink-0 text-muted hover:text-link" x-show="u.children" @click="open[u.key] = !open[u.key]" :aria-expanded="!!open[u.key]" :aria-label="(open[u.key] ? 'Zuklappen: ' : 'Aufklappen: ') + u.name" x-text="open[u.key] ? '▾' : '▸'"></button>
+        <span class="w-5 shrink-0" x-show="!u.children"></span>
+        <label class="flex items-center gap-2">
+          <input type="checkbox" :name="inherited(u) ? null : '{{ f.key }}'" :value="u.dn" :checked="!!picked[u.key] || inherited(u)" :disabled="inherited(u)" @change="picked[u.key] = $event.target.checked">
+          <span x-text="u.name"></span>
+          <span class="text-xs text-muted" x-show="u.children && !inherited(u) && !(subtree && picked[u.key]) && below(u)" x-text="'· ' + below(u) + ' darunter gewählt'"></span>
+        </label>
+      </div>
+    </template>
   </div>
   {# was das Verzeichnis nicht zur Auswahl gibt: Container (CN=Users), andere Domäne #}
   <label class="field-label mt-3" for="{{ fid }}-weitere">Weitere Einträge</label>
@@ -62,7 +74,7 @@
   <input class="input" id="{{ fid }}" name="{{ f.key }}" type="text" value="{{ st.value }}" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">
   {% endif %}
   {% endif %}
-  {% if f.help and not pick %}<p class="mt-1 text-xs text-muted">{{ ("Alle Organisationseinheiten der Domäne, jeweils mit allem darunter. Nichts gewählt: die Suchbasis der Anmeldung." if f.kind == "units" and permreq_units else f.help) | t }}</p>{% endif %}
+  {% if f.help and not pick %}<p class="mt-1 text-xs text-muted">{{ ("Nichts gewählt: die Suchbasis der Anmeldung." if f.kind == "units" and permreq_units else f.help) | t }}</p>{% endif %}
   {% if f.key == "oidc_admin_groups" and m365 is defined and m365.groups is none and m365.groups_problem %}<p class="mt-1 text-xs text-warning" role="status">Gruppen zum Ankreuzen nicht verfügbar: {{ m365.groups_problem }}</p>{% endif %}
 </div>
 {% endmacro %}

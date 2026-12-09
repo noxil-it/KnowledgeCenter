@@ -868,6 +868,53 @@ document.addEventListener("alpine:init", () => {
 
   // Dateneigentümer eintragen: Zeilen für die Personen. Das Namensfeld hat die Vorschlagsliste (data-suggest); hier
   // steht nur, was eine Wahl auslöst.
+  // Organisationseinheiten des Verzeichnisses als Baum zum Ankreuzen (Anbindungen › Berechtigungsanträge).
+  // source: id des <script> mit den Einheiten (dn, key, name, depth, parent, children), chosen: gewählte (key),
+  // switchId: id des Kästchens „Untergeordnete einschließen“. Mit ihm gilt eine gewählte Einheit für alles
+  // darunter: Die untergeordneten sind angekreuzt, gesperrt und werden nicht mitgeschickt.
+  Alpine.data("kcUnitTree", (source, chosen, switchId) => ({
+    units: [],
+    byKey: {},
+    picked: {},
+    open: {},
+    subtree: true,
+    init() {
+      this.units = JSON.parse(document.getElementById(source).textContent);
+      for (const unit of this.units) this.byKey[unit.key] = unit;
+      for (const key of chosen) {
+        this.picked[key] = true;
+        for (let up = this.byKey[key]; up && up.parent; up = this.byKey[up.parent]) this.open[up.parent] = true;
+      }
+      const roots = this.units.filter((unit) => !unit.parent);
+      if (roots.length === 1) this.open[roots[0].key] = true;
+      const box = document.getElementById(switchId);
+      if (box) {
+        this.subtree = box.checked;
+        box.addEventListener("change", () => (this.subtree = box.checked));
+      }
+    },
+    visible() {
+      return this.units.filter((unit) => {
+        for (let up = unit.parent; up; up = this.byKey[up].parent) if (!this.open[up]) return false;
+        return true;
+      });
+    },
+    // eine übergeordnete Einheit ist gewählt und schließt diese ein
+    inherited(unit) {
+      if (!this.subtree) return false;
+      for (let up = unit.parent; up; up = this.byKey[up].parent) if (this.picked[up]) return true;
+      return false;
+    },
+    // so viele untergeordnete Einheiten sind selbst gewählt (damit ein zugeklappter Zweig sie nicht versteckt)
+    below(unit) {
+      return this.units.filter((other) => {
+        if (!this.picked[other.key]) return false;
+        for (let up = other.parent; up; up = this.byKey[up].parent) if (up === unit.key) return true;
+        return false;
+      }).length;
+    },
+  }));
+
   Alpine.data("kcOwnerForm", (owners, kind, max) => ({
     kind,
     max,

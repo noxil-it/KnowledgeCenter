@@ -128,6 +128,7 @@ AREAS: tuple[Area, ...] = (
           Field("permreq_ad_bases", "Organisationseinheiten mit den Berechtigungsgruppen", "units",
                 help="Eine je Zeile. Leer: die Suchbasis der Anmeldung.",
                 placeholder="OU=Berechtigungsgruppen,DC=firma,DC=local"),
+          Field("permreq_ad_subtree", "Untergeordnete Organisationseinheiten einschließen", "bool"),
           Field("permreq_owner_source", "Wer entscheidet", "select",
                 options=(("verzeichnis", "Verzeichnis: „Verwaltet von“ bzw. Besitzer der Gruppe"),
                          ("modul", "Dateneigentümer: erster Eintrag am Ort der Gruppe"))),

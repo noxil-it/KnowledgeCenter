@@ -1724,10 +1724,11 @@ TEXTS = {
     'Erinnerung an einen Antrag': 'Reminder of a request',
     'Für wen beantragt wird': 'For whom the request is made',
     'Wer den Antrag gestellt hat': 'Who filed the request',
-    'Alle Organisationseinheiten der Domäne, jeweils mit allem darunter. Nichts gewählt: die Suchbasis der Anmeldung': 'All organisational units of the domain, each with everything below it. Nothing chosen: the search base of the sign-in',
     'CN=Users,DC=firma,DC=local': 'CN=Users,DC=firma,DC=local',
     'Weitere Einträge': 'Further entries',
     'von => nach, eins je Zeile: der ganze Name oder ein Teil davon.': 'from => to, one per line: the whole name or a part of it.',
+    'Nichts gewählt: die Suchbasis der Anmeldung': 'Nothing chosen: the search base of the sign-in',
+    'Untergeordnete Organisationseinheiten einschließen': 'Include subordinate organisational units',
 }
 
 PATTERNS = (

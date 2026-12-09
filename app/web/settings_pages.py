@@ -108,6 +108,7 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
         context["redirect_uri"] = settings.app_base_url.rstrip("/") + CALLBACK_PATH if settings.app_base_url else ""
     if current.key == "berechtigungsantraege":
         context["permreq_units"] = await _units(request.app)
+        context["permreq_tree"] = permgroups.unit_tree(context["permreq_units"] or [])
     if current.key == "allgemein" and settings.virus_scan:
         context["virus"] = await virus_status(settings)  # Version und Stand der Signaturen, oder warum es nicht geht
     values = state["values"]

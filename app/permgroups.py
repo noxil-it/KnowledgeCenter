@@ -91,6 +91,11 @@ def bases(settings: Settings) -> list[str]:
     return found or ([settings.ldap_base_dn] if settings.ldap_base_dn else [])
 
 
+def scope_of(settings: Settings) -> str:
+    """Wie weit eine gewählte Organisationseinheit reicht: mit allen untergeordneten oder nur sie selbst."""
+    return "SUBTREE" if settings.permreq_ad_subtree else "LEVEL"
+
+
 # --- Regeln -------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -258,11 +263,11 @@ def _bound(authenticator):
     return conn
 
 
-def _search(conn, base: str, query: str, attributes: list[str]):
-    """Alle Einträge unter base, seitenweise: (DN, Felder)."""
+def _search(conn, base: str, query: str, attributes: list[str], scope: str = "SUBTREE"):
+    """Alle Einträge unter base, seitenweise: (DN, Felder). scope LEVEL: nur die unmittelbar in base."""
     cookie = None
     for _ in range(PAGES):
-        conn.search(base, query, attributes=attributes, paged_size=500, paged_cookie=cookie)
+        conn.search(base, query, search_scope=scope, attributes=attributes, paged_size=500, paged_cookie=cookie)
         for entry in conn.entries:
             yield entry.entry_dn, entry.entry_attributes_as_dict
         controls = (conn.result or {}).get("controls") or {}
@@ -300,6 +305,26 @@ def ldap_units(authenticator) -> list[tuple[str, str]]:
     return sorted(found, key=lambda unit: unit[1].lower())
 
 
+def unit_tree(units: list[tuple[str, str]]) -> list[dict]:
+    """Die Organisationseinheiten als Baum für die Auswahl, von oben nach unten: dn, key (klein), name, depth,
+    parent (key der übergeordneten, sonst leer) und children (hat untergeordnete)."""
+    by_key = {dn.lower(): dn for dn, _ in units}
+    below: dict[str, list[str]] = {}
+    for key, dn in by_key.items():
+        parent = ",".join(split_dn(dn)[1:]).lower()
+        below.setdefault(parent if parent in by_key else "", []).append(key)
+    found: list[dict] = []
+
+    def walk(parent: str, depth: int) -> None:
+        for key in sorted(below.get(parent, ()), key=lambda k: (cn_of(by_key[k]).lower(), k)):
+            found.append({"dn": by_key[key], "key": key, "name": cn_of(by_key[key]), "depth": depth, "parent": parent,
+                          "children": key in below})
+            walk(key, depth + 1)
+
+    walk("", 0)
+    return found
+
+
 def fetch_ad(authenticator, settings: Settings) -> tuple[list[Group], list[Member]]:
     """Gruppen unter den eingetragenen Organisationseinheiten mit „Verwaltet von“, dazu alle aktiven Benutzer."""
     units = bases(settings)
@@ -311,7 +336,7 @@ def fetch_ad(authenticator, settings: Settings) -> tuple[list[Group], list[Membe
         for base in units:
             before = len(raw)
             for dn, attributes in _search(conn, base, "(objectClass=group)",
-                                          ["cn", "description", "managedBy", "objectGUID"]):
+                                          ["cn", "description", "managedBy", "objectGUID"], scope_of(settings)):
                 raw.setdefault(_guid(attributes) or dn.lower(), (dn, attributes))
             if len(raw) == before and (conn.result or {}).get("result") not in (0, None):
                 raise PermGroupError(f"Organisationseinheit nicht lesbar: {base} "
@@ -347,7 +372,8 @@ def ad_memberships(authenticator, settings: Settings, dn: str, *, nested: bool) 
     query = f"(&(objectClass=group)(member{rule}={escape_filter_chars(dn)}))"
     conn = _bound(authenticator)
     try:
-        return {found.lower() for base in bases(settings) for found, _ in _search(conn, base, query, ["cn"])}
+        return {found.lower() for base in bases(settings)
+                for found, _ in _search(conn, base, query, ["cn"], scope_of(settings))}
     finally:
         conn.unbind()
 
