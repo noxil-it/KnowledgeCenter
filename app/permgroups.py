@@ -492,15 +492,17 @@ JOB = syncjobs.Job("permreq", "Berechtigungsgruppen", sync, next_due, known_erro
 
 # --- Lesen für die Seiten -------------------------------------------------------------------------------
 
-def _place_of(group: dict, explicit: dict[int, dict], prefixes: list[tuple[str, dict]], m365: dict[str, dict]) -> dict | None:
-    """Ort der Dateneigentümer, zu dem die Gruppe gehört."""
+def _place_of(group: dict, explicit: dict[int, dict], prefixes: list[tuple[str, dict]], m365: dict[str, dict],
+              display: str = "") -> dict | None:
+    """Ort der Dateneigentümer, zu dem die Gruppe gehört. Der Namensanfang gilt für den Namen im Verzeichnis und
+    für den Anzeigenamen (display): Orte heißen oft wie die Anzeige, nicht wie die Gruppe im Verzeichnis (B-39)."""
     if group["area"] == "m365":
         return m365.get(f"g:{group['external_key']}")
     if group["location_id"] in explicit:
         return explicit[group["location_id"]]
-    low = group["name"].lower()
+    names = list(dict.fromkeys((group["name"].lower(), " ".join(display.split()).lower() or group["name"].lower())))
     for prefix, place in prefixes:  # längster Anfang zuerst
-        if low == prefix or (low.startswith(prefix) and low[len(prefix)] in SEPARATORS):
+        if any(low == prefix or (low.startswith(prefix) and low[len(prefix)] in SEPARATORS) for low in names):
             return place
     return None
 
@@ -557,7 +559,7 @@ async def catalog(conn: AsyncConnection, settings: Settings, only: str | None = 
             "SELECT id, area, external_key, name, dn, path, description, owner_name, owner_email, location_id "
             "FROM permission_groups WHERE area = ANY(:a)"), {"a": wanted})).mappings():
         group = dict(r)
-        place = _place_of(group, explicit, prefixes, m365) if module else None
+        place = _place_of(group, explicit, prefixes, m365, rule.display(r["name"])) if module else None
         if module:
             owner = (place or {}).get("owner") or {}
             group["owner_name"], group["owner_email"] = owner.get("name", ""), owner.get("email", "")

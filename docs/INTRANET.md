@@ -547,7 +547,10 @@ Dateneigentümer. Gruppen aus dem Active Directory ordnet man am Ort zu (Datenei
 Berechtigungsgruppen): einzeln, oder über den **Namensanfang der Gruppen**. Mit Namensanfang gehören alle Gruppen
 dazu, deren Name so beginnt (ohne Groß- und Kleinschreibung, danach `_`, `-`, Leerzeichen, Punkt oder Ende), auch
 später angelegte. Passen mehrere Orte, gilt der längste Anfang; eine einzeln zugeordnete Gruppe geht dem vor. Die
-Liste der Dateneigentümer zeigt am Ort die Zahl seiner Gruppen.
+Liste der Dateneigentümer zeigt am Ort die Zahl seiner Gruppen. Verglichen wird der Name der Gruppe im Verzeichnis
+**und** ihr Anzeigename: Heißt die Gruppe im Verzeichnis `40_FM_lesen` und in der Anwendung
+`40_Facility Management_lesen`, gehört sie zum Ort mit dem Namensanfang `40_FM` ebenso wie zu einem mit
+`40_Facility Management`.
 
 Bleibt der Namensanfang an einem von Hand eingetragenen **Verzeichnis** leer, gilt sein Name als Namensanfang,
 ebenso der Name seines Ordners (der letzte Teil des Pfads): Heißt das Verzeichnis `0_Einkauf`, gehören
