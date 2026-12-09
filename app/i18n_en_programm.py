@@ -467,7 +467,7 @@ PATTERNS = (
     ('{} ist gerade nicht erreichbar; die Gruppen der Person lassen sich nicht lesen.', '{} cannot be reached at the moment; the groups of the person cannot be read.'),
     ('Die Gruppe „{}“ gibt es unter den Berechtigungsgruppen nicht.', 'The group “{}” does not exist among the permission groups.'),
     ('Abgeglichen: {} Gruppen, {} Personen, {} Gruppen ohne Eigentümer.', 'Synced: {} groups, {} people, {} groups without owner.'),
-    ('Anzeigename: „{}“ ist nicht in der Form von => nach.', 'Display name: “{}” is not in the form from => to.'),
+    ('Anzeigename: Bei „{}“ fehlt eines der beiden Felder.', 'Display name: one of the two fields is missing for “{}”.'),
     ('Der Abgleich mit {} würde {} von {} Konten auf einmal sperren. Das sieht nach einer Störung oder einer falschen Einstellung aus; es wurde niemand gesperrt. Einzelne Konten lassen sich unter Benutzer von Hand sperren.', 'The sync with {} would lock {} of {} accounts at once. This looks like a malfunction or a wrong setting; nobody was locked. Individual accounts can be locked manually under Users.'),
     ('Nicht eingeschaltet: ClamAV ist {}. Läuft der Dienst clamav? In .env CLAMAV_REPLICAS=1 setzen und „docker compose up -d“ ausführen; nach dem ersten Start lädt er einige Minuten seine Signaturen.', 'Not switched on: ClamAV is {t}. Is the clamav service running? Set CLAMAV_REPLICAS=1 in .env and run “docker compose up -d”; after the first start it loads its signatures for a few minutes.'),
     ('Microsoft verweigert das Lesen der {}: unter Anbindungen › Microsoft 365 „Schlüssel erneuern“ wählen, das trägt das Recht nach.', 'Microsoft refuses to let the app read the {}: choose “Renew key” under Connections › Microsoft 365, which adds the permission.'),

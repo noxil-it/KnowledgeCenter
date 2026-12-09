@@ -11,6 +11,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
+from itertools import zip_longest
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI
@@ -142,8 +143,8 @@ AREAS: tuple[Area, ...] = (
                 advanced=True),
           Field("permreq_companion", "Wird mit beantragt", "lines", placeholder="_Ordner_auflisten",
                 help="Endung des Namens, eine je Zeile.", advanced=True),
-          Field("permreq_rename", "Anzeigename", "lines", placeholder="FacilityMgmt => Facility Management",
-                help="von => nach, eins je Zeile: der ganze Name oder ein Teil davon.", advanced=True))),
+          Field("permreq_rename", "Anzeigename", "pairs", placeholder="FacilityMgmt => Facility Management",
+                help="Der ganze Name oder ein Teil davon.", advanced=True))),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",
          (Field("ldap_url", "Adresse des Servers", "url", placeholder="ldaps://dc01.firma.local:636"),
           Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
@@ -380,7 +381,7 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         try:
             rename_pairs(value)
         except ValueError as exc:
-            raise SettingsError(f"Anzeigename: „{exc}“ ist nicht in der Form von => nach.") from None
+            raise SettingsError(f"Anzeigename: Bei „{str(exc).strip(' =>')}“ fehlt eines der beiden Felder.") from None
     if f.key == "owners_recert_months" and not 0 <= value <= 120:
         raise SettingsError("Rezertifizierung: Bitte eine Zahl von 0 bis 120 Monaten.")
     if f.key in ("api_limit_per_minute", "api_limit_search_per_minute") and not 0 <= value <= 100_000:
@@ -445,7 +446,12 @@ def read_form(area: Area, form, settings: Settings) -> dict[str, str]:
                 if line.strip():
                     seen.setdefault(line.strip().lower(), line.strip())
             raw = "\n".join(seen.values())
-        elif f.kind in ("units", "lines"):
+        elif f.kind == "pairs" and form.get(f"{f.key}__paare"):
+            # zwei Felder je Zeile (von, nach); gespeichert wie bisher als Zeilen „von => nach“
+            rows = zip_longest(form.getlist(f"{f.key}__von"), form.getlist(f"{f.key}__nach"), fillvalue="")
+            raw = "\n".join(f"{' '.join(str(old).split())} => {' '.join(str(new).split())}".strip()
+                            for old, new in rows if str(old).strip() or str(new).strip())
+        elif f.kind in ("units", "lines", "pairs"):
             raw = "\n".join(line.strip() for line in str(form.get(f.key, "")).splitlines() if line.strip())
         elif f.key in GROUP_PICKER_KEYS and form.get(f"{f.key}__liste"):
             # Auswahl aus den Gruppen von Microsoft 365: je Gruppe ein Kästchen mit der Objekt-ID

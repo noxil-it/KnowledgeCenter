@@ -1726,9 +1726,12 @@ TEXTS = {
     'Wer den Antrag gestellt hat': 'Who filed the request',
     'CN=Users,DC=firma,DC=local': 'CN=Users,DC=firma,DC=local',
     'Weitere Einträge': 'Further entries',
-    'von => nach, eins je Zeile: der ganze Name oder ein Teil davon.': 'from => to, one per line: the whole name or a part of it.',
+    'Der ganze Name oder ein Teil davon.': 'The whole name or a part of it.',
     'Nichts gewählt: die Suchbasis der Anmeldung': 'Nothing chosen: the search base of the sign-in',
     'Untergeordnete Organisationseinheiten einschließen': 'Include subordinate organisational units',
+    'Leer: der Name des Verzeichnisses': 'Empty: the name of the directory',
+    'Angezeigt als': 'Shown as',
+    'Name im Verzeichnis': 'Name in the directory',
 }
 
 PATTERNS = (

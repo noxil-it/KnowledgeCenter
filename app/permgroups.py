@@ -511,17 +511,33 @@ async def _places(conn: AsyncConnection) -> tuple[dict[int, dict], list[tuple[st
     for o in (await conn.execute(text(
             "SELECT location_id, name, email FROM data_owners ORDER BY position, lower(name), id"))).mappings():
         first.setdefault(o["location_id"], {"name": o["name"], "email": o["email"]})
-    explicit, prefixes, m365 = {}, [], {}
+    explicit, m365 = {}, {}
+    stated: list[tuple[str, dict]] = []
+    by_name: list[tuple[str, dict]] = []
     for r in (await conn.execute(text(
-            "SELECT id, source, external_key, name, group_prefix FROM data_locations"))).mappings():
+            "SELECT id, source, external_key, kind, name, path, group_prefix FROM data_locations ORDER BY id"))).mappings():
         place = {"id": r["id"], "name": r["name"], "owner": first.get(r["id"])}
         explicit[r["id"]] = place
         if r["group_prefix"].strip():
-            prefixes.append((r["group_prefix"].strip().lower(), place))
+            stated.append((r["group_prefix"].strip().lower(), place))
+        elif r["source"] == "hand" and r["kind"] == "verzeichnis":
+            # ohne eingetragenen Namensanfang gilt der Name des Verzeichnisses und der seines Ordners (C-157)
+            for name in dict.fromkeys((" ".join(r["name"].split()).lower(), folder_of(r["path"] or "").lower())):
+                if name:
+                    by_name.append((name, place))
         if r["source"] == "m365" and r["external_key"]:
             m365[r["external_key"]] = place
-    prefixes.sort(key=lambda item: -len(item[0]))
+    # der längste Anfang zuerst; bei gleicher Länge geht der eingetragene dem Namen vor (sort ist stabil)
+    prefixes = sorted(stated + by_name, key=lambda item: -len(item[0]))
     return explicit, prefixes, m365
+
+
+def folder_of(path: str) -> str:
+    """Der letzte Ordner eines Pfads (\\\\server\\freigabe\\ordner oder mit /); für eine Adresse (https://…) leer."""
+    if "://" in path:
+        return ""
+    parts = [part for part in re.split(r"[\\/]+", path.strip()) if part.strip()]
+    return " ".join(parts[-1].split()) if parts else ""
 
 
 async def catalog(conn: AsyncConnection, settings: Settings, only: str | None = None) -> list[dict]:

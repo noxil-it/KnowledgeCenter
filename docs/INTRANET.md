@@ -492,7 +492,7 @@ aus dem Verzeichnis oder eines Eigentümers selbst eintragen; das ordnet die Ver
 
 #### Regeln für die Namen der Gruppen
 
-Vier Felder unter „Erweitert“, je Zeile ein Eintrag, alles ohne Groß- und Kleinschreibung. Geprüft wird der Name
+Vier Felder unter „Erweitert“, alles ohne Groß- und Kleinschreibung; in den ersten drei je Zeile ein Eintrag. Geprüft wird der Name
 der Gruppe im Verzeichnis, nicht der Anzeigename.
 
 | Feld | Eintrag | Wirkung |
@@ -500,7 +500,10 @@ der Gruppe im Verzeichnis, nicht der Anzeigename.
 | Nicht zur Auswahl | Muster | Steht bei „Einzelne Rechte“ nicht zur Wahl. Bei „Wie eine andere Person“ kommt die Gruppe mit, wenn die andere Person sie hat. |
 | Nie beantragbar | Muster | Kommt auf keinem Weg in einen Antrag, auch nicht bei „Wie eine andere Person“ und nicht als Begleitgruppe. |
 | Wird mit beantragt | Endung | Eine Gruppe mit dieser Endung (etwa `_Ordner_auflisten`) steht nicht zur Wahl und kommt von selbst dazu, wenn eine Gruppe mit demselben Namensanfang beantragt wird; sie folgt deren Entscheidung. |
-| Anzeigename | `von => nach` | Steht links der ganze Name einer Gruppe, heißt sie in der Anwendung wie rechts. Sonst wird der Teil des Namens ersetzt, in jeder Gruppe, die ihn enthält. Im Verzeichnis ändert sich nichts; der Name dort steht klein darunter. |
+| Anzeigename | zwei Felder je Zeile: „Name im Verzeichnis“ und „Angezeigt als“ | Steht links der ganze Name einer Gruppe, heißt sie in der Anwendung wie rechts. Sonst wird der Teil des Namens ersetzt, in jeder Gruppe, die ihn enthält. Im Verzeichnis ändert sich nichts; der Name dort steht klein darunter. |
+
+Beim Anzeigenamen legt „+ Zeile“ ein weiteres Paar an. Viele auf einmal: mehrere Zeilen kopieren und in ein Feld
+einfügen, entweder zwei Spalten aus einer Tabelle oder je Zeile `alter Name => neuer Name`; jede Zeile wird ein Paar.
 
 Ein **Muster** gilt für den ganzen Namen: `*` steht für beliebig viele Zeichen, `?` für eines, `[abc]` für eines
 der genannten. So lassen sich die üblichen Arten von Filtern eintragen:
@@ -529,6 +532,16 @@ Berechtigungsgruppen): einzeln, oder über den **Namensanfang der Gruppen**. Mit
 dazu, deren Name so beginnt (ohne Groß- und Kleinschreibung, danach `_`, `-`, Leerzeichen, Punkt oder Ende), auch
 später angelegte. Passen mehrere Orte, gilt der längste Anfang; eine einzeln zugeordnete Gruppe geht dem vor. Die
 Liste der Dateneigentümer zeigt am Ort die Zahl seiner Gruppen.
+
+Bleibt der Namensanfang an einem von Hand eingetragenen **Verzeichnis** leer, gilt sein Name als Namensanfang,
+ebenso der Name seines Ordners (der letzte Teil des Pfads): Heißt das Verzeichnis `0_Einkauf`, gehören
+`0_Einkauf_lesen` und `0_Einkauf_Archiv_ändern` von selbst dazu. Heißen die Gruppen anders als das Verzeichnis,
+trägt man den Namensanfang ein; er ersetzt dann den Namen. Für SharePoint-Seiten, Teams und Gruppen aus
+Microsoft 365 gilt das nicht.
+
+Im Antrag steht unter jeder Gruppe, wer entscheidet. „IT“ steht dort, wenn die Gruppe zu keinem Ort gehört, der Ort
+keinen Eigentümer hat oder der 1. Dateneigentümer kein Konto mit seiner E-Mail-Adresse in der Anwendung hat. Welcher
+Fall es ist, zeigt „Gruppen ansehen“ („kein Ort“, „niemand eingetragen“, „kein Konto“).
 
 ## Zielgruppen
 

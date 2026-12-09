@@ -7,7 +7,7 @@
 {% set st = state[f.key] %}
 {% set fid = "e-" ~ f.key %}
 {% set pick = f.key in ("oidc_admin_groups", "oidc_editor_groups") and m365 is defined and m365.groups is not none %}
-<div class="{{ 'col-span-full' if f.kind in ('bool', 'units') }}">
+<div class="{{ 'col-span-full' if f.kind in ('bool', 'units', 'pairs') }}">
   {% if pick %}
   {% set chosen = st.value.split(",") | map("trim") | reject("equalto", "") | list %}
   {% set known = m365.groups | map(attribute=0) | list %}
@@ -64,6 +64,22 @@
   <label class="field-label mt-3" for="{{ fid }}-weitere">Weitere Einträge</label>
   <textarea class="input min-h-0 py-2 font-mono text-sm" id="{{ fid }}-weitere" name="{{ f.key }}__weitere" rows="2" placeholder="CN=Users,DC=firma,DC=local" spellcheck="false" autocapitalize="none">{% for dn in chosen if dn | lower not in known %}{{ dn }}
 {% endfor %}</textarea>
+  {% elif f.kind == "pairs" %}
+  {# Paare in zwei Feldern je Zeile; gespeichert als Zeilen „von => nach“. Mehrere Zeilen (auch zwei Spalten aus
+     einer Tabelle) lassen sich in ein Feld einfügen. #}
+  {% set hint = f.placeholder.split(" => ") %}
+  <input type="hidden" name="{{ f.key }}__paare" value="1">
+  <div class="mt-1 max-w-3xl" id="{{ fid }}" role="group" aria-label="{{ f.label }}" x-data='kcPairs({{ st.value | tojson }})'>
+    <div class="hidden grid-cols-[1fr_1fr_auto] gap-x-2 text-xs text-muted sm:grid" aria-hidden="true"><span>Name im Verzeichnis</span><span>Angezeigt als</span><span class="invisible block h-0 overflow-hidden"><span class="btn btn-quiet btn-small">Entfernen</span></span></div>
+    <template x-for="(row, i) in rows" :key="i">
+      <div class="mt-3 grid grid-cols-1 items-center gap-1 sm:mt-1 sm:grid-cols-[1fr_1fr_auto] sm:gap-2">
+        <input class="input font-mono text-sm" name="{{ f.key }}__von" type="text" x-model="row.old" maxlength="200" placeholder="{{ hint[0] }}" spellcheck="false" autocapitalize="none" aria-label="Name im Verzeichnis" @paste="paste($event, i)">
+        <input class="input text-sm" name="{{ f.key }}__nach" type="text" x-model="row.shown" maxlength="200" placeholder="{{ hint[1] if hint | length > 1 }}" spellcheck="false" aria-label="Angezeigt als" @paste="paste($event, i)">
+        <button type="button" class="btn btn-quiet btn-small justify-self-start" @click="remove(i)" :aria-label="'Zeile ' + (i + 1) + ' entfernen'">Entfernen</button>
+      </div>
+    </template>
+    <button type="button" class="btn btn-quiet btn-small mt-2" @click="add()">+ Zeile</button>
+  </div>
   {% elif f.kind in ("units", "lines") %}
   <textarea class="input min-h-24 py-2 font-mono text-sm" id="{{ fid }}" name="{{ f.key }}" rows="4" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">{{ st.value }}</textarea>
   {% elif f.kind == "int" %}

@@ -915,6 +915,44 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Paare in zwei Feldern je Zeile (Anbindungen › Berechtigungsanträge › Anzeigename). raw: gespeicherte Zeilen
+  // „von => nach“. Wer mehrere Zeilen einfügt (so geschrieben oder zwei Spalten aus einer Tabelle), bekommt je
+  // Zeile ein Paar.
+  Alpine.data("kcPairs", (raw) => ({
+    rows: [],
+    init() {
+      this.rows = this.parse(raw || "");
+      if (!this.rows.length) this.add();
+    },
+    parse(text) {
+      const found = [];
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const cut = line.includes("\t") ? "\t" : "=>";
+        const at = line.indexOf(cut);
+        found.push(at < 0 ? { old: line.trim(), shown: "" }
+          : { old: line.slice(0, at).trim(), shown: line.slice(at + cut.length).trim() });
+      }
+      return found;
+    },
+    add() {
+      this.rows.push({ old: "", shown: "" });
+    },
+    remove(index) {
+      this.rows.splice(index, 1);
+      if (!this.rows.length) this.add();
+    },
+    paste(event, index) {
+      const text = (event.clipboardData || window.clipboardData).getData("text");
+      if (!/[\n\t]|=>/.test(text.trim())) return;  // ein einzelner Wert: wie gewohnt ins Feld
+      const found = this.parse(text);
+      if (!found.length) return;
+      event.preventDefault();
+      const empty = !this.rows[index].old && !this.rows[index].shown;
+      this.rows.splice(empty ? index : index + 1, empty ? 1 : 0, ...found);
+    },
+  }));
+
   Alpine.data("kcOwnerForm", (owners, kind, max) => ({
     kind,
     max,
