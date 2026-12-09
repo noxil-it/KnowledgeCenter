@@ -285,7 +285,8 @@ async def optimize_now(request: Request, user: User = ADMIN):
         return blocked
     engine = request.app.state.engine
     days = request.app.state.settings.audit_retention_days
-    _start(request.app, "Optimierung", lambda: maintenance.optimize(engine, days),
+    months = request.app.state.settings.permreq_keep_months
+    _start(request.app, "Optimierung", lambda: maintenance.optimize(engine, days, months),
            lambda r: f"Datenbank optimiert in {str(r['sekunden']).replace('.', ',')} s: "
                      f"{format_filesize(r['vorher'])} → {format_filesize(r['nachher'])}.")
     return redirect(PAGE)

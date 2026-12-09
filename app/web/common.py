@@ -92,6 +92,7 @@ NAV = (
                   ("spaces", "/bereiche", "Bereiche", "bereiche"), ("forms", "/formulare", "Formulare", "formulare"),
                   ("phones", "/telefonliste", "Telefonliste", "telefonliste"),
                   ("owners", "/dateneigentuemer", "Dateneigentümer", "dateneigentuemer"),
+                  ("permreq", "/berechtigungsantraege", "Berechtigungsanträge", "berechtigungsantraege"),
                   ("it", "/it-infrastruktur", "IT-Infrastruktur", "it"),
                   ("notifications", "/mitteilungen", "Mitteilungen", None))),
     ("Wissen", (("search", "/suchen", "Fragen & Suchen", "suche"), ("files", "/dokumente", "Dokumente", "dokumente"),

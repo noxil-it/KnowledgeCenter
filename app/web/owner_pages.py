@@ -7,7 +7,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import text
 
-from app import audit, owners, phones, productindex, recert, syncjobs
+from app import audit, owners, permgroups, phones, productindex, recert, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.connections import connection_url
@@ -33,8 +33,10 @@ async def owners_page(request: Request, q: str = "", art: str = "", eintrag: Opt
         rows = await owners.list_rows(conn, settings, editor=editor)
         state = await owners.sync_state(conn)
         email = (await conn.execute(text("SELECT coalesce(email, '') FROM users WHERE id = :u"), {"u": user.id})).scalar_one()
+        groups = await permgroups.by_place(conn, settings)
     for r in rows:
         recert.annotate(r, settings.owners_recert_months, date.today(), email, editor)
+        r["groups"] = groups.get(r["id"], [])
     hidden = [r for r in rows if r["hidden"]]
     visible = [r for r in rows if not r["hidden"]]
     if eintrag is not None:  # aus der Suche: die Liste zeigt diesen Ort
@@ -107,6 +109,18 @@ async def entry_form(request: Request, location_id: int | None = None, quelle: O
     own = [{"name": o["name"], "email": o["email"], "phone": o["phone"]}
            for o in (entry["owners"] if entry else []) if o["source"] == "hand"]
     recert_own, recert_history = None, []
+    group_mode = permgroups.uses_places(settings)
+    groups, by_prefix, group_names, group_prefix = [], [], [], ""
+    if group_mode:
+        async with request.app.state.engine.connect() as conn:
+            group_names = [g["name"] for g in await permgroups.catalog(conn, settings, "ad")]
+            if location_id is not None:
+                groups = await permgroups.assigned(conn, location_id)
+                shown = {g["display"] for g in await permgroups.catalog(conn, settings, "ad")
+                         if g["place_id"] == location_id and g["location_id"] != location_id}
+                by_prefix = sorted(shown, key=str.lower)
+                group_prefix = (await conn.execute(text("SELECT group_prefix FROM data_locations WHERE id = :l"),
+                                                   {"l": location_id})).scalar_one()
     if location_id is not None:
         async with request.app.state.engine.connect() as conn:
             recert_own = (await conn.execute(text("SELECT recert_months FROM data_locations WHERE id = :l"),
@@ -117,6 +131,8 @@ async def entry_form(request: Request, location_id: int | None = None, quelle: O
         "entry": entry, "kinds": owners.KINDS, "kind_labels": owners.KIND_LABELS, "people": people, "own": own,
         "synced": [o for o in (entry["owners"] if entry else []) if o["source"] == "m365"], "max_owners": MAX_OWNERS,
         "path_hint": (entry or {}).get("share_path") or r"\\server\freigabe\ordner",
+        "group_mode": group_mode, "groups": groups, "by_prefix": by_prefix, "group_names": group_names,
+        "group_prefix": group_prefix,
     }, session=session, active="owners")
 
 
@@ -164,17 +180,26 @@ async def save_entry(request: Request, location_id: int | None = None, quelle: O
     if raw and not (raw.isdigit() and int(raw) <= 120):
         return redirect(back, error="Rezertifizierung: Bitte eine Zahl von 0 bis 120 Monaten (leer: Vorgabe).")
     turnus = int(raw) if raw else None  # leer: Vorgabe aus den Einstellungen
-    async with request.app.state.engine.begin() as conn:
-        if location_id is None and quelle is not None and await owners.share(conn, quelle) is None:
-            raise HTTPException(404, "Diese Freigabe gibt es nicht oder sie ist schon eingetragen.")
-        saved = await owners.save(conn, location_id, values, people, user.id, source_id=quelle)
-        if saved is None:
-            raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
-        await conn.execute(text("UPDATE data_locations SET recert_months = :m WHERE id = :l"),
-                           {"m": turnus, "l": saved})
-        name = (await conn.execute(text("SELECT name FROM data_locations WHERE id = :l"), {"l": saved})).scalar_one()
-        await audit.record(conn, "dateneigentuemer.geaendert", user, name, eigentuemer=[p["name"] for p in people],
-                           ausgeblendet=values["hidden"] or None)
+    settings = request.app.state.settings
+    try:
+        async with request.app.state.engine.begin() as conn:
+            if location_id is None and quelle is not None and await owners.share(conn, quelle) is None:
+                raise HTTPException(404, "Diese Freigabe gibt es nicht oder sie ist schon eingetragen.")
+            saved = await owners.save(conn, location_id, values, people, user.id, source_id=quelle)
+            if saved is None:
+                raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
+            await conn.execute(text("UPDATE data_locations SET recert_months = :m WHERE id = :l"),
+                               {"m": turnus, "l": saved})
+            row = (await conn.execute(text("SELECT name, source FROM data_locations WHERE id = :l"), {"l": saved})).one()
+            name, groups = row.name, None
+            if permgroups.uses_places(settings) and row.source == "hand" and "group_prefix" in form:
+                # Gruppen aus dem Active Directory, die zu diesem Ort gehören (Berechtigungsanträge)
+                groups = [str(g) for g in form.getlist("perm_group") if str(g).strip()]
+                await permgroups.assign(conn, saved, str(form.get("group_prefix", "")), groups)
+            await audit.record(conn, "dateneigentuemer.geaendert", user, name, eigentuemer=[p["name"] for p in people],
+                               ausgeblendet=values["hidden"] or None, gruppen=groups)
+    except permgroups.PermGroupError as exc:  # nichts gespeichert
+        return redirect(back, error=str(exc))
     productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
     return redirect(PAGE, ok="Eintrag gespeichert.")
 

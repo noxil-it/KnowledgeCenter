@@ -29,6 +29,8 @@ RIGHTS = (
     ("phones.edit", "telefonliste", "Telefonliste bearbeiten"),
     ("phones.export", "telefonliste", "Telefonliste drucken und exportieren"),
     ("owners.edit", "dateneigentuemer", "Dateneigentümer eintragen und bearbeiten"),
+    ("permreq.create", "berechtigungsantraege", "Berechtigungen beantragen"),
+    ("permreq.manage", "berechtigungsantraege", "Berechtigungsanträge umsetzen und verwalten"),
     ("it.view", "it", "IT-Infrastruktur ansehen"),
     ("it.manage", "it", "Systeme, Störungen und Wartungen pflegen"),
     ("search.stats", "suche", "Auswertung der Suche ansehen"),
@@ -42,14 +44,15 @@ RIGHTS = (
 )
 RIGHT_KEYS = {key for key, _module, _label in RIGHTS}
 MODULES = (("nachrichten", "Nachrichten"), ("bereiche", "Bereiche"), ("formulare", "Formulare"),
-           ("telefonliste", "Telefonliste"), ("dateneigentuemer", "Dateneigentümer"), ("it", "IT-Infrastruktur"),
+           ("telefonliste", "Telefonliste"), ("dateneigentuemer", "Dateneigentümer"),
+           ("berechtigungsantraege", "Berechtigungsanträge"), ("it", "IT-Infrastruktur"),
            ("suche", "Fragen & Suchen"), ("dokumente", "Dokumente"), ("organigramm", "Organigramm"),
            ("taetigkeitsfelder", "Tätigkeitsfelder"),
            ("prozesse", "Prozesse"), ("ueberpruefungen", "Überprüfungen"), ("kenntnisnahme", "Kenntnisnahme"), ("massnahmen", "Maßnahmen"))
 MODULE_LABELS = dict(MODULES)
 # wozu ein Recht gehört: ein Modul oder die Startseite (die ist kein Modul, sie lässt sich nicht abschalten)
 RIGHT_AREAS = {"start": "Start", **MODULE_LABELS}
-DEFAULT_OFF = frozenset({"kenntnisnahme"})  # zuschaltbare Module: aus, bis die Verwaltung sie einschaltet
+DEFAULT_OFF = frozenset({"kenntnisnahme", "berechtigungsantraege"})  # zuschaltbare Module: aus, bis die Verwaltung sie einschaltet
 STATES = (("an", "an"), ("test", "Testbetrieb"), ("aus", "aus"))
 # Standardgruppen: Kennzeichen (zugleich der Wert von users.role), Name und Beschreibung bei der Anlage
 STANDARD_GROUPS = (("leser", "Leser", "Alle angemeldeten Benutzer"), ("redakteur", "Redakteure", "Pflegen Inhalte"),
@@ -63,6 +66,7 @@ HUMAN = f"auth_provider <> '{SERVICE_PROVIDER}'"
 # der Reiter Dokumente aus ist: Suche, Bereiche und Prozesse verweisen darauf.
 MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), ("/formulare", "formulare"),
                    ("/telefonliste", "telefonliste"), ("/dateneigentuemer", "dateneigentuemer"),
+                   ("/berechtigungsantraege", "berechtigungsantraege"),
                    ("/it-infrastruktur", "it"), ("/suchen", "suche"),
                    ("/api/search", "suche"), ("/api/answer", "suche"), ("/api/feedback", "suche"),
                    ("/ablage", "dokumente"), ("/organigramm", "organigramm"), ("/prozesse", "prozesse"),

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Berechtigungsanträge{% endblock %}
+{% block content %}
+<h1 class="page-title">Berechtigungsanträge</h1>
+<div class="mt-6 flex flex-wrap items-center gap-2.5">
+  <div class="flex flex-wrap gap-2.5" role="group" aria-label="Ansicht">
+    {% for key, label in views %}
+    <a class="chip {{ 'chip-on' if view == key }}" href="/berechtigungsantraege?ansicht={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label | t }}{% if key == "entscheiden" and waiting %}<span class="ml-1.5 opacity-70">{{ waiting }}</span>{% endif %}</a>
+    {% endfor %}
+  </div>
+  {% if may_create and areas %}<a class="btn btn-primary ml-auto" href="/berechtigungsantraege/neu">+ Antrag</a>{% endif %}
+</div>
+
+{% if view == "alle" %}
+<form method="get" action="/berechtigungsantraege" class="mt-5 flex flex-wrap items-center gap-2.5" role="search">
+  <input type="hidden" name="ansicht" value="alle"><input type="hidden" name="stand" value="{{ state }}">
+  <label class="sr-only" for="pa-q">Suchen</label>
+  <input class="input max-w-md flex-1 basis-64" id="pa-q" name="q" type="search" value="{{ q }}" placeholder="Person, Gruppe oder Eigentümer" autocomplete="off">
+  <div class="flex flex-wrap gap-2" role="group" aria-label="Stand">
+    {% for key, label in state_views %}
+    <a class="chip {{ 'chip-on' if state == key }}" href="/berechtigungsantraege?ansicht=alle&amp;stand={{ key or 'alle' }}{% if q %}&amp;q={{ q | urlencode }}{% endif %}" {% if state == key %}aria-current="true"{% endif %}>{{ label | t }}</a>
+    {% endfor %}
+  </div>
+  <a class="btn btn-quiet ml-auto" href="/berechtigungsantraege/export.csv">Als CSV laden</a>
+</form>
+{% endif %}
+
+<section class="card mt-6 overflow-x-auto" aria-label="Anträge">
+  {% if rows %}
+  <table class="data-table">
+    <thead><tr><th>Für</th><th>Bereich</th><th>Gestellt</th><th>Gruppen</th><th>Stand</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="min-w-48"><a class="font-medium text-link hover:underline" href="/berechtigungsantraege/{{ r.id }}">{{ r.recipient_name }}</a>{% if r.recipient_department %}<span class="block text-xs text-muted">{{ r.recipient_department }}</span>{% endif %}</td>
+        <td class="whitespace-nowrap text-sm">{{ area_labels[r.area] }}</td>
+        <td class="text-sm">{{ r.created_at | date }}<span class="block text-xs text-muted">{{ r.requester_name }}</span></td>
+        <td class="text-sm">{% for key, label in item_states if r.counts[key] %}<span class="mr-2 whitespace-nowrap">{{ r.counts[key] }} {{ label | t }}</span>{% endfor %}</td>
+        <td><span class="badge {{ 'badge-process' if r.state == 'offen' else 'badge-off' }}">{{ states[r.state] | t }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="p-6 text-muted">{% if view == "alle" %}Keine Anträge.{% elif not areas %}Berechtigungsanträge sind noch nicht eingerichtet.{% elif view == "entscheiden" %}Nichts zu entscheiden.{% else %}Keine Anträge.{% endif %}</p>
+  {% endif %}
+</section>
+{% endblock %}

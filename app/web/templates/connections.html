@@ -7,7 +7,7 @@
 {% set st = state[f.key] %}
 {% set fid = "e-" ~ f.key %}
 {% set pick = f.key in ("oidc_admin_groups", "oidc_editor_groups") and m365 is defined and m365.groups is not none %}
-<div class="{{ 'col-span-full' if f.kind == 'bool' }}">
+<div class="{{ 'col-span-full' if f.kind in ('bool', 'units') }}">
   {% if pick %}
   {% set chosen = st.value.split(",") | map("trim") | reject("equalto", "") | list %}
   {% set known = m365.groups | map(attribute=0) | list %}
@@ -37,6 +37,22 @@
   <input class="input" id="{{ fid }}" name="{{ f.key }}" type="password" autocomplete="new-password" spellcheck="false"
          placeholder="{{ 'gespeichert – leer lassen, um es zu behalten' if st.is_set else 'nicht gesetzt' }}">
   {% if st.is_set %}<label class="mt-1 flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" name="{{ f.key }}__loeschen"> löschen</label>{% endif %}
+  {% elif f.kind == "units" and permreq_units %}
+  {# Organisationseinheiten aus dem Verzeichnis zum Ankreuzen; eingetragene, die es dort nicht gibt, bleiben stehen #}
+  {% set chosen = st.value.splitlines() | map("trim") | reject("equalto", "") | list %}
+  {% set chosen_low = chosen | map("lower") | list %}
+  {% set known = permreq_units | map(attribute=0) | map("lower") | list %}
+  <input type="hidden" name="{{ f.key }}__liste" value="1">
+  <div class="mt-1 max-h-64 overflow-y-auto rounded-lg border border-line p-2" id="{{ fid }}" role="group" aria-label="{{ f.label }}">
+    {% for dn, path in permreq_units %}
+    <label class="flex items-center gap-2 py-0.5 text-sm" title="{{ dn }}"><input type="checkbox" name="{{ f.key }}" value="{{ dn }}" {{ "checked" if dn | lower in chosen_low }}> {{ path }}</label>
+    {% endfor %}
+    {% for dn in chosen if dn | lower not in known %}
+    <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="{{ f.key }}" value="{{ dn }}" checked> <span class="font-mono text-xs [overflow-wrap:anywhere]">{{ dn }}</span> <span class="text-muted">(nicht gefunden)</span></label>
+    {% endfor %}
+  </div>
+  {% elif f.kind in ("units", "lines") %}
+  <textarea class="input min-h-24 py-2 font-mono text-sm" id="{{ fid }}" name="{{ f.key }}" rows="4" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">{{ st.value }}</textarea>
   {% elif f.kind == "int" %}
   <input class="input" id="{{ fid }}" name="{{ f.key }}" type="number" inputmode="numeric" value="{{ st.value }}">
   {% elif f.kind == "time" %}
@@ -45,7 +61,7 @@
   <input class="input" id="{{ fid }}" name="{{ f.key }}" type="text" value="{{ st.value }}" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">
   {% endif %}
   {% endif %}
-  {% if f.help and not pick %}<p class="mt-1 text-xs text-muted">{{ f.help | t }}</p>{% endif %}
+  {% if f.help and not pick %}<p class="mt-1 text-xs text-muted">{{ ("Keine angekreuzt: die Suchbasis der Anmeldung." if f.kind == "units" and permreq_units else f.help) | t }}</p>{% endif %}
   {% if f.key == "oidc_admin_groups" and m365 is defined and m365.groups is none and m365.groups_problem %}<p class="mt-1 text-xs text-warning" role="status">Gruppen zum Ankreuzen nicht verfügbar: {{ m365.groups_problem }}</p>{% endif %}
 </div>
 {% endmacro %}
@@ -112,6 +128,33 @@
         </form>
         {% endif %}
         <a class="btn btn-quiet whitespace-nowrap" href="/dateneigentuemer">Zur Liste</a>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if area.key == "berechtigungsantraege" %}
+    {% set last = permreq_sync.state %}
+    <div class="card mt-4 flex flex-wrap items-center gap-x-6 gap-y-4 p-6" aria-label="Stand des Abgleichs">
+      <dl class="grid min-w-0 flex-1 basis-80 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+        <dt class="text-muted">Letzter Abgleich</dt>
+        <dd>{% if last.synced_at %}{{ last.synced_at | dt }}{% if last.counts %} · {{ last.counts.ad }} Gruppen aus dem Active Directory, {{ last.counts.m365 }} aus Microsoft 365 · {{ last.counts.personen }} Personen · {{ last.counts.ohne }} Gruppen ohne Eigentümer{% endif %}{% else %}noch keiner{% endif %}</dd>
+        {% if last.error %}
+        <dt class="text-muted">Letzter Versuch</dt>
+        <dd class="text-danger [overflow-wrap:anywhere]" role="status">{{ last.tried_at | dt }} fehlgeschlagen: {{ last.error }}</dd>
+        {% endif %}
+        <dt class="text-muted">Nächster Abgleich</dt>
+        <dd>{% if not permreq_sync.on %}kein Bereich eingeschaltet{% elif not permreq_sync.next %}nur auf Knopfdruck{% elif permreq_sync.next <= permreq_sync.now %}in Kürze{% else %}{{ permreq_sync.next | dt }}{% endif %}</dd>
+        <dt class="text-muted">Modul</dt>
+        <dd>{{ {"an": "an", "test": "Testbetrieb", "aus": "aus"}[permreq_sync.module] }} · <a class="text-link hover:underline" href="/verwaltung/berechtigungen?ansicht=module">Module</a></dd>
+      </dl>
+      <div class="flex flex-wrap gap-2">
+        {% if permreq_sync.on %}
+        <form method="post" action="/verwaltung/berechtigungsgruppen/abgleich">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-quiet whitespace-nowrap">Jetzt abgleichen</button>
+        </form>
+        <a class="btn btn-quiet whitespace-nowrap" href="/verwaltung/berechtigungsgruppen">Gruppen ansehen</a>
+        {% endif %}
       </div>
     </div>
     {% endif %}

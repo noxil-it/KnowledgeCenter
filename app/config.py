@@ -113,6 +113,20 @@ class Settings(BaseSettings):
     # Telefonliste (Verwaltung › Telefonliste): Quellen, Durchwahl, Sichtbarkeit
     owners_m365: bool = False  # Dateneigentümer: Teams, Gruppen und SharePoint-Seiten aus Microsoft 365 abgleichen
     owners_sync_time: str = "03:00"  # täglicher Abgleich um diese Uhrzeit (Ortszeit des Servers); leer: nur auf Knopfdruck
+    # Berechtigungsanträge (app/permgroups.py, app/permreq.py): je Bereich ein Schalter
+    permreq_ad: bool = False  # Gruppen aus dem Active Directory lassen sich beantragen
+    permreq_m365: bool = False  # Teams und Microsoft-365-Gruppen lassen sich beantragen
+    permreq_ad_bases: str = ""  # Organisationseinheiten mit den Berechtigungsgruppen (DN), eine je Zeile; leer: Suchbasis der Anmeldung
+    # Wer über eine Gruppe entscheidet. verzeichnis: „Verwaltet von“ (managedBy) im Active Directory bzw. der Besitzer
+    # der Gruppe in Microsoft 365; modul: der erste Dateneigentümer des Ortes, zu dem die Gruppe gehört
+    permreq_owner_source: str = "verzeichnis"
+    permreq_hide: str = ""  # Muster (* und ?), eins je Zeile: steht im Antrag nicht zur Wahl
+    permreq_never: str = ""  # Muster: nie beantragbar
+    permreq_companion: str = ""  # Endungen, eine je Zeile: wird mit beantragt, wenn eine Gruppe gleichen Namensanfangs gewählt ist
+    permreq_rename: str = ""  # „von => nach“ je Zeile: Teil des Namens für die Anzeige ersetzen
+    permreq_sync_time: str = "03:30"  # täglicher Abgleich der Gruppen und Personen; leer: nur auf Knopfdruck
+    permreq_remind_days: int = 7  # ausstehende Entscheidungen: Erinnerung nach so vielen Tagen, danach im selben Abstand; 0: aus
+    permreq_keep_months: int = 24  # abgeschlossene Anträge nach so vielen Monaten löschen; 0: nie
     phone_m365: bool = False
     phone_ldap: bool = False
     phone_prefer: str = "m365"  # wer gewinnt, wenn ein Konto in beiden Quellen steht (m365, ldap)

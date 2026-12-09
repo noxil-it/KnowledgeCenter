@@ -108,6 +108,8 @@ Abteilung dem Abgleich. Die Gruppe Administratoren lässt sich über eine Abteil
 | Telefonliste | Telefonliste bearbeiten (Einträge von Hand) | Redakteure |
 | Telefonliste | Telefonliste drucken und exportieren (Drucken / PDF, vCard) | Leser (alle) |
 | Dateneigentümer | Dateneigentümer eintragen und bearbeiten (Orte von Hand, weitere Eigentümer, Ausblenden) | nur Administratoren |
+| Berechtigungsanträge | Berechtigungen beantragen (für sich oder andere) | Leser (alle) |
+| Berechtigungsanträge | Berechtigungsanträge umsetzen und verwalten (alle Anträge sehen, umsetzen, streichen, zurückziehen; entscheiden, wo niemand zuständig ist) | nur Administratoren |
 | IT-Infrastruktur | IT-Infrastruktur ansehen (der Reiter mit Ausfallzeiten und Verlauf) | nur Administratoren |
 | IT-Infrastruktur | Systeme, Störungen und Wartungen pflegen | nur Administratoren |
 | Fragen & Suchen | Auswertung der Suche ansehen (häufigste Suchen, Suchen ohne Treffer; ohne Namen) | nur Administratoren |
@@ -140,9 +142,10 @@ Jedes Modul ist **an**, **aus** oder im **Testbetrieb**:
 | Testbetrieb | die eingetragenen Tester (Gruppen, Benutzer) und alle Administratoren |
 | aus | niemand, auch kein Administrator; einschalten lässt es sich jederzeit wieder |
 
-Module: Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur, Fragen & Suchen,
-Dokumente, Organigramm, Tätigkeitsfelder, Prozesse, Überprüfungen, Kenntnisnahme, Maßnahmen. Start, Mitteilungen und
-die Verwaltung sind immer an. Kenntnisnahme ist zuschaltbar und nach der Installation aus.
+Module: Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, Berechtigungsanträge, IT-Infrastruktur,
+Fragen & Suchen, Dokumente, Organigramm, Tätigkeitsfelder, Prozesse, Überprüfungen, Kenntnisnahme, Maßnahmen. Start,
+Mitteilungen und die Verwaltung sind immer an. Kenntnisnahme und Berechtigungsanträge sind zuschaltbar und nach der
+Installation aus.
 
 **Tätigkeitsfelder** hat keinen eigenen Reiter: Das Modul schaltet Tätigkeitsfelder und Anlaufstellen in Mein Konto,
 Telefonliste, Organigramm und an der Schnittstelle. In Suche und KI stehen sie nur, solange das Modul **an** ist;

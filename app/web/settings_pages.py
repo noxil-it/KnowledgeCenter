@@ -1,5 +1,6 @@
 """Verwaltung › Anbindungen: Freigaben, Adresse der Anwendung, Anmeldung über das Verzeichnis, E-Mail und KI."""
 
+import asyncio
 import logging
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -7,7 +8,8 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app import mailtemplates, org, owners, phones, photos, syncjobs, teams, virus
+from app import mailtemplates, org, owners, permgroups, phones, photos, syncjobs, teams, virus
+from app.access import module_states
 from app.admin_settings import (
     AREAS_BY_KEY,
     SettingsError,
@@ -42,6 +44,18 @@ def _area(key: str):
     return area
 
 
+async def _units(app) -> list[tuple[str, str]] | None:
+    """Organisationseinheiten des Active Directory zum Ankreuzen; None: nicht angebunden oder nicht lesbar (dann
+    steht auf der Seite ein Textfeld)."""
+    if not app.state.ldap.enabled:
+        return None
+    try:
+        return await asyncio.to_thread(permgroups.ldap_units, app.state.ldap) or None
+    except Exception as exc:
+        log.warning("Organisationseinheiten nicht lesbar", extra={"grund": str(exc)[:200]})
+        return None
+
+
 @router.get("/verwaltung/einstellungen")
 async def old_settings_page():
     return RedirectResponse(PAGE, status_code=301)
@@ -74,6 +88,12 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
             context["owners_sync"] = {
                 "state": owner_state, "on": settings.owners_m365, "now": datetime.now(UTC),
                 "next": owners.next_due(settings, owner_state, datetime.now(UTC))}
+        elif current.key == "berechtigungsantraege":
+            group_state = await syncjobs.state(conn, permgroups.JOB)
+            context["permreq_sync"] = {
+                "state": group_state, "on": bool(permgroups.areas(settings)), "now": datetime.now(UTC),
+                "next": permgroups.next_due(settings, group_state, datetime.now(UTC)),
+                "module": (await module_states(conn))["berechtigungsantraege"]}
         elif current.key == "mitteilungen":
             context |= {"channels": await teams.channels(conn), "topics": teams.TOPICS,
                         "own_templates": len(await mailtemplates.stored_templates(conn))}
@@ -86,6 +106,8 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
             "groups": await list_groups(request.app),
             "groups_problem": getattr(request.app.state, "m365_groups_problem", None)}
         context["redirect_uri"] = settings.app_base_url.rstrip("/") + CALLBACK_PATH if settings.app_base_url else ""
+    if current.key == "berechtigungsantraege":
+        context["permreq_units"] = await _units(request.app)
     if current.key == "allgemein" and settings.virus_scan:
         context["virus"] = await virus_status(settings)  # Version und Stand der Signaturen, oder warum es nicht geht
     values = state["values"]
@@ -100,7 +122,8 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
                     "kerberos": request.app.state.kerberos.enabled,
                     "email": request.app.state.mailer.enabled, "virenschutz": settings.virus_scan, "zweifaktor": settings.totp_required,
                     "konten": settings.account_import,
-                    "dateneigentuemer": settings.owners_m365},
+                    "dateneigentuemer": settings.owners_m365,
+                    "berechtigungsantraege": bool(permgroups.areas(settings))},
          **context},
         session=session, active="admin-connections",
     )
@@ -168,6 +191,8 @@ async def save_settings(request: Request, area_key: str, user: User = ADMIN):
         syncjobs.kick(request.app, org.JOB)  # Quelle und Ausnahmen wirken gleich, nicht erst mit dem nächsten Termin
     if area.key == "dateneigentuemer" and settings.owners_m365:
         syncjobs.kick(request.app, owners.JOB)  # eingeschaltet: gleich abgleichen, nicht erst zur Uhrzeit
+    if area.key == "berechtigungsantraege" and permgroups.areas(settings):
+        syncjobs.kick(request.app, permgroups.JOB)  # Bereiche und Organisationseinheiten wirken gleich
     if "directory_photos" in result.changed:
         if settings.directory_photos:  # eingeschaltet: Die Bilder kommen mit dem Abgleich, also gleich abgleichen
             if settings.org_source:
@@ -205,6 +230,6 @@ async def test_settings(request: Request, area_key: str, user: User = ADMIN):
         values = read_form(area, await request.form(), settings)
     except SettingsError as exc:
         return checks_response(request, user, [{"label": area.title, "ok": False, "message": str(exc)}])
-    checks = await check_area(area, candidate(settings, values), request.app.state.http)
+    checks = await check_area(area, candidate(settings, values), request.app.state.http, request.app.state.ldap)
     log.info("Verbindung getestet", extra={"by": user.id, "bereich": area.key, "ok": all(c.ok for c in checks)})
     return checks_response(request, user, [asdict(c) for c in checks])

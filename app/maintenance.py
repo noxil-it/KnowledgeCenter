@@ -26,7 +26,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app import audit, backup, licensing, offsite, processes, productindex, spaces
+from app import audit, backup, licensing, offsite, permreq, processes, productindex, spaces
 from app.access import HUMAN
 from app.config import Settings
 from app.notify import add_notification
@@ -64,9 +64,9 @@ async def state(engine: AsyncEngine) -> dict:
             "compact": json.loads(meta.get("compact_result") or "{}")}
 
 
-async def optimize(engine: AsyncEngine, audit_days: int = 0) -> dict:
-    """Abgelaufenes löschen (auch Protokolleinträge älter als audit_days), dann VACUUM ANALYZE über alle Tabellen.
-    Liefert, was geschah."""
+async def optimize(engine: AsyncEngine, audit_days: int = 0, permreq_months: int = 0) -> dict:
+    """Abgelaufenes löschen (auch Protokolleinträge älter als audit_days und abgeschlossene Berechtigungsanträge
+    älter als permreq_months), dann VACUUM ANALYZE über alle Tabellen. Liefert, was geschah."""
     started = time.monotonic()
     async with engine.begin() as conn:
         before = (await conn.execute(text("SELECT pg_database_size(current_database())"))).scalar_one()
@@ -76,11 +76,13 @@ async def optimize(engine: AsyncEngine, audit_days: int = 0) -> dict:
         runs = (await conn.execute(text(
             "DELETE FROM index_runs WHERE finished_at < now() - interval '90 days'"))).rowcount
         logged = await audit.prune(conn, audit_days)
+        requests = await permreq.purge(conn, permreq_months)
     async with engine.connect() as conn:
         conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
         await conn.execute(text("VACUUM (ANALYZE)"))
         after = (await conn.execute(text("SELECT pg_database_size(current_database())"))).scalar_one()
-    result = {"sitzungen": sessions, "auftraege": jobs, "abgleiche": runs, "protokoll": logged, "vorher": before,
+    result = {"sitzungen": sessions, "auftraege": jobs, "abgleiche": runs, "protokoll": logged,
+              "berechtigungsantraege": requests, "vorher": before,
               "nachher": after,
               "sekunden": round(time.monotonic() - started, 1)}
     async with engine.begin() as conn:
@@ -269,6 +271,6 @@ async def run_if_due(app) -> None:
                 raise
         if due(current["optimize_at"], settings.maintenance_hours):
             await remove_orphans(app.state.engine, settings)
-            await optimize(app.state.engine, settings.audit_retention_days)
+            await optimize(app.state.engine, settings.audit_retention_days, settings.permreq_keep_months)
     except Exception as exc:
         log.warning("Wartung fehlgeschlagen", extra={"grund": str(exc)[:200], "error_type": type(exc).__name__})

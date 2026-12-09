@@ -398,7 +398,7 @@ Recht hat, sieht alle, nach Termin geordnet.
   - **Aus**: Es entstehen keine Mitteilungen, keine E-Mails und keine Karten in Teams-Kanälen, gleich wodurch
     (Nachrichten, Störungen, Kenntnisnahmen, Formulare, Maßnahmen, Überprüfungen, Hinweise an Administratoren).
     Was in dieser Zeit angefallen wäre, wird nicht nachgeholt. Die Erinnerungen nach Termin (fällige
-    Überprüfungen, offene Kenntnisnahmen und Formulare, Maßnahmen, Rezertifizierung, Ablauf von Lizenz und
+    Überprüfungen, offene Kenntnisnahmen und Formulare, Maßnahmen, Rezertifizierung, Berechtigungsanträge, Ablauf von Lizenz und
     Microsoft-Schlüssel) ruhen nur: Was beim Einschalten noch fällig ist, meldet der nächste Durchlauf.
 
   Immer verschickt werden der Anmeldecode per E-Mail und die „Testmitteilung an mich“; auch „Verbindung testen“
@@ -426,6 +426,7 @@ Recht hat, sieht alle, nach Termin geordnet.
     | `{dokument}`, `{faellig}` | Name des Dokuments, Termin | Überprüfung fällig, Überprüfung überfällig |
     | `{formular}`, `{beschreibung}`, `{frist}` | Titel, Beschreibung, Frist | Neues Formular, Erinnerung an ein Formular |
     | `{titel}`, `{frist}`, `{hinweis}` | Dokument oder Prozess, Frist, Hinweis (nicht in der Erinnerung) | Kenntnisnahme verlangt, Erinnerung an eine Kenntnisnahme |
+    | `{person}`, `{antragsteller}` | Für wen beantragt wird, wer den Antrag gestellt hat | Berechtigungsanträge: Antrag zu entscheiden, umzusetzen, abgelehnt, umgesetzt, zurückgezogen, Erinnerung |
 
   - Eine Zeile, deren Platzhalter alle leer sind, entfällt: „Ende: {ende}“ steht bei einer Störung ohne Ende nicht
     in der E-Mail. Bliebe der Betreff oder der ganze Text leer, gilt dafür die eingebaute Vorgabe.

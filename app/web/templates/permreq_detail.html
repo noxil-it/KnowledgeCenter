@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Berechtigungsantrag{% endblock %}
+{% set badges = {"ausstehend": "badge-off", "genehmigt": "badge-process", "abgelehnt": "badge-slide", "umgesetzt": "badge-sheet", "gestrichen": "badge-off", "zurueckgezogen": "badge-off"} %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/berechtigungsantraege">← Berechtigungsanträge</a></p>
+<h1 class="page-title mt-2">Berechtigungsantrag für {{ r.recipient_name }}</h1>
+
+<section class="card mt-6 p-6" aria-label="Antrag">
+  <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+    <dt class="text-muted">Für</dt>
+    <dd><span class="font-medium">{{ r.recipient_name }}</span>{% if r.recipient_title or r.recipient_department %} · {{ [r.recipient_title, r.recipient_department] | select | join(" · ") }}{% endif %}{% if r.recipient_email %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ r.recipient_email }}</span>{% endif %}</dd>
+    <dt class="text-muted">Bereich</dt><dd>{{ area_labels[r.area] }}</dd>
+    <dt class="text-muted">Gestellt</dt><dd>{{ r.created_at | dt }} · {{ r.requester_name }}</dd>
+    <dt class="text-muted">Art</dt><dd>{{ kinds[r.kind] | t }}{% if r.template_name %}: {{ r.template_name }}{% endif %}</dd>
+    {% if r.reason %}<dt class="text-muted">Begründung</dt><dd class="whitespace-pre-line [overflow-wrap:anywhere]">{{ r.reason }}</dd>{% endif %}
+    <dt class="text-muted">Stand</dt><dd><span class="badge {{ 'badge-process' if r.state == 'offen' else 'badge-off' }}">{{ states[r.state] | t }}</span></dd>
+  </dl>
+</section>
+
+<form method="post" action="/berechtigungsantraege/{{ r.id }}/entscheiden" class="card mt-6 overflow-x-auto" aria-label="Gruppen">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <table class="data-table">
+    <thead><tr><th>Gruppe</th><th>Entscheidet</th><th>Stand</th><th>{{ "Entscheidung" if rights.decide else "Bemerkung" }}</th></tr></thead>
+    <tbody>
+      {% for i in r["items"] %}
+      <tr>
+        <td class="min-w-56 {{ 'pl-8' if i.follows }}">
+          <span class="block font-medium [overflow-wrap:anywhere]">{{ i.group_name }}</span>
+          {% if i.group_raw != i.group_name %}<span class="block font-mono text-xs text-muted [overflow-wrap:anywhere]">{{ i.group_raw }}</span>{% endif %}
+          <span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ "wird mit beantragt" if i.follows else i.group_path }}</span>
+        </td>
+        <td class="text-sm">{% if i.follows %}<span class="text-muted">–</span>{% elif i.orphan %}IT{% if i.owner_name %}<span class="block text-xs text-muted">{{ i.owner_name }}: kein Konto</span>{% endif %}{% else %}{{ i.owner_name }}{% endif %}</td>
+        <td class="text-sm">
+          <span class="badge {{ badges[i.state] }}">{{ item_states[i.state] | t }}</span>
+          {% if i.decided_at %}<span class="mt-1 block text-xs text-muted">{{ i.decided_by_name }} · {{ i.decided_at | dt }}</span>{% endif %}
+          {% if i.done_at %}<span class="block text-xs text-muted">{{ i.done_by_name }} · {{ i.done_at | dt }}</span>{% endif %}
+        </td>
+        <td class="min-w-64 text-sm">
+          {% if i.id in rights.decide %}
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label class="flex items-center gap-1.5"><input type="radio" name="e_{{ i.id }}" value="ja"> Genehmigen</label>
+            <label class="flex items-center gap-1.5"><input type="radio" name="e_{{ i.id }}" value="nein"> Ablehnen</label>
+            <label class="sr-only" for="b-{{ i.id }}">Bemerkung zu {{ i.group_name }}</label>
+            <input class="input h-9 min-h-9 w-48 flex-1 text-sm" id="b-{{ i.id }}" name="b_{{ i.id }}" maxlength="500" placeholder="Bemerkung">
+          </div>
+          {% else %}
+          {% if i.note %}<span class="block [overflow-wrap:anywhere]">{{ i.note }}</span>{% endif %}
+          {% if i.it_note %}<span class="block text-muted [overflow-wrap:anywhere]">IT: {{ i.it_note }}</span>{% endif %}
+          {% endif %}
+          {% if manager and r.state == "offen" and i.state in ("ausstehend", "genehmigt") %}
+          <details class="mt-1 text-xs">
+            <summary class="cursor-pointer text-link">Streichen</summary>
+            <div class="mt-1 flex flex-wrap items-center gap-2">
+              <label class="sr-only" for="s-{{ i.id }}">Vermerk zu {{ i.group_name }}</label>
+              <input class="input h-9 min-h-9 w-48 flex-1 text-sm" id="s-{{ i.id }}" name="note" maxlength="500" placeholder="Vermerk" form="streichen-{{ i.id }}">
+              <button type="submit" class="btn btn-danger btn-small" form="streichen-{{ i.id }}">Streichen</button>
+            </div>
+          </details>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if rights.decide %}
+  <div class="flex flex-wrap gap-2 border-t border-line p-4">
+    <button type="submit" class="btn btn-primary">Entscheidung speichern</button>
+    <button type="submit" class="btn btn-quiet" name="alle" value="genehmigen">Alle genehmigen</button>
+    <button type="submit" class="btn btn-quiet" name="alle" value="ablehnen">Alle ablehnen</button>
+  </div>
+  {% endif %}
+</form>
+{% if manager %}
+{% for i in r["items"] if r.state == "offen" and i.state in ("ausstehend", "genehmigt") %}
+<form method="post" action="/berechtigungsantraege/{{ r.id }}/streichen" id="streichen-{{ i.id }}" class="hidden">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="item" value="{{ i.id }}">
+</form>
+{% endfor %}
+{% endif %}
+
+{% if manager and commands %}
+<section class="card mt-6 p-6" aria-label="Umsetzung" x-data="{ copied: false }">
+  <h2 class="text-lg font-semibold">Umsetzung</h2>
+  <pre class="mt-3 overflow-x-auto rounded-lg border border-line p-3 font-mono text-xs" id="pa-befehl">{{ commands | join("\n") }}</pre>
+  <div class="mt-4 flex flex-wrap items-center gap-2">
+    <button type="button" class="btn btn-quiet" @click="navigator.clipboard.writeText(document.getElementById('pa-befehl').textContent).then(() => { copied = true })">Befehl kopieren</button>
+    <span class="text-sm text-muted" x-show="copied" x-cloak role="status">kopiert</span>
+    <form method="post" action="/berechtigungsantraege/{{ r.id }}/umgesetzt" class="ml-auto">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-primary">Als umgesetzt melden</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+
+{% if may_withdraw %}
+<form method="post" action="/berechtigungsantraege/{{ r.id }}/zurueckziehen" class="mt-6">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="btn btn-danger" data-frage="Antrag zurückziehen?" onclick="return confirm(this.dataset.frage)">Antrag zurückziehen</button>
+</form>
+{% endif %}
+{% endblock %}

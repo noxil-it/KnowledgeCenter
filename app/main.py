@@ -28,6 +28,8 @@ from app import (
     notify,
     org,
     owners,
+    permgroups,
+    permreq,
     phones,
     productindex,
     recert,
@@ -68,6 +70,7 @@ from app.web.maintenance_pages import router as maintenance_router
 from app.web.news_pages import router as news_router
 from app.web.org_pages import router as org_router
 from app.web.owner_pages import router as owner_router
+from app.web.permreq_pages import router as permreq_router
 from app.web.phone_pages import router as phone_router
 from app.web.process_pages import router as process_router
 from app.web.review_pages import router as review_router
@@ -89,7 +92,7 @@ log = logging.getLogger("kc.app")
 ENGINE_ARGS = {"options": "-c jit=off"}
 
 
-SYNC_JOBS = (phones.JOB, org.JOB, accounts.JOB, owners.JOB)  # Abgleiche mit den Verzeichnissen, im Hintergrund nach Plan (app/syncjobs.py)
+SYNC_JOBS = (phones.JOB, org.JOB, accounts.JOB, owners.JOB, permgroups.JOB)  # Abgleiche mit den Verzeichnissen, im Hintergrund nach Plan (app/syncjobs.py)
 
 
 async def due_reminders(app: FastAPI, licensed, today: date) -> int:
@@ -107,6 +110,7 @@ async def due_reminders(app: FastAPI, licensed, today: date) -> int:
         created += await acks.send_due_reminders(conn, today)
         created += await actions.send_due_reminders(conn, today)
         created += await recert.send_due_reminders(conn, settings.owners_recert_months, today)
+        created += await permreq.send_due_reminders(conn, settings, today)
     return created
 
 
@@ -305,6 +309,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(files_router)
     app.include_router(org_router)
     app.include_router(owner_router)
+    app.include_router(permreq_router)
     app.include_router(phone_router)
     app.include_router(topic_router)
     app.include_router(form_router)

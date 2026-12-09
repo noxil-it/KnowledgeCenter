@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Berechtigungsgruppen{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="{{ connection }}">← Anbindungen › Berechtigungsanträge</a></p>
+<h1 class="page-title mt-2">Berechtigungsgruppen</h1>
+<p class="mt-3 text-[1.05rem] text-muted">{{ groups | length }} {{ "Gruppe" if groups | length == 1 else "Gruppen" }}{% if state.synced_at %} · abgeglichen {{ state.synced_at | dt }}{% endif %}
+  {%- if state.error %} · <span class="text-sm text-warning" title="{{ state.error }}">letzter Versuch {{ state.tried_at | dt }} fehlgeschlagen</span>{% endif %}
+  {%- if running %}<span class="text-sm" role="status"> · Abgleich läuft …</span>{% endif %}</p>
+
+<div class="mt-5 flex flex-wrap items-center gap-2.5">
+  {% if areas %}
+  <form method="post" action="/verwaltung/berechtigungsgruppen/abgleich">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="zurueck" value="liste">
+    <button type="submit" class="btn btn-quiet">Jetzt abgleichen</button>
+  </form>
+  {% endif %}
+  {% if chips | length > 1 %}
+  <div class="flex flex-wrap gap-2" role="group" aria-label="Ansicht">
+    {% for key, label, n in chips %}
+    <a class="chip {{ 'chip-on' if art == key }}" href="/verwaltung/berechtigungsgruppen{% if key %}?art={{ key }}{% endif %}" {% if art == key %}aria-current="true"{% endif %}>{{ label | t }}<span class="ml-1.5 opacity-70">{{ n }}</span></a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<section class="card mt-5 overflow-x-auto" aria-label="Berechtigungsgruppen">
+  {% if groups %}
+  <table class="data-table">
+    <thead><tr><th>Gruppe</th><th>Bereich</th><th>{{ "Ort" if by_module else "Pfad" }}</th><th>Entscheidet</th><th>Regeln</th></tr></thead>
+    <tbody>
+      {% for g in groups %}
+      <tr>
+        <td class="min-w-56">
+          <span class="block font-medium [overflow-wrap:anywhere]">{{ g.display }}</span>
+          {% if g.display != g.name %}<span class="block font-mono text-xs text-muted [overflow-wrap:anywhere]">{{ g.name }}</span>{% endif %}
+          {% if g.description %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ g.description }}</span>{% endif %}
+        </td>
+        <td class="whitespace-nowrap text-sm">{{ area_labels[g.area] }}</td>
+        <td class="text-sm [overflow-wrap:anywhere]">{% if by_module and g.place_id %}<a class="text-link hover:underline" href="/dateneigentuemer/eintrag/{{ g.place_id }}">{{ g.place }}</a>{% elif by_module %}<span class="text-muted">kein Ort</span>{% else %}{{ g.path or "–" }}{% endif %}</td>
+        <td class="text-sm">
+          {% if g.companion and not g.owner_email %}<span class="text-muted">folgt ihrer Gruppe</span>
+          {% elif g.owner_email %}
+          <span class="block">{{ g.owner_name }}</span>
+          <span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ g.owner_email }}{% if not g.has_account %} · <span class="text-warning">kein Konto</span>{% endif %}</span>
+          {% elif g.owner_name %}<span class="block">{{ g.owner_name }}</span><span class="block text-xs text-warning">ohne E-Mail-Adresse</span>
+          {% else %}<span class="text-warning">niemand eingetragen</span>{% endif %}
+        </td>
+        <td class="text-xs text-muted">
+          {% if g.barred %}<span class="badge badge-off">nie beantragbar</span>{% endif %}
+          {% if g.companion %}<span class="badge">wird mit beantragt</span>{% elif g.hidden and not g.barred %}<span class="badge">nicht zur Auswahl</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="p-6 text-muted">{{ "Noch keine Gruppen gelesen." if areas else "Kein Bereich eingeschaltet." }}</p>
+  {% endif %}
+</section>
+{% endblock %}

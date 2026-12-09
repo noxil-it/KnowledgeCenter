@@ -122,6 +122,27 @@ AREAS: tuple[Area, ...] = (
           Field("owners_sync_time", "Täglicher Abgleich um", "time",
                 help="Ortszeit des Servers. Leer: nur auf Knopfdruck."),
           Field("owners_recert_months", "Rezertifizierung der Zugriffe alle … Monate", "int", help="0: aus."))),
+    Area("berechtigungsantraege", "Berechtigungsanträge",
+         (Field("permreq_ad", "Active Directory: Gruppen lassen sich beantragen", "bool"),
+          Field("permreq_m365", "Microsoft 365: Teams und Microsoft-365-Gruppen lassen sich beantragen", "bool"),
+          Field("permreq_ad_bases", "Organisationseinheiten mit den Berechtigungsgruppen", "units",
+                help="Eine je Zeile. Leer: die Suchbasis der Anmeldung.",
+                placeholder="OU=Berechtigungsgruppen,DC=firma,DC=local"),
+          Field("permreq_owner_source", "Wer entscheidet", "select",
+                options=(("verzeichnis", "Verzeichnis: „Verwaltet von“ bzw. Besitzer der Gruppe"),
+                         ("modul", "Dateneigentümer: erster Eintrag am Ort der Gruppe"))),
+          Field("permreq_sync_time", "Täglicher Abgleich um", "time",
+                help="Ortszeit des Servers. Leer: nur auf Knopfdruck."),
+          Field("permreq_remind_days", "Erinnern nach … Tagen", "int", help="0: aus."),
+          Field("permreq_keep_months", "Abgeschlossene Anträge löschen nach … Monaten", "int", help="0: nie."),
+          Field("permreq_hide", "Nicht zur Auswahl", "lines", help="Muster mit * und ?, eins je Zeile.",
+                advanced=True),
+          Field("permreq_never", "Nie beantragbar", "lines", help="Muster mit * und ?, eins je Zeile.",
+                advanced=True),
+          Field("permreq_companion", "Wird mit beantragt", "lines", placeholder="_Ordner_auflisten",
+                help="Endung des Namens, eine je Zeile.", advanced=True),
+          Field("permreq_rename", "Anzeigename", "lines", placeholder="FacilityMgmt => Facility Management",
+                help="Teil des Namens ersetzen: von => nach, eins je Zeile.", advanced=True))),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",
          (Field("ldap_url", "Adresse des Servers", "url", placeholder="ldaps://dc01.firma.local:636"),
           Field("ldap_bind_dn", "Dienstkonto", placeholder="CN=svc-kc,OU=Dienste,DC=firma,DC=local"),
@@ -346,6 +367,19 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 720.")
     if f.key == "audit_retention_days" and not 0 <= value <= 3650:
         raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 3650.")
+    if f.key == "permreq_remind_days" and not 0 <= value <= 365:
+        raise SettingsError("Erinnern: Bitte eine Zahl von 0 bis 365 Tagen.")
+    if f.key == "permreq_keep_months" and not 0 <= value <= 240:
+        raise SettingsError("Abgeschlossene Anträge löschen: Bitte eine Zahl von 0 bis 240 Monaten.")
+    if f.key == "permreq_ad_bases" and any("=" not in line for line in value.splitlines() if line.strip()):
+        raise SettingsError("Organisationseinheiten: Erwartet wird je Zeile ein Eintrag wie OU=Gruppen,DC=firma,DC=local.")
+    if f.key == "permreq_rename" and value:
+        from app.permgroups import rename_pairs
+
+        try:
+            rename_pairs(value)
+        except ValueError as exc:
+            raise SettingsError(f"Anzeigename: „{exc}“ ist nicht in der Form von => nach.") from None
     if f.key == "owners_recert_months" and not 0 <= value <= 120:
         raise SettingsError("Rezertifizierung: Bitte eine Zahl von 0 bis 120 Monaten.")
     if f.key in ("api_limit_per_minute", "api_limit_search_per_minute") and not 0 <= value <= 100_000:
@@ -401,6 +435,11 @@ def read_form(area: Area, form, settings: Settings) -> dict[str, str]:
             continue  # das Formular kennt das Feld nicht (ältere Seite, Schnittstelle): unverändert lassen
         if f.kind == "bool":
             raw = "true" if form.get(f.key) == "on" else "false"
+        elif f.kind == "units" and form.get(f"{f.key}__liste"):
+            # Auswahl aus den Organisationseinheiten des Verzeichnisses: je Einheit ein Kästchen mit ihrem Eintrag
+            raw = "\n".join(dict.fromkeys(str(v).strip() for v in form.getlist(f.key) if str(v).strip()))
+        elif f.kind in ("units", "lines"):
+            raw = "\n".join(line.strip() for line in str(form.get(f.key, "")).splitlines() if line.strip())
         elif f.key in GROUP_PICKER_KEYS and form.get(f"{f.key}__liste"):
             # Auswahl aus den Gruppen von Microsoft 365: je Gruppe ein Kästchen mit der Objekt-ID
             raw = ",".join(dict.fromkeys(str(v).strip() for v in form.getlist(f.key) if str(v).strip()))
@@ -503,7 +542,7 @@ class Check:
     message: str
 
 
-async def check_area(area: Area, s: Settings, http) -> list[Check]:
+async def check_area(area: Area, s: Settings, http, ldap: LdapAuthenticator | None = None) -> list[Check]:
     """Mit den (noch nicht gespeicherten) Werten eine Verbindung aufbauen. Nichts wird verändert."""
     if area.key == "oidc":
         return [await _test_oidc(s, http)]
@@ -523,6 +562,8 @@ async def check_area(area: Area, s: Settings, http) -> list[Check]:
         return await _test_virus(s)
     if area.key == "dateneigentuemer":
         return [await _test_owners(s, http)]
+    if area.key == "berechtigungsantraege":
+        return await _test_permreq(s, http, ldap.with_settings(s) if ldap else LdapAuthenticator(s))
     return []
 
 
@@ -632,6 +673,31 @@ async def _test_owners(s: Settings, http) -> Check:
     missing = sum(not p.owners for p in places)
     return Check(label, bool(places), f"{kinds['team']} Teams, {kinds['gruppe']} Microsoft-365-Gruppen und "
                                       f"{kinds['sharepoint']} SharePoint-Seiten ohne Gruppe gefunden, {missing} ohne Besitzer.")
+
+
+async def _test_permreq(s: Settings, http, ldap: LdapAuthenticator) -> list[Check]:
+    """Gruppen und Personen der eingeschalteten Bereiche lesen, ohne etwas zu speichern."""
+    from types import SimpleNamespace
+
+    from app import permgroups
+
+    if not permgroups.areas(s):
+        return [Check("Berechtigungsanträge", True, "Kein Bereich eingeschaltet.")]
+    app = SimpleNamespace(state=SimpleNamespace(settings=s, http=http, ldap=ldap))
+    checks = []
+    for area, label in permgroups.AREAS:
+        if area not in permgroups.areas(s):
+            continue
+        try:
+            groups, people = (await asyncio.to_thread(permgroups.fetch_ad, app.state.ldap, s) if area == "ad"
+                              else await permgroups.fetch_m365(app))
+        except Exception as exc:
+            checks.append(Check(label, False, str(exc)[:240] or type(exc).__name__))
+            continue
+        missing = sum(not g.owner_email for g in groups)
+        checks.append(Check(label, bool(groups), f"{len(groups)} Gruppen und {len(people)} Personen gefunden, "
+                                                 f"{missing} Gruppen ohne Eigentümer mit E-Mail-Adresse."))
+    return checks
 
 
 async def sync_m365_sources(conn: AsyncConnection, settings: Settings) -> bool:

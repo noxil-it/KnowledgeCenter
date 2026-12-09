@@ -73,6 +73,9 @@ def _incident(kind: str, title: str, start: str, end: str = "", duration: str = 
 _IT, _NEWS, _FORMS, _SPACES = "IT-Infrastruktur", "Nachrichten", "Formulare", "Bereiche"
 _REVIEWS, _ACKS, _ADMIN = "Überprüfungen", "Kenntnisnahme", "Verwaltung"
 _IT_LINK = "/it-infrastruktur/stoerung/1/ansehen"
+_PERMREQ, _PERMREQ_LINK = "Berechtigungsanträge", "/berechtigungsantraege/1"
+_PERMREQ_FIELDS = (("person", "Für wen beantragt wird", "Erika Muster"),
+                   ("antragsteller", "Wer den Antrag gestellt hat", "Max Beispiel"))
 _DOCUMENT = ("dokument", "Name des Dokuments", "Reisekostenrichtlinie.pdf")
 
 EVENTS: dict[str, Event] = {event.key: event for event in (
@@ -144,6 +147,20 @@ EVENTS: dict[str, Event] = {event.key: event for event in (
           "Bis 15.12.2026. Von Max Beispiel.", "/massnahmen"),
     Event("rezertifizierung", "Dateneigentümer", "Zugriffe prüfen", "Zugriffe prüfen: Laufwerk Personal",
           "Bitte bestätigen Sie als Dateneigentümer, dass die Zugriffe stimmen.", "/dateneigentuemer"),
+    Event("berechtigungsantrag", _PERMREQ, "Antrag zu entscheiden",
+          "Berechtigungsantrag für Erika Muster: 2 Gruppen zu entscheiden", "Von Max Beispiel.", _PERMREQ_LINK, _PERMREQ_FIELDS),
+    Event("berechtigungsantrag_umsetzen", _PERMREQ, "Antrag umzusetzen (an die IT)",
+          "Berechtigungsantrag umzusetzen: Erika Muster", "2 Gruppen genehmigt von Max Beispiel.", _PERMREQ_LINK,
+          _PERMREQ_FIELDS),
+    Event("berechtigungsantrag_abgelehnt", _PERMREQ, "Antrag abgelehnt", "Berechtigungsantrag für Erika Muster abgelehnt",
+          "Laufwerk Einkauf lesen: abgelehnt – kein Bedarf", _PERMREQ_LINK, _PERMREQ_FIELDS),
+    Event("berechtigungsantrag_umgesetzt", _PERMREQ, "Berechtigungen umgesetzt",
+          "Berechtigungen für Erika Muster umgesetzt", "Umgesetzt: Laufwerk Einkauf lesen.", _PERMREQ_LINK, _PERMREQ_FIELDS),
+    Event("berechtigungsantrag_zurueckgezogen", _PERMREQ, "Antrag zurückgezogen",
+          "Berechtigungsantrag für Erika Muster zurückgezogen", "Von Max Beispiel.", _PERMREQ_LINK, _PERMREQ_FIELDS),
+    Event("berechtigungsantrag_erinnerung", _PERMREQ, "Erinnerung an einen Antrag",
+          "Erinnerung: Berechtigungsantrag für Erika Muster wartet auf Ihre Entscheidung",
+          "2 Gruppen, gestellt am 01.12.2026 von Max Beispiel.", _PERMREQ_LINK, _PERMREQ_FIELDS),
     Event("sicherung", _ADMIN, "Sicherung und Wartung", "Automatische Sicherung fehlgeschlagen",
           "Kein Platz im Ordner der Sicherungen.", "/verwaltung/wartung"),
     Event("m365", _ADMIN, "Microsoft 365: Schlüssel läuft ab", "Der Schlüssel für Microsoft 365 läuft in 14 Tagen ab",

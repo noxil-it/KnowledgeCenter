@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Berechtigung beantragen{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/berechtigungsantraege">← Berechtigungsanträge</a></p>
+<h1 class="page-title mt-2">Berechtigung beantragen</h1>
+
+{% if not areas %}
+<p class="card mt-6 p-6 text-muted">Berechtigungsanträge sind noch nicht eingerichtet.</p>
+{% else %}
+<datalist id="pa-personen">{% for p in people %}<option value="{{ p.name }}" label="{{ [p.department, p.email] | select | join(' · ') }}" data-id="{{ p.id }}"></option>{% endfor %}</datalist>
+<form method="get" action="/berechtigungsantraege/neu" class="card mt-6 grid max-w-4xl content-start gap-4 p-6 sm:grid-cols-2" autocomplete="off" x-data='{ art: {{ kind | tojson }} }'>
+  {% if areas | length > 1 %}
+  <fieldset class="sm:col-span-2">
+    <legend class="field-label">Bereich</legend>
+    <div class="mt-1 flex flex-wrap gap-2">
+      {% for key in areas %}
+      <a class="chip {{ 'chip-on' if area == key }}" href="/berechtigungsantraege/neu?bereich={{ key }}" {% if area == key %}aria-current="true"{% endif %}>{{ area_labels[key] }}</a>
+      {% endfor %}
+    </div>
+  </fieldset>
+  {% endif %}
+  <input type="hidden" name="bereich" value="{{ area }}">
+  <div>
+    <label class="field-label" for="pa-person">Für wen</label>
+    <input class="input" id="pa-person" name="name" value="{{ recipient.name if recipient else name }}" maxlength="200" required data-suggest="pa-personen" data-suggest-id="person">
+    <input type="hidden" name="person" value="{{ recipient.id if recipient }}">
+    {% if recipient %}<p class="mt-1 text-xs text-muted">{{ [recipient.title, recipient.department, recipient.email] | select | join(" · ") }}</p>{% endif %}
+  </div>
+  <fieldset>
+    <legend class="field-label">Art</legend>
+    <div class="mt-1 flex flex-wrap gap-2">
+      {% for key, label in kinds %}
+      <label class="chip {{ 'chip-on' if kind == key }}" :class="{ 'chip-on': art === '{{ key }}' }">
+        <input class="sr-only" type="radio" name="art" value="{{ key }}" x-model="art" {{ "checked" if kind == key }}> {{ label | t }}
+      </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <div x-show="art === 'wie'" {{ "x-cloak" if kind != "wie" }}>
+    <label class="field-label" for="pa-wie">Rechte wie</label>
+    <input class="input" id="pa-wie" name="wie_name" value="{{ template.name if template else wie_name }}" maxlength="200" data-suggest="pa-personen" data-suggest-id="wie">
+    <input type="hidden" name="wie" value="{{ template.id if template }}">
+  </div>
+  <div class="sm:col-span-2"><button type="submit" class="btn {{ 'btn-quiet' if sections is not none else 'btn-primary' }}">Gruppen anzeigen</button></div>
+  {% if problem %}<p class="text-sm text-danger sm:col-span-2" role="alert">{{ problem | t }}</p>{% endif %}
+</form>
+
+{% if sections is not none %}
+<form method="post" action="/berechtigungsantraege/neu" class="card mt-6 max-w-4xl p-6" autocomplete="off" x-data="{ q: '' }">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="bereich" value="{{ area }}">
+  <input type="hidden" name="person" value="{{ recipient.id }}">
+  <input type="hidden" name="art" value="{{ kind }}">
+  <input type="hidden" name="wie" value="{{ template.id if template }}">
+  <h2 class="text-lg font-semibold">{{ "Rechte von" if kind == "wie" else "Gruppen für" }} {{ template.name if kind == "wie" else recipient.name }}</h2>
+  <p class="mt-1 text-sm text-muted">{{ total }} {{ "Gruppe" if total == 1 else "Gruppen" }} zur Wahl{% if held %} · {{ held }} schon vorhanden{% endif %}</p>
+  {% if sections %}
+  {% if total > 12 %}
+  <label class="sr-only" for="pa-suche">Gruppen suchen</label>
+  <input class="input mt-4 max-w-md" id="pa-suche" type="search" x-model="q" placeholder="Gruppe suchen" autocomplete="off">
+  {% endif %}
+  <div class="mt-4 grid gap-5">
+    {% for section, groups in sections %}
+    <fieldset>
+      {% if section %}<legend class="text-sm font-semibold text-muted">{{ section }}</legend>{% endif %}
+      <div class="mt-1 grid gap-x-6 sm:grid-cols-2">
+        {% for g in groups %}
+        <label class="flex items-start gap-2 py-1 text-sm" data-text="{{ (g.display ~ ' ' ~ g.name ~ ' ' ~ g.description) | lower }}" x-show="!q || $el.dataset.text.includes(q.toLowerCase())" title="{{ g.name }}">
+          <input class="mt-1" type="checkbox" name="gruppe" value="{{ g.id }}" {{ "checked" if kind == "wie" }}>
+          <span class="min-w-0"><span class="block [overflow-wrap:anywhere]">{{ g.display }}</span>
+            {% if g.description %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ g.description }}</span>{% endif %}
+            <span class="block text-xs text-muted">{% if g.has_account %}entscheidet: {{ g.owner_name }}{% else %}entscheidet: IT{% endif %}</span></span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% endfor %}
+  </div>
+  <div class="mt-5">
+    <label class="field-label" for="pa-grund">Begründung (optional)</label>
+    <textarea class="input min-h-20 py-2" id="pa-grund" name="reason" maxlength="2000"></textarea>
+  </div>
+  <div class="mt-5 flex flex-wrap gap-2">
+    <button type="submit" class="btn btn-primary">Antrag stellen</button>
+    <a class="btn btn-quiet" href="/berechtigungsantraege">Abbrechen</a>
+  </div>
+  {% else %}
+  <p class="mt-4 text-muted">{{ "Es gibt nichts, was sich übernehmen ließe." if kind == "wie" else "Es gibt keine Gruppe, die sich beantragen ließe." }}</p>
+  {% endif %}
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

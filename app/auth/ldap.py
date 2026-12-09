@@ -32,7 +32,12 @@ def group_name(dn: str) -> str:
 class LdapAuthenticator:
     def __init__(self, settings: Settings, connect=None):
         self.settings = settings
+        self._custom = connect
         self._connect = connect or self._default_connect
+
+    def with_settings(self, settings: Settings) -> "LdapAuthenticator":
+        """Dieselbe Art der Verbindung mit anderen (noch nicht gespeicherten) Einstellungen."""
+        return LdapAuthenticator(settings, connect=self._custom)
 
     @property
     def enabled(self) -> bool:

@@ -56,6 +56,34 @@
   </div>
   {% endif %}
 
+  {% if group_mode and not m365 %}
+  {# Gruppen aus dem Active Directory, über die der Zugriff auf diesen Ort vergeben wird (Berechtigungsanträge) #}
+  <fieldset class="sm:col-span-2" x-data='{ groups: {{ (groups or [""]) | tojson }} }'>
+    <legend class="field-label">Berechtigungsgruppen</legend>
+    <datalist id="de-gruppen">{% for name in group_names %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+    <div class="mt-1 max-w-md">
+      <label class="field-label" for="de-anfang">Namensanfang der Gruppen</label>
+      <input class="input font-mono" id="de-anfang" name="group_prefix" type="text" value="{{ group_prefix }}" maxlength="200" spellcheck="false">
+    </div>
+    {% if by_prefix %}
+    <details class="mt-2 text-sm text-muted">
+      <summary class="cursor-pointer">{{ by_prefix | length }} {{ "Gruppe" if by_prefix | length == 1 else "Gruppen" }} über den Namensanfang</summary>
+      <p class="mt-1 font-mono text-xs [overflow-wrap:anywhere]">{{ by_prefix | join(" · ") }}</p>
+    </details>
+    {% endif %}
+    <p class="field-label mt-4">Einzeln zugeordnet</p>
+    <div class="grid max-w-2xl gap-2">
+      <template x-for="(g, i) in groups" :key="i">
+        <div class="flex gap-2">
+          <input class="input font-mono" name="perm_group" type="text" x-model="groups[i]" data-suggest="de-gruppen" maxlength="300" placeholder="Gruppe" :aria-label="'Gruppe ' + (i + 1)">
+          <button type="button" class="btn btn-quiet btn-small" @click="groups.splice(i, 1); if (!groups.length) groups.push('')" :aria-label="'Gruppe ' + (i + 1) + ' entfernen'">Entfernen</button>
+        </div>
+      </template>
+    </div>
+    <button type="button" class="btn btn-quiet btn-small mt-3" @click="groups.push('')">+ Gruppe</button>
+  </fieldset>
+  {% endif %}
+
   <fieldset class="sm:col-span-2">
     <legend class="field-label">{{ "Weitere Dateneigentümer" if m365 else "Dateneigentümer" }}</legend>
     <datalist id="de-personen">{% for p in people %}<option value="{{ p.name }}" label="{{ [p.email, p.phone] | select | join(' · ') }}"></option>{% endfor %}</datalist>

@@ -54,6 +54,7 @@ class Person:
     email: str = ""
     phone: str = ""
     mobile: str = ""
+    login: str = ""  # Anmeldename (userPrincipalName): Konten ohne Postfach haben keine E-Mail-Adresse
 
 
 @dataclass(frozen=True)
@@ -115,7 +116,8 @@ def _person(raw: dict) -> Person | None:
     if not (raw.get("id") and name):
         return None
     landline = next((p.strip() for p in (raw.get("businessPhones") or []) if p and p.strip()), "")
-    return Person(raw["id"].lower(), name, mail, landline, (raw.get("mobilePhone") or "").strip())
+    return Person(raw["id"].lower(), name, mail, landline, (raw.get("mobilePhone") or "").strip(),
+                  (raw.get("userPrincipalName") or "").strip())
 
 
 async def _group_owners(app, group_id: str) -> tuple[Person, ...]:

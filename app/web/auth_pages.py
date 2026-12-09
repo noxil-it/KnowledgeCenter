@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import text
 
-from app import audit, i18n, mailcode, passkeys, topics, totp
+from app import audit, i18n, mailcode, passkeys, permreq, topics, totp
 from app.auth.deps import SESSION_COOKIE, csrf_protect, current_session
 from app.auth.external import ExternalIdentity, LoginRefused, map_role, provision
 from app.auth.kerberos import SCHEME, KerberosError, NoTicket, header_token
@@ -718,6 +718,12 @@ async def change_email(request: Request, session: Session = Depends(current_sess
         if listed:
             return redirect("/konto", error="Diese Adresse steht im Organigramm oder in der Telefonliste. Einem Konto "
                                             "ordnet sie die Verwaltung zu (Benutzer und Rechte).")
+        # Wem eine Berechtigungsgruppe gehört, der entscheidet über Anträge (app.permreq): Die Adresse eines
+        # Eigentümers ohne Konto gäbe jedem dessen Entscheidung, auch über den eigenen Antrag
+        if email and not session.user.has("admin") and await permreq.is_listed(conn, email, session.user.id):
+            return redirect("/konto", error="Diese Adresse gehört zu einer Person aus dem Verzeichnis der "
+                                            "Berechtigungsanträge. Einem Konto ordnet sie die Verwaltung zu "
+                                            "(Benutzer und Rechte).")
         await conn.execute(text("UPDATE users SET email = NULLIF(:e, '') WHERE id = :id"),
                            {"e": email, "id": session.user.id})
     return redirect("/konto", ok="E-Mail-Adresse gespeichert." if email else "E-Mail-Adresse entfernt.")

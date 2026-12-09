@@ -382,6 +382,117 @@ fällig ist.
 - **Nachweis**: Am Eintrag stehen die letzten Bestätigungen mit Datum, Person und Bemerkung; jede Bestätigung
   steht auch im Protokoll.
 
+## Berechtigungsanträge
+
+Das Modul **Berechtigungsanträge** ist zuschaltbar und nach der Installation aus (Verwaltung › Benutzer und Rechte ›
+Module). Beantragt wird die Mitgliedschaft in einer Gruppe: im Active Directory, in Microsoft 365 oder in beidem.
+
+### Antrag stellen
+
+Der Reiter **Berechtigungsanträge** zeigt „Meine Anträge“ (gestellte und solche, die für einen selbst sind) und
+„Zu entscheiden“. Mit **+ Antrag** beantragt, wer „Berechtigungen beantragen“ darf (Vorgabe: alle), für sich oder
+für eine andere Person:
+
+- **Für wen:** eine Person aus dem Verzeichnis des Bereichs (Vorschlagsliste mit Abteilung und E-Mail-Adresse;
+  Vorgabe: man selbst). Sind beide Bereiche eingeschaltet, wählt man zuerst den Bereich; ein Antrag gilt für einen.
+- **Einzelne Rechte:** Gruppen ankreuzen, gegliedert nach dem Pfad im Verzeichnis (mit dem Schalter
+  „Dateneigentümer“: nach Ort), mit Suchfeld. An jeder Gruppe steht, wer entscheidet.
+- **Wie eine andere Person:** Es stehen die Gruppen zur Wahl, in denen die andere Person unmittelbar Mitglied ist;
+  alle sind angekreuzt und lassen sich abwählen.
+- Was die Person schon hat (auch über verschachtelte Gruppen), steht nicht zur Wahl; gelesen wird das beim Öffnen
+  und noch einmal beim Absenden, frisch aus dem Verzeichnis. Ist es nicht erreichbar, gibt es eine Meldung und
+  keinen Antrag. „Nie beantragbar“ fehlt immer, „Nicht zur Auswahl“ nur bei „Einzelne Rechte“. Begleitgruppen
+  („Wird mit beantragt“) kommen von selbst dazu.
+
+### Entscheiden
+
+Jede Person, die über Gruppen des Antrags entscheidet, bekommt eine Mitteilung (in der Anwendung und per E-Mail)
+mit Verweis auf den Antrag. Dort stehen Empfänger mit Funktion und Abteilung, Antragsteller, Begründung und alle
+Gruppen mit ihrem Stand; bei den eigenen Gruppen „Genehmigen“ oder „Ablehnen“ mit Bemerkung, dazu „Alle genehmigen“
+und „Alle ablehnen“. Entschieden wird angemeldet; einen Link, der ohne Anmeldung entscheidet, gibt es nicht.
+
+- Wem die Gruppe gehört, der entscheidet auch über einen Antrag, den er selbst gestellt hat oder der für ihn ist.
+- Eine Begleitgruppe hat keine eigene Entscheidung: Sie folgt der Gruppe, zu der sie gehört.
+- Ist niemand zuständig, steht „IT“ an der Gruppe, und es entscheidet, wer Anträge verwalten darf.
+- Ist alles abgelehnt, ist der Antrag abgeschlossen, und der Antragsteller bekommt eine Mitteilung mit den
+  Bemerkungen. Genehmigtes wartet auf die Umsetzung durch die IT.
+- Den Antrag sehen Antragsteller, Empfänger, die Entscheidenden und wer Anträge verwalten darf; für alle anderen
+  gibt es ihn nicht. Der Antrag hält Namen, Eintrag und entscheidende Person vom Tag des Antrags fest und bleibt so
+  lesbar, wenn eine Gruppe später umbenannt wird. Stellen und Entscheiden stehen im Protokoll der Verwaltung.
+
+### Umsetzung durch die IT
+
+Die Anwendung schreibt nicht ins Verzeichnis; das Dienstkonto braucht dort nur Leserechte. Wer
+„Berechtigungsanträge umsetzen und verwalten“ darf (Vorgabe: nur Administratoren), sieht unter **Alle Anträge** jeden
+Antrag, mit Suche (Person, Gruppe, Eigentümer) und den Ansichten Offen, Umzusetzen, Abgeschlossen, Zurückgezogen,
+Alle. Sobald jemand etwas genehmigt, bekommt die IT eine Mitteilung.
+
+- **Befehl kopieren:** Im Antrag steht für die genehmigten, noch nicht umgesetzten Gruppen ein PowerShell-Befehl,
+  eine Zeile je Gruppe: im Active Directory `Add-ADGroupMember -Identity '<Eintrag der Gruppe>' -Members '<Eintrag
+  der Person>'` (Modul ActiveDirectory), in Microsoft 365 `New-MgGroupMember -GroupId '<Nummer der Gruppe>'
+  -DirectoryObjectId '<Nummer der Person>'` (Microsoft Graph PowerShell, Modul Microsoft.Graph.Groups, angemeldet
+  mit `Connect-MgGraph -Scopes GroupMember.ReadWrite.All`). Die Werte stehen in einfachen Anführungszeichen;
+  Anführungszeichen in Namen sind verdoppelt.
+- **Als umgesetzt melden:** setzt die genehmigten Gruppen auf „umgesetzt“. Antragsteller und Empfänger bekommen
+  eine Mitteilung mit dem, was umgesetzt und was nicht umgesetzt wurde. Steht nichts mehr aus, ist der Antrag
+  abgeschlossen.
+- **Streichen:** Eine einzelne Gruppe (ausstehend oder genehmigt) lässt sich mit Vermerk streichen; sie wird nicht
+  umgesetzt, ihre Begleitgruppe auch nicht.
+- **Zurückziehen:** Der Antragsteller und die IT können einen offenen Antrag zurückziehen. Was aussteht oder
+  genehmigt ist, wird „zurückgezogen“; Umgesetztes und Abgelehntes bleibt stehen. Zieht die IT zurück, erfährt es
+  der Antragsteller; war schon etwas genehmigt, erfährt es die IT.
+- **Als CSV laden:** alle Anträge, eine Zeile je Gruppe, mit Stand, Entscheidung und Vermerken.
+
+### Erinnerungen und Aufbewahrung
+
+- **Erinnern nach … Tagen** (Vorgabe 7, 0: aus): Steht eine Entscheidung so lange aus, wird erinnert, wer
+  entscheiden muss; wartet Genehmigtes so lange auf die Umsetzung, wird die IT erinnert. Danach im selben Abstand
+  wieder, nie zweimal am selben Tag. Der Antragsteller bekommt einmal den Stand seines Antrags.
+- **Mitteilungen für alle abgeschaltet** (Verwaltung › Anbindungen › Mitteilungen, „Aus“): Auch dieses Modul meldet
+  dann nichts, weder zu Antrag, Entscheidung und Umsetzung noch als Erinnerung. Die Anträge selbst laufen weiter;
+  wer entscheiden muss, findet sie unter „Zu entscheiden“. Die Erinnerungen ruhen und kommen nach dem Einschalten.
+- **Abgeschlossene Anträge löschen nach … Monaten** (Vorgabe 24, 0: nie): Die Wartung (Verwaltung › Sicherung und
+  Wartung, „Optimieren“) löscht abgeschlossene und zurückgezogene Anträge, deren letzte Änderung so lange
+  zurückliegt; das Protokoll hält die Zahl fest. Wer sie vorher behalten will, lädt sie als CSV.
+- **E-Mail-Vorlagen:** Die Mitteilungen des Moduls (zu entscheiden, umzusetzen, abgelehnt, umgesetzt,
+  zurückgezogen, Erinnerung) stehen unter Verwaltung › Anbindungen › Mitteilungen › E-Mail-Vorlagen, mit den
+  Platzhaltern `{person}` und `{antragsteller}`.
+
+### Berechtigungsgruppen und wer entscheidet
+
+Eingestellt unter **Verwaltung › Anbindungen › Berechtigungsanträge**.
+
+| Einstellung | Wirkung |
+|---|---|
+| Active Directory | Gruppen aus dem Active Directory lassen sich beantragen. Setzt die Anbindung unter Anbindungen › Anmeldung voraus (Dienstkonto mit Leserecht). |
+| Microsoft 365 | Teams und Microsoft-365-Gruppen lassen sich beantragen. Setzt die eingerichtete Anbindung an Microsoft 365 voraus ([ANMELDUNG.md](ANMELDUNG.md)). |
+| Organisationseinheiten | Die Organisationseinheiten, in denen die Berechtigungsgruppen liegen, zum Ankreuzen; beliebig viele, jeweils mit allem darunter. Keine angekreuzt: die Suchbasis der Anmeldung. Ist das Verzeichnis gerade nicht lesbar, steht dort ein Textfeld (ein Eintrag wie `OU=Gruppen,DC=firma,DC=local` je Zeile). |
+| Wer entscheidet | **Verzeichnis** (Vorgabe): im Active Directory die Person aus „Verwaltet von“ (`managedBy`) der Gruppe, in Microsoft 365 der Besitzer der Gruppe. **Dateneigentümer**: der erste Eintrag am Ort der Gruppe in der Liste der Dateneigentümer. |
+| Täglicher Abgleich | Uhrzeit, zu der Gruppen und Personen neu gelesen werden (Vorgabe 03:30); leer: nur mit „Jetzt abgleichen“. |
+| Nicht zur Auswahl, Nie beantragbar, Wird mit beantragt, Anzeigename | Regeln für die Namen der Gruppen, unter „Erweitert“. Muster mit `*` und `?`, ohne Groß- und Kleinschreibung. „Nicht zur Auswahl“ steht im Antrag nicht zur Wahl, „Nie beantragbar“ kommt auf keinem Weg in einen Antrag. „Wird mit beantragt“ ist eine Endung (etwa `_Ordner_auflisten`): Eine Gruppe mit dieser Endung kommt von selbst dazu, wenn eine Gruppe mit demselben Namensanfang beantragt wird. „Anzeigename“ ersetzt einen Teil des Namens (`von => nach`); im Verzeichnis ändert sich nichts. |
+
+Es entscheidet je Gruppe **eine** Person. Das Feld „Verwaltet von“ hält nur einen Eintrag; hat eine Gruppe in
+Microsoft 365 mehrere Besitzer, gilt der erste nach dem Namen, am Ort der Dateneigentümer der erste der Liste.
+Entscheiden kann die Person, wenn sie ein Konto mit derselben E-Mail-Adresse hat. Ein Besitzer in Microsoft 365
+ohne Postfach hat keine E-Mail-Adresse: Für ihn steht der Anmeldename, und es entscheidet sein Konto aus
+Microsoft 365. Steht bei einer Gruppe niemand, hat der Eintrag keine E-Mail-Adresse (etwa eine Gruppe in „Verwaltet
+von“) oder die Person kein Konto, entscheidet, wer „Berechtigungsanträge umsetzen und verwalten“ darf.
+
+Weil die Entscheidung an der Adresse des Kontos hängt, kann sich unter „Konto“ niemand die Adresse einer Person
+aus dem Verzeichnis oder eines Eigentümers selbst eintragen; das ordnet die Verwaltung zu (Benutzer und Rechte).
+
+**Gruppen ansehen** (Verwaltung › Anbindungen › Berechtigungsanträge) listet alle gelesenen Gruppen mit Bereich,
+Pfad und der Person, die entscheidet; die Ansichten „Ohne Eigentümer“ und „Eigentümer ohne Konto“ zeigen, wo
+nachzutragen ist. Der Abgleich übernimmt nur, was er vollständig lesen konnte: Schlägt er fehl, bleibt alles, wie
+es war. Gruppen, die es nicht mehr gibt, verschwinden, ebenso die eines ausgeschalteten Bereichs.
+
+**Mit dem Schalter „Dateneigentümer“.** Gruppen aus Microsoft 365 gehören zu ihrem Ort aus dem Abgleich der
+Dateneigentümer. Gruppen aus dem Active Directory ordnet man am Ort zu (Dateneigentümer › Eintrag bearbeiten ›
+Berechtigungsgruppen): einzeln, oder über den **Namensanfang der Gruppen**. Mit Namensanfang gehören alle Gruppen
+dazu, deren Name so beginnt (ohne Groß- und Kleinschreibung, danach `_`, `-`, Leerzeichen, Punkt oder Ende), auch
+später angelegte. Passen mehrere Orte, gilt der längste Anfang; eine einzeln zugeordnete Gruppe geht dem vor. Die
+Liste der Dateneigentümer zeigt am Ort die Zahl seiner Gruppen.
+
 ## Zielgruppen
 
 Formulare und die Rechte der Bereiche richten sich an eine Liste aus Einträgen: **Alle**, eine **Abteilung**,

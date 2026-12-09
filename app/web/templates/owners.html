@@ -15,6 +15,15 @@
 {% endif %}
 {% endif %}
 {% endmacro %}
+{# Gruppen aus dem Active Directory, die zum Ort gehören (nur wenn Berechtigungsanträge die Orte nutzen) #}
+{% macro group_line(r) %}
+{% if r.groups %}
+<details class="mt-1 text-xs text-muted print:hidden">
+  <summary class="cursor-pointer">{{ r.groups | length }} {{ "Berechtigungsgruppe" if r.groups | length == 1 else "Berechtigungsgruppen" }}</summary>
+  <span class="mt-1 block font-mono [overflow-wrap:anywhere]">{{ r.groups | join(" · ") }}</span>
+</details>
+{% endif %}
+{% endmacro %}
 {% block content %}
 <div x-data='kcOwners({{ q | tojson }})'>
 <h1 class="page-title">Dateneigentümer</h1>
@@ -74,6 +83,7 @@
         <li class="text-muted">{{ "Freigabe ohne Eintrag" if r.share else "nicht eingetragen" }}</li>
         {% endfor %}
       </ul>
+      {{ group_line(r) }}
       {{ recert_line(r, "m") }}
       {% if editor %}<a class="mt-3 inline-block text-sm text-link hover:underline" href="{{ r.edit }}">{{ "Eintragen" if r.share else "Bearbeiten" }}</a>{% endif %}
     </li>
@@ -92,6 +102,7 @@
           {% if r.link %}<a class="block text-xs text-link hover:underline [overflow-wrap:anywhere]" href="{{ r.link }}" target="_blank" rel="noopener noreferrer">{{ r.link }}</a>
           {% elif r.path %}<span class="block font-mono text-xs text-muted [overflow-wrap:anywhere]">{{ r.path }}</span>{% endif %}
           {% if r.note %}<span class="mt-1 block text-xs text-muted [overflow-wrap:anywhere]">{{ r.note }}</span>{% endif %}
+          {{ group_line(r) }}
           {{ recert_line(r, "t") }}
         </td>
         <td rowspan="{{ span }}" class="whitespace-nowrap"><span class="badge {{ kind_badges[r.kind] }}">{{ r.kind_label | t }}</span></td>
