@@ -222,6 +222,24 @@ def ou_path(dn: str) -> str:
     return " / ".join(reversed(units))
 
 
+def units_below(dn: str, base_list: list[str]) -> list[str]:
+    """Organisationseinheiten einer Gruppe unterhalb ihrer gewählten Organisationseinheit, von oben nach unten
+    (für den Baum im Antrag). Bei mehreren gewählten steht der Name der gewählten vorn; liegt die Gruppe unter
+    keiner, alle ihre Organisationseinheiten."""
+    parts = split_dn(dn)[1:]
+    low = [part.lower() for part in parts]
+    best: list[str] = []
+    for base in base_list:
+        wanted = [part.lower() for part in split_dn(base)]
+        if wanted and low[-len(wanted):] == wanted and len(wanted) > len(best):
+            best = wanted
+    inner = parts[:len(parts) - len(best)] if best else parts
+    names = [_plain(part[3:]) for part in reversed(inner) if part[:3].upper() == "OU="]
+    if best and len(base_list) > 1:
+        names.insert(0, cn_of(",".join(parts[len(parts) - len(best):])))
+    return names
+
+
 def cn_of(dn: str) -> str:
     first = (split_dn(dn) or [""])[0]
     return _plain(first.split("=", 1)[-1]) if "=" in first else first

@@ -4,6 +4,7 @@
 import csv
 import io
 import logging
+import re
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -160,6 +161,32 @@ def _sections(groups: list[dict]) -> list[tuple[str, list[dict]]]:
     return list(found.items())
 
 
+def _natural(name: str) -> list:
+    """Sortierschlüssel, der Zahlen als Zahlen nimmt: 2 vor 10."""
+    return [(0, int(part), "") if part.isdigit() else (1, 0, part) for part in re.split(r"(\d+)", name.lower()) if part]
+
+
+def _tree(groups: list[dict], settings) -> dict:
+    """Gruppen aus dem Active Directory als Baum ihrer Organisationseinheiten: name, count (alle Gruppen darunter),
+    groups (unmittelbar darin) und children."""
+    base_list = permgroups.bases(settings)
+    root = {"name": "", "count": 0, "groups": [], "nodes": {}}
+    for group in groups:
+        node = root
+        node["count"] += 1
+        for name in permgroups.units_below(group["dn"], base_list):
+            node = node["nodes"].setdefault(name.lower(), {"name": name, "count": 0, "groups": [], "nodes": {}})
+            node["count"] += 1
+        node["groups"].append(group)
+
+    def done(node: dict) -> dict:
+        return {"name": node["name"], "count": node["count"],
+                "groups": sorted(node["groups"], key=lambda g: (_natural(g["display"]), g["id"])),
+                "children": [done(child) for child in sorted(node["nodes"].values(), key=lambda n: _natural(n["name"]))]}
+
+    return done(root)
+
+
 @router.get(PAGE + "/neu")
 async def new_page(request: Request, bereich: str = "", person: IntOrZero = 0, name: str = "", art: str = "einzeln",
                    wie: IntOrZero = 0, wie_name: str = "", user: User = CREATOR,
@@ -171,7 +198,7 @@ async def new_page(request: Request, bereich: str = "", person: IntOrZero = 0, n
     area = bereich if bereich in areas else (areas[0] if areas else "")
     kind = art if art in dict(permreq.KINDS) else "einzeln"
     context = {"areas": areas, "area": area, "area_labels": permgroups.AREA_LABELS, "kinds": permreq.KINDS,
-               "kind": kind, "people": [], "recipient": None, "template": None, "sections": None, "held": 0,
+               "kind": kind, "people": [], "recipient": None, "template": None, "sections": None, "tree": None, "held": 0,
                "problem": "", "name": name, "wie_name": wie_name, "max_groups": permreq.MAX_GROUPS}
     if not area:
         return render(request, "permreq_new.html", context, session=session, active="permreq")
@@ -199,8 +226,10 @@ async def new_page(request: Request, bereich: str = "", person: IntOrZero = 0, n
         else:
             async with app.state.engine.connect() as conn:
                 offered = await permreq.offer(conn, settings, area, held, theirs)
-            context.update(sections=_sections(offered["groups"]), held=offered["held"],
-                           total=len(offered["groups"]))
+            # Active Directory: Baum nach Organisationseinheiten; Microsoft 365: Abschnitte
+            context.update(sections=_sections(offered["groups"]) if area != "ad" else [],
+                           tree=_tree(offered["groups"], settings) if area == "ad" else None,
+                           held=offered["held"], total=len(offered["groups"]))
     return render(request, "permreq_new.html", context, session=session, active="permreq", fresh=True)
 
 

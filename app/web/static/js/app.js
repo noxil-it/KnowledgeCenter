@@ -915,6 +915,45 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Gruppen im Antrag (Berechtigungsanträge › Neuer Antrag): Suche über alle Gruppen und Zähler der gewählten.
+  // Die Gruppen stehen in aufklappbaren Organisationseinheiten ([data-node]); beim Suchen klappen die mit Treffer
+  // auf, die ohne verschwinden, danach steht alles wie zuvor. Jede Einheit nennt, wie viele darin gewählt sind.
+  Alpine.data("kcGroupPick", () => ({
+    q: "",
+    picked: 0,
+    init() {
+      this.count();
+      this.$watch("q", () => this.filter());
+    },
+    filter() {
+      const needle = this.q.trim().toLowerCase();
+      for (const label of this.$root.querySelectorAll("label[data-text]")) {
+        label.style.display = !needle || label.dataset.text.includes(needle) ? "" : "none";
+      }
+      for (const node of this.$root.querySelectorAll("[data-node]")) {
+        const hit = [...node.querySelectorAll("label[data-text]")].some((label) => label.style.display !== "none");
+        node.style.display = hit ? "" : "none";
+        if (node.tagName !== "DETAILS") continue;
+        if (needle) {
+          if (node.dataset.was === undefined) node.dataset.was = node.open ? "1" : "";
+          node.open = true;
+        } else if (node.dataset.was !== undefined) {
+          node.open = node.dataset.was === "1";
+          delete node.dataset.was;
+        }
+      }
+    },
+    count() {
+      this.picked = this.$root.querySelectorAll("input[name=gruppe]:checked").length;
+      for (const node of this.$root.querySelectorAll("details[data-node]")) {
+        const mark = node.querySelector(":scope > summary [data-picked]");
+        const n = node.querySelectorAll("input[name=gruppe]:checked").length;
+        mark.hidden = !n;
+        mark.querySelector("[data-n]").textContent = n;
+      }
+    },
+  }));
+
   // Paare in zwei Feldern je Zeile (Anbindungen › Berechtigungsanträge › Anzeigename). raw: gespeicherte Zeilen
   // „von => nach“. Wer mehrere Zeilen einfügt (so geschrieben oder zwei Spalten aus einer Tabelle), bekommt je
   // Zeile ein Paar.

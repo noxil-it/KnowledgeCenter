@@ -1738,6 +1738,7 @@ TEXTS = {
     'Gruppe, Ort oder Person': 'Group, place or person',
     'Keine Gruppe gefunden': 'No group found',
     'Suche leeren': 'Clear search',
+    'gewählt': 'selected',
 }
 
 PATTERNS = (

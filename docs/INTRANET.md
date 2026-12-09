@@ -403,8 +403,12 @@ für eine andere Person:
 
 - **Für wen:** eine Person aus dem Verzeichnis des Bereichs (Vorschlagsliste mit Abteilung und E-Mail-Adresse;
   Vorgabe: man selbst). Sind beide Bereiche eingeschaltet, wählt man zuerst den Bereich; ein Antrag gilt für einen.
-- **Einzelne Rechte:** Gruppen ankreuzen, gegliedert nach dem Pfad im Verzeichnis (mit dem Schalter
-  „Dateneigentümer“: nach Ort), mit Suchfeld. An jeder Gruppe steht, wer entscheidet.
+- **Einzelne Rechte:** Gruppen ankreuzen, mit Suchfeld. An jeder Gruppe steht, wer entscheidet. Gruppen aus dem
+  Active Directory stehen als Baum nach ihren Organisationseinheiten unterhalb der gewählten (Anbindungen ›
+  Berechtigungsanträge): Jede Einheit lässt sich auf- und zuklappen und nennt, wie viele Gruppen darunter liegen
+  und wie viele davon gewählt sind. Gruppen unmittelbar in einer Einheit stehen vor ihren Unter-Einheiten; sortiert
+  wird mit Zahlen als Zahlen (2 vor 10). Die Suche klappt auf, was passt, und blendet den Rest aus. Bei höchstens
+  zwölf Gruppen steht alles aufgeklappt da. Gruppen aus Microsoft 365 stehen in Abschnitten.
 - **Wie eine andere Person:** Es stehen die Gruppen zur Wahl, in denen die andere Person unmittelbar Mitglied ist;
   alle sind angekreuzt und lassen sich abwählen.
 - Was die Person schon hat (auch über verschachtelte Gruppen), steht nicht zur Wahl; gelesen wird das beim Öffnen

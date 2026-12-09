@@ -46,7 +46,32 @@
 </form>
 
 {% if sections is not none %}
-<form method="post" action="/berechtigungsantraege/neu" class="card mt-6 max-w-4xl p-6" autocomplete="off" x-data="{ q: '' }">
+{# eine Gruppe zum Ankreuzen #}
+{% macro boxes(groups, checked) %}
+{% if groups %}
+<div class="mt-1 grid gap-x-6 sm:grid-cols-2">
+  {% for g in groups %}
+  <label class="flex items-start gap-2 py-1 text-sm" data-text="{{ (g.display ~ ' ' ~ g.name ~ ' ' ~ g.description) | lower }}" title="{{ g.name }}">
+    <input class="mt-1" type="checkbox" name="gruppe" value="{{ g.id }}" {{ "checked" if checked }}>
+    <span class="min-w-0"><span class="block [overflow-wrap:anywhere]">{{ g.display }}</span>
+      {% if g.description %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ g.description }}</span>{% endif %}
+      <span class="block text-xs text-muted">{% if g.has_account %}entscheidet: {{ g.owner_name }}{% else %}entscheidet: IT{% endif %}</span></span>
+  </label>
+  {% endfor %}
+</div>
+{% endif %}
+{% endmacro %}
+{# eine Organisationseinheit mit ihren Gruppen und den Einheiten darunter; die Zahl zählt alles darunter #}
+{% macro unit(n, open, open_all, checked) %}
+<details class="mt-2 rounded-lg border border-line" data-node {{ "open" if open }}>
+  <summary class="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden"><span class="w-3 text-muted [details[open]>summary>&]:rotate-90" aria-hidden="true">▸</span>{{ n.name }} <span class="badge">{{ n.count }}</span><span class="text-xs font-normal text-link" data-picked hidden><span data-n></span> gewählt</span></summary>
+  <div class="px-3 pb-3">
+    {{ boxes(n.groups, checked) }}
+    {% for child in n.children %}{{ unit(child, open_all, open_all, checked) }}{% endfor %}
+  </div>
+</details>
+{% endmacro %}
+<form method="post" action="/berechtigungsantraege/neu" class="card mt-6 max-w-4xl p-6" autocomplete="off" x-data="kcGroupPick()" @change="count()">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="bereich" value="{{ area }}">
   <input type="hidden" name="person" value="{{ recipient.id }}">
@@ -54,28 +79,29 @@
   <input type="hidden" name="wie" value="{{ template.id if template }}">
   <h2 class="text-lg font-semibold">{{ "Rechte von" if kind == "wie" else "Gruppen für" }} {{ template.name if kind == "wie" else recipient.name }}</h2>
   <p class="mt-1 text-sm text-muted">{{ total }} {{ "Gruppe" if total == 1 else "Gruppen" }} zur Wahl{% if held %} · {{ held }} schon vorhanden{% endif %}</p>
-  {% if sections %}
+  {% if total %}
   {% if total > 12 %}
   <label class="sr-only" for="pa-suche">Gruppen suchen</label>
   <input class="input mt-4 max-w-md" id="pa-suche" type="search" x-model="q" placeholder="Gruppe suchen" autocomplete="off">
   {% endif %}
+  {% if tree %}
+  {# Active Directory: nach Organisationseinheiten, zum Auf- und Zuklappen. Wenige Gruppen und „Wie eine andere
+     Person“ stehen aufgeklappt da, sonst nur eine einzige oberste Einheit. #}
+  {% set open_all = kind == "wie" or total <= 12 %}
+  <div class="mt-3">
+    {{ boxes(tree.groups, kind == "wie") }}
+    {% for child in tree.children %}{{ unit(child, open_all or (tree.children | length == 1 and not tree.groups), open_all, kind == "wie") }}{% endfor %}
+  </div>
+  {% else %}
   <div class="mt-4 grid gap-5">
     {% for section, groups in sections %}
-    <fieldset>
+    <fieldset data-node>
       {% if section %}<legend class="text-sm font-semibold text-muted">{{ section }}</legend>{% endif %}
-      <div class="mt-1 grid gap-x-6 sm:grid-cols-2">
-        {% for g in groups %}
-        <label class="flex items-start gap-2 py-1 text-sm" data-text="{{ (g.display ~ ' ' ~ g.name ~ ' ' ~ g.description) | lower }}" x-show="!q || $el.dataset.text.includes(q.toLowerCase())" title="{{ g.name }}">
-          <input class="mt-1" type="checkbox" name="gruppe" value="{{ g.id }}" {{ "checked" if kind == "wie" }}>
-          <span class="min-w-0"><span class="block [overflow-wrap:anywhere]">{{ g.display }}</span>
-            {% if g.description %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ g.description }}</span>{% endif %}
-            <span class="block text-xs text-muted">{% if g.has_account %}entscheidet: {{ g.owner_name }}{% else %}entscheidet: IT{% endif %}</span></span>
-        </label>
-        {% endfor %}
-      </div>
+      {{ boxes(groups, kind == "wie") }}
     </fieldset>
     {% endfor %}
   </div>
+  {% endif %}
   <div class="mt-5">
     <label class="field-label" for="pa-grund">Begründung (optional)</label>
     <textarea class="input min-h-20 py-2" id="pa-grund" name="reason" maxlength="2000"></textarea>
@@ -83,6 +109,7 @@
   <div class="mt-5 flex flex-wrap gap-2">
     <button type="submit" class="btn btn-primary">Antrag stellen</button>
     <a class="btn btn-quiet" href="/berechtigungsantraege">Abbrechen</a>
+    <span class="self-center text-sm text-muted" x-show="picked" x-cloak><span x-text="picked"></span> gewählt</span>
   </div>
   {% else %}
   <p class="mt-4 text-muted">{{ "Es gibt nichts, was sich übernehmen ließe." if kind == "wie" else "Es gibt keine Gruppe, die sich beantragen ließe." }}</p>
