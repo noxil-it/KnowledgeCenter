@@ -317,8 +317,7 @@ LEAD_TITLE = re.compile(r"\b((abteilungs|bereichs|team|gruppen|werks|betriebs|st
 MAX_NAMES = 12  # so viele Personen stehen höchstens unter einer Stelle und in einer Position
 
 
-STACK_FROM = 4  # ab so vielen Kindern ohne eigene Unterknoten stehen diese untereinander statt nebeneinander
-MAX_COLUMNS = 16  # breiter wird ein Baum nicht: tiefere Ebenen hängen dann als eingerückte Liste unter ihrem Knoten
+MAX_COLUMNS = 16  # breiter wird ein Baum nicht: erst stehen Blätter als Liste, dann hängen tiefere Ebenen eingerückt
 
 
 def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int] | None, levels: int | None, link,
@@ -331,9 +330,10 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
     der Pfad von der Spitze bis zum gewählten Knoten.
 
     Beim Bearbeiten bleibt der ganze Aufbau stehen und ist aufgeklappt; Stellen zeigt dann nur der gewählte Knoten, damit
-    das Bild bei vielen Personen lesbar bleibt. Hat ein Knoten STACK_FROM oder mehr Kinder ohne eigene Unterknoten, stehen diese als
-    Liste untereinander (Node.stack). Wäre ein Baum breiter als MAX_COLUMNS Spalten, hängen seine tieferen Ebenen
-    als eingerückte Liste (Node.hang); das richtet sich nach dem ganzen Aufbau, nicht nach dem, was aufgeklappt ist."""
+    das Bild bei vielen Personen lesbar bleibt. Kinder ohne eigene Unterknoten stehen nebeneinander; erst wenn ein Baum
+    breiter als MAX_COLUMNS Spalten wäre, stehen sie als Liste untereinander (Node.stack), und reicht das nicht, hängen
+    seine tieferen Ebenen als eingerückte Liste (Node.hang). Das richtet sich nach dem ganzen Aufbau, nicht nach dem,
+    was aufgeklappt ist (siehe _fit)."""
     path, current = [], focus
     while current is not None and current not in path:
         path.append(current)
@@ -360,10 +360,7 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
                     on=focus == ("p", o.id), leaf=True)
 
     def finish(node: Node, children: list[Node], ident: tuple[str, int], depth: int, total: int) -> Node:
-        """Kinder einhängen, viele Blätter als Liste; ob aufgeklappt und was eingeklappt verborgen ist."""
-        leaves = [c for c in children if c.leaf]
-        if len(leaves) >= STACK_FROM:
-            node.stack, children = leaves, [c for c in children if not c.leaf]
+        """Kinder einhängen; ob aufgeklappt und was eingeklappt verborgen ist."""
         node.children = children
         node.units = sum(1 + c.units for c in (*children, *node.stack) if c.kind != "stelle")
         node.depth = depth
@@ -426,7 +423,7 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
         root.share = ""  # die Quote stünde auf der Verbindung nach oben, die es im Ausschnitt nicht gibt
         forest = [root]
     for root in forest:
-        _hang(root)
+        _fit(root)
     return forest, [name_link(k, i) for k, i in reversed(path)]
 
 
@@ -436,13 +433,26 @@ def _levels(nodes: list[Node], visible: bool) -> int:
                 for node in nodes), default=0)
 
 
-def _hang(root: Node) -> None:
-    """Die tiefste Ebene suchen, ab der die Knoten ihre Kinder als Liste tragen müssen, damit der Baum höchstens
-    MAX_COLUMNS Spalten breit ist; die Kinder der Spitze stehen immer nebeneinander."""
-    def columns(node: Node, depth: int, limit: int) -> int:
-        if depth >= limit or not (node.children or node.stack):
+def _fit(root: Node) -> None:
+    """Den Baum höchstens MAX_COLUMNS Spalten breit machen. Passt er, bleibt alles nebeneinander. Sonst stehen die
+    Kinder ohne Unterknoten (Stellen, Positionen, leere Abteilungen) als Liste in einer Spalte, die größten Gruppen
+    zuerst, bis er passt; reicht auch das nicht, hängen die tieferen Ebenen als eingerückte Liste (nie die Kinder der
+    Spitze)."""
+    def columns(node: Node, depth: int = 1, limit: int = 0) -> int:
+        if (limit and depth >= limit) or not (node.children or node.stack):
             return 1
         return bool(node.stack) + sum(columns(c, depth + 1, limit) for c in node.children)
+
+    def groups(node: Node) -> list[Node]:
+        own = [node] if sum(c.leaf for c in node.children) > 1 else []
+        return own + [g for c in node.children for g in groups(c)]
+
+    for node in sorted(groups(root), key=lambda n: -sum(c.leaf for c in n.children)):
+        if columns(root) <= MAX_COLUMNS:
+            return
+        node.stack, node.children = [c for c in node.children if c.leaf], [c for c in node.children if not c.leaf]
+    if columns(root) <= MAX_COLUMNS:
+        return
 
     def deepest(node: Node) -> int:
         return 1 + max((deepest(c) for c in node.children), default=0)

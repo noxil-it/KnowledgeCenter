@@ -113,10 +113,10 @@ Abteilungen ihre Anlaufstelle (z. B. „IT-Support“); wer sie pflegt, steht in
   klappt er unter dem Reiter „Organigramm“ auf, ein Klick auf den Reiter klappt ihn zu und wieder auf (der Browser
   merkt sich das). So hat das Diagramm die ganze Breite. Auf dem Handy, wo die Seitenleiste eine Zeile ist, liegt
   der Baum zum Aufklappen über dem Diagramm.
-- **Kompakte Anordnung**: Hat ein Knoten vier oder mehr Kinder ohne eigene Unterknoten (Stellen, Positionen,
-  Abteilungen ohne Stellen), stehen diese als Liste untereinander statt nebeneinander (`STACK_FROM` in
-  `app/web/org_pages.py`). Wäre ein Baum breiter als 16 Spalten (`MAX_COLUMNS`), hängen seine tieferen Ebenen als
-  eingerückte Liste unter ihrem Knoten; das richtet sich nach dem ganzen Aufbau, nicht danach, was gerade
+- **Kompakte Anordnung**: Kinder ohne eigene Unterknoten (Stellen, Positionen, Abteilungen ohne Stellen) stehen
+  nebeneinander. Wäre ein Baum breiter als 16 Spalten (`MAX_COLUMNS` in `app/web/org_pages.py`), stehen sie als
+  Liste untereinander, die größten Gruppen zuerst, bis er passt; reicht das nicht, hängen seine tieferen Ebenen als
+  eingerückte Liste unter ihrem Knoten. Das richtet sich nach dem ganzen Aufbau, nicht danach, was gerade
   aufgeklappt ist.
 - **Als PDF exportieren** (Druckansicht des Browsers): „A4 quer“ oder „A3 quer“, das passende Format ist als
   „empfohlen“ markiert. Gedruckt wird immer das ganze Diagramm auf eine Seite, unabhängig von Zoom und Ausschnitt,
