@@ -27,6 +27,7 @@ from app import design
 from app.mailtemplates import FOOTER
 
 WIDTH = 600
+RADIUS = 8  # ein Kasten mit einem Rand um Kopf, Linie und Inhalt; die Zellen innen 1 Pixel weniger rund
 LABEL_MAX = 40  # längere Beschriftungen bleiben Text über der Schaltfläche
 BUTTON_LABEL = "Öffnen"
 URL = re.compile(r"https?://[^\s<>\"']+")
@@ -169,19 +170,21 @@ def render(text: str, subject: str, settings, *, highlight: str = "", with_logo:
 <title>{escape(subject)}</title>
 <!--[if mso]><style>body,table,td,p,a,h1,span{{font-family:{SAFE_FONT} !important;}}</style><![endif]-->
 </head>
-<body style="margin:0;padding:0;background:{palette['bg']};font-family:{font};-webkit-text-size-adjust:100%;">
+<body style="margin:0;padding:0;font-family:{font};-webkit-text-size-adjust:100%;">
 <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">{escape(preheader[:140])}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{palette['bg']}" style="background:{palette['bg']};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr><td align="center" style="padding:24px 12px;">
 <!--[if mso]><table role="presentation" width="{WIDTH}" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:{WIDTH}px;font-family:{font};">
-<tr><td bgcolor="{sidebar}" style="background:{sidebar};padding:16px 28px;border-radius:8px 8px 0 0;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:{WIDTH}px;font-family:{font};border:1px solid {palette['line']};border-radius:{RADIUS}px;border-collapse:separate;overflow:hidden;">
+<tr><td bgcolor="{sidebar}" style="background:{sidebar};padding:16px 28px;border-radius:{RADIUS - 1}px {RADIUS - 1}px 0 0;">
 {_brand(palette, with_logo)}
 </td></tr>
 <tr><td bgcolor="{palette['accent']}" style="background:{palette['accent']};height:4px;line-height:4px;font-size:4px;">&nbsp;</td></tr>
-<tr><td bgcolor="{palette['surface']}" style="background:{palette['surface']};padding:28px 28px 12px 28px;border:1px solid {palette['line']};border-top:0;border-radius:0 0 8px 8px;">
+<tr><td bgcolor="{palette['surface']}" style="background:{palette['surface']};padding:28px 28px 12px 28px;border-radius:0 0 {RADIUS - 1}px {RADIUS - 1}px;">
 {''.join(parts)}
 </td></tr>
+</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:{WIDTH}px;">
 <tr><td style="padding:16px 28px;font-family:{font};font-size:12px;line-height:1.5;color:{palette['muted']};">{footer_html}</td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->

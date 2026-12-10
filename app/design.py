@@ -174,8 +174,9 @@ def css_for(settings) -> str:
                settings.design_heading_font)
 
 
-# Töne der hellen Seite in der Vorgabe (wie in input.css); E-Mails sind immer hell
-PAGE_BG, PAGE_FG, PAGE_MUTED, PAGE_LINE = "#f5f6fa", "#1a1a2e", "#5a6078", "#e2e5ee"
+# Töne der hellen Seite in der Vorgabe (wie in input.css). Eine Fläche um den Kasten gibt es in E-Mails nicht: Sie
+# steht auf dem Hintergrund des Mailprogramms (im dunklen Modus färbte es das Grau der Seite blau).
+PAGE_FG, PAGE_MUTED, PAGE_LINE = "#1a1a2e", "#5a6078", "#e2e5ee"
 DEFAULT_LINK, DEFAULT_ACCENT_SURFACE, DEFAULT_SIDEBAR_SOFT = "#6b21a8", "#f3ebff", "#a5b4fc"
 
 
@@ -186,7 +187,7 @@ def mail_palette(accent: str, button: str, sidebar: str) -> dict[str, str]:
     accent = accent.lower() if HEX.fullmatch(accent or "") and accent.lower() != DEFAULT_ACCENT else ""
     button = button.lower() if HEX.fullmatch(button or "") else ""
     sidebar = sidebar.lower() if HEX.fullmatch(sidebar or "") and sidebar.lower() != DEFAULT_SIDEBAR else ""
-    palette = {"bg": PAGE_BG, "surface": LIGHT_SURFACE, "fg": PAGE_FG, "muted": PAGE_MUTED, "line": PAGE_LINE,
+    palette = {"surface": LIGHT_SURFACE, "fg": PAGE_FG, "muted": PAGE_MUTED, "line": PAGE_LINE,
                "accent": accent or DEFAULT_ACCENT, "link": DEFAULT_LINK, "accent_surface": DEFAULT_ACCENT_SURFACE,
                "button": DEFAULT_ACCENT, "on_button": WHITE, "sidebar": sidebar or DEFAULT_SIDEBAR,
                "sidebar_text": "#f1f5f9", "sidebar_soft": mix(sidebar, WHITE, 0.7) if sidebar else DEFAULT_SIDEBAR_SOFT}
