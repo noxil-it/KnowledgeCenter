@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app import audit, i18n, mailtemplates
+from app import audit, i18n, mailhtml, mailtemplates
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.connections import connection_url
@@ -18,6 +18,11 @@ router = APIRouter(include_in_schema=False)
 ADMIN = Depends(require("admin"))
 PAGE = "/verwaltung/mailvorlagen"
 log = logging.getLogger("kc.notify")
+
+
+def _mail_html(settings, subject: str, body: str) -> str:
+    """Die E-Mail, wie sie hinausgeht (app/mailhtml.py), für die Vorschau im abgeschotteten Rahmen (C-172)."""
+    return mailhtml.render(body, subject, settings, preview=True)
 
 
 def _event(key: str) -> mailtemplates.Event:
@@ -52,7 +57,7 @@ async def template_form(request: Request, key: str, user: User = ADMIN, session:
     return render(request, "mail_template.html", {
         "event": event, "subject": subject, "body": body, "origin": origin, "general": key == mailtemplates.GENERAL,
         "placeholders": [("{" + name + "}", meaning) for name, meaning in event.placeholders],
-        "sample": {"subject": sample_subject, "body": sample_body},
+        "sample": {"subject": sample_subject, "html": _mail_html(settings, sample_subject, sample_body)},
         "limits": {"subject": mailtemplates.SUBJECT_MAX, "body": mailtemplates.BODY_MAX},
         "mail_ready": request.app.state.mailer.enabled,
     }, session=session, active="admin-connections")
@@ -90,8 +95,10 @@ async def preview_template(request: Request, key: str, subject: str = Form(""), 
         return JSONResponse({"error": i18n.t(str(exc), user_language(request, user))})
     async with request.app.state.engine.connect() as conn:
         stored = await mailtemplates.stored_templates(conn)
-    sample_subject, sample_body = mailtemplates.preview(stored, request.app.state.settings.app_base_url, key, draft)
-    return JSONResponse({"subject": sample_subject, "body": sample_body})
+    settings = request.app.state.settings
+    sample_subject, sample_body = mailtemplates.preview(stored, settings.app_base_url, key, draft)
+    return JSONResponse({"subject": sample_subject, "body": sample_body,
+                         "html": _mail_html(settings, sample_subject, sample_body)})
 
 
 @router.post(PAGE + "/{key}/probe", dependencies=[Depends(csrf_protect)])

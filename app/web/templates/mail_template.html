@@ -41,7 +41,8 @@
     <h2 id="vorschau-titel" class="label-caps">Vorschau mit Beispielwerten</h2>
     <p class="notice notice-error mt-3" role="status" x-show="error" x-text="error" x-cloak></p>
     <p class="mt-4 font-semibold [overflow-wrap:anywhere]" x-ref="outSubject">{{ sample.subject }}</p>
-    <pre class="mt-3 whitespace-pre-wrap font-sans text-sm [overflow-wrap:anywhere]" x-ref="outBody">{{ sample.body }}</pre>
+    {# Die E-Mail, wie sie hinausgeht: eigener Rahmen ohne die Stile der Seite, ohne Skripte #}
+    <iframe class="mt-3 block h-[28rem] w-full rounded border border-line bg-white" title="E-Mail" x-ref="outHtml" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="{{ sample.html }}" @load="fit()"></iframe>
   </section>
 </div>
 {% endblock %}

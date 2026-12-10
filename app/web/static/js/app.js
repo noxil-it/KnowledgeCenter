@@ -542,8 +542,14 @@ document.addEventListener("alpine:init", () => {
       this.error = data.error || "";
       if (!data.error) {
         this.$refs.outSubject.textContent = data.subject;
-        this.$refs.outBody.textContent = data.body;
+        this.$refs.outHtml.srcdoc = data.html; // die E-Mail, wie sie hinausgeht (C-172)
       }
+    },
+    fit() {
+      // Rahmen so hoch wie die E-Mail; lesbar, weil der Rahmen dieselbe Herkunft hat (ohne Skripte in der E-Mail)
+      // (die Höhe des Inhalts; scrollHeight des Dokuments ist nie kleiner als der Rahmen)
+      const body = this.$refs.outHtml.contentDocument?.body;
+      if (body) this.$refs.outHtml.style.height = `${Math.ceil(body.getBoundingClientRect().height) + 2}px`;
     },
   }));
 

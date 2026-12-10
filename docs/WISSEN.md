@@ -439,7 +439,8 @@ Recht hat, sieht alle, nach Termin geordnet.
 
   - Eine Zeile, deren Platzhalter alle leer sind, entfällt: „Ende: {ende}“ steht bei einer Störung ohne Ende nicht
     in der E-Mail. Bliebe der Betreff oder der ganze Text leer, gilt dafür die eingebaute Vorgabe.
-  - Die **Vorschau** rechnet nach jeder Eingabe mit Beispielwerten; „Probe an mich“ schickt die gespeicherte
+  - Die **Vorschau** rechnet nach jeder Eingabe mit Beispielwerten und zeigt unter dem Betreff die E-Mail so, wie
+    sie hinausgeht (HTML mit Logo, Farben aus dem Design, Schaltfläche); „Probe an mich“ schickt die gespeicherte
     Vorlage mit denselben Beispielwerten an die eigene Adresse. „Zurücksetzen“ entfernt die eigene Vorlage.
   - Beispiel für „Wartung angekündigt“: Betreff `Wartung {system} am {beginn}`, Text
 
