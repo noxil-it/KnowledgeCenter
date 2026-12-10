@@ -201,10 +201,12 @@ def mail_palette_for(settings) -> dict[str, str]:
     return mail_palette(settings.design_accent, settings.design_button, settings.design_sidebar)
 
 
-# In E-Mails gibt es keine mitgelieferten Schriften: die gewählte zuerst, dann was auf den Geräten sicher ist
+# In E-Mails gibt es keine mitgelieferten Schriften: die gewählte zuerst, dann was auf den Geräten sicher ist.
+# Nur einfache Anführungszeichen: Die Angabe steht in style="…" (C-171, doppelte beendeten das Attribut).
 MAIL_FONTS = {
-    "serif": 'Georgia, "Times New Roman", serif',
-    "system": '-apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
-    "inter": '"Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
-    "grotesk": '"Space Grotesk", "Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+    "serif": "Georgia, 'Times New Roman', serif",
+    "system": "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "inter": "Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "grotesk": "'Space Grotesk', Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
 }
+MAIL_BRAND_FONT = "'Space Grotesk', " + MAIL_FONTS["system"]  # Schriftzug wie --font-brand der Seite

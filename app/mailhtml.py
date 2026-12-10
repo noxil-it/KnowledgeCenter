@@ -87,14 +87,14 @@ def _mark(escaped: str, highlight: str, palette: dict[str, str]) -> str:
         f'font-weight:700;letter-spacing:4px;">{value}</span>'))
 
 
-def _button(label: str, url: str, palette: dict[str, str]) -> str:
+def _button(label: str, url: str, palette: dict[str, str], font: str) -> str:
     """Schaltfläche, die auch Outlook zeigt: Farbe an der Zelle, nicht nur am Verweis."""
     color, on = palette["button"], palette["on_button"]
     return (
         '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 20px 0;">'
         f'<tr><td align="center" bgcolor="{color}" style="background:{color};border-radius:6px;padding:11px 22px;">'
-        f'<a href="{escape(url)}" style="color:{on};text-decoration:none;font-weight:600;font-size:15px;'
-        f'display:inline-block;">{escape(label)}</a></td></tr></table>')
+        f'<a href="{escape(url)}" style="font-family:{font};color:{on};text-decoration:none;font-weight:600;'
+        f'font-size:15px;display:inline-block;">{escape(label)}</a></td></tr></table>')
 
 
 def _button_parts(paragraph: str, base_url: str) -> tuple[str, str, str] | None:
@@ -113,18 +113,21 @@ def _button_parts(paragraph: str, base_url: str) -> tuple[str, str, str] | None:
 
 
 def _brand(palette: dict[str, str], with_logo: bool) -> str:
-    """Kopf: Logo und Schriftzug wie in der Seitenleiste, nebeneinander in Zellen (Outlook kennt kein Flex)."""
-    wordmark = (f'<span style="font-weight:700;color:{palette["sidebar_text"]};">Knowledge</span>'
-                f'<span style="font-weight:400;color:{palette["sidebar_soft"]};">Center</span>')
+    """Kopf: Logo und Schriftzug wie in der Seitenleiste (zwei Zeilen, Knowledge fett, Center in der zarten Farbe),
+    nebeneinander in Zellen (Outlook kennt kein Flex)."""
+    font = design.MAIL_BRAND_FONT
+    wordmark = (f'<span style="font-family:{font};font-weight:700;color:{palette["sidebar_text"]};">Knowledge</span>'
+                f'<br><span style="font-family:{font};font-weight:400;color:{palette["sidebar_soft"]};">Center</span>')
+    cell = f'font-family:{font};font-size:18px;line-height:18px;'
     if not with_logo:
-        return wordmark
+        return f'<div style="{cell}">{wordmark}</div>'
     image = (f'<img src="cid:{LOGO_CID}" width="{LOGO_SIZE}" height="{LOGO_SIZE}" alt="{LOGO_ALT}" '
              f'style="display:block;width:{LOGO_SIZE}px;height:{LOGO_SIZE}px;border:0;outline:none;'
              f'color:{palette["sidebar_text"]};font-size:13px;line-height:{LOGO_SIZE}px;font-weight:700;'
              f'text-align:center;">')
     return ('<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
             f'<td valign="middle" style="padding:0 12px 0 0;">{image}</td>'
-            f'<td valign="middle" style="font-size:19px;line-height:1.1;">{wordmark}</td></tr></table>')
+            f'<td valign="middle" style="{cell}">{wordmark}</td></tr></table>')
 
 
 def render(text: str, subject: str, settings, *, highlight: str = "", with_logo: bool = False) -> str:
@@ -135,12 +138,12 @@ def render(text: str, subject: str, settings, *, highlight: str = "", with_logo:
     paragraphs = _paragraphs(text)
     footer = [p for p in paragraphs if p.strip() == FOOTER]
     paragraphs = [p for p in paragraphs if p.strip() != FOOTER]
-    p_style = f"margin:0 0 16px 0;font-size:15px;line-height:1.55;color:{palette['fg']};"
+    p_style = f"margin:0 0 16px 0;font-family:{font};font-size:15px;line-height:1.55;color:{palette['fg']};"
     parts = []
     preheader = ""
     for index, paragraph in enumerate(paragraphs):
         if index == 0 and "\n" not in paragraph and paragraph.strip() and paragraph.strip() in subject:
-            parts.append(f'<h1 style="margin:0 0 16px 0;font-size:21px;line-height:1.3;font-weight:700;'
+            parts.append(f'<h1 style="margin:0 0 16px 0;font-family:{font};font-size:21px;line-height:1.3;font-weight:700;'
                          f'color:{palette["fg"]};">{_inline(paragraph.strip(), palette, highlight)}</h1>')
             continue
         button = _button_parts(paragraph, settings.app_base_url)
@@ -148,7 +151,7 @@ def render(text: str, subject: str, settings, *, highlight: str = "", with_logo:
             above, label, url = button
             if above:
                 parts.append(f'<p style="{p_style}">{_inline(above, palette, highlight)}</p>')
-            parts.append(_button(label, url, palette))
+            parts.append(_button(label, url, palette, font))
             continue
         preheader = preheader or " ".join(paragraph.split())
         parts.append(f'<p style="{p_style}">{_inline(paragraph, palette, highlight)}</p>')
@@ -166,20 +169,20 @@ def render(text: str, subject: str, settings, *, highlight: str = "", with_logo:
 <title>{escape(subject)}</title>
 <!--[if mso]><style>body,table,td,p,a,h1,span{{font-family:{SAFE_FONT} !important;}}</style><![endif]-->
 </head>
-<body style="margin:0;padding:0;background:{palette['bg']};-webkit-text-size-adjust:100%;">
+<body style="margin:0;padding:0;background:{palette['bg']};font-family:{font};-webkit-text-size-adjust:100%;">
 <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">{escape(preheader[:140])}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{palette['bg']}" style="background:{palette['bg']};">
 <tr><td align="center" style="padding:24px 12px;">
 <!--[if mso]><table role="presentation" width="{WIDTH}" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:{WIDTH}px;font-family:{font};">
-<tr><td bgcolor="{sidebar}" style="background:{sidebar};padding:16px 28px;border-radius:8px 8px 0 0;font-size:19px;line-height:1.1;">
+<tr><td bgcolor="{sidebar}" style="background:{sidebar};padding:16px 28px;border-radius:8px 8px 0 0;">
 {_brand(palette, with_logo)}
 </td></tr>
 <tr><td bgcolor="{palette['accent']}" style="background:{palette['accent']};height:4px;line-height:4px;font-size:4px;">&nbsp;</td></tr>
 <tr><td bgcolor="{palette['surface']}" style="background:{palette['surface']};padding:28px 28px 12px 28px;border:1px solid {palette['line']};border-top:0;border-radius:0 0 8px 8px;">
 {''.join(parts)}
 </td></tr>
-<tr><td style="padding:16px 28px;font-size:12px;line-height:1.5;color:{palette['muted']};">{footer_html}</td></tr>
+<tr><td style="padding:16px 28px;font-family:{font};font-size:12px;line-height:1.5;color:{palette['muted']};">{footer_html}</td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr>
