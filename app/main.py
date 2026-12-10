@@ -194,7 +194,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     setup_logging(settings.log_level)
 
-    app = FastAPI(title="NOXIL KnowledgeCenter", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="KnowledgeCenter", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.base_settings = settings  # Werte aus .env
     app.state.box = SecretBox(settings.settings_key)
     app.state.version = read_version()

@@ -81,7 +81,7 @@ Microsoft nimmt als Rückkehradresse nur `https://` an), unter „Anbindungen“
    und mit einem Konto anmelden, das Anwendungsadministrator oder Globaler Administrator ist. Der
    Einrichtungs-App „NOXIL KnowledgeCenter Einrichtung“ zustimmen. Die Seite wartet und macht danach von
    selbst weiter.
-3. Die Anwendung legt die App-Registrierung „NOXIL KnowledgeCenter (Adresse)“ an: nur für diesen Mandanten,
+3. Die Anwendung legt die App-Registrierung „KnowledgeCenter (Adresse)“ an: nur für diesen Mandanten,
    mit Rückkehradresse, Sicherheitsgruppen im Token und Zustimmung für alle Benutzer (Anmelden, Profil). Dazu
    die Anwendungsberechtigungen, nur lesend: Gruppen (`Group.Read.All`), Benutzer (`User.Read.All`), Seiten
    und Dateien (`Sites.Read.All`, `Files.Read.All`) für die Dateien aus Microsoft 365. Dazu einen geheimen

@@ -34,7 +34,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token }}">
   {% if fresh %}<meta name="kc-fresh" content="1">{% endif %}
-  <title>{% block title %}Start{% endblock %} – NOXIL KnowledgeCenter</title>
+  <title>{% block title %}Start{% endblock %} – KnowledgeCenter</title>
   <link rel="icon" href="/favicon.ico" sizes="48x48">
   <link rel="icon" type="image/png" sizes="32x32" href="/static/img/icon-32.png">
   <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
@@ -55,7 +55,7 @@
 
     {# Seitenleiste: in beiden Farbmodi dunkel; auf Handybreite steht sie über dem Inhalt #}
     <aside class="flex flex-col gap-4 bg-sidebar p-4 print:hidden text-[#F1F5F9] md:sticky md:top-0 md:h-screen md:w-64 md:shrink-0 md:gap-5 md:px-4 md:py-6">
-      <a href="/" class="flex items-center gap-3 rounded px-2" aria-label="NOXIL KnowledgeCenter, Startseite">
+      <a href="/" class="flex items-center gap-3 rounded px-2" aria-label="KnowledgeCenter, Startseite">
         <img src="/static/img/logo-96.png" alt="" width="36" height="36" class="h-9 w-9 shrink-0">
         <span class="flex flex-col font-brand text-[1.2rem] leading-[1.05]">
           <span class="font-bold text-[#F1F5F9]">Knowledge</span>

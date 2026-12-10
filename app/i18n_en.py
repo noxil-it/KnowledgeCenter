@@ -946,7 +946,7 @@ TEXTS = {
     'Noch nie gelaufen': 'Never run',
     'Noch niemand': 'Nobody yet',
     'Normen, Gesetze, Vorgaben': 'Standards, laws, requirements',
-    'NOXIL KnowledgeCenter, Startseite': 'NOXIL KnowledgeCenter, start page',
+    'KnowledgeCenter, Startseite': 'KnowledgeCenter, start page',
     'nur': 'only',
     'Nur Administratoren': 'Administrators only',
     'nur Administratoren': 'administrators only',
