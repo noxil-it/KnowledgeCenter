@@ -5,8 +5,13 @@ angemeldet in ihrem Konto (dieselbe E-Mail-Adresse), auch über einen Antrag, de
 zuständig ist (kein Eintrag, keine E-Mail-Adresse, kein Konto), entscheidet, wer Anträge verwalten darf.
 
 Die Anwendung schreibt nicht ins Verzeichnis: Genehmigtes trägt die IT dort ein und meldet es als umgesetzt.
+
+Gibt es die Person noch nicht (C-163, „Neuer Benutzer“), nennt der Antrag ihren Namen statt eines Kontos. Die IT
+erfährt es gleich, legt das Konto an und ordnet es dem Antrag zu; erst dann gibt es die Befehle. Was außer Vorname
+und Nachname abgefragt wird, legt die Einstellung permreq_new_fields fest (C-167).
 """
 
+import json
 import logging
 from datetime import date, timedelta
 
@@ -30,6 +35,13 @@ ITEM_STATES = (("ausstehend", "ausstehend"), ("genehmigt", "genehmigt"), ("abgel
 REQUEST_STATES = (("offen", "offen"), ("abgeschlossen", "abgeschlossen"), ("zurueckgezogen", "zurückgezogen"))
 OPEN_ITEMS = ("ausstehend", "genehmigt")  # solange eine Gruppe so steht, ist der Antrag offen
 MAX_GROUPS = 200
+NAME_LENGTH = 100
+# Angaben zu einem neuen Benutzer (C-167)
+FIELD_KINDS = (("text", "Text"), ("janein", "Ja oder Nein"), ("datum", "Datum"))
+MAX_NEW_FIELDS = 20
+FIELD_LABEL = 60
+FIELD_VALUE = 200
+RESERVED = ("vorname", "nachname")  # stehen immer da
 
 
 def account_is(address: str) -> str:
@@ -90,6 +102,74 @@ def plural(n: int) -> str:
 
 # --- Antrag stellen -------------------------------------------------------------------------------------
 
+def parse_new_fields(raw: str) -> list[dict]:
+    """Die Einstellung permreq_new_fields als Felder: key (Name im Formular), label, kind, required. Zeilen
+    „Bezeichnung | Art | pflicht“; ValueError mit der Meldung für die Verwaltung."""
+    kinds, found, seen = dict(FIELD_KINDS), [], set()
+    for line in raw.splitlines():
+        parts = [" ".join(part.split()) for part in line.split("|")]
+        if not parts[0]:
+            if any(parts):
+                raise ValueError("Einem Feld fehlt die Bezeichnung.")
+            continue
+        label, kind = parts[0], (parts[1].lower() if len(parts) > 1 and parts[1] else "text")
+        if len(label) > FIELD_LABEL:
+            raise ValueError(f"Die Bezeichnung „{label[:30]}…“ ist länger als {FIELD_LABEL} Zeichen.")
+        if kind not in kinds:
+            raise ValueError(f"„{label}“: unbekannte Art.")
+        if label.casefold() in seen or label.casefold() in RESERVED:
+            raise ValueError(f"„{label}“ gibt es schon.")
+        seen.add(label.casefold())
+        found.append({"key": f"feld_{len(found)}", "label": label, "kind": kind,
+                      "required": kind != "janein" and len(parts) > 2 and parts[2].lower() == "pflicht"})
+    if len(found) > MAX_NEW_FIELDS:
+        raise ValueError(f"Höchstens {MAX_NEW_FIELDS} Felder.")
+    return found
+
+
+def new_fields(settings: Settings) -> list[dict]:
+    """Was der Antrag zu einem neuen Benutzer außer Vorname und Nachname abfragt."""
+    try:
+        return parse_new_fields(settings.permreq_new_fields)
+    except ValueError:  # von Hand in die Umgebung geschrieben: lieber keine Felder als kein Antrag
+        log.warning("permreq_new_fields ist nicht lesbar")
+        return []
+
+
+def new_person(first: str, last: str, fields: list[dict] | tuple = (), values=None) -> dict:
+    """Eine Person, die noch kein Konto hat, in der Form der Personen aus dem Verzeichnis (permgroups.people).
+    fields: new_fields(); values: die Eingaben unter ihrem key. fields am Ergebnis: [{"label", "value"}]."""
+    first, last = " ".join(first.split()), " ".join(last.split())
+    if not first or not last:
+        raise PermReqError("Bitte Vorname und Nachname der neuen Person angeben.")
+    if max(len(first), len(last)) > NAME_LENGTH:
+        raise PermReqError(f"Vorname und Nachname fassen je höchstens {NAME_LENGTH} Zeichen.")
+    given = []
+    for field in fields:
+        value = " ".join(str((values or {}).get(field["key"], "")).split())
+        if field["kind"] == "janein":
+            value = "ja" if value == "1" else "nein"
+        elif not value:
+            if field["required"]:
+                raise PermReqError(f"Bitte „{field['label']}“ angeben.")
+            continue
+        elif field["kind"] == "datum":
+            try:
+                value = date.fromisoformat(value).strftime("%d.%m.%Y")
+            except ValueError:
+                raise PermReqError(f"„{field['label']}“: Bitte ein Datum angeben.") from None
+        elif len(value) > FIELD_VALUE:
+            raise PermReqError(f"„{field['label']}“ fasst höchstens {FIELD_VALUE} Zeichen.")
+        given.append({"label": field["label"], "value": value})
+    return {"id": 0, "new": True, "external_key": "", "name": f"{first} {last}", "email": "", "login": "", "dn": "",
+            "title": "", "department": "", "fields": given}
+
+
+def needs_account(request: dict) -> bool:
+    """Antrag für eine neue Person, der noch kein Konto zugeordnet ist."""
+    return bool(request.get("new_user")) and not request["recipient_key"]
+
+
 async def offer(conn: AsyncConnection, settings: Settings, area: str, held: set[str],
                 theirs: set[str] | None = None) -> dict:
     """Was sich für eine Person beantragen lässt. held: ihre Gruppen (auch verschachtelt); theirs: die Gruppen der
@@ -109,7 +189,8 @@ async def create(conn: AsyncConnection, settings: Settings, user: User, area: st
                  template: dict | None, chosen_ids: list[int], reason: str, held: set[str],
                  theirs: set[str] | None) -> int:
     """Antrag anlegen und die Entscheidenden benachrichtigen; liefert seine Nummer."""
-    offered = await offer(conn, settings, area, held, theirs if kind == "wie" else None)
+    new = bool(recipient.get("new"))
+    offered = await offer(conn, settings, area, set() if new else held, theirs if kind == "wie" else None)
     by_id = {g["id"]: g for g in offered["groups"]}
     chosen = [by_id[i] for i in dict.fromkeys(chosen_ids) if i in by_id]
     if not chosen:
@@ -121,11 +202,14 @@ async def create(conn: AsyncConnection, settings: Settings, user: User, area: st
     request_id = (await conn.execute(text(
         "INSERT INTO permission_requests (area, created_by, requester_name, requester_email, recipient_key, "
         "recipient_name, recipient_email, recipient_login, recipient_dn, recipient_title, recipient_department, kind, "
-        "template_name, reason) VALUES (:area, :u, :un, :ue, :k, :n, :e, :l, :dn, :t, :d, :kind, :tpl, :r) RETURNING id"),
+        "template_name, reason, new_user, new_fields) "
+        "VALUES (:area, :u, :un, :ue, :k, :n, :e, :l, :dn, :t, :d, :kind, :tpl, :r, :new, CAST(:nf AS jsonb)) "
+        "RETURNING id"),
         {"area": area, "u": user.id, "un": user.display_name or user.username, "ue": await email_of(conn, user.id),
          "k": recipient["external_key"], "n": recipient["name"], "e": recipient["email"], "l": recipient["login"],
          "dn": recipient["dn"], "t": recipient["title"], "d": recipient["department"], "kind": kind,
-         "tpl": template["name"] if template and kind == "wie" else "", "r": reason.strip()[:2000]})).scalar_one()
+         "tpl": template["name"] if template and kind == "wie" else "", "r": reason.strip()[:2000],
+         "new": new, "nf": json.dumps(recipient.get("fields", []) if new else [])})).scalar_one()
 
     async def add(group: dict, owner: dict, follows: list[int]) -> int:
         return (await conn.execute(text(
@@ -140,8 +224,17 @@ async def create(conn: AsyncConnection, settings: Settings, user: User, area: st
         mains = [c for c in chosen if permgroups.companions([c], [group], rule)]
         await add(group, mains[0], [ids[c["id"]] for c in mains])
     await audit.record(conn, "berechtigungsantrag.gestellt", user, recipient["name"],
-                       bereich=permgroups.AREA_LABELS[area], gruppen=[g["name"] for g in chosen + extra])
+                       bereich=permgroups.AREA_LABELS[area], gruppen=[g["name"] for g in chosen + extra],
+                       **({"neuer_benutzer": True} if new else {}))
     await _ask_deciders(conn, request_id, skip=user.id)
+    if new:  # die IT legt das Konto an, während die Entscheidungen laufen
+        request = {"id": request_id, "recipient_name": recipient["name"],
+                   "requester_name": user.display_name or user.username}
+        body = "\n".join([*(f"{f['label']}: {f['value']}" for f in recipient["fields"]),
+                          f"Von {request['requester_name']}."])
+        for user_id in await users_with_right(conn, "permreq.manage"):
+            if user_id != user.id:
+                await tell(conn, user_id, "neuer_benutzer", request, f"Neuen Benutzer anlegen: {recipient['name']}", body)
     return request_id
 
 
@@ -237,7 +330,7 @@ async def listing(conn: AsyncConnection, user: User, view: str) -> list[dict]:
 async def _rows(conn: AsyncConnection, where: str, params: dict, limit: int = 500) -> list[dict]:
     rows = (await conn.execute(text(
         "SELECT r.id, r.area, r.recipient_name, r.recipient_department, r.requester_name, r.state, r.created_at, "
-        "       r.updated_at, r.kind, "
+        "       r.updated_at, r.kind, r.new_user AND r.recipient_key = '' AS needs_account, "
         "       (SELECT jsonb_object_agg(s.state, s.n) FROM (SELECT state, count(*) AS n FROM permission_request_items "
         "        WHERE request_id = r.id GROUP BY state) s) AS counts "
         f"FROM permission_requests r WHERE {where} ORDER BY r.state <> 'offen', r.created_at DESC, r.id DESC LIMIT :limit"),
@@ -349,8 +442,11 @@ def ps_quote(value: str) -> str:
 
 
 def commands(request: dict) -> list[str]:
-    """Befehle zum Kopieren für die genehmigten, noch nicht umgesetzten Gruppen: eine Zeile je Gruppe."""
+    """Befehle zum Kopieren für die genehmigten, noch nicht umgesetzten Gruppen: eine Zeile je Gruppe. Ohne Konto
+    (neue Person, noch nicht zugeordnet) gibt es keine."""
     lines = []
+    if needs_account(request):
+        return lines
     for item in request["items"]:
         if item["state"] != "genehmigt":
             continue
@@ -389,11 +485,35 @@ async def _people(conn: AsyncConnection, request: dict, skip: int) -> list[int]:
     return sorted(found - {skip})
 
 
+async def assign(conn: AsyncConnection, settings: Settings, request_id: int, user: User, person_id: int) -> str | None:
+    """Dem Antrag für eine neue Person das Konto zuordnen, das die IT angelegt hat (aus dem Verzeichnis des
+    Bereichs). Solange der Antrag offen ist, lässt sich die Zuordnung ändern. Liefert den Namen des Kontos; None:
+    Antrag unbekannt."""
+    request = await _locked(conn, request_id)
+    if request is None:
+        return None
+    if not request["new_user"] or request["state"] != "offen":
+        raise PermReqError("Diesem Antrag lässt sich kein Konto zuordnen.")
+    person = await permgroups.person(conn, settings, request["area"], person_id) if person_id else None
+    if person is None:
+        raise PermReqError("Bitte das Konto aus der Liste wählen. Fehlt es dort, das Verzeichnis neu lesen.")
+    await conn.execute(text(
+        "UPDATE permission_requests SET recipient_key = :k, recipient_email = :e, recipient_login = :l, "
+        "recipient_dn = :dn, account_by_name = :by, account_at = now(), updated_at = now() WHERE id = :r"),
+        {"k": person["external_key"], "e": person["email"], "l": person["login"], "dn": person["dn"],
+         "by": user.display_name or user.username, "r": request_id})
+    await audit.record(conn, "berechtigungsantrag.konto", user, request["recipient_name"],
+                       konto=person["login"] or person["email"] or person["name"])
+    return person["name"]
+
+
 async def mark_done(conn: AsyncConnection, request_id: int, user: User) -> int | None:
     """Die genehmigten Gruppen sind im Verzeichnis eingetragen. Liefert ihre Zahl; None: Antrag unbekannt."""
     request = await _locked(conn, request_id)
     if request is None:
         return None
+    if needs_account(request):
+        raise PermReqError("Bitte erst das angelegte Konto zuordnen.")
     approved = [i for i in request["items"] if i["state"] == "genehmigt"]
     if not approved:
         raise PermReqError("An diesem Antrag ist nichts Genehmigtes offen.")
@@ -461,7 +581,7 @@ async def withdraw(conn: AsyncConnection, request_id: int, user: User) -> bool |
 
 CSV_HEAD = ("Antrag", "Bereich", "Gestellt", "Antragsteller", "Für", "Abteilung", "Stand des Antrags", "Gruppe",
             "Eintrag", "Pfad oder Ort", "Entscheidet", "Stand", "Entschieden von", "Entschieden am", "Bemerkung",
-            "Umgesetzt oder gestrichen von", "am", "Vermerk der IT")
+            "Umgesetzt oder gestrichen von", "am", "Vermerk der IT", "Neuer Benutzer", "Angaben zum neuen Benutzer")
 
 
 async def export_rows(conn: AsyncConnection) -> list[tuple]:
@@ -470,7 +590,8 @@ async def export_rows(conn: AsyncConnection) -> list[tuple]:
     rows = (await conn.execute(text(
         "SELECT r.id, r.area, r.created_at, r.requester_name, r.recipient_name, r.recipient_department, "
         "       r.state AS request_state, i.group_name, i.group_raw, i.group_dn, i.group_key, i.group_path, "
-        "       i.owner_name, i.state, i.decided_by_name, i.decided_at, i.note, i.done_by_name, i.done_at, i.it_note "
+        "       i.owner_name, i.state, i.decided_by_name, i.decided_at, i.note, i.done_by_name, i.done_at, i.it_note, "
+        "       r.new_user, r.new_fields "
         "FROM permission_requests r JOIN permission_request_items i ON i.request_id = r.id "
         "ORDER BY r.created_at DESC, r.id DESC, i.id"))).all()
 
@@ -480,7 +601,8 @@ async def export_rows(conn: AsyncConnection) -> list[tuple]:
     return [(r.id, permgroups.AREA_LABELS[r.area], when(r.created_at), r.requester_name, r.recipient_name,
              r.recipient_department, request_labels[r.request_state], r.group_raw, r.group_dn or r.group_key,
              r.group_path, r.owner_name, labels[r.state], r.decided_by_name, when(r.decided_at), r.note,
-             r.done_by_name, when(r.done_at), r.it_note) for r in rows]
+             r.done_by_name, when(r.done_at), r.it_note, "ja" if r.new_user else "",
+             "; ".join(f"{f['label']}: {f['value']}" for f in r.new_fields)) for r in rows]
 
 
 # --- Erinnerungen und Aufbewahrung (C-151) --------------------------------------------------------------

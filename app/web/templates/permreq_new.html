@@ -8,7 +8,7 @@
 <p class="card mt-6 p-6 text-muted">Berechtigungsanträge sind noch nicht eingerichtet.</p>
 {% else %}
 <datalist id="pa-personen">{% for p in people %}<option value="{{ p.name }}" label="{{ [p.department, p.email] | select | join(' · ') }}" data-id="{{ p.id }}"></option>{% endfor %}</datalist>
-<form method="get" action="/berechtigungsantraege/neu" class="card mt-6 grid max-w-4xl content-start gap-4 p-6 sm:grid-cols-2" autocomplete="off" x-data='{ art: {{ kind | tojson }} }'>
+<form method="get" action="/berechtigungsantraege/neu" id="pa-kopf" class="card mt-6 grid content-start gap-4 p-6 sm:grid-cols-2" autocomplete="off" x-data='kcRequestHead({{ kind | tojson }}, {{ ("1" if new else "") | tojson }})'>
   {% if areas | length > 1 %}
   <fieldset class="sm:col-span-2">
     <legend class="field-label">Bereich</legend>
@@ -20,36 +20,73 @@
   </fieldset>
   {% endif %}
   <input type="hidden" name="bereich" value="{{ area }}">
-  <div>
-    <label class="field-label" for="pa-person">Für wen</label>
-    <input class="input" id="pa-person" name="name" value="{{ recipient.name if recipient else name }}" maxlength="200" required data-suggest="pa-personen" data-suggest-id="person">
-    <input type="hidden" name="person" value="{{ recipient.id if recipient }}">
-    {% if recipient %}<p class="mt-1 text-xs text-muted">{{ [recipient.title, recipient.department, recipient.email] | select | join(" · ") }}</p>{% endif %}
-  </div>
-  <fieldset>
-    <legend class="field-label">Art</legend>
+  {# Reihenfolge: schmal wie im Quelltext (Für wen, Person oder Angaben, Art, Rechte wie); breit stehen „Für wen“
+     und „Art“ nebeneinander, darunter Person und „Rechte wie“, darunter die Angaben zum neuen Benutzer. #}
+  <fieldset class="sm:order-1">
+    <legend class="field-label">Für wen</legend>
     <div class="mt-1 flex flex-wrap gap-2">
-      {% for key, label in kinds %}
-      <label class="chip {{ 'chip-on' if kind == key }}" :class="{ 'chip-on': art === '{{ key }}' }">
-        <input class="sr-only" type="radio" name="art" value="{{ key }}" x-model="art" {{ "checked" if kind == key }}> {{ label | t }}
+      {% for value, label in (("", "Vorhandener Benutzer"), ("1", "Neuer Benutzer")) %}
+      <label class="chip {{ 'chip-on' if new == (value == '1') }}" :class="{ 'chip-on': neu === '{{ value }}' }">
+        <input class="sr-only" type="radio" name="neu" value="{{ value }}" x-model="neu" @change="reload()" {{ "checked" if new == (value == "1") }}> {{ label | t }}
       </label>
       {% endfor %}
     </div>
   </fieldset>
-  <div x-show="art === 'wie'" {{ "x-cloak" if kind != "wie" }}>
+  <div class="sm:order-3" x-show="!isNew" {{ "x-cloak" if new }}>
+    <label class="field-label" for="pa-person">Person</label>
+    <input class="input" id="pa-person" name="name" value="{{ (recipient.name if recipient else name) if not new }}" maxlength="200" {{ "required" if not new }} :required="!isNew" :disabled="isNew" @change="reload()" data-suggest="pa-personen" data-suggest-id="person" data-suggest-pick>
+    <input type="hidden" name="person" value="{{ recipient.id if recipient and not new }}" :disabled="isNew">
+    {% if recipient and not new %}<p class="mt-1 text-xs text-muted">{{ [recipient.title, recipient.department, recipient.email] | select | join(" · ") }}</p>{% endif %}
+  </div>
+  <div class="grid content-start gap-4 sm:order-5 sm:col-span-2 sm:grid-cols-2" x-show="isNew" {{ "x-cloak" if not new }}>
+    <div><label class="field-label" for="pa-vorname">Vorname</label>
+      <input class="input" id="pa-vorname" name="vorname" value="{{ entered.vorname }}" maxlength="100" {{ "required" if new }} :required="isNew" :disabled="!isNew"></div>
+    <div><label class="field-label" for="pa-nachname">Nachname</label>
+      <input class="input" id="pa-nachname" name="nachname" value="{{ entered.nachname }}" maxlength="100" {{ "required" if new }} :required="isNew" :disabled="!isNew"></div>
+    {# weitere Angaben, wie unter Anbindungen › Berechtigungsanträge eingestellt (C-167) #}
+    {% for f in fields %}
+    {% set given = entered[f.key] %}
+    {% if f.kind == "janein" %}
+    <fieldset x-data='{ wert: {{ ("1" if given == "1" else "") | tojson }} }'>
+      <legend class="field-label">{{ f.label }}</legend>
+      <div class="mt-1 flex flex-wrap gap-2">
+        {% for value, label in (("1", "Ja"), ("", "Nein")) %}
+        <label class="chip {{ 'chip-on' if (given == '1') == (value == '1') }}" :class="{ 'chip-on': wert === '{{ value }}' }">
+          <input class="sr-only" type="radio" name="{{ f.key }}" value="{{ value }}" x-model="wert" {{ "checked" if (given == "1") == (value == "1") }} :disabled="!isNew"> {{ label | t }}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% else %}
+    <div><label class="field-label" for="pa-{{ f.key }}">{{ f.label }}{% if not f.required %} <span class="font-normal text-muted">(optional)</span>{% endif %}</label>
+      <input class="input" id="pa-{{ f.key }}" name="{{ f.key }}" value="{{ given }}" {% if f.kind == "datum" %}type="date"{% else %}maxlength="200"{% endif %} {{ "required" if new and f.required }} {% if f.required %}:required="isNew"{% endif %} :disabled="!isNew"></div>
+    {% endif %}
+    {% endfor %}
+  </div>
+  <fieldset class="sm:order-2">
+    <legend class="field-label">Art</legend>
+    <div class="mt-1 flex flex-wrap gap-2">
+      {% for key, label in kinds %}
+      <label class="chip {{ 'chip-on' if kind == key }}" :class="{ 'chip-on': art === '{{ key }}' }">
+        <input class="sr-only" type="radio" name="art" value="{{ key }}" x-model="art" @change="reload()" {{ "checked" if kind == key }}> {{ label | t }}
+      </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <div class="sm:order-4 sm:col-start-2" x-show="art === 'wie'" {{ "x-cloak" if kind != "wie" }}>
     <label class="field-label" for="pa-wie">Rechte wie</label>
-    <input class="input" id="pa-wie" name="wie_name" value="{{ template.name if template else wie_name }}" maxlength="200" data-suggest="pa-personen" data-suggest-id="wie">
+    <input class="input" id="pa-wie" name="wie_name" value="{{ template.name if template else wie_name }}" maxlength="200" @change="reload()" {{ "autofocus" if kind == "wie" and not template and not problem }} data-suggest="pa-personen" data-suggest-id="wie" data-suggest-pick>
     <input type="hidden" name="wie" value="{{ template.id if template }}">
   </div>
-  <div class="sm:col-span-2"><button type="submit" class="btn {{ 'btn-quiet' if sections is not none else 'btn-primary' }}">Gruppen anzeigen</button></div>
-  {% if problem %}<p class="text-sm text-danger sm:col-span-2" role="alert">{{ problem | t }}</p>{% endif %}
+  <div class="sm:order-6 sm:col-span-2"><button type="submit" class="btn {{ 'btn-quiet' if sections is not none else 'btn-primary' }}" {{ "formnovalidate" if new }} :formnovalidate="isNew">Gruppen anzeigen</button></div>
+  {% if problem %}<p class="text-sm text-danger sm:order-7 sm:col-span-2" role="alert">{{ problem | t }}</p>{% endif %}
 </form>
 
 {% if sections is not none %}
 {# eine Gruppe zum Ankreuzen #}
 {% macro boxes(groups, checked) %}
 {% if groups %}
-<div class="mt-1 grid gap-x-6 sm:grid-cols-2">
+<div class="mt-1 grid gap-x-6 sm:grid-cols-2 2xl:grid-cols-3">
   {% for g in groups %}
   <label class="flex items-start gap-2 py-1 text-sm" data-text="{{ (g.display ~ ' ' ~ g.name ~ ' ' ~ g.description) | lower }}" title="{{ g.name }}">
     <input class="mt-1" type="checkbox" name="gruppe" value="{{ g.id }}" {{ "checked" if checked }}>
@@ -71,14 +108,15 @@
   </div>
 </details>
 {% endmacro %}
-<form method="post" action="/berechtigungsantraege/neu" class="card mt-6 max-w-4xl p-6" autocomplete="off" x-data="kcGroupPick()" @change="count()">
+<form method="post" action="/berechtigungsantraege/neu" class="card mt-6 p-6" autocomplete="off" x-data="kcGroupPick()" @change="count()" @submit="carry($event)">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="bereich" value="{{ area }}">
-  <input type="hidden" name="person" value="{{ recipient.id }}">
+  <input type="hidden" name="person" value="{{ recipient.id if not new }}">
+  {% if new %}<input type="hidden" name="neu" value="1">{% for key, value in entered.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}" data-from="{{ key }}">{% endfor %}{% endif %}
   <input type="hidden" name="art" value="{{ kind }}">
   <input type="hidden" name="wie" value="{{ template.id if template }}">
-  <h2 class="text-lg font-semibold">{{ "Rechte von" if kind == "wie" else "Gruppen für" }} {{ template.name if kind == "wie" else recipient.name }}</h2>
-  <p class="mt-1 text-sm text-muted">{{ total }} {{ "Gruppe" if total == 1 else "Gruppen" }} zur Wahl{% if held %} · {{ held }} schon vorhanden{% endif %}</p>
+  <h2 class="text-lg font-semibold">{{ "Rechte von" if kind == "wie" else "Gruppen für" }} {{ template.name if kind == "wie" else (recipient.name or ("neuen Benutzer" | t)) }}</h2>
+  <p class="mt-1 text-sm text-muted">{% if new %}Neuer Benutzer · {% endif %}{{ total }} {{ "Gruppe" if total == 1 else "Gruppen" }} zur Wahl{% if held %} · {{ held }} schon vorhanden{% endif %}</p>
   {% if total %}
   {% if total > 12 %}
   <label class="sr-only" for="pa-suche">Gruppen suchen</label>

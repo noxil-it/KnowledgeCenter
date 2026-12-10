@@ -187,31 +187,53 @@ def _tree(groups: list[dict], settings) -> dict:
     return done(root)
 
 
+def _new_keys(fields: list[dict]) -> tuple[str, ...]:
+    """Namen der Formularfelder zu einem neuen Benutzer: Vorname, Nachname und die eingestellten Angaben."""
+    return ("vorname", "nachname", *(field["key"] for field in fields))
+
+
+def _new_person(values, fields: list[dict]) -> dict:
+    """Die neue Person aus den Feldern des Formulars; PermReqError, wenn etwas Verlangtes fehlt."""
+    return permreq.new_person(str(values.get("vorname", "")), str(values.get("nachname", "")), fields, values)
+
+
 @router.get(PAGE + "/neu")
 async def new_page(request: Request, bereich: str = "", person: IntOrZero = 0, name: str = "", art: str = "einzeln",
-                   wie: IntOrZero = 0, wie_name: str = "", user: User = CREATOR,
+                   wie: IntOrZero = 0, wie_name: str = "", neu: str = "", user: User = CREATOR,
                    session: Session = Depends(current_session)):
     """Erst die Person (und bei „Wie eine andere Person“ die Vorlage), dann stehen die Gruppen zur Wahl, die sie
-    noch nicht hat. Die Mitgliedschaften kommen frisch aus dem Verzeichnis."""
+    noch nicht hat. Die Mitgliedschaften kommen frisch aus dem Verzeichnis. neu=1: Die Person hat noch kein Konto
+    (Vorname, Nachname und die eingestellten Angaben); ihr fehlt jede Gruppe, die Liste steht also auch ohne Namen
+    da (C-164). Verlangtes wird erst mit dem Antrag geprüft."""
     app, settings = request.app, request.app.state.settings
     areas = permgroups.areas(settings)
     area = bereich if bereich in areas else (areas[0] if areas else "")
     kind = art if art in dict(permreq.KINDS) else "einzeln"
+    fields = permreq.new_fields(settings)
     context = {"areas": areas, "area": area, "area_labels": permgroups.AREA_LABELS, "kinds": permreq.KINDS,
                "kind": kind, "people": [], "recipient": None, "template": None, "sections": None, "tree": None, "held": 0,
-               "problem": "", "name": name, "wie_name": wie_name, "max_groups": permreq.MAX_GROUPS}
+               "problem": "", "name": name, "wie_name": wie_name, "max_groups": permreq.MAX_GROUPS,
+               "new": neu == "1", "fields": fields,
+               "entered": {key: request.query_params.get(key, "")[:permreq.FIELD_VALUE] for key in _new_keys(fields)}}
     if not area:
         return render(request, "permreq_new.html", context, session=session, active="permreq")
     async with app.state.engine.connect() as conn:
         people = await permgroups.people(conn, settings, area)
         mine = await permreq.addresses_of(conn, user.id)
-    recipient = _pick(people, person, name)
-    if recipient is None and not person and not name.strip():  # Vorgabe: für sich selbst
-        recipient = next((p for p in people if {p["email"].lower(), p["login"].lower()} & mine), None)
+    problem = ""
+    if context["new"]:
+        entered = context["entered"]
+        recipient = {"id": 0, "name": " ".join(f"{entered['vorname']} {entered['nachname']}".split())}
+    else:
+        recipient = _pick(people, person, name)
+        if recipient is None and not person and not name.strip():  # Vorgabe: für sich selbst
+            recipient = next((p for p in people if {p["email"].lower(), p["login"].lower()} & mine), None)
+        if recipient is None and (person or name.strip()):
+            problem = "Bitte die Person aus der Liste wählen."
     template = _pick(people, wie, wie_name) if kind == "wie" else None
     context.update(people=people, recipient=recipient, template=template)
     if recipient is None:
-        context["problem"] = "Bitte die Person aus der Liste wählen." if person or name.strip() else ""
+        context["problem"] = problem
     elif kind == "wie" and template is None:
         context["problem"] = "Bitte aus der Liste wählen, wessen Rechte die Person bekommen soll." \
             if wie or wie_name.strip() else ""
@@ -219,7 +241,7 @@ async def new_page(request: Request, bereich: str = "", person: IntOrZero = 0, n
         context["problem"] = "Das ist dieselbe Person."
     else:
         try:
-            held = await permgroups.memberships(app, area, recipient, nested=True)
+            held = set() if context["new"] else await permgroups.memberships(app, area, recipient, nested=True)
             theirs = await permgroups.memberships(app, area, template, nested=False) if template else None
         except permgroups.PermGroupError as exc:
             context["problem"] = str(exc)
@@ -239,17 +261,26 @@ async def create_request(request: Request, user: User = CREATOR):
     form = await request.form()
     area, kind = str(form.get("bereich", "")), str(form.get("art", "einzeln"))
     person, wie = str(form.get("person", "")), str(form.get("wie", ""))
-    back = f"{PAGE}/neu?" + urlencode({"bereich": area, "person": person, "art": kind, "wie": wie})
-    if area not in permgroups.areas(settings) or kind not in dict(permreq.KINDS) or not person.isdigit():
+    new = str(form.get("neu", "")) == "1"
+    fields = permreq.new_fields(settings)
+    back = f"{PAGE}/neu?" + urlencode({"bereich": area, "art": kind, "wie": wie, **(
+        {"neu": "1", **{key: str(form.get(key, ""))[:permreq.FIELD_VALUE] for key in _new_keys(fields)}} if new
+        else {"person": person})})
+    if area not in permgroups.areas(settings) or kind not in dict(permreq.KINDS) or not (new or person.isdigit()):
         return redirect(f"{PAGE}/neu", error="Bitte die Person aus der Liste wählen.")
     async with app.state.engine.connect() as conn:
-        recipient = await permgroups.person(conn, settings, area, int(person))
+        recipient = None if new else await permgroups.person(conn, settings, area, int(person))
         template = await permgroups.person(conn, settings, area, int(wie)) if kind == "wie" and wie.isdigit() else None
+    if new:
+        try:
+            recipient = _new_person(form, fields)
+        except permreq.PermReqError as exc:
+            return redirect(back, error=str(exc))
     if recipient is None or (kind == "wie" and (template is None or template["id"] == recipient["id"])):
         return redirect(f"{PAGE}/neu", error="Bitte die Person aus der Liste wählen.")
     chosen = [int(v) for v in form.getlist("gruppe") if str(v).isdigit()]
     try:  # noch einmal frisch: Zwischen Öffnen und Absenden kann sich die Mitgliedschaft geändert haben
-        held = await permgroups.memberships(app, area, recipient, nested=True)
+        held = set() if new else await permgroups.memberships(app, area, recipient, nested=True)
         theirs = await permgroups.memberships(app, area, template, nested=False) if template else None
         async with app.state.engine.begin() as conn:
             request_id = await permreq.create(conn, settings, user, area, recipient, kind, template, chosen,
@@ -264,12 +295,18 @@ async def create_request(request: Request, user: User = CREATOR):
 @router.get(PAGE + "/{request_id:int}")
 async def detail_page(request: Request, request_id: int, user: User = READER,
                       session: Session = Depends(current_session)):
+    settings = request.app.state.settings
+    manager = user.can("permreq.manage")
     async with request.app.state.engine.connect() as conn:
         found = await permreq.get(conn, request_id)
         mine = await permreq.addresses_of(conn, user.id)
+        # die IT ordnet einer neuen Person das angelegte Konto zu, solange der Antrag offen ist
+        assignable = bool(found) and manager and found["new_user"] and found["state"] == "offen"
+        people = await permgroups.people(conn, settings, found["area"]) if assignable else []
     if found is None or not (rights := permreq.access(found, user, mine))["view"]:
         raise HTTPException(404, "Diesen Antrag gibt es nicht.")
     return render(request, "permreq_detail.html", {
+        "assignable": assignable, "people": people, "needs_account": permreq.needs_account(found),
         "r": found, "rights": rights, "area_labels": permgroups.AREA_LABELS, "kinds": dict(permreq.KINDS),
         "states": dict(permreq.REQUEST_STATES), "item_states": dict(permreq.ITEM_STATES),
         "manager": user.can("permreq.manage"), "commands": permreq.commands(found),
@@ -304,6 +341,27 @@ async def decide_request(request: Request, request_id: int, user: User = READER)
 
 
 # --- Umsetzung durch die IT (C-150) -----------------------------------------------------------------------
+
+@router.post(PAGE + "/{request_id:int}/konto", dependencies=[Depends(csrf_protect)])
+async def assign_account(request: Request, request_id: int, konto: IntOrZero = Form(0), abgleich: str = Form(""),
+                         user: User = MANAGER):
+    """Neue Person: das angelegte Konto zuordnen (C-163). abgleich=1 liest vorher das Verzeichnis neu, damit ein
+    eben angelegtes Konto in der Liste steht."""
+    back = f"{PAGE}/{request_id}"
+    if abgleich == "1":
+        done = await syncjobs.run(request.app, permgroups.JOB)
+        if done.status != "ok":
+            return redirect(back, error=f"Abgleich fehlgeschlagen: {done.error}")
+        return redirect(back, ok="Verzeichnis neu gelesen.")
+    async with request.app.state.engine.begin() as conn:
+        try:
+            name = await permreq.assign(conn, request.app.state.settings, request_id, user, konto)
+        except permreq.PermReqError as exc:
+            return redirect(back, error=str(exc))
+    if name is None:
+        raise HTTPException(404, "Diesen Antrag gibt es nicht.")
+    return redirect(back, ok=f"Konto „{name}“ zugeordnet.")
+
 
 @router.post(PAGE + "/{request_id:int}/umgesetzt", dependencies=[Depends(csrf_protect)])
 async def done_request(request: Request, request_id: int, user: User = MANAGER):

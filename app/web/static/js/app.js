@@ -69,9 +69,14 @@ document.addEventListener("DOMContentLoaded", () => {
 // Meint ein Eintrag mehr als seinen Text (eine Person, von der es zwei gleichen Namens geben kann), trägt die option
 // data-id und das Feld data-suggest-id="<Name eines Felds im selben Formular>": Die Nummer des gewählten Eintrags
 // geht dort mit; wer danach weitertippt, wählt neu.
+// data-suggest-pick macht das Feld zur reinen Auswahl (C-165): Beim Hineingehen ist der Inhalt markiert und die
+// ganze Liste offen, Lostippen ersetzt ihn und filtert, Enter nimmt den ersten Treffer. Wer das Feld verlässt, ohne
+// gewählt zu haben, bekommt den vorigen Wert zurück; change meldet sich nur bei einer Auswahl.
 (() => {
   const LIMIT = 50;
   const FIELD = "input[data-suggest]";
+  const PICK = "input[data-suggest][data-suggest-pick]";
+  let held = null; // Feld mit reiner Auswahl, das den Fokus hat: { input, value, id } vom letzten gültigen Stand
   let field = null; // das Feld, dessen Liste offen ist
   let items = [];
   let active = -1;
@@ -90,8 +95,12 @@ document.addEventListener("DOMContentLoaded", () => {
       .map((o) => ({ value: o.value, label: o.getAttribute("label") || "", id: o.dataset.id || "" }));
   }
 
+  function idField(input) {
+    return input.dataset.suggestId && input.form ? input.form.elements[input.dataset.suggestId] : null;
+  }
+
   function remember(input, id) {
-    const target = input.dataset.suggestId && input.form ? input.form.elements[input.dataset.suggestId] : null;
+    const target = idField(input);
     if (target) target.value = id;
   }
 
@@ -186,24 +195,46 @@ document.addEventListener("DOMContentLoaded", () => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
     choosing = false;
     remember(input, item.id);
+    if (held && held.input === input) held = { input, value: item.value, id: item.id };
   }
 
   document.addEventListener("focusin", (event) => {
     if (!event.target.matches(FIELD)) return;
-    event.target.setAttribute("autocomplete", "off"); // sonst legt der Browser frühere Eingaben darüber
-    show(event.target);
+    const input = event.target;
+    input.setAttribute("autocomplete", "off"); // sonst legt der Browser frühere Eingaben darüber
+    if (!input.matches(PICK)) return show(input);
+    const target = idField(input);
+    held = { input, value: input.value, id: target ? target.value : "" };
+    // nach dem Klick, der den Fokus bringt: Er setzt sonst die Marke und hebt die Markierung auf
+    setTimeout(() => { if (held && held.input === input && input.value === held.value) input.select(); }, 0);
+    show(input, true);
   });
   document.addEventListener("input", (event) => {
-    if (choosing || !event.target.matches(FIELD)) return;
-    remember(event.target, "");
-    show(event.target);
+    const input = event.target;
+    if (choosing || !input.matches(FIELD)) return;
+    remember(input, "");
+    show(input);
+    if (input.matches(PICK) && field === input && items.length) mark(0); // Enter nimmt den ersten Treffer
   });
   document.addEventListener("click", (event) => {
-    if (event.target !== field && event.target.matches(FIELD)) show(event.target); // Klick ins Feld, das schon den Fokus hat
+    const input = event.target;
+    if (input === field || !input.matches(FIELD)) return;
+    show(input, Boolean(held && held.input === input && input.value === held.value)); // Klick ins Feld, das schon den Fokus hat
   });
   document.addEventListener("focusout", (event) => {
-    if (event.target === field) hide();
+    const input = event.target;
+    if (input === field) hide();
+    if (!held || held.input !== input) return;
+    if (input.value !== held.value) { // getippt, aber nichts gewählt: zurück zum vorigen Stand
+      input.value = held.value;
+      remember(input, held.id);
+    }
+    held = null;
   });
+  // reine Auswahl: Eine getippte, nicht gewählte Eingabe ist keine Änderung
+  document.addEventListener("change", (event) => {
+    if (!choosing && event.target instanceof Element && event.target.matches(PICK)) event.stopImmediatePropagation();
+  }, true);
   // vor den Tasten des Felds selbst: Enter wählt den markierten Vorschlag, statt hinzuzufügen oder zu speichern
   document.addEventListener("keydown", (event) => {
     const input = event.target;
@@ -918,9 +949,36 @@ document.addEventListener("alpine:init", () => {
   // Gruppen im Antrag (Berechtigungsanträge › Neuer Antrag): Suche über alle Gruppen und Zähler der gewählten.
   // Die Gruppen stehen in aufklappbaren Organisationseinheiten ([data-node]); beim Suchen klappen die mit Treffer
   // auf, die ohne verschwinden, danach steht alles wie zuvor. Jede Einheit nennt, wie viele darin gewählt sind.
+  // Kopf des Berechtigungsantrags (C-164): Jede Wahl (neuer Benutzer, andere Person, Art, „Rechte wie“) lädt die
+  // Gruppen darunter neu, damit dort nie die Liste einer anderen Person steht. Die Angaben zur neuen Person ändern
+  // die Liste nicht und laden nichts.
+  Alpine.data("kcRequestHead", (art, neu) => ({
+    art,
+    neu, // "1": neuer Benutzer, "": vorhandener
+    get isNew() {
+      return this.neu === "1";
+    },
+    reload() {
+      // erst danach: Die Vorschlagsliste trägt die Nummer der Person nach change ein, Alpine sperrt die Felder
+      setTimeout(() => this.$root.submit(), 0);
+    },
+  }));
+
   Alpine.data("kcGroupPick", () => ({
     q: "",
     picked: 0,
+    // Neuer Benutzer: Die Angaben stehen im Kopf und gehen so mit, wie sie beim Absenden dort stehen
+    carry(event) {
+      const head = document.getElementById("pa-kopf");
+      for (const hidden of this.$root.querySelectorAll("input[data-from]")) {
+        const source = head && head.elements[hidden.dataset.from];
+        if (!source) continue;
+        if (source instanceof RadioNodeList) hidden.value = source.value; // Ja oder Nein
+        else if (source.type === "checkbox") hidden.value = source.checked ? "1" : "";
+        else if (!source.reportValidity()) return event.preventDefault();
+        else hidden.value = source.value;
+      }
+    },
     init() {
       this.count();
       this.$watch("q", () => this.filter());
@@ -989,6 +1047,23 @@ document.addEventListener("alpine:init", () => {
       event.preventDefault();
       const empty = !this.rows[index].old && !this.rows[index].shown;
       this.rows.splice(empty ? index : index + 1, empty ? 1 : 0, ...found);
+    },
+  }));
+
+  // Angaben zu einem neuen Benutzer (Anbindungen › Berechtigungsanträge, C-167). raw: gespeicherte Zeilen
+  // „Bezeichnung | Art | pflicht“.
+  Alpine.data("kcFieldRows", (raw) => ({
+    rows: [],
+    init() {
+      this.rows = (raw || "").split(/\r?\n/).filter((line) => line.trim()).map((line) => {
+        const [label, kind, need] = line.split("|").map((part) => part.trim());
+        return { label, kind: (kind || "text").toLowerCase(), required: (need || "").toLowerCase() === "pflicht" };
+      });
+    },
+    move(index, step) {
+      const to = index + step;
+      if (to < 0 || to >= this.rows.length) return;
+      this.rows.splice(to, 0, this.rows.splice(index, 1)[0]);
     },
   }));
 

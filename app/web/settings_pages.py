@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app import mailtemplates, org, owners, permgroups, phones, photos, syncjobs, teams, virus
+from app import mailtemplates, org, owners, permgroups, permreq, phones, photos, syncjobs, teams, virus
 from app.access import module_states
 from app.admin_settings import (
     AREAS_BY_KEY,
@@ -109,6 +109,7 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
     if current.key == "berechtigungsantraege":
         context["permreq_units"] = await _units(request.app)
         context["permreq_tree"] = permgroups.unit_tree(context["permreq_units"] or [])
+        context["field_kinds"] = permreq.FIELD_KINDS
     if current.key == "allgemein" and settings.virus_scan:
         context["virus"] = await virus_status(settings)  # Version und Stand der Signaturen, oder warum es nicht geht
     values = state["values"]

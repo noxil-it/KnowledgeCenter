@@ -9,6 +9,11 @@
   <dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
     <dt class="text-muted">Für</dt>
     <dd><span class="font-medium">{{ r.recipient_name }}</span>{% if r.recipient_title or r.recipient_department %} · {{ [r.recipient_title, r.recipient_department] | select | join(" · ") }}{% endif %}{% if r.recipient_email %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ r.recipient_email }}</span>{% endif %}</dd>
+    {% if r.new_user %}
+    <dt class="text-muted">Neuer Benutzer</dt>
+    <dd>{% for f in r.new_fields %}<span class="block [overflow-wrap:anywhere]"><span class="text-muted">{{ f.label }}:</span> {{ f.value | t }}</span>{% endfor %}
+      <span class="block text-xs text-muted [overflow-wrap:anywhere]">{% if needs_account %}Konto noch nicht zugeordnet{% else %}Konto: {{ r.recipient_login or r.recipient_email or r.recipient_key }} · {{ r.account_by_name }} · {{ r.account_at | dt }}{% endif %}</span></dd>
+    {% endif %}
     <dt class="text-muted">Bereich</dt><dd>{{ area_labels[r.area] }}</dd>
     <dt class="text-muted">Gestellt</dt><dd>{{ r.created_at | dt }} · {{ r.requester_name }}</dd>
     <dt class="text-muted">Art</dt><dd>{{ kinds[r.kind] | t }}{% if r.template_name %}: {{ r.template_name }}{% endif %}</dd>
@@ -76,6 +81,21 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="item" value="{{ i.id }}">
 </form>
 {% endfor %}
+{% endif %}
+
+{% if assignable %}
+<datalist id="pa-konten">{% for p in people %}<option value="{{ p.name }}" label="{{ [p.login, p.department, p.email] | select | join(' · ') }}" data-id="{{ p.id }}"></option>{% endfor %}</datalist>
+<details class="card mt-6 p-6" aria-label="Konto" {{ "open" if needs_account }}>
+  <summary class="cursor-pointer text-lg font-semibold">{{ "Konto zuordnen" if needs_account else "Konto ändern" }}</summary>
+  <form method="post" action="/berechtigungsantraege/{{ r.id }}/konto" class="mt-3 flex flex-wrap items-end gap-2" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="min-w-0 flex-1 sm:max-w-md"><label class="field-label" for="pa-konto">Angelegtes Konto</label>
+      <input class="input" id="pa-konto" name="konto_name" maxlength="200" required data-suggest="pa-konten" data-suggest-id="konto" data-suggest-pick>
+      <input type="hidden" name="konto" value=""></div>
+    <button type="submit" class="btn btn-primary">Zuordnen</button>
+    <button type="submit" class="btn btn-quiet" name="abgleich" value="1" formnovalidate>Verzeichnis neu lesen</button>
+  </form>
+</details>
 {% endif %}
 
 {% if manager and commands %}

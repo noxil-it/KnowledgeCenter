@@ -32,7 +32,7 @@
     <tbody>
       {% for r in rows %}
       <tr>
-        <td class="min-w-48"><a class="font-medium text-link hover:underline" href="/berechtigungsantraege/{{ r.id }}">{{ r.recipient_name }}</a>{% if r.recipient_department %}<span class="block text-xs text-muted">{{ r.recipient_department }}</span>{% endif %}</td>
+        <td class="min-w-48"><a class="font-medium text-link hover:underline" href="/berechtigungsantraege/{{ r.id }}">{{ r.recipient_name }}</a>{% if r.needs_account %} <span class="badge badge-process">Neuer Benutzer</span>{% endif %}{% if r.recipient_department %}<span class="block text-xs text-muted">{{ r.recipient_department }}</span>{% endif %}</td>
         <td class="whitespace-nowrap text-sm">{{ area_labels[r.area] }}</td>
         <td class="text-sm">{{ r.created_at | date }}<span class="block text-xs text-muted">{{ r.requester_name }}</span></td>
         <td class="text-sm">{% for key, label in item_states if r.counts[key] %}<span class="mr-2 whitespace-nowrap">{{ r.counts[key] }} {{ label | t }}</span>{% endfor %}</td>

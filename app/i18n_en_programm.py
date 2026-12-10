@@ -454,9 +454,25 @@ TEXTS = {
     'Berechtigungsantrag zurückgezogen': 'Permission request withdrawn',
     'Abgeschlossene Berechtigungsanträge gelöscht': 'Completed permission requests deleted',
     'Diese Adresse gehört zu einer Person aus dem Verzeichnis der Berechtigungsanträge. Einem Konto ordnet sie die Verwaltung zu (Benutzer und Rechte).': 'This address belongs to a person from the directory of the permission requests. The administration assigns it to an account (Users and rights).',
+    'Bitte Vorname und Nachname der neuen Person angeben.': 'Please enter first and last name of the new person.',
+    'Diesem Antrag lässt sich kein Konto zuordnen.': 'No account can be assigned to this request.',
+    'Bitte das Konto aus der Liste wählen. Fehlt es dort, das Verzeichnis neu lesen.': 'Please choose the account from the list. If it is missing there, read the directory again.',
+    'Bitte erst das angelegte Konto zuordnen.': 'Please assign the created account first.',
+    'Verzeichnis neu gelesen.': 'Directory read again.',
+    'Konto einem Berechtigungsantrag zugeordnet': 'Account assigned to a permission request',
+    'Einem Feld fehlt die Bezeichnung.': 'A field has no name.',
 }
 
 PATTERNS = (
+    ('Vorname und Nachname fassen je höchstens {} Zeichen.', 'First and last name hold at most {} characters each.'),
+    ('Bitte „{}“ angeben.', 'Please enter “{}”.'),
+    ('„{}“: Bitte ein Datum angeben.', '“{}”: please enter a date.'),
+    ('„{}“ fasst höchstens {} Zeichen.', '“{}” holds at most {} characters.'),
+    ('Neuer Benutzer: {}', 'New user: {t}'),
+    ('„{}“: unbekannte Art.', '“{}”: unknown type.'),
+    ('Höchstens {} Felder.', 'At most {} fields.'),
+    ('Die Bezeichnung „{}…“ ist länger als {} Zeichen.', 'The name “{}…” is longer than {} characters.'),
+    ('Konto „{}“ zugeordnet.', 'Account “{}” assigned.'),
     ('Das Active Directory ist nicht erreichbar ({}).', 'Active Directory cannot be reached ({}).'),
     ('Umgesetzt gemeldet, Gruppen: {}.', 'Reported as carried out, groups: {}.'),
     ('„{}“ gestrichen.', '“{}” struck.'),
@@ -783,6 +799,7 @@ PATTERNS += (
 
 # Einzelheiten eines Protokolleintrags: die Namen der Angaben (app/audit.py, describe)
 AUDIT_KEYS = {
+    'neuer_benutzer': 'new_user',
     'anzahl': 'count',
     'monate': 'months',
     'bereich': 'area',

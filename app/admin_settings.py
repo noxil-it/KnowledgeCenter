@@ -133,6 +133,8 @@ AREAS: tuple[Area, ...] = (
           Field("permreq_owner_source", "Wer entscheidet", "select",
                 options=(("verzeichnis", "Verzeichnis: „Verwaltet von“ bzw. Besitzer der Gruppe"),
                          ("modul", "Dateneigentümer: erster Eintrag am Ort der Gruppe"))),
+          Field("permreq_new_fields", "Neuer Benutzer: weitere Angaben", "fields",
+                help="Vorname und Nachname stehen immer da."),
           Field("permreq_sync_time", "Täglicher Abgleich um", "time",
                 help="Ortszeit des Servers. Leer: nur auf Knopfdruck."),
           Field("permreq_remind_days", "Erinnern nach … Tagen", "int", help="0: aus."),
@@ -382,6 +384,13 @@ def _check_value(f: Field, value, settings: Settings) -> None:
             rename_pairs(value)
         except ValueError as exc:
             raise SettingsError(f"Anzeigename: Bei „{str(exc).strip(' =>')}“ fehlt eines der beiden Felder.") from None
+    if f.key == "permreq_new_fields":
+        from app.permreq import parse_new_fields
+
+        try:
+            parse_new_fields(value)
+        except ValueError as exc:
+            raise SettingsError(f"Neuer Benutzer: {exc}") from None
     if f.key == "owners_recert_months" and not 0 <= value <= 120:
         raise SettingsError("Rezertifizierung: Bitte eine Zahl von 0 bis 120 Monaten.")
     if f.key in ("api_limit_per_minute", "api_limit_search_per_minute") and not 0 <= value <= 100_000:
@@ -451,7 +460,14 @@ def read_form(area: Area, form, settings: Settings) -> dict[str, str]:
             rows = zip_longest(form.getlist(f"{f.key}__von"), form.getlist(f"{f.key}__nach"), fillvalue="")
             raw = "\n".join(f"{' '.join(str(old).split())} => {' '.join(str(new).split())}".strip()
                             for old, new in rows if str(old).strip() or str(new).strip())
-        elif f.kind in ("units", "lines", "pairs"):
+        elif f.kind == "fields" and form.get(f"{f.key}__felder"):
+            # je Zeile Bezeichnung, Art und Pflicht; gespeichert als Zeilen „Bezeichnung | Art | pflicht“
+            rows = zip_longest(form.getlist(f"{f.key}__name"), form.getlist(f"{f.key}__art"),
+                               form.getlist(f"{f.key}__pflicht"), fillvalue="")
+            raw = "\n".join(" | ".join(filter(None, (" ".join(str(label).replace("|", " ").split()), str(kind).strip(),
+                                                      "pflicht" if str(need) == "1" else "")))
+                            for label, kind, need in rows if str(label).strip())
+        elif f.kind in ("units", "lines", "pairs", "fields"):
             raw = "\n".join(line.strip() for line in str(form.get(f.key, "")).splitlines() if line.strip())
         elif f.key in GROUP_PICKER_KEYS and form.get(f"{f.key}__liste"):
             # Auswahl aus den Gruppen von Microsoft 365: je Gruppe ein Kästchen mit der Objekt-ID

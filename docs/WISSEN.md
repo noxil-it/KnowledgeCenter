@@ -426,7 +426,7 @@ Recht hat, sieht alle, nach Termin geordnet.
     | `{dokument}`, `{faellig}` | Name des Dokuments, Termin | Überprüfung fällig, Überprüfung überfällig |
     | `{formular}`, `{beschreibung}`, `{frist}` | Titel, Beschreibung, Frist | Neues Formular, Erinnerung an ein Formular |
     | `{titel}`, `{frist}`, `{hinweis}` | Dokument oder Prozess, Frist, Hinweis (nicht in der Erinnerung) | Kenntnisnahme verlangt, Erinnerung an eine Kenntnisnahme |
-    | `{person}`, `{antragsteller}` | Für wen beantragt wird, wer den Antrag gestellt hat | Berechtigungsanträge: Antrag zu entscheiden, umzusetzen, abgelehnt, umgesetzt, zurückgezogen, Erinnerung |
+    | `{person}`, `{antragsteller}` | Für wen beantragt wird, wer den Antrag gestellt hat | Berechtigungsanträge: Antrag zu entscheiden, umzusetzen, neuen Benutzer anlegen, abgelehnt, umgesetzt, zurückgezogen, Erinnerung |
 
   - Eine Zeile, deren Platzhalter alle leer sind, entfällt: „Ende: {ende}“ steht bei einer Störung ohne Ende nicht
     in der E-Mail. Bliebe der Betreff oder der ganze Text leer, gilt dafür die eingebaute Vorgabe.

@@ -7,7 +7,7 @@
 {% set st = state[f.key] %}
 {% set fid = "e-" ~ f.key %}
 {% set pick = f.key in ("oidc_admin_groups", "oidc_editor_groups") and m365 is defined and m365.groups is not none %}
-<div class="{{ 'col-span-full' if f.kind in ('bool', 'units', 'pairs') }}">
+<div class="{{ 'col-span-full' if f.kind in ('bool', 'units', 'pairs', 'fields') }}">
   {% if pick %}
   {% set chosen = st.value.split(",") | map("trim") | reject("equalto", "") | list %}
   {% set known = m365.groups | map(attribute=0) | list %}
@@ -79,6 +79,28 @@
       </div>
     </template>
     <button type="button" class="btn btn-quiet btn-small mt-2" @click="add()">+ Zeile</button>
+  </div>
+  {% elif f.kind == "fields" %}
+  {# Angaben zu einem neuen Benutzer: je Zeile Bezeichnung, Art, Pflicht; gespeichert als Zeilen
+     „Bezeichnung | Art | pflicht“. Die Reihenfolge ist die im Antrag. #}
+  <input type="hidden" name="{{ f.key }}__felder" value="1">
+  <div class="mt-1 max-w-3xl" id="{{ fid }}" role="group" aria-label="{{ f.label }}" x-data='kcFieldRows({{ st.value | tojson }})'>
+    <template x-for="(row, i) in rows" :key="i">
+      <div class="mt-5 grid grid-cols-1 items-center gap-2 first:mt-1 sm:mt-2 sm:grid-cols-[minmax(0,1fr)_11rem_auto]">
+        <input class="input text-sm" name="{{ f.key }}__name" type="text" x-model="row.label" maxlength="60" aria-label="Bezeichnung" placeholder="Bezeichnung">
+        <select class="input text-sm" name="{{ f.key }}__art" x-model="row.kind" aria-label="Art">
+          {% for value, label in field_kinds %}<option value="{{ value }}">{{ label | t }}</option>{% endfor %}
+        </select>
+        <div class="flex flex-wrap items-center gap-1">
+          <input type="hidden" name="{{ f.key }}__pflicht" :value="row.required && row.kind !== 'janein' ? '1' : ''">
+          <button type="button" class="toggle" :class="{ 'toggle-on': row.required && row.kind !== 'janein' }" :disabled="row.kind === 'janein'" :aria-pressed="(row.required && row.kind !== 'janein').toString()" @click="row.required = !row.required">Pflicht</button>
+          <button type="button" class="btn btn-quiet btn-small" @click="move(i, -1)" :disabled="i === 0" :aria-label="'Zeile ' + (i + 1) + ' nach oben'">↑</button>
+          <button type="button" class="btn btn-quiet btn-small" @click="move(i, 1)" :disabled="i === rows.length - 1" :aria-label="'Zeile ' + (i + 1) + ' nach unten'">↓</button>
+          <button type="button" class="btn btn-quiet btn-small" @click="rows.splice(i, 1)" :aria-label="'Zeile ' + (i + 1) + ' entfernen'">Entfernen</button>
+        </div>
+      </div>
+    </template>
+    <button type="button" class="btn btn-quiet btn-small mt-2" @click="rows.push({ label: '', kind: 'text', required: false })">+ Feld</button>
   </div>
   {% elif f.kind in ("units", "lines") %}
   <textarea class="input min-h-24 py-2 font-mono text-sm" id="{{ fid }}" name="{{ f.key }}" rows="4" placeholder="{{ f.placeholder }}" spellcheck="false" autocapitalize="none">{{ st.value }}</textarea>

@@ -74,6 +74,7 @@ EVENTS = {
     "berechtigungsantrag.gestellt": "Berechtigungsantrag gestellt",
     "berechtigungsantrag.entschieden": "Berechtigungsantrag entschieden",
     "berechtigungsantrag.umgesetzt": "Berechtigungsantrag umgesetzt",
+    "berechtigungsantrag.konto": "Konto einem Berechtigungsantrag zugeordnet",
     "berechtigungsantrag.gestrichen": "Gruppe aus Berechtigungsantrag gestrichen",
     "berechtigungsantrag.zurueckgezogen": "Berechtigungsantrag zurückgezogen",
     "berechtigungsantrag.geloescht": "Abgeschlossene Berechtigungsanträge gelöscht",

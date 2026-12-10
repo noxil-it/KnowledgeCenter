@@ -401,8 +401,18 @@ Der Reiter **Berechtigungsanträge** zeigt „Meine Anträge“ (gestellte und s
 „Zu entscheiden“. Mit **+ Antrag** beantragt, wer „Berechtigungen beantragen“ darf (Vorgabe: alle), für sich oder
 für eine andere Person:
 
-- **Für wen:** eine Person aus dem Verzeichnis des Bereichs (Vorschlagsliste mit Abteilung und E-Mail-Adresse;
-  Vorgabe: man selbst). Sind beide Bereiche eingeschaltet, wählt man zuerst den Bereich; ein Antrag gilt für einen.
+- **Für wen:** eine Person aus dem Verzeichnis des Bereichs (Liste mit Abteilung und E-Mail-Adresse; Vorgabe: man
+  selbst). Das Feld ist eine reine Auswahl: Ein Klick öffnet die Liste, Lostippen ersetzt den Namen, der dasteht,
+  und filtert; Enter nimmt den ersten Treffer. Ebenso „Rechte wie“ und das Konto, das die IT zuordnet. Sind beide Bereiche eingeschaltet, wählt man zuerst den Bereich; ein Antrag gilt für einen.
+- **Neuer Benutzer:** Gibt es die Person im Verzeichnis noch nicht, wählt man unter „Für wen“ **Neuer Benutzer**.
+  An die Stelle der Person treten Vorname und Nachname und die weiteren Angaben, die das Haus eingestellt hat
+  (Vorgabe: Funktion, Firma und „Postfach anlegen“; siehe „Angaben zu einem neuen Benutzer“). Einer neuen Person fehlt jede
+  Gruppe; es steht also alles zur Wahl, was sich beantragen lässt. „Wie eine andere Person“ geht ebenso. Die IT
+  bekommt mit dem Antrag die Mitteilung „Neuen Benutzer anlegen“ (siehe Umsetzung durch die IT).
+- **Die Liste folgt der Wahl:** Sobald „Neuer Benutzer“ angekreuzt, eine andere Person, eine andere Art oder bei
+  „Wie eine andere Person“ die Vorlage gewählt ist, lädt die Liste der Gruppen neu. Darunter steht also immer, was
+  zu dieser Wahl gehört. Für einen neuen Benutzer steht die vollständige Liste schon da, bevor der Name
+  eingetragen ist; Vorname und Nachname werden mit „Antrag stellen“ verlangt.
 - **Einzelne Rechte:** Gruppen ankreuzen, mit Suchfeld. An jeder Gruppe steht, wer entscheidet. Gruppen aus dem
   Active Directory stehen als Baum nach ihren Organisationseinheiten unterhalb der gewählten (Anbindungen ›
   Berechtigungsanträge): Jede Einheit lässt sich auf- und zuklappen und nennt, wie viele Gruppen darunter liegen
@@ -445,6 +455,12 @@ Alle. Sobald jemand etwas genehmigt, bekommt die IT eine Mitteilung.
   -DirectoryObjectId '<Nummer der Person>'` (Microsoft Graph PowerShell, Modul Microsoft.Graph.Groups, angemeldet
   mit `Connect-MgGraph -Scopes GroupMember.ReadWrite.All`). Die Werte stehen in einfachen Anführungszeichen;
   Anführungszeichen in Namen sind verdoppelt.
+- **Neuer Benutzer – Konto zuordnen:** Ein Antrag für eine neue Person trägt in „Alle Anträge“ die Marke „Neuer
+  Benutzer“, bis ihm ein Konto zugeordnet ist. Die IT legt das Konto im Verzeichnis an (die Anwendung tut das
+  nicht) und wählt es im Antrag unter „Konto zuordnen“ aus der Liste der Personen des Bereichs. Steht ein eben
+  angelegtes Konto noch nicht in der Liste, liest „Verzeichnis neu lesen“ Gruppen und Personen neu ein. Erst mit
+  dem Konto gibt es den Befehl und „Als umgesetzt melden“; die Person sieht den Antrag dann unter „Meine Anträge“.
+  Solange der Antrag offen ist, lässt sich die Zuordnung ändern; das Protokoll hält sie fest.
 - **Als umgesetzt melden:** setzt die genehmigten Gruppen auf „umgesetzt“. Antragsteller und Empfänger bekommen
   eine Mitteilung mit dem, was umgesetzt und was nicht umgesetzt wurde. Steht nichts mehr aus, ist der Antrag
   abgeschlossen.
@@ -453,7 +469,28 @@ Alle. Sobald jemand etwas genehmigt, bekommt die IT eine Mitteilung.
 - **Zurückziehen:** Der Antragsteller und die IT können einen offenen Antrag zurückziehen. Was aussteht oder
   genehmigt ist, wird „zurückgezogen“; Umgesetztes und Abgelehntes bleibt stehen. Zieht die IT zurück, erfährt es
   der Antragsteller; war schon etwas genehmigt, erfährt es die IT.
-- **Als CSV laden:** alle Anträge, eine Zeile je Gruppe, mit Stand, Entscheidung und Vermerken.
+- **Als CSV laden:** alle Anträge, eine Zeile je Gruppe, mit Stand, Entscheidung und Vermerken, dazu „Neuer
+  Benutzer“ und dessen Angaben in einer Spalte.
+
+### Angaben zu einem neuen Benutzer
+
+Welche Angaben der Antrag zu einem neuen Benutzer abfragt, steht unter Verwaltung › Anbindungen ›
+Berechtigungsanträge bei **Neuer Benutzer: weitere Angaben**. Vorname und Nachname stehen immer da; alles andere ist
+eine Liste von Feldern:
+
+| Je Feld | Bedeutung |
+|---|---|
+| Bezeichnung | Die Beschriftung im Antrag, höchstens 60 Zeichen, jede nur einmal. |
+| Art | **Text** (eine Zeile), **Ja oder Nein** (Auswahl, Vorgabe Nein) oder **Datum**. |
+| Pflicht | Ohne Eingabe gibt es keinen Antrag. Bei „Ja oder Nein“ ohne Bedeutung. |
+
+- **+ Feld** legt ein Feld an, **Entfernen** blendet eines aus (auch die drei der Vorgabe), ↑ und ↓ ordnen; die
+  Reihenfolge ist die im Antrag. Ohne Felder fragt der Antrag nur Vorname und Nachname.
+- Der Antrag hält Bezeichnung und Wert vom Tag des Antrags fest. Sie stehen im Antrag, in der Mitteilung „Neuen
+  Benutzer anlegen“ an die IT und in der CSV. Wer die Felder später ändert, ändert alte Anträge nicht.
+- Leere, nicht verlangte Angaben stehen nicht im Antrag; ein Datum steht als 04.01.2027.
+- In der Umgebung heißt die Einstellung `PERMREQ_NEW_FIELDS`, eine Zeile je Feld: `Bezeichnung | Art | pflicht`
+  mit der Art `text`, `janein` oder `datum`.
 
 ### Erinnerungen und Aufbewahrung
 
@@ -466,8 +503,8 @@ Alle. Sobald jemand etwas genehmigt, bekommt die IT eine Mitteilung.
 - **Abgeschlossene Anträge löschen nach … Monaten** (Vorgabe 24, 0: nie): Die Wartung (Verwaltung › Sicherung und
   Wartung, „Optimieren“) löscht abgeschlossene und zurückgezogene Anträge, deren letzte Änderung so lange
   zurückliegt; das Protokoll hält die Zahl fest. Wer sie vorher behalten will, lädt sie als CSV.
-- **E-Mail-Vorlagen:** Die Mitteilungen des Moduls (zu entscheiden, umzusetzen, abgelehnt, umgesetzt,
-  zurückgezogen, Erinnerung) stehen unter Verwaltung › Anbindungen › Mitteilungen › E-Mail-Vorlagen, mit den
+- **E-Mail-Vorlagen:** Die Mitteilungen des Moduls (zu entscheiden, umzusetzen, neuen Benutzer anlegen, abgelehnt,
+  umgesetzt, zurückgezogen, Erinnerung) stehen unter Verwaltung › Anbindungen › Mitteilungen › E-Mail-Vorlagen, mit den
   Platzhaltern `{person}` und `{antragsteller}`.
 
 ### Berechtigungsgruppen und wer entscheidet
@@ -481,6 +518,7 @@ Eingestellt unter **Verwaltung › Anbindungen › Berechtigungsanträge**.
 | Organisationseinheiten | Die Organisationseinheiten, in denen die Berechtigungsgruppen liegen, als Baum zum Auf- und Zuklappen und Ankreuzen; beliebig viele. Zur Wahl stehen die Organisationseinheiten der **ganzen Domäne**, nicht nur die unter der Suchbasis der Anmeldung: Die Gruppen liegen oft daneben. Unter **Weitere Einträge** steht, was das Verzeichnis nicht zur Auswahl gibt, je Zeile ein Eintrag (ein Container wie `CN=Users,DC=firma,DC=local`, eine andere Domäne, auf die das Dienstkonto zugreifen kann). Nichts gewählt: die Suchbasis der Anmeldung. Ist das Verzeichnis gerade nicht lesbar, steht dort ein Textfeld (ein Eintrag wie `OU=Gruppen,DC=firma,DC=local` je Zeile). Die Personen („Für wen“) kommen weiter aus der Suchbasis der Anmeldung. |
 | Untergeordnete Organisationseinheiten einschließen | **An** (Vorgabe): Eine gewählte Organisationseinheit gilt mit allen darunter. Im Baum sind die untergeordneten dann angekreuzt und gesperrt; es genügt, die oberste zu wählen, und was später darunter angelegt wird, gehört von selbst dazu. **Aus**: Es zählen nur die Gruppen, die unmittelbar in einer gewählten Organisationseinheit liegen; jede untergeordnete wird eigens angekreuzt. Ein zugeklappter Zweig nennt, wie viele darunter gewählt sind. Der Schalter gilt auch für die „Weiteren Einträge“. |
 | Wer entscheidet | **Verzeichnis** (Vorgabe): im Active Directory die Person aus „Verwaltet von“ (`managedBy`) der Gruppe, in Microsoft 365 der Besitzer der Gruppe. **Dateneigentümer**: der erste Eintrag am Ort der Gruppe in der Liste der Dateneigentümer. |
+| Neuer Benutzer: weitere Angaben | Was der Antrag zu einem neuen Benutzer außer Vorname und Nachname abfragt; Einzelheiten unter „Angaben zu einem neuen Benutzer“. |
 | Täglicher Abgleich | Uhrzeit, zu der Gruppen und Personen neu gelesen werden (Vorgabe 03:30); leer: nur mit „Jetzt abgleichen“. |
 | Nicht zur Auswahl, Nie beantragbar, Wird mit beantragt, Anzeigename | Regeln für die Namen der Gruppen, unter „Erweitert“; Einzelheiten unter „Regeln für die Namen der Gruppen“. |
 
