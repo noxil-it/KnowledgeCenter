@@ -86,10 +86,10 @@
 {# eine Gruppe zum Ankreuzen #}
 {% macro boxes(groups, checked) %}
 {% if groups %}
-<div class="mt-1 grid gap-x-6 sm:grid-cols-2 2xl:grid-cols-3">
+<div class="mt-1 grid gap-x-4 gap-y-0.5 sm:grid-cols-2 2xl:grid-cols-3">
   {% for g in groups %}
-  <label class="flex items-start gap-2 py-1 text-sm" data-text="{{ (g.display ~ ' ' ~ g.name ~ ' ' ~ g.description) | lower }}" title="{{ g.name }}">
-    <input class="mt-1" type="checkbox" name="gruppe" value="{{ g.id }}" {{ "checked" if checked }}>
+  <label class="pick" data-text="{{ (g.display ~ ' ' ~ g.name ~ ' ' ~ g.description) | lower }}" title="{{ g.name }}">
+    <input class="pick-box" type="checkbox" name="gruppe" value="{{ g.id }}" {{ "checked" if checked }}>
     <span class="min-w-0"><span class="block [overflow-wrap:anywhere]">{{ g.display }}</span>
       {% if g.description %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ g.description }}</span>{% endif %}
       <span class="block text-xs text-muted">{% if g.has_account %}entscheidet: {{ g.owner_name }}{% else %}entscheidet: IT{% endif %}</span></span>

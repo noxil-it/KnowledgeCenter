@@ -816,6 +816,52 @@
   .view-switch-on {
     @apply relative border-accent/50 bg-accent-surface text-link;
   }
+  /* Zeile zum Ankreuzen mit eigenem Haken (Gruppen im Berechtigungsantrag, C-170): Die ganze Zeile ist
+     Klickfläche, die gewählte ist hinterlegt. Der Haken nimmt die Schriftfarbe der Akzentfläche. */
+  .pick {
+    @apply flex cursor-pointer items-start gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-accent-surface/50;
+  }
+  .pick:has(:checked) {
+    @apply bg-accent-surface;
+  }
+  .pick-box {
+    @apply mt-px grid h-5 w-5 shrink-0 cursor-pointer appearance-none place-content-center rounded-md border-2 bg-surface;
+    border-color: color-mix(in srgb, var(--nkc-muted) 75%, transparent);
+    transition: background-color 0.12s, border-color 0.12s;
+  }
+  .pick:hover .pick-box {
+    border-color: var(--nkc-accent);
+  }
+  .pick-box::before {
+    content: "";
+    width: 0.7rem;
+    height: 0.7rem;
+    background: var(--nkc-on-accent);
+    clip-path: polygon(13% 47%, 0 62%, 38% 100%, 100% 22%, 86% 9%, 37% 70%);
+    transform: scale(0);
+    transition: transform 0.12s;
+  }
+  .pick-box:checked {
+    border-color: var(--nkc-accent);
+    background-color: var(--nkc-accent);
+  }
+  .pick-box:checked::before {
+    transform: scale(1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pick-box,
+    .pick-box::before {
+      transition: none;
+    }
+  }
+  @media (forced-colors: active) {
+    .pick-box {
+      appearance: auto;
+    }
+    .pick-box::before {
+      display: none;
+    }
+  }
   .toggle {
     @apply inline-flex min-h-8 cursor-pointer items-center rounded-md border border-line px-2.5 text-muted line-through decoration-1 hover:border-link;
   }
