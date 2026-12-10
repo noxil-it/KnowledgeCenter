@@ -44,7 +44,7 @@ def mail_text(code: str) -> tuple[str, str]:
         f"Er gilt {minutes} Minuten und nur einmal.", "",
         "Wenn Sie sich nicht gerade anmelden, kennt jemand Ihr Kennwort: Bitte ändern Sie es und geben Sie den "
         "Code nicht weiter.", "",
-        "Diese Nachricht kommt vom KnowledgeCenter."))
+        "Diese Nachricht kommt vom NOXIL KnowledgeCenter."))
 
 
 class MailCodes:

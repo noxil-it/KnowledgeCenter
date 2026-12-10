@@ -22,7 +22,7 @@ SUBJECT_MAX, BODY_MAX = 200, 5000
 PLACEHOLDER = re.compile(r"\{([A-Za-z_]+)\}")
 
 DEFAULT_SUBJECT = "KnowledgeCenter: {mitteilung}"
-FOOTER = "Diese Nachricht kommt vom KnowledgeCenter."
+FOOTER = "Diese Nachricht kommt vom NOXIL KnowledgeCenter."
 
 # Platzhalter jeder Vorlage: (Name, Bedeutung)
 COMMON = (

@@ -1,4 +1,4 @@
-# KnowledgeCenter
+# NOXIL KnowledgeCenter
 
 Intranet und Wissensportal für Unternehmen in einer Anwendung: Nachrichten, Bereiche, Formulare und Telefonliste
 auf der einen Seite, eine Suche über Ablage, Dateiserver und Microsoft 365, Organigramm und Prozesse auf der

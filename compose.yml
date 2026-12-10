@@ -1,4 +1,4 @@
-# KnowledgeCenter: Anwendung, Datenbank und Indexer.
+# NOXIL KnowledgeCenter: Anwendung, Datenbank und Indexer.
 # Einstellungen stehen in .env (Vorlage: .env.example).
 name: knowledgecenter
 

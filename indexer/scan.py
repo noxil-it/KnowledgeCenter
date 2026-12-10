@@ -58,7 +58,7 @@ def scan(
 ) -> tuple[list[FileInfo], int]:
     """Alle unterstützten Dateien unter root und die Anzahl der übersprungenen.
 
-    only: relative Ordner, auf die der Lauf beschränkt wird (z. B. ("Einkauf", "IT/Handbücher")).
+    only: relative Ordner, auf die der Lauf beschränkt wird (z. B. ("NOXIL", "IT/Handbücher")).
     progress(n): bekommt nach jedem Ordner die Zahl der bisher gefundenen Dateien.
     denied: Mit einer Liste kommen Unterordner ohne Leserecht hinein, und es geht mit den übrigen weiter. Jeder
     andere Fehler beim Lesen eines Ordners beendet den Durchlauf: Ein Ordner, der gerade nicht antwortet, darf

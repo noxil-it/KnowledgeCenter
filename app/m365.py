@@ -120,7 +120,7 @@ class Registration:
 
 def _app_name(base_url: str) -> str:
     host = urlparse(base_url).hostname or ""
-    return f"KnowledgeCenter ({host})" if host else "KnowledgeCenter"
+    return f"NOXIL KnowledgeCenter ({host})" if host else "NOXIL KnowledgeCenter"
 
 
 async def provision(http: httpx.AsyncClient, token: str, settings: Settings, *, pause: float = 2.0) -> Registration:
