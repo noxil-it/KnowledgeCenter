@@ -410,6 +410,14 @@ Recht hat, sieht alle, nach Termin geordnet.
 - **E-Mail-Vorlagen** (Verwaltung › Anbindungen › Mitteilungen › „Vorlagen bearbeiten“): Betreff und Text der
   E-Mail lassen sich je Ereignis anpassen, zum Beispiel für eine angekündigte Wartung, eine Störung oder eine
   fällige Überprüfung. Die Mitteilung in der Anwendung und die Karten in Teams-Kanälen bleiben, wie sie sind.
+  - **Aussehen:** Jede E-Mail geht als Text und als HTML hinaus; das Mailprogramm zeigt, was es kann. Das HTML
+    entsteht aus dem Text der Vorlage und nimmt Akzentfarbe, Schaltflächen und Seitenleiste aus Verwaltung › Design
+    (ändert sich das Design, folgen die E-Mails). Der erste Absatz wird Überschrift, wenn er im Betreff vorkommt
+    (wie `{mitteilung}` in der Vorgabe). Eine Zeile, die nur aus `{link}` besteht, davor höchstens eine kurze
+    Beschriftung mit Doppelpunkt („Zur Anwendung: {link}“), wird eine Schaltfläche mit dieser Beschriftung (ohne
+    Beschriftung „Öffnen“); das braucht die Adresse der Anwendung unter Anbindungen › Allgemein. Andere Adressen
+    werden Verweise, die Schlusszeile steht klein unter dem Kasten. HTML in der Vorlage wird nicht ausgeführt,
+    sondern als Text gezeigt. Der Anmeldecode erscheint groß hervorgehoben.
   - Es gilt die eigene Vorlage des Ereignisses, sonst die **allgemeine Vorlage**, sonst die eingebaute Vorgabe.
     Wer nur Betreff-Vorsatz und Schlusszeile aller E-Mails ändern will, passt die allgemeine Vorlage an.
   - **Platzhalter** stehen in geschweiften Klammern und werden beim Versand ersetzt. Die Seite der Vorlage

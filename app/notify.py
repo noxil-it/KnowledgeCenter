@@ -17,7 +17,7 @@ from email.message import EmailMessage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from app import mailtemplates
+from app import mailhtml, mailtemplates
 from app.config import Settings
 from shared import tls
 
@@ -110,11 +110,10 @@ class Mailer:
             raise
         return server
 
-    def send(self, to: str, subject: str, body: str) -> None:
-        s = self.settings
-        message = EmailMessage()
-        message["From"], message["To"], message["Subject"] = s.smtp_from, to, subject
-        message.set_content(body)
+    def send(self, to: str, subject: str, body: str, *, highlight: str = "") -> None:
+        """Als multipart/alternative: der Text und daraus das HTML im eingestellten Design (app/mailhtml.py).
+        highlight: ein Wert, den das HTML groß zeigt (Code der Anmeldung)."""
+        message = build_message(self.settings, to, subject, body, highlight=highlight)
         with self._open() as server:
             server.send_message(message)
 
@@ -122,6 +121,14 @@ class Mailer:
         """Verbinden und anmelden, ohne etwas zu verschicken (Verbindungstest in der Verwaltung)."""
         with self._open() as server:
             server.noop()
+
+
+def build_message(settings: Settings, to: str, subject: str, body: str, *, highlight: str = "") -> EmailMessage:
+    message = EmailMessage()
+    message["From"], message["To"], message["Subject"] = settings.smtp_from, to, subject
+    message.set_content(body)
+    message.add_alternative(mailhtml.render(body, subject, settings, highlight=highlight), subtype="html")
+    return message
 
 
 def smtp_reason(exc: Exception) -> str:

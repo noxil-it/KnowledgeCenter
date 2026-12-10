@@ -274,9 +274,10 @@ async def mail_code(request: Request, login_token: str = Form("")):
     if not state.mail_codes.may_send(user_id):
         return await _code_page(request, user_id, "Es sind schon mehrere Codes unterwegs. Bitte warten Sie einige "
                                                   "Minuten.", 429)
-    subject, body = mailcode.mail_text(state.mail_codes.issue(key, user_id))
+    code = state.mail_codes.issue(key, user_id)
+    subject, body = mailcode.mail_text(code)
     try:
-        await asyncio.to_thread(state.mailer.send, email, subject, body)
+        await asyncio.to_thread(state.mailer.send, email, subject, body, highlight=code)
     except Exception as exc:  # der Grund ins Log, nicht auf die Seite vor der Anmeldung
         state.mail_codes.drop(key)
         log.warning("Code per E-Mail nicht gesendet", extra={"user_id": user_id, "error_type": type(exc).__name__})

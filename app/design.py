@@ -172,3 +172,39 @@ def css(accent: str, button: str, sidebar: str, font: str, heading_font: str) ->
 def css_for(settings) -> str:
     return css(settings.design_accent, settings.design_button, settings.design_sidebar, settings.design_font,
                settings.design_heading_font)
+
+
+# Töne der hellen Seite in der Vorgabe (wie in input.css); E-Mails sind immer hell
+PAGE_BG, PAGE_FG, PAGE_MUTED, PAGE_LINE = "#f5f6fa", "#1a1a2e", "#5a6078", "#e2e5ee"
+DEFAULT_LINK, DEFAULT_ACCENT_SURFACE, DEFAULT_SIDEBAR_SOFT = "#6b21a8", "#f3ebff", "#a5b4fc"
+
+
+@lru_cache(maxsize=32)
+def mail_palette(accent: str, button: str, sidebar: str) -> dict[str, str]:
+    """Farben für HTML-E-Mails (app/mailhtml.py) aus denselben Einstellungen und mit denselben Regeln wie css() im
+    hellen Modus. Ungültiges und Leeres gilt als Vorgabe."""
+    accent = accent.lower() if HEX.fullmatch(accent or "") and accent.lower() != DEFAULT_ACCENT else ""
+    button = button.lower() if HEX.fullmatch(button or "") else ""
+    sidebar = sidebar.lower() if HEX.fullmatch(sidebar or "") and sidebar.lower() != DEFAULT_SIDEBAR else ""
+    palette = {"bg": PAGE_BG, "surface": LIGHT_SURFACE, "fg": PAGE_FG, "muted": PAGE_MUTED, "line": PAGE_LINE,
+               "accent": accent or DEFAULT_ACCENT, "link": DEFAULT_LINK, "accent_surface": DEFAULT_ACCENT_SURFACE,
+               "button": DEFAULT_ACCENT, "on_button": WHITE, "sidebar": sidebar or DEFAULT_SIDEBAR,
+               "sidebar_text": "#f1f5f9", "sidebar_soft": mix(sidebar, WHITE, 0.7) if sidebar else DEFAULT_SIDEBAR_SOFT}
+    if accent:
+        palette["link"], palette["accent_surface"] = link(accent, LIGHT_SURFACE)
+    if button or accent:
+        palette["button"], _, palette["on_button"] = fill(button or accent, LIGHT_SURFACE)
+    return palette
+
+
+def mail_palette_for(settings) -> dict[str, str]:
+    return mail_palette(settings.design_accent, settings.design_button, settings.design_sidebar)
+
+
+# In E-Mails gibt es keine mitgelieferten Schriften: die gewählte zuerst, dann was auf den Geräten sicher ist
+MAIL_FONTS = {
+    "serif": 'Georgia, "Times New Roman", serif',
+    "system": '-apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+    "inter": '"Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+    "grotesk": '"Space Grotesk", "Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+}
