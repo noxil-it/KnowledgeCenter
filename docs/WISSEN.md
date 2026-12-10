@@ -439,8 +439,16 @@ Recht hat, sieht alle, nach Termin geordnet.
 
   - Eine Zeile, deren Platzhalter alle leer sind, entfällt: „Ende: {ende}“ steht bei einer Störung ohne Ende nicht
     in der E-Mail. Bliebe der Betreff oder der ganze Text leer, gilt dafür die eingebaute Vorgabe.
-  - Die **Vorschau** rechnet nach jeder Eingabe mit Beispielwerten und zeigt unter dem Betreff die E-Mail so, wie
-    sie hinausgeht (HTML mit Logo, Farben aus dem Design, Schaltfläche); „Probe an mich“ schickt die gespeicherte
+  - Der **Text wird direkt in der E-Mail bearbeitet**: Kopf, Logo, Farben und Schlusszeile stehen fest, der Inhalt
+    darunter ist bearbeitbar. Platzhalter erscheinen als Marken; ein Klick auf einen Platzhalter der Liste setzt ihn
+    an der Schreibmarke ein (im Betreff als Text). „F“, „K“ und „Liste“ setzen fett, kursiv und Aufzählung. Der
+    erste Absatz erscheint als Überschrift, wenn er im Betreff vorkommt, eine Zeile „Beschriftung: {link}“ als
+    Schaltfläche, wie in der versendeten E-Mail. Eingefügtes kommt immer als reiner Text an.
+  - Gespeichert wird Text mit einfacher Auszeichnung (`**fett**`, `*kursiv*`, Zeilen mit `- ` als Aufzählung); der
+    Text-Teil der E-Mail zeigt ihn ohne Sternchen, der HTML-Teil formatiert. Was in Platzhaltern steht, formatiert
+    nie (ein Sternchen im Titel einer Mitteilung bleibt ein Sternchen).
+  - **Mit Beispielwerten** zeigt unter dem Betreff die E-Mail so, wie sie hinausgeht, nach jeder Eingabe neu
+    gerechnet; „Probe an mich“ schickt die gespeicherte
     Vorlage mit denselben Beispielwerten an die eigene Adresse. „Zurücksetzen“ entfernt die eigene Vorlage.
   - Beispiel für „Wartung angekündigt“: Betreff `Wartung {system} am {beginn}`, Text
 

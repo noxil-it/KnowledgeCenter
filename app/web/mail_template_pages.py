@@ -54,7 +54,9 @@ async def template_form(request: Request, key: str, user: User = ADMIN, session:
         stored = await mailtemplates.stored_templates(conn)
     subject, body, origin = mailtemplates.effective(stored, key, settings.app_base_url)
     sample_subject, sample_body = mailtemplates.preview(stored, settings.app_base_url, key)
+    editor_html, has_footer = mailhtml.editor(body, subject, settings)
     return render(request, "mail_template.html", {
+        "editor": editor_html, "footer": mailtemplates.FOOTER if has_footer else "",
         "event": event, "subject": subject, "body": body, "origin": origin, "general": key == mailtemplates.GENERAL,
         "placeholders": [("{" + name + "}", meaning) for name, meaning in event.placeholders],
         "sample": {"subject": sample_subject, "html": _mail_html(settings, sample_subject, sample_body)},
@@ -98,7 +100,8 @@ async def preview_template(request: Request, key: str, subject: str = Form(""), 
     settings = request.app.state.settings
     sample_subject, sample_body = mailtemplates.preview(stored, settings.app_base_url, key, draft)
     return JSONResponse({"subject": sample_subject, "body": sample_body,
-                         "html": _mail_html(settings, sample_subject, sample_body)})
+                         "html": _mail_html(settings, sample_subject, sample_body),
+                         "roles": mailhtml.roles(draft[1], draft[0], settings.app_base_url)})
 
 
 @router.post(PAGE + "/{key}/probe", dependencies=[Depends(csrf_protect)])

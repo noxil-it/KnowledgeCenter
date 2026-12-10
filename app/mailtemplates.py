@@ -8,6 +8,11 @@ Platzhalter stehen in geschweiften Klammern ({system}). Immer bekannt sind COMMO
 mit (Event.fields), ihre Werte legt die auslösende Stelle an der Mitteilung ab (`notifications.data`). Eine Zeile der
 Vorlage, deren Platzhalter alle leer sind, entfällt („Ende: {ende}“ bei einer Störung ohne Ende).
 
+Der Text kennt eine einfache Auszeichnung (C-173): **fett**, *kursiv* und Zeilen mit „- “ als Aufzählung. Ein
+Backslash nimmt einem Zeichen diese Bedeutung (\\*, \\\\, \\- am Zeilenanfang); eingesetzte Werte werden so maskiert,
+damit ein Sternchen im Titel einer Mitteilung nichts formatiert. Der Text-Teil der E-Mail ist der Text ohne
+Auszeichnung (plain), den HTML-Teil baut app/mailhtml.py.
+
 Die Mitteilung in der Anwendung und die Karten in Teams-Kanälen bleiben, wie sie sind.
 """
 
@@ -216,16 +221,72 @@ def clean(key: str, subject: str, body: str) -> tuple[str, str]:
     return subject, body
 
 
-def fill(template: str, values: dict[str, str]) -> str:
+ESCAPABLE = "\\*-"
+BULLET = "- "
+
+
+def escape_value(value: str) -> str:
+    """Einen Wert so maskieren, dass die Auszeichnung ihn nicht formatiert."""
+    value = value.replace("\\", "\\\\").replace("*", "\\*")
+    return "\n".join("\\" + line if line.startswith(BULLET) else line for line in value.split("\n"))
+
+
+def runs(line: str) -> list[tuple[str, bool, bool]]:
+    """Eine Zeile als Stücke (Text, fett, kursiv). Ein Zeichen ohne Gegenstück in der Zeile bleibt Text."""
+    tokens: list[list[str]] = []  # [Art, Zeichen]: t Text, b **, i *
+    i = 0
+    while i < len(line):
+        if line[i] == "\\" and i + 1 < len(line) and line[i + 1] in ESCAPABLE:
+            tokens.append(["t", line[i + 1]])
+            i += 2
+        elif line.startswith("**", i):
+            tokens.append(["b", "**"])
+            i += 2
+        elif line[i] == "*":
+            tokens.append(["i", "*"])
+            i += 1
+        else:
+            tokens.append(["t", line[i]])
+            i += 1
+    for kind in "bi":
+        marks = [token for token in tokens if token[0] == kind]
+        if len(marks) % 2:
+            marks[-1][0] = "t"
+    out: list[tuple[str, bool, bool]] = []
+    bold = italic = False
+    for kind, char in tokens:
+        if kind == "b":
+            bold = not bold
+        elif kind == "i":
+            italic = not italic
+        elif out and out[-1][1:] == (bold, italic):
+            out[-1] = (out[-1][0] + char, bold, italic)
+        else:
+            out.append((char, bold, italic))
+    return out
+
+
+def plain(text: str) -> str:
+    """Der Text ohne Auszeichnung (Text-Teil der E-Mail); Aufzählungen behalten ihren Strich."""
+    lines = []
+    for line in text.split("\n"):
+        bullet = line.startswith(BULLET)
+        body = line[len(BULLET):] if bullet else line
+        lines.append((BULLET if bullet else "") + "".join(chunk for chunk, _, _ in runs(body)))
+    return "\n".join(lines)
+
+
+def fill(template: str, values: dict[str, str], *, markup: bool = False) -> str:
     """Platzhalter einsetzen. Eine Zeile, deren Platzhalter alle leer sind, entfällt; mehrere Leerzeilen der Vorlage
-    hintereinander werden zu einer. Was in den Werten steht, bleibt, wie es ist."""
+    hintereinander werden zu einer. Was in den Werten steht, bleibt, wie es ist; mit markup maskiert, damit es die
+    Auszeichnung des Texts nicht auslöst."""
     lines: list[str | None] = []  # None: Leerzeile der Vorlage
     for line in template.split("\n"):
         names = [match.group(1).lower() for match in PLACEHOLDER.finditer(line)]
         known = [name for name in names if name in values]
         if known and not any(values[name].strip() for name in known):
             continue
-        filled = PLACEHOLDER.sub(lambda m: values.get(m.group(1).lower(), m.group(0)), line)
+        filled = PLACEHOLDER.sub(lambda m: _value(values, m, markup), line)
         lines.append(filled if line.strip() else None)
     out: list[str] = []
     for line in lines:
@@ -235,6 +296,13 @@ def fill(template: str, values: dict[str, str]) -> str:
     while out and out[-1] == "":
         out.pop()
     return "\n".join(out)
+
+
+def _value(values: dict[str, str], match: re.Match, markup: bool) -> str:
+    value = values.get(match.group(1).lower())
+    if value is None:
+        return match.group(0)
+    return escape_value(value) if markup else value
 
 
 def effective(stored: dict[str, tuple[str, str]], key: str, base_url: str) -> tuple[str, str, str]:
@@ -258,11 +326,11 @@ def render(stored: dict[str, tuple[str, str]], base_url: str, *, kind: str, temp
     values |= {"mitteilung": title, "text": body, "link": f"{base}{link}" if link else "", "empfaenger": recipient}
     subject_template, body_template = draft or effective(stored, event.key, base)[:2]
     subject = " ".join(fill(subject_template, values).split())[:SUBJECT_MAX]
-    text_ = fill(body_template, values)
+    text_ = fill(body_template, values, markup=True)
     if not subject:
         subject = " ".join(fill(DEFAULT_SUBJECT, values).split())[:SUBJECT_MAX]
     if not text_.strip():
-        text_ = fill(default_body(base), values)
+        text_ = fill(default_body(base), values, markup=True)
     return subject, text_
 
 

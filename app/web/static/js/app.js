@@ -508,19 +508,148 @@ document.addEventListener("alpine:init", () => {
 
   // Verwaltung: E-Mail-Vorlage bearbeiten (C-100). Platzhalter an der Schreibmarke einfügen; die Vorschau mit
   // Beispielwerten rechnet der Server nach jeder Eingabe neu, damit sie dem Versand genau entspricht.
-  Alpine.data("kcMailTemplate", (url) => ({
+  // Verwaltung › E-Mail-Vorlagen: Text direkt in der Mail bearbeiten (C-173). Die Mail steht in einem Rahmen ohne
+  // Skripte (app/mailhtml.py, editor); gelesen wird daraus nur Text mit Auszeichnung (**fett**, *kursiv*, „- “),
+  // nie HTML. footer: die feste Schlusszeile, die an den Text gehört (leer, wenn die Vorlage keine hat).
+  Alpine.data("kcMailTemplate", (url, footer) => ({
     error: "",
-    last: null,
+    last: null, // zuletzt gewähltes Feld: der Betreff oder (null) die Mail
     timer: null,
     round: 0,
-    insert(name) {
-      const field = this.last || this.$refs.body;
-      const start = field.selectionStart ?? field.value.length;
-      field.setRangeText(name, start, field.selectionEnd ?? start, "end");
-      field.focus();
+    mode: "edit",
+    doc() {
+      return this.$refs.editor.contentDocument;
+    },
+    root() {
+      return this.doc()?.getElementById("kc-edit");
+    },
+    setup() {
+      const doc = this.doc();
+      const root = this.root();
+      if (!root) return;
+      doc.execCommand("defaultParagraphSeparator", false, "p");
+      doc.execCommand("styleWithCSS", false, false);
+      root.addEventListener("input", () => this.changed());
+      root.addEventListener("focus", () => { this.last = null; });
+      root.addEventListener("paste", (event) => { // nur Text, nie fremdes HTML
+        event.preventDefault();
+        doc.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
+      });
+      root.addEventListener("drop", (event) => event.preventDefault());
+      this.fit(this.$refs.editor);
+    },
+    show(mode) {
+      this.mode = mode;
+      this.$nextTick(() => this.fit(mode === "edit" ? this.$refs.editor : this.$refs.outHtml));
+    },
+    focusEditor() {
+      const doc = this.doc();
+      const root = this.root();
+      this.$refs.editor.contentWindow.focus();
+      const selection = doc.getSelection();
+      if (!selection.rangeCount || !root.contains(selection.anchorNode)) {
+        root.focus();
+        const range = doc.createRange();
+        range.selectNodeContents(root.lastElementChild || root);
+        range.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+    },
+    format(command) {
+      if (!this.root()) return;
+      this.focusEditor();
+      this.doc().execCommand(command, false, null);
       this.changed();
     },
+    insert(name) {
+      const match = /^\{([A-Za-z_]+)\}$/.exec(name);
+      if (!match) return;
+      if (this.last || !this.root()) { // im Betreff wie bisher als Text
+        const field = this.last || this.$refs.subject;
+        const start = field.selectionStart ?? field.value.length;
+        field.setRangeText(name, start, field.selectionEnd ?? start, "end");
+        field.focus();
+        this.changed();
+        return;
+      }
+      // Marke selbst einsetzen: execCommand("insertHTML") macht daraus in Chrome mal Text, mal einen Absatz
+      this.focusEditor();
+      const doc = this.doc();
+      const selection = doc.getSelection();
+      const range = selection.getRangeAt(0);
+      range.deleteContents();
+      const chip = doc.createElement("span");
+      chip.className = "kc-ph";
+      chip.contentEditable = "false";
+      chip.dataset.ph = match[1];
+      chip.textContent = name;
+      const caret = doc.createTextNode("\u200b"); // dahinter Platz für die Schreibmarke
+      range.insertNode(caret);
+      range.insertNode(chip);
+      range.setStartAfter(caret);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      this.changed();
+    },
+    blocks() {
+      // Inhalt der Mail als Blöcke: [Element oder null, Text mit Auszeichnung]
+      const escape = (value) => value.replace(/\\/g, "\\\\").replace(/\*/g, "\\*");
+      const wrap = (value, mark) => value.split("\n").map((line) => {
+        const core = line.trim();
+        return core ? `${line.match(/^\s*/)[0]}${mark}${core}${mark}${line.match(/\s*$/)[0]}` : line;
+      }).join("\n");
+      const list = (element) => [...element.children].filter((item) => item.tagName === "LI")
+        .map((item) => inline(item).replace(/\s*\n\s*/g, " ").trim()).filter(Boolean)
+        .map((line) => `\u0001${line}`).join("\n"); // Zeile einer Liste; wird unten zu „- “
+      const inline = (node) => {
+        let out = "";
+        for (const child of node.childNodes) {
+          if (child.nodeType === Node.TEXT_NODE) out += escape(child.nodeValue.replace(/\u00a0/g, " ").replace(/\u200b/g, ""));
+          else if (child.nodeType !== Node.ELEMENT_NODE) continue;
+          else if (child.dataset.ph) out += `{${child.dataset.ph}}`;
+          else if (child.tagName === "BR") out += "\n";
+          else if (child.tagName === "B" || child.tagName === "STRONG") out += wrap(inline(child), "**");
+          else if (child.tagName === "I" || child.tagName === "EM") out += wrap(inline(child), "*");
+          else if (child.tagName === "UL" || child.tagName === "OL") out += `\n${list(child)}\n`;
+          else if (["P", "DIV", "LI", "H1", "H2", "H3", "BLOCKQUOTE"].includes(child.tagName)) out += `\n${inline(child)}\n`;
+          else out += inline(child);
+        }
+        return out;
+      };
+      // getipptes „- “ am Zeilenanfang bleibt Text (\-), nur Listen werden Aufzählung
+      const tidy = (value) => value.split("\n").map((line) => line.replace(/\s+$/, ""))
+        .map((line) => (line.startsWith("- ") ? `\\${line}` : line).replace(/^\s*\u0001/, "- "))
+        .join("\n").replace(/\n{2,}/g, "\n").trim();
+      // Blöcke einsammeln; Chrome schachtelt beim Bearbeiten auch Listen und Absätze in einen Absatz (<p><ul>…</ul><p>)
+      const BLOCKS = ["P", "DIV", "UL", "OL", "H1", "H2", "H3", "BLOCKQUOTE"];
+      const isBlock = (node) => node.nodeType === Node.ELEMENT_NODE && BLOCKS.includes(node.tagName);
+      const out = [];
+      const add = (element, value) => { if (tidy(value)) out.push([element, tidy(value)]); };
+      const collect = (container) => {
+        let loose = [];
+        const flush = () => { if (loose.length) add(null, inline({ childNodes: loose })); loose = []; };
+        for (const child of container.childNodes) {
+          if (!isBlock(child)) { loose.push(child); continue; }
+          flush();
+          if (child.tagName === "UL" || child.tagName === "OL") add(child, list(child));
+          else if ([...child.childNodes].some(isBlock)) collect(child);
+          else add(child, inline(child));
+        }
+        flush();
+      };
+      collect(this.root());
+      return out;
+    },
+    sync() {
+      if (!this.root()) return;
+      const text = this.blocks().map(([, value]) => value).join("\n\n");
+      this.$refs.body.value = footer ? (text ? `${text}\n\n${footer}` : footer) : text;
+    },
     changed() {
+      this.sync();
+      this.fit(this.$refs.editor);
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.refresh(), 300);
     },
@@ -543,13 +672,19 @@ document.addEventListener("alpine:init", () => {
       if (!data.error) {
         this.$refs.outSubject.textContent = data.subject;
         this.$refs.outHtml.srcdoc = data.html; // die E-Mail, wie sie hinausgeht (C-172)
+        // Überschrift und Schaltfläche zeigen sich schon beim Schreiben (Rollen aus app/mailhtml.py, roles)
+        if (this.root()) this.blocks().forEach(([element], index) => {
+          if (!element) return;
+          element.classList.toggle("kc-h", data.roles[index] === "h");
+          element.classList.toggle("kc-btn", data.roles[index] === "btn");
+        });
       }
     },
-    fit() {
+    fit(frame) {
       // Rahmen so hoch wie die E-Mail; lesbar, weil der Rahmen dieselbe Herkunft hat (ohne Skripte in der E-Mail)
       // (die Höhe des Inhalts; scrollHeight des Dokuments ist nie kleiner als der Rahmen)
-      const body = this.$refs.outHtml.contentDocument?.body;
-      if (body) this.$refs.outHtml.style.height = `${Math.ceil(body.getBoundingClientRect().height) + 2}px`;
+      const body = frame?.contentDocument?.body;
+      if (body && frame.offsetParent) frame.style.height = `${Math.ceil(body.getBoundingClientRect().height) + 2}px`;
     },
   }));
 

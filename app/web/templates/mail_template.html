@@ -10,26 +10,35 @@
   {% elif origin == "allgemein" %}Keine eigene Vorlage: Es gilt die allgemeine Vorlage.
   {% else %}Keine eigene Vorlage: Es gilt die eingebaute Vorgabe.{% endif %}
 </p>
-<div class="mt-6 grid gap-5 xl:grid-cols-2" x-data="kcMailTemplate('{{ url }}/vorschau')">
-  <form method="post" action="{{ url }}" class="card grid content-start gap-4 p-6" autocomplete="off" x-ref="form">
+<div class="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]" x-data="kcMailTemplate('{{ url }}/vorschau', {{ footer | tojson | forceescape }})">
+  <form method="post" action="{{ url }}" class="card grid content-start gap-4 p-6" autocomplete="off" x-ref="form" @submit="sync()">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="body" value="{{ body }}" x-ref="body">
     <div>
       <label class="field-label" for="v-betreff">Betreff</label>
       <input class="input" id="v-betreff" name="subject" type="text" value="{{ subject }}" maxlength="{{ limits.subject }}" required x-ref="subject" @focus="last = $el" @input="changed()">
     </div>
     <div>
-      <label class="field-label" for="v-text">Text</label>
-      <textarea class="input min-h-64 py-2 font-mono text-sm" id="v-text" name="body" maxlength="{{ limits.body }}" required spellcheck="false" x-ref="body" @focus="last = $el" @input="changed()">{{ body }}</textarea>
-    </div>
-    <div>
-      <p class="field-label">Platzhalter</p>
-      <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
-        {% for name, meaning in placeholders %}
-        <dt><button type="button" class="btn btn-quiet btn-small font-mono text-xs" title="Einfügen" @click="insert($el.textContent.trim())">{{ name }}</button></dt>
-        <dd class="text-muted">{{ meaning | t }}</dd>
-        {% endfor %}
-      </dl>
-      <p class="mt-3 text-sm text-muted">Eine Zeile, deren Platzhalter leer sind, entfällt.</p>
+      {# Der Text wird direkt in der Mail bearbeitet (C-173); Kopf, Farben und Schluss bleiben fest #}
+      <div class="mb-2 flex flex-wrap items-center gap-2">
+        <span class="field-label mb-0">Text</span>
+        <span class="flex gap-1" x-show="mode === 'edit'">
+          <button type="button" class="btn btn-quiet btn-small font-bold" title="Fett" @mousedown.prevent @click="format('bold')">F</button>
+          <button type="button" class="btn btn-quiet btn-small italic" title="Kursiv" @mousedown.prevent @click="format('italic')">K</button>
+          <button type="button" class="btn btn-quiet btn-small" title="Aufzählung" @mousedown.prevent @click="format('insertUnorderedList')">• Liste</button>
+        </span>
+        <span class="ml-auto flex gap-1" role="group" aria-label="Ansicht">
+          <button type="button" class="btn btn-small" :class="mode === 'edit' ? 'btn-primary' : 'btn-quiet'" @click="show('edit')">Bearbeiten</button>
+          <button type="button" class="btn btn-small" :class="mode === 'sample' ? 'btn-primary' : 'btn-quiet'" @click="show('sample')">Mit Beispielwerten</button>
+        </span>
+      </div>
+      <p class="notice notice-error mb-2" role="status" x-show="error" x-text="error" x-cloak></p>
+      <iframe class="block h-[28rem] w-full rounded border border-line bg-white" title="E-Mail bearbeiten" x-ref="editor" x-show="mode === 'edit'" sandbox="allow-same-origin" srcdoc="{{ editor }}" @load="setup()"></iframe>
+      <div x-show="mode === 'sample'" x-cloak>
+        <p class="mb-2 font-semibold [overflow-wrap:anywhere]" x-ref="outSubject">{{ sample.subject }}</p>
+        {# Die E-Mail, wie sie hinausgeht: eigener Rahmen ohne die Stile der Seite, ohne Skripte #}
+        <iframe class="block h-[28rem] w-full rounded border border-line bg-white" title="E-Mail" x-ref="outHtml" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="{{ sample.html }}" @load="fit($el)"></iframe>
+      </div>
     </div>
     <div class="flex flex-wrap gap-2">
       <button type="submit" class="btn btn-primary">Speichern</button>
@@ -37,12 +46,15 @@
       {% if mail_ready %}<button type="submit" class="btn btn-quiet ml-auto" formaction="{{ url }}/probe" formnovalidate title="Schickt die gespeicherte Vorlage mit Beispielwerten an die eigene Adresse">Probe an mich</button>{% endif %}
     </div>
   </form>
-  <section class="card p-6" aria-labelledby="vorschau-titel">
-    <h2 id="vorschau-titel" class="label-caps">Vorschau mit Beispielwerten</h2>
-    <p class="notice notice-error mt-3" role="status" x-show="error" x-text="error" x-cloak></p>
-    <p class="mt-4 font-semibold [overflow-wrap:anywhere]" x-ref="outSubject">{{ sample.subject }}</p>
-    {# Die E-Mail, wie sie hinausgeht: eigener Rahmen ohne die Stile der Seite, ohne Skripte #}
-    <iframe class="mt-3 block h-[28rem] w-full rounded border border-line bg-white" title="E-Mail" x-ref="outHtml" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="{{ sample.html }}" @load="fit()"></iframe>
+  <section class="card content-start p-6" aria-labelledby="platzhalter-titel">
+    <h2 id="platzhalter-titel" class="field-label">Platzhalter</h2>
+    <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
+      {% for name, meaning in placeholders %}
+      <dt><button type="button" class="btn btn-quiet btn-small font-mono text-xs" title="Einfügen" @mousedown.prevent @click="insert($el.textContent.trim())">{{ name }}</button></dt>
+      <dd class="text-muted">{{ meaning | t }}</dd>
+      {% endfor %}
+    </dl>
+    <p class="mt-3 text-sm text-muted">Eine Zeile, deren Platzhalter leer sind, entfällt.</p>
   </section>
 </div>
 {% endblock %}

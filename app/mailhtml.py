@@ -9,6 +9,7 @@ HTML-Kenntnisse auskommen:
 - Ein Absatz, der nur aus einer Adresse in der Anwendung besteht, davor höchstens eine kurze Beschriftung mit
   Doppelpunkt („Zur Anwendung: https://…“), wird eine Schaltfläche. Andere Adressen werden Verweise.
 - Die Schlusszeile (mailtemplates.FOOTER) steht klein unter dem Kasten.
+- **fett**, *kursiv* und Zeilen mit „- “ (Aufzählung) werden formatiert (mailtemplates.runs, C-173).
 - Im Kopf steht das Logo der Anwendung als eingebettetes Bild (Inline-Anhang mit Content-ID, LOGO_CID; den Anhang
   hängt notify.build_message an). Ohne Bild steht im Kasten des Logos der kurze Alt-Text „KC“, daneben der
   Schriftzug; länger passt nicht in 36 Pixel.
@@ -24,7 +25,7 @@ from html import escape
 from pathlib import Path
 
 from app import design
-from app.mailtemplates import FOOTER
+from app.mailtemplates import BULLET, FOOTER, PLACEHOLDER, plain, runs
 
 WIDTH = 600
 RADIUS = 8  # ein Kasten mit einem Rand um Kopf, Linie und Inhalt; die Zellen innen 1 Pixel weniger rund
@@ -36,6 +37,8 @@ SAFE_FONT = '"Segoe UI", Arial, sans-serif'
 LOGO_PATH = Path(__file__).resolve().parent / "web" / "static" / "img" / "logo-96.png"
 LOGO_CID = "kc-logo@knowledgecenter"  # ohne spitze Klammern; im HTML als cid:…
 PREVIEW_LOGO = "/static/img/logo-96.png"  # dieselbe Datei, wie die Seitenleiste sie lädt
+EDIT_ROOT = "kc-edit"  # bearbeitbarer Inhalt in editor()
+CARET = "\u200b"  # Platz für die Schreibmarke hinter einer Marke
 LOGO_SIZE, LOGO_ALT = 36, "KC"  # Alt-Text: muss in den Kasten des Bildes passen
 
 
@@ -65,8 +68,8 @@ def _split_url(match: str) -> tuple[str, str]:
     return url, match[len(url):]
 
 
-def _inline(text: str, palette: dict[str, str], highlight: str) -> str:
-    """Ein Absatz als HTML: maskiert, Adressen als Verweise, Zeilenumbrüche als <br>."""
+def _links(text: str, palette: dict[str, str], highlight: str) -> str:
+    """Ein Stück Text als HTML: maskiert, Adressen als Verweise."""
     out, pos = [], 0
     for match in URL.finditer(text):
         url, rest = _split_url(match.group(0))
@@ -75,7 +78,72 @@ def _inline(text: str, palette: dict[str, str], highlight: str) -> str:
                    f"{escape(url)}</a>{escape(rest)}")
         pos = match.end()
     out.append(_mark(escape(text[pos:]), highlight, palette))
-    return "".join(out).replace("\n", "<br>")
+    return "".join(out)
+
+
+def _line(line: str, palette: dict[str, str], highlight: str) -> str:
+    """Eine Zeile mit Auszeichnung (mailtemplates.runs): fett und kursiv, sonst wie _links."""
+    out = []
+    for chunk, bold, italic in runs(line):
+        html = _links(chunk, palette, highlight)
+        if italic:
+            html = f"<em>{html}</em>"
+        if bold:
+            html = f"<strong>{html}</strong>"
+        out.append(html)
+    return "".join(out)
+
+
+def _inline(text: str, palette: dict[str, str], highlight: str) -> str:
+    """Zeilen eines Absatzes als HTML, getrennt durch <br>."""
+    return "<br>".join(_line(line, palette, highlight) for line in text.split("\n"))
+
+
+def _groups(paragraph: str) -> list[tuple[bool, list[str]]]:
+    """Die Zeilen eines Absatzes in Gruppen: (Aufzählung?, Zeilen ohne Strich)."""
+    groups: list[tuple[bool, list[str]]] = []
+    for line in paragraph.split("\n"):
+        bullet = line.startswith(BULLET)
+        text = line[len(BULLET):] if bullet else line
+        if groups and groups[-1][0] == bullet:
+            groups[-1][1].append(text)
+        else:
+            groups.append((bullet, [text]))
+    return groups
+
+
+def _block(paragraph: str, palette: dict[str, str], highlight: str, font: str) -> str:
+    """Ein Absatz als <p>, Aufzählungen darin als <ul>."""
+    out = []
+    for bullet, lines in _groups(paragraph):
+        if bullet:
+            items = "".join(f'<li style="margin:0 0 4px 0;">{_line(line, palette, highlight)}</li>' for line in lines)
+            out.append(f'<ul style="margin:0 0 16px 0;padding:0 0 0 22px;font-family:{font};font-size:15px;'
+                       f'line-height:1.55;color:{palette["fg"]};">{items}</ul>')
+        else:
+            out.append(f'<p style="margin:0 0 16px 0;font-family:{font};font-size:15px;line-height:1.55;'
+                       f'color:{palette["fg"]};">{_inline(chr(10).join(lines), palette, highlight)}</p>')
+    return "".join(out)
+
+
+def _is_heading(index: int, paragraph: str, subject: str) -> bool:
+    text = plain(paragraph).strip()
+    return index == 0 and "\n" not in paragraph and bool(text) and text in subject
+
+
+def roles(text: str, subject: str, base_url: str) -> list[str]:
+    """Rolle jedes Absatzes einer Vorlage (ohne Schlusszeile): „h“ Überschrift, „btn“ Schaltfläche, sonst leer.
+    Für die Bearbeitung in der Mail (C-173); {link} steht dabei für eine Adresse in der Anwendung."""
+    base = base_url.strip().rstrip("/")
+    out = []
+    for index, paragraph in enumerate(p for p in _paragraphs(text) if plain(p).strip() != FOOTER):
+        if _is_heading(index, paragraph, subject):
+            out.append("h")
+        elif base and _button_parts(plain(paragraph).replace("{link}", base + "/x"), base):
+            out.append("btn")
+        else:
+            out.append("")
+    return out
 
 
 def _mark(escaped: str, highlight: str, palette: dict[str, str]) -> str:
@@ -137,37 +205,104 @@ def render(text: str, subject: str, settings, *, highlight: str = "", with_logo:
     """Das HTML zur E-Mail mit diesem Text und Betreff; settings liefern Design und Adresse der Anwendung.
     with_logo: Das Logo steht als Inline-Anhang LOGO_CID in derselben E-Mail. preview: für die Vorschau in der
     Verwaltung (C-172) das Logo aus der Anwendung statt aus dem Anhang, Verweise öffnen ein neues Fenster."""
-    logo_src = PREVIEW_LOGO if preview else f"cid:{LOGO_CID}" if with_logo else ""
     palette = design.mail_palette_for(settings)
     font = design.MAIL_FONTS.get(getattr(settings, "design_font", ""), design.MAIL_FONTS["inter"])
     paragraphs = _paragraphs(text)
-    footer = [p for p in paragraphs if p.strip() == FOOTER]
-    paragraphs = [p for p in paragraphs if p.strip() != FOOTER]
-    p_style = f"margin:0 0 16px 0;font-family:{font};font-size:15px;line-height:1.55;color:{palette['fg']};"
+    footer = [p for p in paragraphs if plain(p).strip() == FOOTER]
+    paragraphs = [p for p in paragraphs if plain(p).strip() != FOOTER]
     parts = []
     preheader = ""
     for index, paragraph in enumerate(paragraphs):
-        if index == 0 and "\n" not in paragraph and paragraph.strip() and paragraph.strip() in subject:
+        if _is_heading(index, paragraph, subject):
             parts.append(f'<h1 style="margin:0 0 16px 0;font-family:{font};font-size:21px;line-height:1.3;font-weight:700;'
-                         f'color:{palette["fg"]};">{_inline(paragraph.strip(), palette, highlight)}</h1>')
+                         f'color:{palette["fg"]};">{_line(paragraph.strip(), palette, highlight)}</h1>')
             continue
-        button = _button_parts(paragraph, settings.app_base_url)
+        button = _button_parts(plain(paragraph), settings.app_base_url)
         if button:
             above, label, url = button
             if above:
-                parts.append(f'<p style="{p_style}">{_inline(above, palette, highlight)}</p>')
+                parts.append(_block(above, palette, highlight, font))
             parts.append(_button(label, url, palette, font))
             continue
-        preheader = preheader or " ".join(paragraph.split())
-        parts.append(f'<p style="{p_style}">{_inline(paragraph, palette, highlight)}</p>')
+        preheader = preheader or " ".join(plain(paragraph).split())
+        parts.append(_block(paragraph, palette, highlight, font))
     if highlight:
         preheader = ""  # der Code gehört nicht in die Vorschau der Postfachliste
     footer_html = "".join(f'<p style="margin:0;">{_inline(p, palette, "")}</p>' for p in footer)
+    logo_src = PREVIEW_LOGO if preview else f"cid:{LOGO_CID}" if with_logo else ""
+    return _document("".join(parts), footer_html, subject, palette, font, logo_src, preheader,
+                     '<base target="_blank">' if preview else "")
+
+
+def _chips(text: str) -> str:
+    """Text für die Bearbeitung: maskiert, Platzhalter als nicht bearbeitbare Marken."""
+    out, pos = [], 0
+    for match in PLACEHOLDER.finditer(text):
+        name = match.group(1)
+        out.append(escape(text[pos:match.start()]))
+        # dahinter ein unsichtbares Zeichen: sonst findet die Schreibmarke hinter einer Marke am Zeilenende keinen
+        # Platz und springt in den nächsten Absatz (die Seite entfernt es beim Zurücklesen)
+        out.append(f'<span class="kc-ph" contenteditable="false" data-ph="{escape(name)}">{{{escape(name)}}}</span>'
+                   f"{CARET}")
+        pos = match.end()
+    out.append(escape(text[pos:]))
+    return "".join(out)
+
+
+def _edit_line(line: str) -> str:
+    out = []
+    for chunk, bold, italic in runs(line):
+        html = _chips(chunk)
+        if italic:
+            html = f"<i>{html}</i>"
+        if bold:
+            html = f"<b>{html}</b>"
+        out.append(html)
+    return "".join(out)
+
+
+def editor(text: str, subject: str, settings) -> tuple[str, bool]:
+    """Die Mail zum Bearbeiten in der Verwaltung (C-173): Kopf, Farben und Schluss wie beim Versand, der Inhalt
+    bearbeitbar (contenteditable, ohne Skript in der Seite), Platzhalter als Marken. Liefert (HTML, Schlusszeile?).
+    Die Seite liest den Inhalt als Text mit Auszeichnung zurück (kcMailTemplate in app.js); HTML wird nie gespeichert."""
+    palette = design.mail_palette_for(settings)
+    font = design.MAIL_FONTS.get(getattr(settings, "design_font", ""), design.MAIL_FONTS["inter"])
+    paragraphs = _paragraphs(text)
+    has_footer = any(plain(p).strip() == FOOTER for p in paragraphs)
+    paragraphs = [p for p in paragraphs if plain(p).strip() != FOOTER]
+    classes = {"h": ' class="kc-h"', "btn": ' class="kc-btn"', "": ""}
+    blocks = []
+    for paragraph, role in zip(paragraphs, roles(text, subject, settings.app_base_url), strict=True):
+        for bullet, lines in _groups(paragraph):
+            if bullet:
+                blocks.append("<ul>" + "".join(f"<li>{_edit_line(line)}</li>" for line in lines) + "</ul>")
+            else:
+                blocks.append(f"<p{classes[role]}>" + "<br>".join(_edit_line(line) for line in lines) + "</p>")
+    fg, size = palette["fg"], "font-size:15px;line-height:1.55;"
+    style = f"""<style>
+#{EDIT_ROOT}{{outline:none;min-height:120px;color:{fg};{size}}}
+#{EDIT_ROOT} p{{margin:0 0 16px 0;}}
+#{EDIT_ROOT} ul{{margin:0 0 16px 0;padding:0 0 0 22px;}}
+#{EDIT_ROOT} li{{margin:0 0 4px 0;}}
+#{EDIT_ROOT} .kc-h{{font-size:21px;line-height:1.3;font-weight:700;}}
+#{EDIT_ROOT} .kc-btn{{display:table;margin:8px 0 20px 0;padding:11px 22px;border-radius:6px;font-weight:600;
+  background:{palette['button']};color:{palette['on_button']};}}
+.kc-ph{{display:inline-block;padding:0 5px;border-radius:4px;background:{palette['accent_surface']};
+  color:{palette['link']};font:600 0.86em Consolas,'Courier New',monospace;white-space:nowrap;cursor:default;}}
+.kc-btn .kc-ph{{background:rgba(255,255,255,0.22);color:inherit;}}
+</style>"""
+    content = f'<div id="{EDIT_ROOT}" contenteditable="true" spellcheck="true">{"".join(blocks) or "<p><br></p>"}</div>'
+    footer_html = f'<p style="margin:0;">{escape(FOOTER)}</p>' if has_footer else ""
+    return _document(content, footer_html, subject, palette, font, PREVIEW_LOGO, "", style), has_footer
+
+
+def _document(content: str, footer_html: str, subject: str, palette: dict[str, str], font: str, logo_src: str,
+              preheader: str, head: str) -> str:
     sidebar = palette["sidebar"]
     return f"""<!DOCTYPE html>
 <html lang="de">
 <head>
-{'<base target="_blank">' if preview else ''}
+{head}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
@@ -186,7 +321,7 @@ def render(text: str, subject: str, settings, *, highlight: str = "", with_logo:
 </td></tr>
 <tr><td bgcolor="{palette['accent']}" style="background:{palette['accent']};height:4px;line-height:4px;font-size:4px;">&nbsp;</td></tr>
 <tr><td bgcolor="{palette['surface']}" style="background:{palette['surface']};padding:28px 28px 12px 28px;border-radius:0 0 {RADIUS - 1}px {RADIUS - 1}px;">
-{''.join(parts)}
+{content}
 </td></tr>
 </table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:{WIDTH}px;">
