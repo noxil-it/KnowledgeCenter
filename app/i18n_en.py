@@ -1617,7 +1617,7 @@ TEXTS = {
     'Tätigkeitsfelder bearbeiten': 'Edit areas of responsibility',
     'Tätigkeitsfelder eintragen': 'Add areas of responsibility',
     'Noch keine Tätigkeitsfelder.': 'No areas of responsibility yet.',
-    'z. B. Automatisierungen': 'e.g. Automation',
+    'z. B. Fuhrpark': 'e.g. Company cars',
     'Anlaufstelle': 'Contact point',
     'Noch nicht gespeichert': 'Not saved yet',
     'Zurück': 'Back',
