@@ -412,7 +412,8 @@ Recht hat, sieht alle, nach Termin geordnet.
   fällige Überprüfung. Die Mitteilung in der Anwendung und die Karten in Teams-Kanälen bleiben, wie sie sind.
   - **Aussehen:** Jede E-Mail geht als Text und als HTML hinaus; das Mailprogramm zeigt, was es kann. Das HTML
     entsteht aus dem Text der Vorlage und nimmt Akzentfarbe, Schaltflächen und Seitenleiste aus Verwaltung › Design
-    (ändert sich das Design, folgen die E-Mails). Der erste Absatz wird Überschrift, wenn er im Betreff vorkommt
+    (ändert sich das Design, folgen die E-Mails). Im Kopf steht das Logo, eingebettet in die E-Mail (kein Bild aus
+    dem Netz). Der erste Absatz wird Überschrift, wenn er im Betreff vorkommt
     (wie `{mitteilung}` in der Vorgabe). Eine Zeile, die nur aus `{link}` besteht, davor höchstens eine kurze
     Beschriftung mit Doppelpunkt („Zur Anwendung: {link}“), wird eine Schaltfläche mit dieser Beschriftung (ohne
     Beschriftung „Öffnen“); das braucht die Adresse der Anwendung unter Anbindungen › Allgemein. Andere Adressen

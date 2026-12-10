@@ -9,14 +9,19 @@ HTML-Kenntnisse auskommen:
 - Ein Absatz, der nur aus einer Adresse in der Anwendung besteht, davor höchstens eine kurze Beschriftung mit
   Doppelpunkt („Zur Anwendung: https://…“), wird eine Schaltfläche. Andere Adressen werden Verweise.
 - Die Schlusszeile (mailtemplates.FOOTER) steht klein unter dem Kasten.
+- Im Kopf steht das Logo der Anwendung als eingebettetes Bild (Inline-Anhang mit Content-ID, LOGO_CID; den Anhang
+  hängt notify.build_message an). Ohne Bild steht im Kasten des Logos der kurze Alt-Text „KC“, daneben der
+  Schriftzug; länger passt nicht in 36 Pixel.
 
 Alles aus dem Text wird maskiert: Vorlagen und eingesetzte Werte kommen von Anwendern. Farben und Schrift kommen
-aus Verwaltung › Design (design.mail_palette). Mailtauglich heißt: Tabellen, Stile im Element, keine Bilder, kein
-Skript, für Outlook eine feste Breite und eine sichere Schrift.
+aus Verwaltung › Design (design.mail_palette). Mailtauglich heißt: Tabellen, Stile im Element, keine Bilder aus dem
+Netz und keine data:-Adressen, kein Skript, für Outlook eine feste Breite und eine sichere Schrift.
 """
 
 import re
+from functools import cache
 from html import escape
+from pathlib import Path
 
 from app import design
 from app.mailtemplates import FOOTER
@@ -27,6 +32,15 @@ BUTTON_LABEL = "Öffnen"
 URL = re.compile(r"https?://[^\s<>\"']+")
 TRAILING = ".,;:!?)»“"
 SAFE_FONT = '"Segoe UI", Arial, sans-serif'
+LOGO_PATH = Path(__file__).resolve().parent / "web" / "static" / "img" / "logo-96.png"
+LOGO_CID = "kc-logo@knowledgecenter"  # ohne spitze Klammern; im HTML als cid:…
+LOGO_SIZE, LOGO_ALT = 36, "KC"  # Alt-Text: muss in den Kasten des Bildes passen
+
+
+@cache
+def logo() -> bytes:
+    """Das Logo der Seitenleiste (96 Pixel, gezeigt in 36)."""
+    return LOGO_PATH.read_bytes()
 
 
 def _paragraphs(text: str) -> list[str]:
@@ -98,8 +112,24 @@ def _button_parts(paragraph: str, base_url: str) -> tuple[str, str, str] | None:
     return "", label or BUTTON_LABEL, url
 
 
-def render(text: str, subject: str, settings, *, highlight: str = "") -> str:
-    """Das HTML zur E-Mail mit diesem Text und Betreff; settings liefern Design und Adresse der Anwendung."""
+def _brand(palette: dict[str, str], with_logo: bool) -> str:
+    """Kopf: Logo und Schriftzug wie in der Seitenleiste, nebeneinander in Zellen (Outlook kennt kein Flex)."""
+    wordmark = (f'<span style="font-weight:700;color:{palette["sidebar_text"]};">Knowledge</span>'
+                f'<span style="font-weight:400;color:{palette["sidebar_soft"]};">Center</span>')
+    if not with_logo:
+        return wordmark
+    image = (f'<img src="cid:{LOGO_CID}" width="{LOGO_SIZE}" height="{LOGO_SIZE}" alt="{LOGO_ALT}" '
+             f'style="display:block;width:{LOGO_SIZE}px;height:{LOGO_SIZE}px;border:0;outline:none;'
+             f'color:{palette["sidebar_text"]};font-size:13px;line-height:{LOGO_SIZE}px;font-weight:700;'
+             f'text-align:center;">')
+    return ('<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
+            f'<td valign="middle" style="padding:0 12px 0 0;">{image}</td>'
+            f'<td valign="middle" style="font-size:19px;line-height:1.1;">{wordmark}</td></tr></table>')
+
+
+def render(text: str, subject: str, settings, *, highlight: str = "", with_logo: bool = False) -> str:
+    """Das HTML zur E-Mail mit diesem Text und Betreff; settings liefern Design und Adresse der Anwendung.
+    with_logo: Das Logo steht als Inline-Anhang LOGO_CID in derselben E-Mail."""
     palette = design.mail_palette_for(settings)
     font = design.MAIL_FONTS.get(getattr(settings, "design_font", ""), design.MAIL_FONTS["inter"])
     paragraphs = _paragraphs(text)
@@ -142,8 +172,8 @@ def render(text: str, subject: str, settings, *, highlight: str = "") -> str:
 <tr><td align="center" style="padding:24px 12px;">
 <!--[if mso]><table role="presentation" width="{WIDTH}" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:{WIDTH}px;font-family:{font};">
-<tr><td bgcolor="{sidebar}" style="background:{sidebar};padding:18px 28px;border-radius:8px 8px 0 0;font-size:19px;line-height:1.1;">
-<span style="font-weight:700;color:{palette['sidebar_text']};">Knowledge</span><span style="font-weight:400;color:{palette['sidebar_soft']};">Center</span>
+<tr><td bgcolor="{sidebar}" style="background:{sidebar};padding:16px 28px;border-radius:8px 8px 0 0;font-size:19px;line-height:1.1;">
+{_brand(palette, with_logo)}
 </td></tr>
 <tr><td bgcolor="{palette['accent']}" style="background:{palette['accent']};height:4px;line-height:4px;font-size:4px;">&nbsp;</td></tr>
 <tr><td bgcolor="{palette['surface']}" style="background:{palette['surface']};padding:28px 28px 12px 28px;border:1px solid {palette['line']};border-top:0;border-radius:0 0 8px 8px;">

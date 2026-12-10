@@ -127,7 +127,11 @@ def build_message(settings: Settings, to: str, subject: str, body: str, *, highl
     message = EmailMessage()
     message["From"], message["To"], message["Subject"] = settings.smtp_from, to, subject
     message.set_content(body)
-    message.add_alternative(mailhtml.render(body, subject, settings, highlight=highlight), subtype="html")
+    message.add_alternative(mailhtml.render(body, subject, settings, highlight=highlight, with_logo=True),
+                            subtype="html")
+    # Logo als Inline-Anhang am HTML-Teil (multipart/related), nicht aus dem Netz und nicht als data:-Adresse
+    message.get_payload()[1].add_related(mailhtml.logo(), maintype="image", subtype="png",
+                                         cid=f"<{mailhtml.LOGO_CID}>", filename="logo.png", disposition="inline")
     return message
 
 
