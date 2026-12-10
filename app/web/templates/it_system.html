@@ -7,7 +7,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div>
     <label class="field-label" for="s-name">Name</label>
-    <input class="input" id="s-name" name="name" type="text" value="{{ system.name if system }}" maxlength="80" required placeholder="z. B. ERP">
+    <input class="input" id="s-name" name="name" type="text" value="{{ system.name if system }}" maxlength="80" required placeholder="z. B. Zeiterfassung">
   </div>
   <div>
     <label class="field-label" for="s-kat">Kategorie (optional)</label>
@@ -24,7 +24,7 @@
   </div>
   <div>
     <label class="field-label" for="s-ziel">Adresse oder server:port</label>
-    <input class="input" id="s-ziel" name="check_target" type="text" value="{{ system.check_target if system }}" maxlength="500" spellcheck="false" autocapitalize="none" placeholder="https://erp.firma.local/ · erp.firma.local:443">
+    <input class="input" id="s-ziel" name="check_target" type="text" value="{{ system.check_target if system }}" maxlength="500" spellcheck="false" autocapitalize="none" placeholder="https://anwendung.firma.local/ · server.firma.local:443">
     {% if system and system.check_kind and system.check_at %}<p class="mt-1 text-xs {{ 'text-danger' if system.check_error else 'text-muted' }}">Zuletzt geprüft {{ system.check_at | dt }}: {{ system.check_error or "erreichbar" }}</p>{% endif %}
   </div>
   {% if system %}<label class="flex items-center gap-2 sm:col-span-2"><input type="checkbox" name="active" {{ "checked" if system.active }}> In Betrieb</label>{% endif %}

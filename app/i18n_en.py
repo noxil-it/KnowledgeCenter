@@ -1328,7 +1328,7 @@ TEXTS = {
     'z. B. Arbeitssicherheit': 'e.g. occupational safety',
     'z. B. Datenschutz': 'e.g. data protection',
     'z. B. Drucker im 2. OG druckt nicht': 'e.g. printer on the 2nd floor does not print',
-    'z. B. ERP': 'e.g. ERP',
+    'z. B. Zeiterfassung': 'e.g. Time tracking',
     'z. B. Formular im Intranet': 'e.g. form on the intranet',
     'z. B. IT': 'e.g. IT',
     'z. B. IT-Störungen': 'e.g. IT incidents',
