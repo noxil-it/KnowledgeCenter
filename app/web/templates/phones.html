@@ -111,7 +111,12 @@
     <dl class="mt-5 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
       {% for field, label, mono in (("company", "Firma", false), ("department", "Abteilung", false), ("location", "Standort", false), ("speed_dial", "Kurzwahl", true), ("landline", "Festnetz", true), ("mobile", "Mobil", true), ("fax", "Fax", true)) %}
       <div class="contents" x-show="cur.{{ field }}" {% if not selected[field] %}x-cloak{% endif %}>
-        <dt class="text-muted">{{ label | t }}</dt><dd {% if mono %}class="font-mono"{% endif %} x-text="cur.{{ field }}">{{ selected[field] }}</dd>
+        <dt class="text-muted">{{ label | t }}</dt>
+        {% if field in ("landline", "mobile") %}
+        <dd class="font-mono"><a class="hover:underline" {% if selected["tel_" ~ field] %}href="{{ selected["tel_" ~ field] }}"{% endif %} :href="cur.tel_{{ field }} || null" x-text="cur.{{ field }}">{{ selected[field] }}</a></dd>
+        {% else %}
+        <dd {% if mono %}class="font-mono"{% endif %} x-text="cur.{{ field }}">{{ selected[field] }}</dd>
+        {% endif %}
       </div>
       {% endfor %}
       <div class="contents" x-show="cur.email" {% if not selected.email %}x-cloak{% endif %}>

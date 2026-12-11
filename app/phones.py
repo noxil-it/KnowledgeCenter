@@ -314,6 +314,7 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int, wit
             "speed_dial": r["speed_dial"], "fax": r["fax"], "fav": r["fav"], "topics": shown_topics,
             "ini": initials(r["name"], r["kind"]), "photo": photos.url("/telefonliste", r["photo_id"], r["photo_v"]),
             "tel": tel_link(r["landline"] or mobile),
+            "tel_landline": tel_link(r["landline"]), "tel_mobile": tel_link(mobile),
             "teams": teams_link(settings, r["teams"]),
             "hand": r["source"] == "hand", "created_at": r["created_at"],
             "note": (f"Von Hand gepflegt · {r['updated_name'] or 'unbekannt'} · {r['updated_at']:%d.%m.%Y}"

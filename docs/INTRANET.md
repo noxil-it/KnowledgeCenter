@@ -278,7 +278,9 @@ Abteilung, auf Wunsch gruppiert nach Standort.
 
 **Liste**: Das Suchfeld filtert sofort über Name, Position, Abteilung, Standort, Durchwahl, Nummern und
 [Tätigkeitsfelder](#tätigkeitsfelder-und-anlaufstelle). Ein Klick
-irgendwo in die Zeile zeigt die Details mit Anrufen (`tel:`), vCard, Verweis ins Organigramm und Favorit. Beim Öffnen
+irgendwo in die Zeile zeigt die Details mit Anrufen (`tel:`), vCard, Verweis ins Organigramm und Favorit. „Anrufen“
+wählt die Festnetznummer, ohne sie die Mobilnummer; Festnetz- und Mobilnummer in den Details sind selbst Verweise
+(`tel:`), ein Klick wählt genau diese Nummer. Beim Öffnen
 ist der eigene Eintrag gewählt. „Im Organigramm“ führt zur Stelle der Person in ihrer Abteilung (bei einer Position
 oder der Geschäftsführung dorthin); zugeordnet wird über die E-Mail-Adresse, ohne Treffer über den Namen, wenn es ihn
 im Organigramm genau einmal gibt. Wer dort nicht steht, hat den Knopf nicht. „Drucken / PDF“ druckt die Liste ohne Bedienelemente und mit Festnetznummer.
