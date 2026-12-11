@@ -36,7 +36,7 @@
 </section>
 {% endif %}
 
-<section class="mt-6 space-y-3" aria-label="Aktuell">
+<section class="mt-6 space-y-3 print:hidden" aria-label="Aktuell">
   {% if current.ok %}
   <p class="card flex items-center gap-3 px-5 py-4 font-medium"><span class="h-2.5 w-2.5 shrink-0 rounded-full bg-success" aria-hidden="true"></span>Alle Systeme verfügbar</p>
   {% endif %}
@@ -63,7 +63,13 @@
   {% endfor %}
 </section>
 
-<h2 class="heading mt-10 text-2xl">Ausfallzeiten</h2>
+<div class="mt-10 flex flex-wrap items-center justify-between gap-3">
+  <h2 class="heading text-2xl">Ausfallzeiten</h2>
+  <div class="flex flex-wrap gap-2 print:hidden">
+    <a class="btn btn-quiet" href="/it-infrastruktur/bericht.xlsx?von={{ von }}&amp;bis={{ bis }}{% if chosen %}&amp;system={{ chosen.id }}{% endif %}" download>Bericht (Excel)</a>
+    <button type="button" class="btn btn-quiet" x-data @click="window.print()">Drucken / PDF</button>
+  </div>
+</div>
 <form method="get" action="/it-infrastruktur" class="mt-4 flex flex-wrap items-end gap-3 print:hidden">
   <div><label class="field-label" for="it-von">Von</label><input class="input w-auto" id="it-von" name="von" type="date" value="{{ von }}" required></div>
   <div><label class="field-label" for="it-bis">Bis</label><input class="input w-auto" id="it-bis" name="bis" type="date" value="{{ bis }}" required></div>
@@ -83,7 +89,7 @@
     {% endfor %}
   </div>
 </form>
-<p class="mt-3 hidden text-sm text-muted print:block">{{ von | isodate }} bis {{ bis | isodate }}</p>
+<p class="mt-3 hidden text-sm text-muted print:block">{{ von | isodate }} bis {{ bis | isodate }}{% if chosen %} · {{ chosen.name }}{% endif %}</p>
 
 <section class="card relative mt-4 overflow-x-auto" aria-label="Systeme">
   {% if stats %}
@@ -91,7 +97,7 @@
     <thead><tr><th>System</th><th>Stand</th><th class="text-right">Störungen</th><th class="text-right">Ausfallzeit</th><th class="text-right">Wartung</th><th class="text-right">Verfügbarkeit</th>{% if is_admin %}<th class="print:hidden"><span class="sr-only">Aktionen</span></th>{% endif %}</tr></thead>
     <tbody>
       {% for s in stats %}
-      <tr class="{{ 'row-on' if chosen and chosen.id == s.id }} {{ 'text-muted' if not s.active }}">
+      <tr class="{{ 'row-on' if chosen and chosen.id == s.id }} {{ 'print:hidden' if chosen and chosen.id != s.id }} {{ 'text-muted' if not s.active }}">
         <td><a class="font-semibold hover:text-link" href="/it-infrastruktur?von={{ von }}&amp;bis={{ bis }}{% if not (chosen and chosen.id == s.id) %}&amp;system={{ s.id }}{% endif %}" {% if chosen and chosen.id == s.id %}aria-current="true"{% endif %}>{{ s.name }}</a>{% if s.category %}<span class="block text-xs text-muted">{{ s.category }}</span>{% endif %}</td>
         <td>{% if s.active %}<span class="badge {{ state_badges[s.state] }}">{{ state_labels[s.state] | t }}</span>{% else %}außer Betrieb{% endif %}</td>
         <td class="text-right font-mono">{{ s.incidents }}</td>
@@ -101,7 +107,7 @@
         {% if is_admin %}<td class="text-right print:hidden"><a class="text-link hover:underline" href="/it-infrastruktur/system/{{ s.id }}">Bearbeiten</a></td>{% endif %}
       </tr>
       {% endfor %}
-      <tr class="font-semibold">
+      <tr class="font-semibold {{ 'print:hidden' if chosen }}">
         <td>Gesamt</td><td></td>
         <td class="text-right font-mono">{{ total.incidents }}</td>
         <td class="whitespace-nowrap text-right font-mono">{{ total.downtime }}</td>
@@ -129,7 +135,7 @@
       <tr>
         <td class="whitespace-nowrap">{{ i.started_at | dt }}</td>
         <td class="whitespace-nowrap">{{ i.ended_at | dt if i.ended_at else ("läuft" if i.open else "offen") }}</td>
-        <td class="whitespace-nowrap font-mono">{{ i.duration }}</td>
+        <td class="whitespace-nowrap font-mono">{{ i.duration | t }}</td>
         <td>{{ i.system }}</td>
         <td><span class="badge {{ state_badges[i.kind] }}">{{ i.kind_label | t }}</span></td>
         <td class="[overflow-wrap:anywhere]"><span class="font-semibold">{{ i.title }}</span>{% if i.description %}<span class="block text-xs text-muted">{{ i.description }}</span>{% endif %}</td>

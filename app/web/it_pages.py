@@ -4,13 +4,14 @@ import logging
 from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import Response
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app import audience, it, itcheck, productindex, teams
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
-from app.web.common import OptInt, redirect, render
+from app.web.common import OptInt, redirect, render, user_language
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.it")
@@ -41,15 +42,21 @@ def _local(value: datetime | None) -> str:
     return value.astimezone().strftime("%Y-%m-%dT%H:%M") if value else ""
 
 
-@router.get(PAGE)
-async def it_page(request: Request, von: str = "", bis: str = "", system: OptInt = None, user: User = READER,
-                  session: Session = Depends(current_session)):
+def _period(von: str, bis: str) -> tuple[date, date, datetime, datetime]:
+    """Zeitraum aus dem Filter (Vorgabe: die letzten 30 Tage): erster und letzter Tag, Beginn und Ende."""
     today = date.today()
     first, last = _day(von), _day(bis)
     if first is None or last is None or last < first:
         first, last = today - timedelta(days=29), today
-    start = datetime.combine(first, time.min).astimezone()
-    end = datetime.combine(last + timedelta(days=1), time.min).astimezone()
+    return (first, last, datetime.combine(first, time.min).astimezone(),
+            datetime.combine(last + timedelta(days=1), time.min).astimezone())
+
+
+@router.get(PAGE)
+async def it_page(request: Request, von: str = "", bis: str = "", system: OptInt = None, user: User = READER,
+                  session: Session = Depends(current_session)):
+    today = date.today()
+    first, last, start, end = _period(von, bis)
     async with request.app.state.engine.connect() as conn:
         stats, total = await it.overview(conn, start, end)
         chosen = next((s for s in stats if s.id == system), None)
@@ -62,6 +69,22 @@ async def it_page(request: Request, von: str = "", bis: str = "", system: OptInt
         "stats": stats, "total": total, "history": history, "chosen": chosen, "current": now_state,
         "von": first.isoformat(), "bis": last.isoformat(), "presets": presets, "is_admin": user.can("it.manage"), "reports": reports,
     }, session=session, active="it")
+
+
+@router.get(PAGE + "/bericht.xlsx")
+async def report(request: Request, von: str = "", bis: str = "", system: OptInt = None, user: User = READER):
+    """Bericht mit den Filtern der Seite (Zeitraum, System) als Excel-Datei."""
+    first, last, start, end = _period(von, bis)
+    async with request.app.state.engine.connect() as conn:
+        stats, total = await it.overview(conn, start, end)
+        chosen = next((s for s in stats if s.id == system), None)
+        if chosen:
+            stats, total = [chosen], it.summary([chosen])
+        history = await it.incidents(conn, start, end, chosen.id if chosen else None)
+    body = it.report_xlsx(stats, total, history, first, last, chosen.name if chosen else None,
+                          user_language(request, user))
+    return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={
+        "Content-Disposition": f'attachment; filename="it-bericht-{first.isoformat()}-bis-{last.isoformat()}.xlsx"'})
 
 
 # --- Systeme ------------------------------------------------------------------------------------------

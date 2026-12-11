@@ -6,14 +6,18 @@ läuft die Störung noch. Die Verfügbarkeit eines Systems im Zeitraum ist der A
 überlappende Ausfälle desselben Systems zählen einmal.
 """
 
+import io
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app import i18n
+
 KINDS = (("ausfall", "Ausfall"), ("beeintraechtigung", "Beeinträchtigung"), ("wartung", "Wartung"))
 KIND_LABELS = dict(KINDS)
+STATE_LABELS = {"ok": "verfügbar", "ausfall": "Ausfall", "beeintraechtigung": "beeinträchtigt", "wartung": "Wartung"}
 
 
 def duration_text(seconds: float) -> str:
@@ -71,10 +75,13 @@ async def incidents(conn: AsyncConnection, start: datetime, end: datetime, syste
         "AND coalesce(i.ended_at, 'infinity') > :start AND (CAST(:sys AS integer) IS NULL OR i.system_id = :sys) "
         "ORDER BY i.started_at DESC, i.id DESC"), {"start": start, "end": end, "sys": system_id})).mappings().all()
     now = datetime.now().astimezone()
-    return [{**r, "kind_label": KIND_LABELS[r["kind"]], "open": r["ended_at"] is None and r["started_at"] <= now,
-             "planned": r["started_at"] > now,
-             "duration": duration_text(((r["ended_at"] or now) - r["started_at"]).total_seconds())
-             if r["started_at"] <= now else "geplant"} for r in rows]
+    found = []
+    for r in rows:
+        seconds = ((r["ended_at"] or now) - r["started_at"]).total_seconds() if r["started_at"] <= now else None
+        found.append({**r, "kind_label": KIND_LABELS[r["kind"]], "open": r["ended_at"] is None and r["started_at"] <= now,
+                      "planned": r["started_at"] > now, "seconds": seconds,
+                      "duration": "geplant" if seconds is None else duration_text(seconds)})
+    return found
 
 
 async def overview(conn: AsyncConnection, start: datetime, end: datetime) -> tuple[list[SystemStats], dict]:
@@ -98,12 +105,18 @@ async def overview(conn: AsyncConnection, start: datetime, end: datetime) -> tup
             entry.maintenance = overlap_seconds(spans["wartung"], start, until)
             entry.availability = 100 * (1 - entry.downtime / (until - start).total_seconds())
         stats.append(entry)
+    return stats, summary(stats)
+
+
+def summary(stats: list[SystemStats]) -> dict:
+    """Summe über die Systeme; die Gesamtverfügbarkeit ist der Mittelwert der Systeme in Betrieb."""
     counted = [s for s in stats if s.active and s.availability is not None]
-    total = {"incidents": sum(s.incidents for s in stats), "downtime": duration_text(sum(s.downtime for s in stats)),
-             "maintenance": duration_text(sum(s.maintenance for s in stats)),
-             "availability": (f"{sum(s.availability for s in counted) / len(counted):.2f}".replace(".", ",") + " %")
-             if counted else "–"}
-    return stats, total
+    availability = sum(s.availability for s in counted) / len(counted) if counted else None
+    downtime, maintenance = sum(s.downtime for s in stats), sum(s.maintenance for s in stats)
+    return {"incidents": sum(s.incidents for s in stats), "downtime": duration_text(downtime),
+            "maintenance": duration_text(maintenance), "downtime_seconds": downtime, "maintenance_seconds": maintenance,
+            "availability_value": availability,
+            "availability": "–" if availability is None else f"{availability:.2f}".replace(".", ",") + " %"}
 
 
 async def current(conn: AsyncConnection) -> dict:
@@ -114,3 +127,99 @@ async def current(conn: AsyncConnection) -> dict:
     maintenance = sorted((i for i in found if i["kind"] == "wartung" and (i["open"] or i["planned"])),
                          key=lambda i: i["started_at"])
     return {"ok": not running, "running": running[::-1], "maintenance": maintenance[:2]}
+
+
+def report_xlsx(stats: list[SystemStats], total: dict, history: list[dict], first: date, last: date,
+                system: str | None, lang: str = "de") -> bytes:
+    """Bericht als Excel-Datei mit den Filtern der Seite: Blatt „Übersicht“ (Zeitraum, System, je System Störungen,
+    Ausfallzeit, Wartung, Verfügbarkeit und die Summe) und Blatt „Verlauf“ (die Störungen und Wartungen). Zeiten und
+    Dauern sind Werte, mit denen die Tabellenkalkulation rechnen kann."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    def tr(value: str) -> str:
+        return i18n.t(value, lang)
+
+    day_format = "DD.MM.YYYY" if lang == "de" else "YYYY-MM-DD"
+    moment_format, span_format = day_format + " HH:MM", "[h]:mm"
+    bold = Font(bold=True)
+
+    def put(sheet, row: int, column: int, value, number_format: str = "", font=None):
+        if isinstance(value, datetime):
+            value = value.astimezone().replace(tzinfo=None)  # Excel kennt keine Zeitzonen: Ortszeit des Servers
+        cell = sheet.cell(row=row, column=column, value=value)
+        if isinstance(value, str):
+            cell.data_type = "s"  # eingegebener Text wie „=HYPERLINK(…)“ bleibt Text und wird keine Formel
+        if number_format:
+            cell.number_format = number_format
+        if font:
+            cell.font = font
+
+    def span(seconds: float | None) -> timedelta | None:
+        return None if seconds is None else timedelta(seconds=round(seconds / 60) * 60)
+
+    def widths(sheet, values: dict[int, int]):
+        for column, width in values.items():
+            sheet.column_dimensions[get_column_letter(column)].width = width
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = tr("Übersicht")
+    put(sheet, 1, 1, tr("IT-Infrastruktur"), font=Font(bold=True, size=14))
+    for row, (label, value, number_format) in enumerate((
+            (tr("Zeitraum"), f"{first.strftime('%d.%m.%Y') if lang == 'de' else first.isoformat()} – "
+                             f"{last.strftime('%d.%m.%Y') if lang == 'de' else last.isoformat()}", ""),
+            (tr("System"), system or tr("Alle Systeme"), ""),
+            (tr("Erstellt"), datetime.now().astimezone(), moment_format)), start=2):
+        put(sheet, row, 1, label, font=bold)
+        put(sheet, row, 2, value, number_format)
+    head = 6
+    for column, label in enumerate(("System", "Kategorie", "Stand", "Störungen", "Ausfallzeit", "Wartung",
+                                    "Verfügbarkeit"), start=1):
+        put(sheet, head, column, tr(label), font=bold)
+    row = head
+    for row, s in enumerate(stats, start=head + 1):
+        put(sheet, row, 1, s.name)
+        put(sheet, row, 2, s.category or None)
+        put(sheet, row, 3, tr(STATE_LABELS[s.state] if s.active else "außer Betrieb"))
+        put(sheet, row, 4, s.incidents)
+        put(sheet, row, 5, span(s.downtime), span_format)
+        put(sheet, row, 6, span(s.maintenance), span_format)
+        put(sheet, row, 7, None if s.availability is None else s.availability / 100, "0.00%")
+    if stats:
+        sheet.auto_filter.ref = f"A{head}:G{row}"
+    row += 1
+    put(sheet, row, 1, tr("Gesamt"), font=bold)
+    put(sheet, row, 4, total["incidents"], font=bold)
+    put(sheet, row, 5, span(total["downtime_seconds"]), span_format, bold)
+    put(sheet, row, 6, span(total["maintenance_seconds"]), span_format, bold)
+    availability = total["availability_value"]
+    put(sheet, row, 7, None if availability is None else availability / 100, "0.00%", bold)
+    sheet.freeze_panes = f"A{head + 1}"
+    widths(sheet, {1: 28, 2: 20, 3: 16, 4: 11, 5: 13, 6: 13, 7: 14})
+
+    sheet = book.create_sheet(tr("Verlauf"))
+    for column, label in enumerate(("Beginn", "Ende", "Dauer", "System", "Art", "Titel", "Beschreibung"), start=1):
+        put(sheet, 1, column, tr(label), font=bold)
+    for row, i in enumerate(history, start=2):
+        put(sheet, row, 1, i["started_at"], moment_format)
+        if i["ended_at"]:
+            put(sheet, row, 2, i["ended_at"], moment_format)
+        else:
+            put(sheet, row, 2, tr("läuft" if i["open"] else "offen"))
+        if i["seconds"] is None:
+            put(sheet, row, 3, tr("geplant"))
+        else:
+            put(sheet, row, 3, span(i["seconds"]), span_format)
+        put(sheet, row, 4, i["system"])
+        put(sheet, row, 5, tr(i["kind_label"]))
+        put(sheet, row, 6, i["title"])
+        put(sheet, row, 7, i["description"] or None)
+    sheet.auto_filter.ref = f"A1:G{max(len(history) + 1, 2)}"
+    sheet.freeze_panes = "A2"
+    widths(sheet, {1: 17, 2: 17, 3: 10, 4: 24, 5: 18, 6: 40, 7: 60})
+
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()

@@ -110,7 +110,7 @@ Abteilung dem Abgleich. Die Gruppe Administratoren lässt sich über eine Abteil
 | Dateneigentümer | Dateneigentümer eintragen und bearbeiten (Orte von Hand, weitere Eigentümer, Ausblenden) | nur Administratoren |
 | Berechtigungsanträge | Berechtigungen beantragen (für sich oder andere) | Leser (alle) |
 | Berechtigungsanträge | Berechtigungsanträge umsetzen und verwalten (alle Anträge sehen, umsetzen, streichen, zurückziehen; entscheiden, wo niemand zuständig ist) | nur Administratoren |
-| IT-Infrastruktur | IT-Infrastruktur ansehen (der Reiter mit Ausfallzeiten und Verlauf) | nur Administratoren |
+| IT-Infrastruktur | IT-Infrastruktur ansehen (der Reiter mit Ausfallzeiten und Verlauf, Bericht exportieren) | nur Administratoren |
 | IT-Infrastruktur | Systeme, Störungen und Wartungen pflegen | nur Administratoren |
 | Fragen & Suchen | Auswertung der Suche ansehen (häufigste Suchen, Suchen ohne Treffer; ohne Namen) | nur Administratoren |
 | Dokumente | Dokumente hochladen und bearbeiten (Ordner, Ersetzen, Verschieben, Löschen) | Redakteure |

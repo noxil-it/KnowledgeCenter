@@ -796,7 +796,17 @@ die Zahl der Störungen, die Ausfallzeit, die Wartungszeit und die Verfügbarkei
 Verfügbarkeit ist der Anteil der vergangenen Zeit des Zeitraums ohne Ausfall; überlappende Ausfälle eines
 Systems zählen einmal. Die Gesamtverfügbarkeit ist der Mittelwert der Systeme in Betrieb. Das Feld „System“
 neben dem Zeitraum oder ein Klick auf ein System in der Tabelle beschränkt den Verlauf darunter auf dieses System;
-„Alle Systeme“ im Feld oder neben der Überschrift „Verlauf“ zeigt wieder alle. Die Seite lässt sich drucken.
+„Alle Systeme“ im Feld oder neben der Überschrift „Verlauf“ zeigt wieder alle.
+
+**Bericht**: Wer die Ausfallzeiten sehen darf, lädt mit „Bericht (Excel)“ eine Excel-Datei mit dem eingestellten
+Zeitraum und System (die Filter, die gerade angezeigt sind; eine Änderung im Feld gilt erst nach „Anzeigen“).
+Das Blatt „Übersicht“ nennt Zeitraum, System und Erstellungszeit und enthält je System Kategorie, Stand,
+Störungen, Ausfallzeit, Wartung und Verfügbarkeit samt Summe; ist ein System gewählt, nur dieses. Das Blatt
+„Verlauf“ enthält die Störungen und Wartungen des Zeitraums mit Beginn, Ende, Dauer, System, Art, Titel und
+Beschreibung. Zeitpunkte, Dauern (Stunden:Minuten) und die Verfügbarkeit (Prozent) sind Zahlen, mit denen Excel
+rechnen und filtern kann; Zeitpunkte in der Ortszeit des Servers. Die Beschriftungen folgen der Sprache der
+Oberfläche. „Drucken / PDF“ druckt die Seite: ohne den aktuellen Stand und, ist ein System gewählt, nur mit
+diesem System in der Tabelle.
 
 **Benachrichtigen**: Beim Speichern einer Störung oder Wartung und bei „Behoben“ lassen sich alle Benutzer, eine
 Abteilung oder ein Standort benachrichtigen. Sie bekommen eine Mitteilung in der Anwendung; ist der

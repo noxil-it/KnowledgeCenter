@@ -243,6 +243,7 @@ TEXTS = {
     'Bereiche (scopes)': 'Scopes',
     'Bereiche anlegen und verwalten (Name, Rechte, Löschen)': 'Create and manage spaces (name, rights, delete)',
     'Bereiche und Seiten': 'Spaces and pages',
+    'Bericht (Excel)': 'Report (Excel)',
     'Beschreibung': 'Description',
     'Beschreibung (optional': 'Description (optional',
     'Beschriftung der Schaltfläche': 'Label of the button',
