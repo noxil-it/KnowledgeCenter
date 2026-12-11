@@ -241,6 +241,10 @@ DESIGN_AREA = Area("design", "Design", (
     Field("design_font", "Schrift", "select", options=design.FONTS),
     Field("design_heading_font", "Schrift der Überschriften", "select", options=design.HEADING_FONTS),
 ), testable=False)
+# Auf den Seiten der E-Mail-Vorlagen gespeichert (C-174): gilt für alle E-Mails
+MAIL_FOOTER_AREA = Area("mailschluss", "Schluss der E-Mails", (Field("mail_footer", "Schluss der E-Mails", "lines"),),
+                        testable=False)
+MAIL_FOOTER_MAX = 500
 # Im Bearbeiten-Modus der Startseite gespeichert
 START_AREA = Area("start", "Startseite", (Field("start_layout", "Felder der Startseite"),), testable=False)
 # Eigene Seite: Verwaltung › Wartung
@@ -273,8 +277,8 @@ API_AREA = Area("schnittstelle", "Grenzen der Schnittstelle", (
     Field("api_auth_failures", "Ungültige Schlüssel je Minute und Adresse", "int", help="0: nicht zählen."),
     Field("api_auth_lock_minutes", "Danach Pause in Minuten", "int"),
 ), testable=False)
-FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA, START_AREA, MAINTENANCE_AREA, OFFSITE_AREA,
-                                AUDIT_AREA, API_AREA)
+FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA, MAIL_FOOTER_AREA, START_AREA, MAINTENANCE_AREA,
+                                OFFSITE_AREA, AUDIT_AREA, API_AREA)
           for f in area.fields}
 EDITABLE_KEYS = set(FIELDS)
 # Von der Einrichtung über Microsoft gespeichert; werden mit geladen, aber nicht im Formular geändert
@@ -428,6 +432,8 @@ def _check_value(f: Field, value, settings: Settings) -> None:
             raise SettingsError("Zusätzliche Felder: Erwartet wird ein JSON-Objekt in geschweiften Klammern.")
     if f.key == "m365_setup_client_id" and value and not GUID.fullmatch(value):
         raise SettingsError(f"{f.label}: Erwartet wird eine Kennung wie 00000000-0000-0000-0000-000000000000.")
+    if f.key == "mail_footer" and len(value) > MAIL_FOOTER_MAX:
+        raise SettingsError(f"Schluss der E-Mails: höchstens {MAIL_FOOTER_MAX} Zeichen.")
     if f.key == "ldap_user_filter" and value and "{username}" not in value:
         raise SettingsError("Filter für Benutzer: {username} fehlt.")
 

@@ -126,7 +126,8 @@ class Mailer:
 def build_message(settings: Settings, to: str, subject: str, body: str, *, highlight: str = "") -> EmailMessage:
     message = EmailMessage()
     message["From"], message["To"], message["Subject"] = settings.smtp_from, to, subject
-    message.set_content(mailtemplates.plain(body))  # Text-Teil ohne Auszeichnung (C-173)
+    # Text-Teil ohne Auszeichnung (C-173); der Schluss für alle E-Mails aus derselben Einstellung wie im HTML (C-174)
+    message.set_content(mailtemplates.with_footer(mailtemplates.plain(body), settings.mail_footer))
     message.add_alternative(mailhtml.render(body, subject, settings, highlight=highlight, with_logo=True),
                             subtype="html")
     # Logo als Inline-Anhang am HTML-Teil (multipart/related), nicht aus dem Netz und nicht als data:-Adresse

@@ -1567,6 +1567,7 @@ TEXTS = {
     'Eigene Vorlage': 'Own template',
     'Eigene Vorlage entfernen': 'Remove own template',
     'Eine Zeile, deren Platzhalter leer sind, entfällt': 'A line whose placeholders are empty is left out',
+    'Der Schluss unter dem Kasten gilt für alle E-Mails. Leer: kein Schluss': 'The footer below the box applies to all e-mails. Empty: no footer',
     'Einfügen': 'Insert',
     'Eingebaute Vorgabe': 'Built-in default',
     'Keine eigene Vorlage: Es gilt die allgemeine Vorlage': 'No own template: the general template applies',

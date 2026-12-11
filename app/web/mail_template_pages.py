@@ -1,4 +1,5 @@
-"""Verwaltung › Anbindungen › Mitteilungen › E-Mail-Vorlagen (C-100): Betreff und Text je Ereignis anpassen."""
+"""Verwaltung › Anbindungen › Mitteilungen › E-Mail-Vorlagen (C-100): Betreff und Text je Ereignis anpassen, dazu
+der Schluss, der für alle E-Mails gilt (C-174)."""
 
 import asyncio
 import logging
@@ -8,6 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app import audit, i18n, mailhtml, mailtemplates
+from app.admin_settings import MAIL_FOOTER_AREA, SettingsError, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.connections import connection_url
@@ -20,9 +22,16 @@ PAGE = "/verwaltung/mailvorlagen"
 log = logging.getLogger("kc.notify")
 
 
-def _mail_html(settings, subject: str, body: str) -> str:
+def _mail_html(settings, subject: str, body: str, footer: str | None = None) -> str:
     """Die E-Mail, wie sie hinausgeht (app/mailhtml.py), für die Vorschau im abgeschotteten Rahmen (C-172)."""
-    return mailhtml.render(body, subject, settings, preview=True)
+    return mailhtml.render(body, subject, settings, preview=True, footer=footer)
+
+
+def _footer(settings, form) -> dict[str, str]:
+    """Der Schluss aus dem Formular, geprüft; leer, wenn das Formular keinen mitschickt."""
+    if "mail_footer" not in form:
+        return {}
+    return read_form(MAIL_FOOTER_AREA, form, settings)
 
 
 def _event(key: str) -> mailtemplates.Event:
@@ -54,9 +63,8 @@ async def template_form(request: Request, key: str, user: User = ADMIN, session:
         stored = await mailtemplates.stored_templates(conn)
     subject, body, origin = mailtemplates.effective(stored, key, settings.app_base_url)
     sample_subject, sample_body = mailtemplates.preview(stored, settings.app_base_url, key)
-    editor_html, has_footer = mailhtml.editor(body, subject, settings)
     return render(request, "mail_template.html", {
-        "editor": editor_html, "footer": mailtemplates.FOOTER if has_footer else "",
+        "editor": mailhtml.editor(body, subject, settings), "footer": settings.mail_footer,
         "event": event, "subject": subject, "body": body, "origin": origin, "general": key == mailtemplates.GENERAL,
         "placeholders": [("{" + name + "}", meaning) for name, meaning in event.placeholders],
         "sample": {"subject": sample_subject, "html": _mail_html(settings, sample_subject, sample_body)},
@@ -67,13 +75,25 @@ async def template_form(request: Request, key: str, user: User = ADMIN, session:
 
 @router.post(PAGE + "/{key}", dependencies=[Depends(csrf_protect)])
 async def save_template(request: Request, key: str, subject: str = Form(""), body: str = Form(""), user: User = ADMIN):
+    """Vorlage speichern; der Schluss (für alle E-Mails) steht als Einstellung im Protokoll, wenn er sich ändert."""
     event = _event(key)
+    settings = request.app.state.settings
     try:
+        footer = _footer(settings, await request.form())
         async with request.app.state.engine.begin() as conn:
-            await mailtemplates.save(conn, key, subject, body)
-            await audit.record(conn, "mailvorlage.geaendert", user, event.label)
-    except mailtemplates.TemplateError as exc:
+            stored = await mailtemplates.stored_templates(conn)
+            *current, origin = mailtemplates.effective(stored, key, settings.app_base_url)
+            # nur der Schluss geändert: keine eigene Vorlage anlegen, die dann der allgemeinen nicht mehr folgt
+            if origin == "eigen" or mailtemplates.clean(key, subject, body) != tuple(current):
+                await mailtemplates.save(conn, key, subject, body)
+                await audit.record(conn, "mailvorlage.geaendert", user, event.label)
+            changed = footer and (await save_area(conn, MAIL_FOOTER_AREA, footer, settings, request.app.state.box,
+                                                  user.id)).changed
+    except (mailtemplates.TemplateError, SettingsError) as exc:
         return redirect(f"{PAGE}/{key}", error=str(exc))
+    if changed:
+        await reload_settings(request.app)
+        return redirect(f"{PAGE}/{key}", ok="Vorlage gespeichert. Der Schluss gilt ab sofort für alle E-Mails.")
     return redirect(f"{PAGE}/{key}", ok="Vorlage gespeichert.")
 
 
@@ -91,16 +111,17 @@ async def preview_template(request: Request, key: str, subject: str = Form(""), 
                            user: User = ADMIN):
     """Vorschau der Eingabe mit Beispielwerten, ohne zu speichern (JSON für die Seite)."""
     _event(key)
+    settings = request.app.state.settings
     try:
         draft = mailtemplates.clean(key, subject, body)
-    except mailtemplates.TemplateError as exc:
+        footer = _footer(settings, await request.form()).get("mail_footer")
+    except (mailtemplates.TemplateError, SettingsError) as exc:
         return JSONResponse({"error": i18n.t(str(exc), user_language(request, user))})
     async with request.app.state.engine.connect() as conn:
         stored = await mailtemplates.stored_templates(conn)
-    settings = request.app.state.settings
     sample_subject, sample_body = mailtemplates.preview(stored, settings.app_base_url, key, draft)
     return JSONResponse({"subject": sample_subject, "body": sample_body,
-                         "html": _mail_html(settings, sample_subject, sample_body),
+                         "html": _mail_html(settings, sample_subject, sample_body, footer),
                          "roles": mailhtml.roles(draft[1], draft[0], settings.app_base_url)})
 
 

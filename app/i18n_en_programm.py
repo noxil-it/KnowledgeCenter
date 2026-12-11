@@ -419,6 +419,8 @@ TEXTS = {
     'Verknüpfung entfernt.': 'Link removed.',
     'Vorlage gelöscht.': 'Template deleted.',
     'Vorlage gespeichert.': 'Template saved.',
+    'Vorlage gespeichert. Der Schluss gilt ab sofort für alle E-Mails.': 'Template saved. The footer now applies to all e-mails.',
+    'Diese Nachricht kommt vom NOXIL KnowledgeCenter.': 'This message comes from the NOXIL KnowledgeCenter.',
     'Wird wieder angezeigt.': 'Is shown again.',
     'Zu Ihrem Benutzernamen gibt es in der Anwendung schon ein anderes Konto. Bitte wenden Sie sich an die Verwaltung.': 'There is already another account with your user name in the application. Please contact the administration.',
     'Zuerst ein anderes Konto zum Administrator machen.': 'Make another account an administrator first.',
@@ -465,6 +467,7 @@ TEXTS = {
 
 PATTERNS = (
     ('Vorname und Nachname fassen je höchstens {} Zeichen.', 'First and last name hold at most {} characters each.'),
+    ('Schluss der E-Mails: höchstens {} Zeichen.', 'E-mail footer: at most {} characters.'),
     ('Bitte „{}“ angeben.', 'Please enter “{}”.'),
     ('„{}“: Bitte ein Datum angeben.', '“{}”: please enter a date.'),
     ('„{}“ fasst höchstens {} Zeichen.', '“{}” holds at most {} characters.'),

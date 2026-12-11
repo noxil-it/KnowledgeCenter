@@ -417,10 +417,16 @@ Recht hat, sieht alle, nach Termin geordnet.
     (wie `{mitteilung}` in der Vorgabe). Eine Zeile, die nur aus `{link}` besteht, davor höchstens eine kurze
     Beschriftung mit Doppelpunkt („Zur Anwendung: {link}“), wird eine Schaltfläche mit dieser Beschriftung (ohne
     Beschriftung „Öffnen“); das braucht die Adresse der Anwendung unter Anbindungen › Allgemein. Andere Adressen
-    werden Verweise, die Schlusszeile steht klein unter dem Kasten. HTML in der Vorlage wird nicht ausgeführt,
+    werden Verweise, der Schluss steht klein unter dem Kasten. HTML in der Vorlage wird nicht ausgeführt,
     sondern als Text gezeigt. Der Anmeldecode erscheint groß hervorgehoben.
   - Es gilt die eigene Vorlage des Ereignisses, sonst die **allgemeine Vorlage**, sonst die eingebaute Vorgabe.
-    Wer nur Betreff-Vorsatz und Schlusszeile aller E-Mails ändern will, passt die allgemeine Vorlage an.
+    Wer nur den Betreff-Vorsatz aller E-Mails ändern will, passt die allgemeine Vorlage an.
+  - Der **Schluss** unter dem Kasten (Vorgabe „Diese Nachricht kommt vom NOXIL KnowledgeCenter.“) gilt für alle
+    E-Mails, auch für Anmeldecodes, Probe und Testmitteilung. Er lässt sich auf jeder Vorlage direkt in der E-Mail
+    ändern und wird mit der Vorlage gespeichert; ändert sich nur der Schluss, entsteht keine eigene Vorlage. Er ist
+    reiner Text ohne Auszeichnung und Platzhalter, Zeilenumbrüche bleiben, Adressen werden Verweise, höchstens 500
+    Zeichen. Leer heißt: kein Schluss. Eine Änderung steht im Protokoll als „Einstellungen geändert“ (Schluss der
+    E-Mails), ohne den Wert. Text- und HTML-Teil nehmen denselben Wert.
   - **Platzhalter** stehen in geschweiften Klammern und werden beim Versand ersetzt. Die Seite der Vorlage
     listet, was das Ereignis kennt; ein Klick setzt den Platzhalter an der Schreibmarke ein. Unbekannte
     Platzhalter weist das Speichern ab.
@@ -439,8 +445,8 @@ Recht hat, sieht alle, nach Termin geordnet.
 
   - Eine Zeile, deren Platzhalter alle leer sind, entfällt: „Ende: {ende}“ steht bei einer Störung ohne Ende nicht
     in der E-Mail. Bliebe der Betreff oder der ganze Text leer, gilt dafür die eingebaute Vorgabe.
-  - Der **Text wird direkt in der E-Mail bearbeitet**: Kopf, Logo, Farben und Schlusszeile stehen fest, der Inhalt
-    darunter ist bearbeitbar. Platzhalter erscheinen als Marken; ein Klick auf einen Platzhalter der Liste setzt ihn
+  - Der **Text wird direkt in der E-Mail bearbeitet**: Kopf, Logo und Farben stehen fest, der Inhalt darunter und
+    der Schluss sind bearbeitbar. Platzhalter erscheinen als Marken; ein Klick auf einen Platzhalter der Liste setzt ihn
     an der Schreibmarke ein (im Betreff als Text). „F“, „K“ und „Liste“ setzen fett, kursiv und Aufzählung. Der
     erste Absatz erscheint als Überschrift, wenn er im Betreff vorkommt, eine Zeile „Beschriftung: {link}“ als
     Schaltfläche, wie in der versendeten E-Mail. Eingefügtes kommt immer als reiner Text an.

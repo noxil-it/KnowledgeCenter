@@ -510,8 +510,8 @@ document.addEventListener("alpine:init", () => {
   // Beispielwerten rechnet der Server nach jeder Eingabe neu, damit sie dem Versand genau entspricht.
   // Verwaltung › E-Mail-Vorlagen: Text direkt in der Mail bearbeiten (C-173). Die Mail steht in einem Rahmen ohne
   // Skripte (app/mailhtml.py, editor); gelesen wird daraus nur Text mit Auszeichnung (**fett**, *kursiv*, „- “),
-  // nie HTML. footer: die feste Schlusszeile, die an den Text gehört (leer, wenn die Vorlage keine hat).
-  Alpine.data("kcMailTemplate", (url, footer) => ({
+  // nie HTML. Darunter der Schluss für alle E-Mails (C-174), als reiner Text bearbeitbar (plaintext-only).
+  Alpine.data("kcMailTemplate", (url) => ({
     error: "",
     last: null, // zuletzt gewähltes Feld: der Betreff oder (null) die Mail
     timer: null,
@@ -522,6 +522,9 @@ document.addEventListener("alpine:init", () => {
     },
     root() {
       return this.doc()?.getElementById("kc-edit");
+    },
+    footerRoot() {
+      return this.doc()?.getElementById("kc-footer");
     },
     setup() {
       const doc = this.doc();
@@ -536,6 +539,15 @@ document.addEventListener("alpine:init", () => {
         doc.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
       });
       root.addEventListener("drop", (event) => event.preventDefault());
+      const footer = this.footerRoot();
+      if (footer) { // Platzhalter und Formatierung gehen in den Text, nicht in den Schluss
+        footer.addEventListener("input", () => {
+          if (!footer.innerText.trim()) footer.textContent = ""; // leer: Hinweis „Kein Schluss“ zeigen
+          this.changed();
+        });
+        footer.addEventListener("focus", () => { this.last = null; });
+        footer.addEventListener("drop", (event) => event.preventDefault());
+      }
       this.fit(this.$refs.editor);
     },
     show(mode) {
@@ -644,8 +656,10 @@ document.addEventListener("alpine:init", () => {
     },
     sync() {
       if (!this.root()) return;
-      const text = this.blocks().map(([, value]) => value).join("\n\n");
-      this.$refs.body.value = footer ? (text ? `${text}\n\n${footer}` : footer) : text;
+      this.$refs.body.value = this.blocks().map(([, value]) => value).join("\n\n");
+      const footer = this.footerRoot();
+      if (footer) this.$refs.footer.value = footer.innerText.replace(/\u200b/g, "").replace(/\u00a0/g, " ")
+        .split("\n").map((line) => line.trim()).filter(Boolean).join("\n");
     },
     changed() {
       this.sync();

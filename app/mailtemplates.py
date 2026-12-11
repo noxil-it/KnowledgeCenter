@@ -13,6 +13,9 @@ Backslash nimmt einem Zeichen diese Bedeutung (\\*, \\\\, \\- am Zeilenanfang); 
 damit ein Sternchen im Titel einer Mitteilung nichts formatiert. Der Text-Teil der E-Mail ist der Text ohne
 Auszeichnung (plain), den HTML-Teil baut app/mailhtml.py.
 
+Der Schluss steht nicht in der Vorlage: Er gilt für alle E-Mails (Einstellung mail_footer, C-174) und wird beim
+Versand angehängt (notify.build_message), im Text-Teil als letzter Absatz, im HTML klein unter dem Kasten.
+
 Die Mitteilung in der Anwendung und die Karten in Teams-Kanälen bleiben, wie sie sind.
 """
 
@@ -27,7 +30,7 @@ SUBJECT_MAX, BODY_MAX = 200, 5000
 PLACEHOLDER = re.compile(r"\{([A-Za-z_]+)\}")
 
 DEFAULT_SUBJECT = "KnowledgeCenter: {mitteilung}"
-FOOTER = "Diese Nachricht kommt vom NOXIL KnowledgeCenter."
+FOOTER = "Diese Nachricht kommt vom NOXIL KnowledgeCenter."  # Vorgabe für den Schluss (config.mail_footer)
 
 # Platzhalter jeder Vorlage: (Name, Bedeutung)
 COMMON = (
@@ -185,7 +188,7 @@ EVENTS: dict[str, Event] = {event.key: event for event in (
 def default_body(base_url: str) -> str:
     """Eingebaute Vorgabe für den Text. Ohne Adresse der Anwendung nennt sie den Weg statt eines Links."""
     link_line = "Zur Anwendung: {link}" if base_url.strip() else "In der Anwendung unter: {link}"
-    return "\n\n".join(("{mitteilung}", "{text}", link_line, FOOTER))
+    return "\n\n".join(("{mitteilung}", "{text}", link_line))
 
 
 def event_for(kind: str, template: str = "") -> Event:
@@ -274,6 +277,17 @@ def plain(text: str) -> str:
         body = line[len(BULLET):] if bullet else line
         lines.append((BULLET if bullet else "") + "".join(chunk for chunk, _, _ in runs(body)))
     return "\n".join(lines)
+
+
+def footer_text(value: str) -> str:
+    """Der Schluss, wie er gilt: Zeilen ohne Leerraum am Rand, leere Zeilen entfallen."""
+    return "\n".join(line.strip() for line in value.replace("\r", "\n").split("\n") if line.strip())
+
+
+def with_footer(plain_text: str, footer: str) -> str:
+    """Text-Teil der E-Mail: der Text ohne Auszeichnung, dahinter der Schluss als eigener Absatz."""
+    footer = footer_text(footer)
+    return f"{plain_text}\n\n{footer}" if footer and plain_text else footer or plain_text
 
 
 def fill(template: str, values: dict[str, str], *, markup: bool = False) -> str:

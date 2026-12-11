@@ -10,16 +10,17 @@
   {% elif origin == "allgemein" %}Keine eigene Vorlage: Es gilt die allgemeine Vorlage.
   {% else %}Keine eigene Vorlage: Es gilt die eingebaute Vorgabe.{% endif %}
 </p>
-<div class="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]" x-data="kcMailTemplate('{{ url }}/vorschau', {{ footer | tojson | forceescape }})">
+<div class="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]" x-data="kcMailTemplate('{{ url }}/vorschau')">
   <form method="post" action="{{ url }}" class="card grid content-start gap-4 p-6" autocomplete="off" x-ref="form" @submit="sync()">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="body" value="{{ body }}" x-ref="body">
+    <input type="hidden" name="mail_footer" value="{{ footer }}" x-ref="footer">
     <div>
       <label class="field-label" for="v-betreff">Betreff</label>
       <input class="input" id="v-betreff" name="subject" type="text" value="{{ subject }}" maxlength="{{ limits.subject }}" required x-ref="subject" @focus="last = $el" @input="changed()">
     </div>
     <div>
-      {# Der Text wird direkt in der Mail bearbeitet (C-173); Kopf, Farben und Schluss bleiben fest #}
+      {# Text und Schluss werden direkt in der Mail bearbeitet (C-173, C-174); Kopf und Farben bleiben fest #}
       <div class="mb-2 flex flex-wrap items-center gap-2">
         <span class="field-label mb-0">Text</span>
         <span class="flex gap-1" x-show="mode === 'edit'">
@@ -34,6 +35,7 @@
       </div>
       <p class="notice notice-error mb-2" role="status" x-show="error" x-text="error" x-cloak></p>
       <iframe class="block h-[28rem] w-full rounded border border-line bg-white" title="E-Mail bearbeiten" x-ref="editor" x-show="mode === 'edit'" sandbox="allow-same-origin" srcdoc="{{ editor }}" @load="setup()"></iframe>
+      <p class="mt-2 text-sm text-muted" x-show="mode === 'edit'">Der Schluss unter dem Kasten gilt für alle E-Mails. Leer: kein Schluss.</p>
       <div x-show="mode === 'sample'" x-cloak>
         <p class="mb-2 font-semibold [overflow-wrap:anywhere]" x-ref="outSubject">{{ sample.subject }}</p>
         {# Die E-Mail, wie sie hinausgeht: eigener Rahmen ohne die Stile der Seite, ohne Skripte #}

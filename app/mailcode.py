@@ -14,7 +14,6 @@ import secrets
 import time
 from collections.abc import Callable
 
-from app.mailtemplates import FOOTER
 from app.notify import RESERVED_DOMAINS
 
 CODE_SECONDS = 600
@@ -44,8 +43,7 @@ def mail_text(code: str) -> tuple[str, str]:
         f"Ihr Code für die Anmeldung: {code}", "",
         f"Er gilt {minutes} Minuten und nur einmal.", "",
         "Wenn Sie sich nicht gerade anmelden, kennt jemand Ihr Kennwort: Bitte ändern Sie es und geben Sie den "
-        "Code nicht weiter.", "",
-        FOOTER))
+        "Code nicht weiter."))  # den Schluss hängt der Versand an (C-174)
 
 
 class MailCodes:

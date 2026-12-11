@@ -8,7 +8,7 @@ HTML-Kenntnisse auskommen:
 - Der erste Absatz wird Überschrift, wenn er eine Zeile ist und im Betreff vorkommt (Vorgabe: „{mitteilung}“).
 - Ein Absatz, der nur aus einer Adresse in der Anwendung besteht, davor höchstens eine kurze Beschriftung mit
   Doppelpunkt („Zur Anwendung: https://…“), wird eine Schaltfläche. Andere Adressen werden Verweise.
-- Die Schlusszeile (mailtemplates.FOOTER) steht klein unter dem Kasten.
+- Der Schluss für alle E-Mails (Einstellung mail_footer, C-174) steht klein unter dem Kasten, ohne Auszeichnung.
 - **fett**, *kursiv* und Zeilen mit „- “ (Aufzählung) werden formatiert (mailtemplates.runs, C-173).
 - Im Kopf steht das Logo der Anwendung als eingebettetes Bild (Inline-Anhang mit Content-ID, LOGO_CID; den Anhang
   hängt notify.build_message an). Ohne Bild steht im Kasten des Logos der kurze Alt-Text „KC“, daneben der
@@ -25,7 +25,7 @@ from html import escape
 from pathlib import Path
 
 from app import design
-from app.mailtemplates import BULLET, FOOTER, PLACEHOLDER, plain, runs
+from app.mailtemplates import BULLET, PLACEHOLDER, footer_text, plain, runs
 
 WIDTH = 600
 RADIUS = 8  # ein Kasten mit einem Rand um Kopf, Linie und Inhalt; die Zellen innen 1 Pixel weniger rund
@@ -38,6 +38,7 @@ LOGO_PATH = Path(__file__).resolve().parent / "web" / "static" / "img" / "logo-9
 LOGO_CID = "kc-logo@knowledgecenter"  # ohne spitze Klammern; im HTML als cid:…
 PREVIEW_LOGO = "/static/img/logo-96.png"  # dieselbe Datei, wie die Seitenleiste sie lädt
 EDIT_ROOT = "kc-edit"  # bearbeitbarer Inhalt in editor()
+FOOTER_ROOT = "kc-footer"  # bearbeitbarer Schluss in editor()
 CARET = "\u200b"  # Platz für die Schreibmarke hinter einer Marke
 LOGO_SIZE, LOGO_ALT = 36, "KC"  # Alt-Text: muss in den Kasten des Bildes passen
 
@@ -132,11 +133,11 @@ def _is_heading(index: int, paragraph: str, subject: str) -> bool:
 
 
 def roles(text: str, subject: str, base_url: str) -> list[str]:
-    """Rolle jedes Absatzes einer Vorlage (ohne Schlusszeile): „h“ Überschrift, „btn“ Schaltfläche, sonst leer.
+    """Rolle jedes Absatzes einer Vorlage: „h“ Überschrift, „btn“ Schaltfläche, sonst leer.
     Für die Bearbeitung in der Mail (C-173); {link} steht dabei für eine Adresse in der Anwendung."""
     base = base_url.strip().rstrip("/")
     out = []
-    for index, paragraph in enumerate(p for p in _paragraphs(text) if plain(p).strip() != FOOTER):
+    for index, paragraph in enumerate(_paragraphs(text)):
         if _is_heading(index, paragraph, subject):
             out.append("h")
         elif base and _button_parts(plain(paragraph).replace("{link}", base + "/x"), base):
@@ -200,16 +201,21 @@ def _brand(palette: dict[str, str], logo_src: str) -> str:
             f'<td valign="middle" style="{cell}">{wordmark}</td></tr></table>')
 
 
+def _footer(footer: str, palette: dict[str, str]) -> str:
+    """Der Schluss als HTML: maskiert, Adressen als Verweise, Zeilen getrennt durch <br>; keine Auszeichnung."""
+    lines = footer_text(footer).split("\n")
+    return f'<p style="margin:0;">{"<br>".join(_links(line, palette, "") for line in lines)}</p>' if lines[0] else ""
+
+
 def render(text: str, subject: str, settings, *, highlight: str = "", with_logo: bool = False,
-           preview: bool = False) -> str:
-    """Das HTML zur E-Mail mit diesem Text und Betreff; settings liefern Design und Adresse der Anwendung.
-    with_logo: Das Logo steht als Inline-Anhang LOGO_CID in derselben E-Mail. preview: für die Vorschau in der
-    Verwaltung (C-172) das Logo aus der Anwendung statt aus dem Anhang, Verweise öffnen ein neues Fenster."""
+           preview: bool = False, footer: str | None = None) -> str:
+    """Das HTML zur E-Mail mit diesem Text und Betreff; settings liefern Design, Adresse der Anwendung und den Schluss
+    (footer: ein anderer Schluss, für die Vorschau). with_logo: Das Logo steht als Inline-Anhang LOGO_CID in derselben
+    E-Mail. preview: für die Vorschau in der Verwaltung (C-172) das Logo aus der Anwendung statt aus dem Anhang,
+    Verweise öffnen ein neues Fenster."""
     palette = design.mail_palette_for(settings)
     font = design.MAIL_FONTS.get(getattr(settings, "design_font", ""), design.MAIL_FONTS["inter"])
     paragraphs = _paragraphs(text)
-    footer = [p for p in paragraphs if plain(p).strip() == FOOTER]
-    paragraphs = [p for p in paragraphs if plain(p).strip() != FOOTER]
     parts = []
     preheader = ""
     for index, paragraph in enumerate(paragraphs):
@@ -228,7 +234,7 @@ def render(text: str, subject: str, settings, *, highlight: str = "", with_logo:
         parts.append(_block(paragraph, palette, highlight, font))
     if highlight:
         preheader = ""  # der Code gehört nicht in die Vorschau der Postfachliste
-    footer_html = "".join(f'<p style="margin:0;">{_inline(p, palette, "")}</p>' for p in footer)
+    footer_html = _footer(settings.mail_footer if footer is None else footer, palette)
     logo_src = PREVIEW_LOGO if preview else f"cid:{LOGO_CID}" if with_logo else ""
     return _document("".join(parts), footer_html, subject, palette, font, logo_src, preheader,
                      '<base target="_blank">' if preview else "")
@@ -261,15 +267,14 @@ def _edit_line(line: str) -> str:
     return "".join(out)
 
 
-def editor(text: str, subject: str, settings) -> tuple[str, bool]:
-    """Die Mail zum Bearbeiten in der Verwaltung (C-173): Kopf, Farben und Schluss wie beim Versand, der Inhalt
-    bearbeitbar (contenteditable, ohne Skript in der Seite), Platzhalter als Marken. Liefert (HTML, Schlusszeile?).
-    Die Seite liest den Inhalt als Text mit Auszeichnung zurück (kcMailTemplate in app.js); HTML wird nie gespeichert."""
+def editor(text: str, subject: str, settings) -> str:
+    """Die Mail zum Bearbeiten in der Verwaltung (C-173): Kopf und Farben wie beim Versand, der Inhalt bearbeitbar
+    (contenteditable, ohne Skript in der Seite), Platzhalter als Marken; darunter der Schluss für alle E-Mails, als
+    reiner Text bearbeitbar (C-174). Die Seite liest beides als Text zurück (kcMailTemplate in app.js); HTML wird nie
+    gespeichert."""
     palette = design.mail_palette_for(settings)
     font = design.MAIL_FONTS.get(getattr(settings, "design_font", ""), design.MAIL_FONTS["inter"])
     paragraphs = _paragraphs(text)
-    has_footer = any(plain(p).strip() == FOOTER for p in paragraphs)
-    paragraphs = [p for p in paragraphs if plain(p).strip() != FOOTER]
     classes = {"h": ' class="kc-h"', "btn": ' class="kc-btn"', "": ""}
     blocks = []
     for paragraph, role in zip(paragraphs, roles(text, subject, settings.app_base_url), strict=True):
@@ -290,10 +295,14 @@ def editor(text: str, subject: str, settings) -> tuple[str, bool]:
 .kc-ph{{display:inline-block;padding:0 5px;border-radius:4px;background:{palette['accent_surface']};
   color:{palette['link']};font:600 0.86em Consolas,'Courier New',monospace;white-space:nowrap;cursor:default;}}
 .kc-btn .kc-ph{{background:rgba(255,255,255,0.22);color:inherit;}}
+#{FOOTER_ROOT}{{outline:none;min-height:1.5em;white-space:pre-wrap;}}
+#{FOOTER_ROOT}:hover,#{FOOTER_ROOT}:focus{{outline:1px dashed {palette['muted']};outline-offset:4px;}}
+#{FOOTER_ROOT}:empty::before{{content:attr(data-leer);font-style:italic;}}
 </style>"""
     content = f'<div id="{EDIT_ROOT}" contenteditable="true" spellcheck="true">{"".join(blocks) or "<p><br></p>"}</div>'
-    footer_html = f'<p style="margin:0;">{escape(FOOTER)}</p>' if has_footer else ""
-    return _document(content, footer_html, subject, palette, font, PREVIEW_LOGO, "", style), has_footer
+    footer_html = (f'<div id="{FOOTER_ROOT}" contenteditable="plaintext-only" spellcheck="true" '
+                   f'data-leer="Kein Schluss">{escape(footer_text(settings.mail_footer))}</div>')
+    return _document(content, footer_html, subject, palette, font, PREVIEW_LOGO, "", style)
 
 
 def _document(content: str, footer_html: str, subject: str, palette: dict[str, str], font: str, logo_src: str,

@@ -189,6 +189,7 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     smtp_ssl: bool = False
     smtp_timeout_s: float = 20.0
+    mail_footer: str = "Diese Nachricht kommt vom NOXIL KnowledgeCenter."  # Schluss jeder E-Mail; leer: keiner (C-174)
 
     # Suche
     search_fulltext_k: int = 50
