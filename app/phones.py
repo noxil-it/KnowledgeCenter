@@ -9,7 +9,7 @@ an der E-Mail-Adresse oder am Anmeldenamen.
 
 Chat in Teams: Wer ein Konto in Microsoft 365 hat, bekommt dessen Anmeldenamen als Adresse für den Chat (`teams`).
 Einträge aus dem Active Directory bekommen sie von ihrem Konto in Microsoft 365; dazu muss Microsoft 365 angebunden
-sein. Einträge von Hand haben keine.
+sein. Einträge von Hand haben keine. Dasselbe Konto liefert den Status aus Teams (`m365_id`, app/presence.py).
 
 Einträge von Hand (Personen ohne Konto, Räume, Funktionsnummern) fasst der Abgleich nicht an.
 
@@ -30,7 +30,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import photos, syncjobs
+from app import photos, presence, syncjobs
 from app.auth.ldap import group_name
 from app.config import Settings
 from app.m365 import GRAPH, M365Error, app_token, tenant_of
@@ -105,6 +105,8 @@ class Record:
     # Adresse für den Chat in Teams: der Anmeldename in Microsoft 365, '' ohne Konto dort. None: ließ sich diesmal
     # nicht ermitteln, der gespeicherte Stand bleibt
     teams: str | None = ""
+    # Kennung des Kontos in Microsoft 365, für den Status aus Teams (app/presence.py); None wie bei `teams`
+    m365_id: str | None = ""
 
 
 # --- Felder und Spalten -------------------------------------------------------------------------------
@@ -296,7 +298,8 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int, wit
     `with_topics`: mit den Tätigkeitsfeldern (Modul „Tätigkeitsfelder“, app/topics.py)."""
     result = await conn.execute(text(
         "SELECT e.id, e.source, e.kind, e.name, e.title, e.department, e.location, e.landline, e.mobile, e.extension, "
-        "e.email, e.company, e.speed_dial, e.fax, e.teams, e.updated_at, e.created_at, w.display_name AS updated_name, "
+        "e.email, e.company, e.speed_dial, e.fax, e.teams, e.m365_id, e.updated_at, e.created_at, "
+        "w.display_name AS updated_name, "
         "EXISTS (SELECT 1 FROM users u WHERE u.hide_mobile AND e.email <> '' AND lower(u.email) = lower(e.email)) "
         "AS hidden, EXISTS (SELECT 1 FROM phone_favorites f WHERE f.entry_id = e.id AND f.user_id = :u) AS fav, "
         "ph.id AS photo_id, ph.version AS photo_v, coalesce(pt.topics, '{}') AS topics "
@@ -316,6 +319,7 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int, wit
             "tel": tel_link(r["landline"] or mobile),
             "tel_landline": tel_link(r["landline"]), "tel_mobile": tel_link(mobile),
             "teams": teams_link(settings, r["teams"]),
+            "account": bool(r["m365_id"]),  # Konto in Microsoft 365: nur dann gibt es einen Status aus Teams
             "hand": r["source"] == "hand", "created_at": r["created_at"],
             "note": (f"Von Hand gepflegt · {r['updated_name'] or 'unbekannt'} · {r['updated_at']:%d.%m.%Y}"
                      if r["source"] == "hand" else f"Aus {SOURCE_NAMES[r['source']]} · Änderungen dort pflegen"),
@@ -365,7 +369,7 @@ def _m365_account(user: dict, **values) -> Record:
     upn = (user.get("userPrincipalName") or "").strip()
     return Record("m365", user["id"].lower(), user.get("displayName") or user.get("mail") or user["id"],
                   email=(user.get("mail") or "").strip(), upn=upn, sid=_sid(user.get("onPremisesSecurityIdentifier")),
-                  teams=upn, **values)
+                  teams=upn, m365_id=user["id"].lower(), **values)
 
 
 def _is_member(user: dict) -> bool:
@@ -521,18 +525,19 @@ def merge(first: list[Record], second: list[Record]) -> list[Record]:
             taken |= _addresses(r) | _addresses(twin)
             r = replace(r, **{f: getattr(r, f) or getattr(twin, f)
                               for f in ("title", "department", "location", "company", "landline", "mobile", "extension",
-                                        "speed_dial", "fax", "joined", "email", "teams")})
+                                        "speed_dial", "fax", "joined", "email", "teams", "m365_id")})
         merged.append(r)
     return merged + [r for r in second if id(r) not in used and not (_addresses(r) & taken)]
 
 
 def with_teams(records: list[Record], accounts: list[Record] | None) -> list[Record]:
-    """Einträge aus dem Active Directory bekommen die Adresse für Teams von ihrem Konto in Microsoft 365. Ohne
-    Liste der Konten (None) ist offen, wer eines hat: Der gespeicherte Stand bleibt."""
+    """Einträge aus dem Active Directory bekommen die Adresse für Teams und die Kennung für den Status von ihrem
+    Konto in Microsoft 365. Ohne Liste der Konten (None) ist offen, wer eines hat: Der gespeicherte Stand bleibt."""
     if accounts is None:
-        return [replace(r, teams=None) for r in records]
+        return [replace(r, teams=None, m365_id=None) for r in records]
     index = twin_index(accounts)
-    return [replace(r, teams=twin.teams if (twin := twin_of(r, index)) else "") for r in records]
+    return [replace(r, teams=twin.teams if twin else "", m365_id=twin.m365_id if twin else "")
+            for r in records for twin in (twin_of(r, index),)]
 
 
 async def fetch(app) -> tuple[list[Record], dict[str, int]]:
@@ -549,14 +554,14 @@ async def fetch(app) -> tuple[list[Record], dict[str, int]]:
             raise PhoneError("Active Directory ist nicht eingerichtet (Anbindungen › Active Directory).")
         by_source["ldap"], hit = await asyncio.to_thread(fetch_ldap, app.state.ldap, group)
         found |= hit
-        if teams_ready(s):
+        if teams_ready(s) or presence.ready(s):
             if accounts is None:
-                # nur das Active Directory ist Quelle: Die Konten aus Microsoft 365 braucht allein der Chat in
-                # Teams. Antwortet Microsoft nicht, läuft der Abgleich trotzdem.
+                # nur das Active Directory ist Quelle: Die Konten aus Microsoft 365 brauchen allein der Chat in
+                # Teams und der Status. Antwortet Microsoft nicht, läuft der Abgleich trotzdem.
                 try:
                     accounts = await m365_accounts(app)
                 except (M365Error, httpx.HTTPError) as exc:
-                    log.warning("Telefonliste: Konten aus Microsoft 365 für den Chat in Teams nicht gelesen",
+                    log.warning("Telefonliste: Konten aus Microsoft 365 für Teams nicht gelesen",
                                 extra={"error": str(exc)})
             by_source["ldap"] = with_teams(by_source["ldap"], accounts)
     if not by_source:
@@ -574,19 +579,21 @@ async def store(conn: AsyncConnection, records: list[Record], counts: dict[str, 
     for r in records:
         await conn.execute(text(
             "INSERT INTO phone_entries (source, external_key, name, title, department, location, company, landline, "
-            "mobile, extension, speed_dial, fax, email, teams, joined_at, synced_at, updated_at) "
-            "VALUES (:s, :k, :n, :t, :d, :l, :c, :f, :m, :x, :q, :fax, :e, COALESCE(CAST(:tm AS text), ''), :j, :now, "
-            ":now) "
+            "mobile, extension, speed_dial, fax, email, teams, m365_id, joined_at, synced_at, updated_at) "
+            "VALUES (:s, :k, :n, :t, :d, :l, :c, :f, :m, :x, :q, :fax, :e, COALESCE(CAST(:tm AS text), ''), "
+            "COALESCE(CAST(:mid AS text), ''), :j, :now, :now) "
             "ON CONFLICT (source, external_key) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, "
             "department = EXCLUDED.department, location = EXCLUDED.location, company = EXCLUDED.company, "
             "landline = EXCLUDED.landline, mobile = EXCLUDED.mobile, extension = EXCLUDED.extension, "
             "speed_dial = EXCLUDED.speed_dial, fax = EXCLUDED.fax, "
             "teams = COALESCE(CAST(:tm AS text), phone_entries.teams), "
+            "m365_id = COALESCE(CAST(:mid AS text), phone_entries.m365_id), "
             "email = EXCLUDED.email, joined_at = EXCLUDED.joined_at, synced_at = EXCLUDED.synced_at, "
             "updated_at = EXCLUDED.updated_at"),
             {"s": r.source, "k": r.key, "n": r.name, "t": r.title, "d": r.department, "l": r.location, "c": r.company,
              "f": r.landline, "m": r.mobile, "x": r.extension, "q": r.speed_dial[:40], "fax": r.fax[:40],
-             "e": r.email, "tm": None if r.teams is None else r.teams[:200], "j": r.joined, "now": now})
+             "e": r.email, "tm": None if r.teams is None else r.teams[:200],
+             "mid": None if r.m365_id is None else r.m365_id[:64], "j": r.joined, "now": now})
     removed = (await conn.execute(text(
         "DELETE FROM phone_entries WHERE source IN ('m365', 'ldap') AND (synced_at IS NULL OR synced_at < :now)"),
         {"now": now})).rowcount

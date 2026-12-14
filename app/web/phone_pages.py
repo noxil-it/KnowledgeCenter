@@ -8,12 +8,12 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 
-from app import org, phones, photos, syncjobs, topics
+from app import i18n, org, phones, photos, presence, syncjobs, topics
 from app.admin_settings import PHONE_AREA, SettingsError, page_state, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.web import topic_pages
-from app.web.common import OptInt, redirect, render
+from app.web.common import OptInt, redirect, render, user_language
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.phones")
@@ -81,7 +81,8 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
         "columns": columns, "column_keys": keys, "print_landline": "festnetz" not in keys and has_landline,
         "print_before": next((k for k in ("mobil", "quelle") if k in keys), ""),
         "filters": [f for f in SOURCE_FILTERS if not f[0] or f[0] in used], "sorts": SORT_LABELS,
-        "live": {"stamp": stamp, "running": syncjobs.running(request.app, phones.JOB)},
+        "live": {"stamp": stamp, "running": syncjobs.running(request.app, phones.JOB),
+                 "presence": presence.ready(settings)},
         "synced_at": state["at"], "sync_error": state["error"], "sync_tried_at": state["tried_at"], "group_sites": settings.phone_group_sites, "may_print": settings.phone_print and user.can("phones.export"),
         "can_edit": user.can("phones.edit"), "may_export": user.can("phones.export"), "can_sync": user.has("admin") and (settings.phone_m365 or settings.phone_ldap),
         "is_admin": user.has("admin"),
@@ -105,6 +106,15 @@ async def phone_stamp(request: Request, user: User = READER):
     async with request.app.state.engine.connect() as conn:
         stamp = await phones.stamp(conn)
     return JSONResponse({"stamp": stamp, "running": syncjobs.running(request.app, phones.JOB)},
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.get(PAGE + "/status")
+async def phone_presence(request: Request, user: User = READER):
+    """Für die offene Liste: Status aus Teams je Eintrag (app/presence.py); leer, wenn abgeschaltet."""
+    lang = user_language(request, user)
+    found = await presence.of_entries(request.app)
+    return JSONResponse({"status": {key: {"s": item["s"], "t": i18n.t(item["t"], lang)} for key, item in found.items()}},
                         headers={"Cache-Control": "no-store"})
 
 
@@ -248,6 +258,7 @@ async def hide_mobile(request: Request, hide: str = Form(""), session: Session =
 @router.get(ADMIN_PAGE)
 async def admin_page(request: Request, user: User = ADMIN, session: Session = Depends(current_session)):
     settings = request.app.state.settings
+    status = await presence.current(request.app)  # eingeschaltet: gleich zeigen, ob Microsoft den Status herausgibt
     async with request.app.state.engine.connect() as conn:
         state = await page_state(conn, settings)
         sync = await phones.sync_state(conn)
@@ -259,6 +270,7 @@ async def admin_page(request: Request, user: User = ADMIN, session: Session = De
         "samples": samples or ["+49 123 45678-410", "+49 123 98765-535", "+49 123 45678-200"],
         "ready": {"phone_m365": bool(settings.m365_app_object_id), "phone_ldap": request.app.state.ldap.enabled},
         "teams_possible": phones.teams_ready(settings.model_copy(update={"phone_teams": True})),
+        "presence_error": status.error,
         "mapped": phones.MAPPED,
         "columns": {"all": [{"key": key, "label": label} for key, label, _field in phones.COLUMNS],
                     "chosen": phones.columns(settings), "default": list(phones.DEFAULT_COLUMNS)},

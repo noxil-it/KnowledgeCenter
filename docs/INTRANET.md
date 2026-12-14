@@ -173,6 +173,51 @@ Microsoft bei „nur Active Directory“ nicht, läuft der Abgleich trotzdem und
 Abschalten: Verwaltung › Anbindungen › Telefonliste › **Chat in Teams anbieten**. Ob jemand Teams wirklich
 nutzen darf (Lizenz), weiß die Anwendung nicht.
 
+### Status aus Teams
+
+Die Telefonliste kann am Bild einer Person ihren Status aus Microsoft Teams zeigen, in der Liste als Punkt (der Text
+steht beim Überfahren) und in den Details mit Text. In der Vorgabe ist das **aus**.
+
+| Punkt | Status in Teams |
+|---|---|
+| grün | Verfügbar |
+| gelb | Abwesend, Bin gleich zurück |
+| rot | Beschäftigt |
+| rot mit Balken | Nicht stören, Präsentiert, Im Telefonat, In einer Besprechung |
+| grauer Ring | Offline, Nicht im Büro (Abwesenheitsnotiz) |
+| kein Punkt | Status unbekannt, kein Konto in Microsoft 365, Eintrag von Hand |
+
+Einschalten:
+
+1. Verwaltung › Anbindungen › Telefonliste › Datenschutz und Sichtbarkeit › **Status aus Teams anzeigen** ankreuzen und speichern.
+2. Verwaltung › Anbindungen › Anmeldung › Microsoft 365 › **Schlüssel erneuern**. Das gibt der App-Registrierung das
+   Recht `Presence.Read.All` (Anwendungsberechtigung, nur lesend). Die Einrichtung verlangt es nur, solange der
+   Schalter an ist. Bei einer von Hand angelegten Registrierung das Recht im Entra-Portal hinzufügen und die
+   Administratorzustimmung erteilen.
+
+Fehlt das Recht, steht das in der Verwaltung unter dem Schalter; die Liste zeigt dann keinen Status. Die Anwendung
+prüft das alle fünf Minuten neu, nach „Schlüssel erneuern“ sofort.
+
+Wer einen Status bekommt: alle Einträge mit einem Konto in Microsoft 365, gleich aus welcher Quelle der Eintrag
+stammt. Einträge aus dem Active Directory bekommen ihn über ihr Konto in Microsoft 365 (zugeordnet wie unter „Dieselbe
+Person in beiden Verzeichnissen“), auch wenn das Active Directory die einzige Quelle der Liste ist; die Zuordnung
+trägt der Abgleich ein, sie gilt also ab dem nächsten Abgleich. Das Active Directory selbst kennt keinen Status: Ohne
+angebundenes Microsoft 365 gibt es keinen.
+
+Was dahinter steht:
+
+- Der Status wird **nicht gespeichert**, weder in der Datenbank noch im Suchindex. Er liegt höchstens 45 Sekunden im
+  Arbeitsspeicher der Anwendung, damit viele offene Seiten zusammen nur eine Anfrage an Microsoft auslösen.
+- Die offene Telefonliste fragt jede Minute nach, solange sie zu sehen ist. Der Punkt kann dem Status in Teams
+  also bis zu rund zwei Minuten nachlaufen. Benachrichtigungen bei einem Wechsel gibt Microsoft einer Anwendung
+  ohne angemeldete Person nicht.
+- Gelesen werden nur Verfügbarkeit und Tätigkeit, keine Statusmeldung und kein Arbeitsort. Zu sehen ist, was
+  Kolleginnen und Kollegen in Teams auch sehen.
+- „Im Telefonat“ meint Anrufe in Teams, „In einer Besprechung“ kommt aus dem Kalender. Gespräche an einer
+  Telefonanlage erscheinen nur, wenn die Anlage ihren Status an Teams meldet.
+- Den Status sieht jede Person, die die Telefonliste sieht. Ob ein Anwesenheitsstatus im Betrieb gezeigt werden
+  darf (Mitbestimmung, Datenschutz), entscheidet der Betreiber.
+
 ### Felder aus dem Verzeichnis
 
 Position, Firma, Abteilung, Standort und Fax liest der Abgleich aus den üblichen Feldern. Wer diese Angaben woanders

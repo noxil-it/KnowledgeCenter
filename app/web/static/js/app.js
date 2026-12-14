@@ -925,11 +925,44 @@ document.addEventListener("alpine:init", () => {
     order: [],
     running: Boolean(live.running),
     stamp: live.stamp,
+    // Status aus Teams je Eintrag: { Nummer: { s: Art, t: Text } }; leer, wenn abgeschaltet
+    pres: {},
+    presAt: 0,
     init() {
       this.load();
       if (!this.match(this.sel)) this.pickFirst();
       this.$watch("q", () => this.pickFirst());
       if (this.stamp !== undefined) this.watch();
+      if (live.presence) this.watchPresence();
+    },
+    // Der Status wechselt oft und wird nirgends gespeichert: nachfragen, solange die Seite zu sehen ist
+    watchPresence() {
+      const due = () => !document.hidden && Date.now() - this.presAt >= 55000;
+      this.loadPresence();
+      setInterval(() => due() && this.loadPresence(), 60000);
+      document.addEventListener("visibilitychange", () => due() && this.loadPresence());
+    },
+    async loadPresence() {
+      this.presAt = Date.now();
+      try {
+        const answer = await fetch("/telefonliste/status", { headers: { Accept: "application/json" } });
+        if (answer.ok) this.pres = (await answer.json()).status || {};
+      } catch (e) {
+        /* keine Verbindung: beim nächsten Mal wieder */
+      }
+    },
+    presKind(id) {
+      const kinds = {
+        frei: "presence-frei",
+        abwesend: "presence-abwesend",
+        beschaeftigt: "presence-beschaeftigt",
+        nicht_stoeren: "presence-nicht-stoeren",
+        offline: "presence-offline",
+      };
+      return (this.pres[id] && kinds[this.pres[id].s]) || "";
+    },
+    presText(id) {
+      return this.pres[id] ? this.pres[id].t : "";
     },
     // beim Suchen ist der erste Treffer gewählt (in der Reihenfolge der Liste)
     pickFirst() {

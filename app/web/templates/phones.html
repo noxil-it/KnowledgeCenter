@@ -68,7 +68,7 @@
           {% elif c.key == "name" %}
           <td>
             <button type="button" class="flex items-center gap-3 text-left" :aria-pressed="(sel === {{ r.id }}).toString()">
-              {{ avatar(r.kind, r.ini, r.photo) }}
+              <span class="relative shrink-0">{{ avatar(r.kind, r.ini, r.photo) }}{% if live.presence and r.account %}<span class="presence" role="img" x-cloak x-show="pres[{{ r.id }}]" :class="presKind({{ r.id }})" :title="presText({{ r.id }})" :aria-label="presText({{ r.id }})"></span>{% endif %}</span>
               <span class="min-w-32"><span class="block font-semibold">{{ r.name }}</span>{% if r.title and "position" not in column_keys %}<span class="block text-xs text-muted">{{ r.title }}</span>{% endif %}</span>
             </button>
           </td>
@@ -106,6 +106,7 @@
       <div>
         <p class="heading text-lg" x-text="cur.name">{{ selected.name }}</p>
         <p class="text-sm text-muted" x-text="cur.title" x-show="cur.title" {% if not selected.title %}x-cloak{% endif %}>{{ selected.title }}</p>
+        {% if live.presence %}<p id="phone-presence" class="mt-1 flex items-center gap-1.5 text-sm" x-cloak x-show="pres[sel]"><span class="presence presence-inline" :class="presKind(sel)" aria-hidden="true"></span><span x-text="presText(sel)"></span></p>{% endif %}
       </div>
     </div>
     <dl class="mt-5 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">

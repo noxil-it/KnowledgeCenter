@@ -41,6 +41,8 @@ GROUP_ROLE = "Group.Read.All"  # Anwendungsberechtigung: Gruppen zur Auswahl in 
 # Anwendungsberechtigungen insgesamt: Gruppen, dazu zum Indexieren Seiten und Dateien lesen und Benutzer (für
 # ihre Gruppenmitgliedschaften und ihr OneDrive)
 APP_ROLES = (GROUP_ROLE, "Sites.Read.All", "Files.Read.All", "User.Read.All")
+# Status aus Teams in der Telefonliste (app/presence.py): nur verlangt, solange der Schalter an ist
+PRESENCE_ROLE = "Presence.Read.All"
 REMIND_DAYS = 28  # so lange vor Ablauf des Schlüssels erinnert die Anwendung die Administratoren
 REMIND_EVERY_DAYS = 7
 STATE_KEYS = ("m365_tenant_id", "m365_app_object_id", "m365_secret_key_id", "m365_secret_expires")
@@ -118,6 +120,12 @@ class Registration:
     expires: date
 
 
+def app_roles(settings: Settings) -> tuple[str, ...]:
+    """Anwendungsberechtigungen, die die Einrichtung vergibt. Den Status aus Teams darf die Anwendung nur lesen,
+    wenn er angezeigt werden soll; ein einmal vergebenes Recht nimmt die Einrichtung nicht zurück."""
+    return (*APP_ROLES, PRESENCE_ROLE) if settings.phone_presence else APP_ROLES
+
+
 def _app_name(base_url: str) -> str:
     host = urlparse(base_url).hostname or ""
     return f"NOXIL KnowledgeCenter ({host})" if host else "NOXIL KnowledgeCenter"
@@ -136,7 +144,8 @@ async def provision(http: httpx.AsyncClient, token: str, settings: Settings, *, 
     ms_graph = await graph.call("GET", f"/servicePrincipals(appId='{GRAPH_APP_ID}')?$select=id,appRoles,oauth2PermissionScopes")
     scope_ids = {s["value"]: s["id"] for s in ms_graph.get("oauth2PermissionScopes", [])}
     role_ids = {r["value"]: r["id"] for r in ms_graph.get("appRoles", [])}
-    missing = [s for s in LOGIN_SCOPES if s not in scope_ids] + [r for r in APP_ROLES if r not in role_ids]
+    roles = app_roles(settings)
+    missing = [s for s in LOGIN_SCOPES if s not in scope_ids] + [r for r in roles if r not in role_ids]
     if missing:
         raise M365Error(f"Microsoft Graph kennt diese Berechtigungen nicht: {', '.join(missing)}")
     manifest = {
@@ -144,7 +153,7 @@ async def provision(http: httpx.AsyncClient, token: str, settings: Settings, *, 
         "groupMembershipClaims": "SecurityGroup",
         "requiredResourceAccess": [{"resourceAppId": GRAPH_APP_ID, "resourceAccess": [
             *({"id": scope_ids[s], "type": "Scope"} for s in LOGIN_SCOPES),
-            *({"id": role_ids[r], "type": "Role"} for r in APP_ROLES)]}],
+            *({"id": role_ids[r], "type": "Role"} for r in roles)]}],
     }
 
     application = None
@@ -178,7 +187,7 @@ async def provision(http: httpx.AsyncClient, token: str, settings: Settings, *, 
             retries=5)
     assigned = await graph.call("GET", f"/servicePrincipals/{principal['id']}/appRoleAssignments", retries=5)
     have = {a.get("appRoleId") for a in assigned.get("value", [])}
-    for role in APP_ROLES:  # fehlende nachtragen, z. B. nach einem Update beim Erneuern des Schlüssels
+    for role in roles:  # fehlende nachtragen, z. B. nach einem Update beim Erneuern des Schlüssels
         if role_ids[role] not in have:
             await graph.call("POST", f"/servicePrincipals/{ms_graph['id']}/appRoleAssignedTo", {
                 "principalId": principal["id"], "resourceId": ms_graph["id"], "appRoleId": role_ids[role]},

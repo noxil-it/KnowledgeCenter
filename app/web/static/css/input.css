@@ -497,6 +497,42 @@
     background: var(--nkc-slide-bg);
     color: var(--nkc-slide-fg);
   }
+  /* Status aus Teams am Bild einer Person (app/presence.py): grün verfügbar, gelb abwesend, rot beschäftigt,
+     rot mit Balken nicht stören / im Telefonat / in einer Besprechung, grauer Ring offline */
+  .presence {
+    @apply absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full;
+    box-shadow: 0 0 0 2px var(--nkc-surface);
+  }
+  .presence-inline {
+    @apply static h-2.5 w-2.5 shrink-0;
+    box-shadow: none;
+  }
+  .presence-frei {
+    background: #2e9e5b;
+  }
+  .presence-abwesend {
+    background: #e6a700;
+  }
+  .presence-beschaeftigt {
+    background: #d92d20;
+  }
+  .presence-nicht-stoeren {
+    background: linear-gradient(#d92d20 0 36%, #ffffff 36% 64%, #d92d20 64%);
+  }
+  .presence-offline {
+    background: var(--nkc-surface);
+    box-shadow:
+      inset 0 0 0 2px var(--nkc-muted),
+      0 0 0 2px var(--nkc-surface);
+  }
+  .presence-inline.presence-offline {
+    box-shadow: inset 0 0 0 2px var(--nkc-muted);
+  }
+  @media print {
+    .presence {
+      display: none;
+    }
+  }
   .notice {
     @apply rounded-xl border px-4 py-3 text-sm;
   }

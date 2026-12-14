@@ -84,7 +84,8 @@ Microsoft nimmt als Rückkehradresse nur `https://` an), unter „Anbindungen“
 3. Die Anwendung legt die App-Registrierung „NOXIL KnowledgeCenter (Adresse)“ an: nur für diesen Mandanten,
    mit Rückkehradresse, Sicherheitsgruppen im Token und Zustimmung für alle Benutzer (Anmelden, Profil). Dazu
    die Anwendungsberechtigungen, nur lesend: Gruppen (`Group.Read.All`), Benutzer (`User.Read.All`), Seiten
-   und Dateien (`Sites.Read.All`, `Files.Read.All`) für die Dateien aus Microsoft 365. Dazu einen geheimen
+   und Dateien (`Sites.Read.All`, `Files.Read.All`) für die Dateien aus Microsoft 365. Ist in der Telefonliste
+   „Status aus Teams anzeigen“ eingeschaltet, kommt `Presence.Read.All` dazu ([INTRANET.md](INTRANET.md)). Dazu einen geheimen
    Schlüssel für 24 Monate. Aussteller, Client-ID und Schlüssel trägt sie selbst ein; die Anmeldung mit
    Microsoft ist danach eingeschaltet.
 4. Unter „Verzeichnisgruppen für Administratoren/Redakteure“ erscheinen die Sicherheitsgruppen und Teams des Mandanten
@@ -193,7 +194,8 @@ Abgeschaltet gilt:
 
 Für die Gruppen zum Ankreuzen, das Übernehmen von Benutzern und die Dateien aus Microsoft 365 braucht die
 Registrierung zusätzlich die Anwendungsberechtigungen (Microsoft Graph) `Group.Read.All`, `User.Read.All`,
-`Sites.Read.All` und `Files.Read.All` mit Administratorzustimmung. Einfacher ist „Mit Microsoft einrichten“.
+`Sites.Read.All` und `Files.Read.All` mit Administratorzustimmung, für den Status aus Teams in der Telefonliste
+außerdem `Presence.Read.All`. Einfacher ist „Mit Microsoft einrichten“.
 
 Hinweise:
 

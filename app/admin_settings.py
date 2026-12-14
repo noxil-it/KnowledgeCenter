@@ -227,6 +227,7 @@ PHONE_AREA = Area("telefonliste", "Telefonliste", (
     Field("phone_hide_mobile", "Mitarbeitende dürfen ihre Mobilnummer ausblenden", "bool"),
     Field("phone_print", "Drucken und PDF erlauben", "bool"),
     Field("phone_teams", "Chat in Teams anbieten", "bool"),
+    Field("phone_presence", "Status aus Teams anzeigen", "bool"),
     Field("phone_exclude_group", "Nicht anzeigen: Mitglieder der Gruppe", placeholder="Telefonliste ausblenden"),
     *(Field(f"phone_attr_{source}_{name}", f"{label}: Feld in {where}", placeholder=" oder ".join(default))
       for name, label, m365, ldap in phones.MAPPED

@@ -896,3 +896,19 @@ TEXTS.update({  # Tätigkeitsfelder und Anlaufstelle (C-146)
     'Diesen Eintrag gibt es in der Telefonliste nicht.': 'This entry does not exist in the phone list.',
     'Anlaufstelle gespeichert.': 'Contact point saved.',
 })
+
+# Status aus Teams in der Telefonliste (C-177)
+TEXTS.update({
+    'Verfügbar': 'Available',
+    'Abwesend': 'Away',
+    'Bin gleich zurück': 'Be right back',
+    'Beschäftigt': 'Busy',
+    'Im Telefonat': 'In a call',
+    'In einer Besprechung': 'In a meeting',
+    'Präsentiert': 'Presenting',
+    'Nicht stören': 'Do not disturb',
+    'Offline': 'Offline',
+    'Nicht im Büro': 'Out of office',
+    'Microsoft verweigert das Lesen des Status: unter Anbindungen › Microsoft 365 „Schlüssel erneuern“ wählen, das trägt das Recht nach.': 'Microsoft refuses to let the status be read: choose “Renew key” under Connections › Microsoft 365, which adds the permission.',
+    'Der Status aus Teams ließ sich nicht lesen.': 'The status from Teams could not be read.',
+})

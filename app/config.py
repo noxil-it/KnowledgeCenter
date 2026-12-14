@@ -142,6 +142,8 @@ class Settings(BaseSettings):
     phone_hide_mobile: bool = True  # Mitarbeitende dürfen ihre Mobilnummer ausblenden
     phone_print: bool = True
     phone_teams: bool = True  # Knopf „Teams-Chat“ am Eintrag; erscheint nur, wenn Microsoft 365 angebunden ist
+    # Status aus Teams am Eintrag (app/presence.py); braucht Microsoft 365 und das Recht Presence.Read.All
+    phone_presence: bool = False
     phone_exclude_group: str = ""  # Mitglieder dieser Gruppe erscheinen nicht
     # Feld im Verzeichnis für Position, Abteilung, Standort und Firma; leer: das übliche (app/phones.py, MAPPED)
     phone_attr_m365_title: str = ""

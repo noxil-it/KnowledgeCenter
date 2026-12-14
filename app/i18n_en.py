@@ -275,6 +275,7 @@ TEXTS = {
     'Bitte zur Kenntnis nehmen': 'Please acknowledge',
     'Braucht Microsoft 365': 'Requires Microsoft 365',
     'Chat in Teams anbieten': 'Offer chat in Teams',
+    'Status aus Teams anzeigen': 'Show status from Teams',
     'ClamAV: Port': 'ClamAV: port',
     'ClamAV: Server': 'ClamAV: server',
     'Client-ID (Anwendungs-ID)': 'Client ID (application ID)',
