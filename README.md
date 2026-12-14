@@ -185,6 +185,7 @@ Die Anleitungen liegen im Ordner [docs](docs).
   `data/ca` ([ZERTIFIKATE.md](docs/ZERTIFIKATE.md))
 
 Einzelheiten stehen in [PRODUKTION.md](docs/PRODUKTION.md) unter „Sicherheit“.
+Sicherheitslücken bitte vertraulich melden: [SECURITY.md](.github/SECURITY.md).
 
 ## Fremdsoftware
 
