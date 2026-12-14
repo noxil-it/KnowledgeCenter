@@ -189,8 +189,8 @@ Sicherheitslücken bitte vertraulich melden: [SECURITY.md](.github/SECURITY.md).
 
 ## Lizenz und Mitwirken
 
-Die Anwendung ist ein Produkt von NOXIL und läuft nur mit einem Lizenzschlüssel; die Bedingungen stehen in
-[LICENSE](LICENSE). Fehler und Wünsche als [Issue](.github/CONTRIBUTING.md) melden.
+Die Anwendung ist ein Produkt von NOXIL IT-Dienstleistungen und läuft nur mit einem Lizenzschlüssel; die
+Bedingungen stehen in [LICENSE](LICENSE). Fehler und Wünsche als [Issue](.github/CONTRIBUTING.md) melden.
 
 ## Fremdsoftware
 

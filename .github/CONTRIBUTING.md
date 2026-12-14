@@ -19,8 +19,8 @@ Issues sind öffentlich.
 ## Änderungen am Code
 
 Pull Requests nehmen wir nur nach Absprache an. Bitte zuerst ein Issue anlegen oder an Kontakt@noxil.de schreiben
-und beschreiben, was geändert werden soll. Mit einem Beitrag räumen Sie NOXIL das Recht ein, ihn als Teil des
-Produkts zu nutzen und weiterzugeben.
+und beschreiben, was geändert werden soll. Mit einem Beitrag räumen Sie NOXIL IT-Dienstleistungen das Recht ein,
+ihn als Teil des Produkts zu nutzen und weiterzugeben.
 
 ## Umgang miteinander
 
