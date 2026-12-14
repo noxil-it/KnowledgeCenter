@@ -187,6 +187,11 @@ Die Anleitungen liegen im Ordner [docs](docs).
 Einzelheiten stehen in [PRODUKTION.md](docs/PRODUKTION.md) unter „Sicherheit“.
 Sicherheitslücken bitte vertraulich melden: [SECURITY.md](.github/SECURITY.md).
 
+## Lizenz und Mitwirken
+
+Die Anwendung ist ein Produkt von NOXIL und läuft nur mit einem Lizenzschlüssel; die Bedingungen stehen in
+[LICENSE](LICENSE). Fehler und Wünsche als [Issue](.github/CONTRIBUTING.md) melden.
+
 ## Fremdsoftware
 
 Eingebundene Schriften und Skripte samt Lizenzen: [app/web/static/vendor/README.md](app/web/static/vendor/README.md).

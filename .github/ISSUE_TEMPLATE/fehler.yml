@@ -1,0 +1,52 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie beschrieben.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues sind öffentlich: bitte keine Zugangsdaten, Lizenzschlüssel, internen Adressen oder Inhalte aus Dokumenten eintragen.
+        Sicherheitslücken bitte vertraulich melden (Sicherheitsrichtlinie des Repositorys).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Steht nach der Anmeldung unten in der Seitenleiste.
+      placeholder: z. B. 0.114.1
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Was haben Sie getan?
+      description: Schritte, mit denen sich der Fehler wiederholen lässt.
+    validations:
+      required: true
+  - type: textarea
+    id: erwartet
+    attributes:
+      label: Was haben Sie erwartet?
+    validations:
+      required: true
+  - type: textarea
+    id: geschehen
+    attributes:
+      label: Was ist stattdessen geschehen?
+      description: Meldung der Seite, gegebenenfalls ein Bild.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Zeilen aus dem Log
+      description: Aus `docker compose logs app` oder `indexer` zur selben Zeit; Namen und Adressen bitte unkenntlich machen.
+      render: text
+  - type: dropdown
+    id: umgebung
+    attributes:
+      label: Anmeldung
+      options:
+        - lokale Konten
+        - Active Directory
+        - Microsoft 365
+        - Active Directory und Microsoft 365

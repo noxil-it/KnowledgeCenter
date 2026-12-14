@@ -1,0 +1,26 @@
+name: Wunsch äußern
+description: Eine Funktion fehlt oder sollte anders arbeiten.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues sind öffentlich: bitte keine Zugangsdaten, internen Adressen oder Inhalte aus Dokumenten eintragen.
+  - type: textarea
+    id: anlass
+    attributes:
+      label: Worum geht es?
+      description: Die Aufgabe oder das Problem im Alltag, nicht schon die Lösung.
+    validations:
+      required: true
+  - type: textarea
+    id: vorschlag
+    attributes:
+      label: Was würde helfen?
+    validations:
+      required: true
+  - type: input
+    id: bereich
+    attributes:
+      label: Bereich der Anwendung
+      placeholder: z. B. Telefonliste
