@@ -272,7 +272,8 @@ bei einer Suche oder einem Filter nach Managementsystem klappt alles mit Treffer
 Vorgabe sind Führungs-, Kern- und Unterstützungsprozesse; wer Prozesse bearbeiten darf, benennt sie um, färbt und
 sortiert sie und legt weitere an („+ Kategorie“ unter der Landkarte oder „anpassen“ an der Kategorie). Auf der Karte stehen
 Stand (freigegeben mit Version, Überprüfung fällig, Entwurf; Entwürfe sieht nur, wer Prozesse bearbeiten oder
-freigeben darf, alle anderen lesen die freigegebene Fassung), Prozesseigner, Geltungsbereich und als farbige
+freigeben darf, alle anderen lesen die freigegebene Fassung – auch Titel und Prozesseigner in Listen und Verweisen,
+und die Suche der Landkarte trifft für sie nur diese Fassung), Prozesseigner, Geltungsbereich und als farbige
 Punkte die Managementsysteme, nach denen sich die Landkarte filtern lässt; ebenso nach Gesellschaft und Abteilung.
 Die Suche findet Prozesse auch über Stellen und verknüpfte Dokumente. Fällige Überprüfungen stehen oben.
 
@@ -313,7 +314,9 @@ Prozessen.
   Ausgang alle Ausgänge seiner Schritte, als Eingang alle Eingänge, die keiner seiner Schritte selbst liefert, als
   Beschreibung sein Ziel und Zweck. Es gilt die zuletzt freigegebene Fassung des Einzelprozesses (am Namen steht
   „v2“); ist noch nichts freigegeben, sein Entwurf („Entwurf“). Eine freigegebene Fassung des Hauptprozesses hält
-  fest, was bei ihrer Freigabe galt. Die eigenen Angaben des Schritts bleiben gespeichert und gelten wieder, wenn die
+  fest, was bei ihrer Freigabe galt. Den Entwurf eines noch nie freigegebenen Einzelprozesses nimmt sie nicht auf:
+  Der Schritt zeigt darin seine eigenen Angaben, bis der Einzelprozess freigegeben und der Hauptprozess danach
+  erneut freigegeben ist. Die eigenen Angaben des Schritts bleiben gespeichert und gelten wieder, wenn die
   Auswahl entfernt wird; im Risikoregister und im Organigramm zählen sie so lange nicht. Hat der Einzelprozess einen
   Ablauf, steht am Schritt der Knopf **Ablauf**: Er zeigt das Diagramm in einem Fenster über dem Steckbrief, ohne die
   Seite zu verlassen („Zum Prozess“ führt hinein, Esc oder ein Klick daneben schließt).
@@ -489,7 +492,9 @@ eine Person als „gelesen und verstanden“ bestätigen soll, und zeigt, wer no
 - **Auswertung**: je Anforderung, Nachricht und Seite die Zahl der Bestätigungen; ein Klick zeigt die Personen mit
   Abteilung und Zeitpunkt, zuerst die, die fehlen, auch als CSV. „Erinnern“ schickt den Fehlenden eine Mitteilung;
   ist die Frist verstrichen, geschieht das einmal von selbst. „Abschließen“ beendet die Anforderung, die
-  Bestätigungen bleiben.
+  Bestätigungen bleiben. Die Auswertung zeigt, was die Person an Ort und Stelle sähe: Seiten aus Bereichen, die
+  sie lesen darf, Nachrichten an ihre Zielgruppe oder von ihr selbst, Dokumente aus Ordnern der Ablage, die ihr
+  offenstehen. Administratoren sehen alles.
 
 Eine Anforderung gilt dem Prozess oder Dokument als Ganzem, nicht einer bestimmten Fassung: Nach einer wesentlichen
 Änderung wird sie abgeschlossen und neu verlangt.

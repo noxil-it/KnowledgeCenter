@@ -43,7 +43,7 @@ async def action_page(request: Request, ansicht: str = "", quelle: str = "", ref
             preset = {"kind": quelle if quelle in actions.SOURCE_LABELS and ref else "frei", "ref": ref,
                       "title": " ".join(titel.split())[:300], "label": ""}
             try:
-                preset["label"] = await actions.source_label(conn, preset["kind"], ref)
+                preset["label"] = await actions.source_label(conn, user, preset["kind"], ref)
             except actions.ActionError:
                 preset.update(kind="frei", ref=0)
             people = (await conn.execute(text(

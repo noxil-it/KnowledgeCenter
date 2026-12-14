@@ -139,7 +139,7 @@
                     :class="{ 'bg-white/15 text-white': pref === '{{ key }}' }">{{ icon("theme-" ~ key) }}</button>
             {% endfor %}
           </div>
-          <p class="pr-2 text-[0.7rem] text-[#64748B]" title="Version {{ version }}"><span class="sr-only">Version </span>v{{ version }}</p>
+          {% if version %}<p class="pr-2 text-[0.7rem] text-[#64748B]" title="Version {{ version }}"><span class="sr-only">Version </span>v{{ version }}</p>{% endif %}
         </div>
         {% if user %}
         {# Name der Standardgruppe; heißt die Person selbst so (Konto „Administrator“), steht er nicht noch einmal da #}

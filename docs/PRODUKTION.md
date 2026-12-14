@@ -601,6 +601,12 @@ wie man sie an ein SIEM weitergibt, steht in `BERECHTIGUNGEN.md` unter „Protok
   Formulare und Aufrufe der Schnittstelle bis `REQUEST_MAX_MB` (Vorgabe 100), Uploads zusammen bis
   `UPLOAD_REQUEST_MAX_MB` (Vorgabe 1024), die einzelne Datei bis `UPLOAD_MAX_MB`. Gezählt wird, was ankommt, nicht
   die Angabe der Anfrage; darüber antwortet sie mit 413. Das Hochladen einer Sicherung ist ausgenommen.
+- Container: App und Indexer laufen ohne Sonderrechte (`cap_drop: ALL`, `no-new-privileges`) und unter der
+  Benutzerkennung aus `.env` (`PUID`/`PGID`). Das Dateisystem der App ist nur lesbar; sie schreibt in die
+  eingehängten Ordner (`UPLOAD_DIR`, `BACKUP_DIR`) und nach `/tmp`. Die Images der Anwendung bringen beim Bau die
+  aktuellen Sicherheitskorrekturen von Debian mit. Die übrigen Dienste (Datenbank, Virenprüfung, KI-Dienste,
+  Caddy) sind Images ihrer Hersteller: Mit `docker compose pull` und `up -d` kommen deren Korrekturen innerhalb
+  der eingestellten Version (`CLAMAV_VERSION`, `CADDY_VERSION`).
 - Hochgeladene und eingebundene HTML-Dateien werden nie im Browser gerendert, sondern heruntergeladen
 - Die Seiten tragen eine Content-Security-Policy: Der Browser lädt Skripte, Stile, Bilder und Schriften nur von
   der Anwendung selbst, sendet Formulare und Abrufe nur an sie und bettet sie nirgends ein. Das gilt unabhängig

@@ -1,6 +1,7 @@
 """Benutzer aus einem Verzeichnisdienst (OpenID Connect oder LDAP) anlegen und aktuell halten."""
 
 import logging
+import re
 from dataclasses import dataclass
 
 from sqlalchemy import text
@@ -8,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.auth.service import LAST_ADMIN_SQL, ROLES, User, user_from_row
+from shared.ntacl import AD_SIDS_SQL
 
 log = logging.getLogger("kc.auth")
 
@@ -30,15 +32,30 @@ class ExternalIdentity:
     m365_principals: tuple[str, ...] | None = None  # None: unverändert lassen
     sids: tuple[str, ...] | None = None  # Windows-Kennungen (shared.ntacl.account_sids); None: unverändert lassen
     sid: str | None = None  # die eigene Windows-Kennung (objectSid), daran erkennt die Anmeldung dieselbe Person (C-144)
+    group_dns: tuple[str, ...] = ()  # Active Directory: die Gruppen mit ihrem ganzen Eintrag (für map_role)
+
+
+def normal_dn(dn: str) -> str:
+    """Eintrag im Verzeichnis zum Vergleichen: klein, ohne Leerzeichen hinter den Kommas."""
+    return re.sub(r"(?<!\\),\s+", ",", dn.strip().lower())
 
 
 def split_values(value: str) -> set[str]:
-    return {item.strip().lower() for item in value.split(",") if item.strip()}
+    """Gruppen aus einer Einstellung: Namen (oder Objekt-IDs) kommagetrennt – oder ganze Einträge des Verzeichnisses
+    („CN=KC-Admins,OU=Gruppen,DC=firma,DC=local“), mehrere davon durch Semikolon getrennt. Der Name allein sagt nicht,
+    wo die Gruppe liegt: Wer in irgendeiner OU Gruppen anlegen darf, könnte eine gleichnamige anlegen (C-181)."""
+    if ";" in value:
+        items = value.split(";")
+    else:
+        items = [value] if "=" in value else value.split(",")
+    return {normal_dn(item) if "=" in item else item.strip().lower() for item in items if item.strip()}
 
 
-def map_role(groups: tuple[str, ...], admin_groups: str, editor_groups: str, default_role: str) -> str | None:
-    """Rolle aus den Gruppen des Benutzers; None heißt: keine Berechtigung für die Anwendung."""
-    member = set(groups)
+def map_role(groups: tuple[str, ...], admin_groups: str, editor_groups: str, default_role: str,
+             dns: tuple[str, ...] = ()) -> str | None:
+    """Rolle aus den Gruppen des Benutzers; None heißt: keine Berechtigung für die Anwendung. `dns`: die ganzen
+    Einträge der Gruppen (Active Directory), für Einstellungen, die eine Gruppe mit ihrem Ort nennen."""
+    member = set(groups) | {normal_dn(dn) for dn in dns}
     if member & split_values(admin_groups):
         return "admin"
     if member & split_values(editor_groups):
@@ -85,11 +102,14 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
         row = (await conn.execute(
             # die Gruppen des Verzeichnisses nehmen dem letzten aktiven Administrator die Stufe nicht (C-44)
             text("UPDATE users u SET external_id = :x, display_name = :n, email = COALESCE(:e, email), "
+                 "email_self = email_self AND CAST(:e AS text) IS NULL, "
                  f"role = CASE WHEN role_fixed OR {LAST_ADMIN_SQL} THEN role ELSE CAST(:r AS text) END, groups = :g, "
                  "m365_oid = COALESCE(:oid, m365_oid), m365_principals = COALESCE(CAST(:mp AS text[]), m365_principals), "
                  "m365_principals_at = CASE WHEN CAST(:mp AS text[]) IS NULL THEN m365_principals_at ELSE now() END, "
-                 "sids = COALESCE(CAST(:sids AS text[]), sids), "
-                 "active = active OR dir_locked_at IS NOT NULL, dir_locked_at = NULL, "
+                 # ein Konto aus Microsoft 365, das auch über das Active Directory angemeldet wird, behält dessen
+                 # Windows-Kennungen: Microsoft 365 kennt nur die dorthin abgeglichenen Gruppen (B-43)
+                 f"sids = CASE WHEN :p = 'oidc' AND {AD_SIDS_SQL} THEN u.sids ELSE COALESCE(CAST(:sids AS text[]), "
+                 "u.sids) END, active = active OR dir_locked_at IS NOT NULL, dir_locked_at = NULL, "
                  "last_login_at = now() WHERE u.id = :id " + RETURNING),
             {**values, "id": existing.id})).one()
     else:
@@ -124,7 +144,9 @@ async def linked_account(conn: AsyncConnection, identity: ExternalIdentity) -> i
     Schon verknüpft (user_links, bei Microsoft 365 auch über die Objekt-ID) gilt die Verknüpfung. Sonst zählt die
     eigene Windows-Kennung (SID): Microsoft 365 kennt sie bei Konten, die aus dem Active Directory abgeglichen
     werden, und unter den Kennungen eines Kontos aus dem Active Directory steht sie genau bei diesem. Fehlt sie auf
-    einer Seite, zählt die E-Mail-Adresse (bei Microsoft 365 auch der Anmeldename). Verknüpft wird nur bei genau
+    einer Seite, zählt die E-Mail-Adresse (bei Microsoft 365 auch der Anmeldename), aber nur eine, die das
+    Verzeichnis oder die Verwaltung eingetragen hat: Eine unter „Mein Konto“ selbst eingetragene Adresse
+    (email_self) belegt nicht, wem das Konto gehört (B-41). Verknüpft wird nur bei genau
     einem Treffer, nie mit einem Konto, das schon an einer anderen Kennung desselben Wegs hängt, und bei Microsoft
     365 nur für Mitglieder des Mandanten (Gäste und ungeprüfte Anmeldungen nicht)."""
     other = OTHER.get(identity.provider)
@@ -157,7 +179,7 @@ async def linked_account(conn: AsyncConnection, identity: ExternalIdentity) -> i
                                                      else None) if a and "@" in a})
     if not addresses:
         return None
-    match = "lower(u.email) = ANY(:a)" + (" OR u.username = ANY(:a)" if other == "oidc" else "")
+    match = "(lower(u.email) = ANY(:a) AND NOT u.email_self)" + (" OR u.username = ANY(:a)" if other == "oidc" else "")
     # mit SID nur Konten, die keine kennen: Kennt das Konto eine und ist es nicht diese, ist es ein anderes
     ids = (await conn.execute(text(
         f"SELECT u.id FROM users u WHERE u.auth_provider = :o AND ({match}) AND {free}"

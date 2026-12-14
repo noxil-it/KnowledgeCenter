@@ -44,11 +44,12 @@ COLUMNS = "id, username, display_name, email, auth_provider, created_at, last_lo
 
 async def duplicate_pairs(conn: AsyncConnection) -> list[Pair]:
     """Konten aus Active Directory und Microsoft 365 mit derselben E-Mail-Adresse (bei Microsoft 365 auch als
-    Anmeldename). Nur eindeutige Paare: Steht ein Konto in mehreren, entscheidet niemand für die Verwaltung."""
+    Anmeldename). Nur eindeutige Paare: Steht ein Konto in mehreren, entscheidet niemand für die Verwaltung.
+    Selbst eingetragene Adressen zählen nicht (B-41)."""
     found = (await conn.execute(text(
         "SELECT o.id AS oidc, l.id AS ldap FROM users o JOIN users l ON o.auth_provider = 'oidc' "
-        "AND l.auth_provider = 'ldap' AND l.email IS NOT NULL AND l.email <> '' "
-        "AND (lower(l.email) = lower(o.email) OR lower(l.email) = o.username)"))).all()
+        "AND l.auth_provider = 'ldap' AND l.email IS NOT NULL AND l.email <> '' AND NOT l.email_self "
+        "AND ((lower(l.email) = lower(o.email) AND NOT o.email_self) OR lower(l.email) = o.username)"))).all()
     oidc = [r.oidc for r in found]
     ldap = [r.ldap for r in found]
     unique = [r for r in found if oidc.count(r.oidc) == 1 and ldap.count(r.ldap) == 1]

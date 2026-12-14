@@ -19,6 +19,7 @@ from app.access import module_states
 from app.audience import PROFILES, matches
 from app.auth.service import User
 from app.news import CURRENT
+from app.news import VISIBLE as NEWS_VISIBLE
 from app.notify import add_notification
 
 KINDS = (("prozess", "Prozess"), ("dokument", "Dokument"))
@@ -60,8 +61,10 @@ class Item:
 async def _title(conn: AsyncConnection, kind: str, ref_id: int) -> str | None:
     """Name des Ziels; None, wenn es das nicht gibt oder es sich nicht eignet (Entwurf, Datei einer Freigabe)."""
     if kind == "prozess":
-        return (await conn.execute(text("SELECT title FROM processes WHERE id = :id AND version > 0"),
-                                   {"id": ref_id})).scalar_one_or_none()
+        from app.processes import reader_title  # gelesen wird die freigegebene Fassung, also gilt ihr Titel (B-49)
+
+        return (await conn.execute(text(f"SELECT {reader_title('p', 'false')} FROM processes p WHERE p.id = :id "
+                                        "AND p.version > 0"), {"id": ref_id})).scalar_one_or_none()
     return (await conn.execute(text("SELECT d.filename FROM documents d JOIN sources s ON s.id = d.source_id "
                                     "WHERE d.id = :id AND s.kind = 'upload'"), {"id": ref_id})).scalar_one_or_none()
 
@@ -163,6 +166,38 @@ async def people(conn: AsyncConnection, source: str, item_id: int) -> list[dict]
     return sorted(found, key=lambda p: (p["confirmed_at"] is not None, p["name"].lower()))
 
 
+async def visible(conn: AsyncConnection, user: User, source: str, item_id: int) -> bool:
+    """Darf diese Person die Auswertung zu diesem Eintrag sehen? Wer Kenntnisnahmen verlangen darf, sieht nicht
+    deshalb alles: eine Seite nur, wenn sie ihren Bereich lesen darf; eine Nachricht nur als Verfasserin oder aus
+    ihrer Zielgruppe; ein Dokument nicht aus einem Ordner der Ablage, der für sie geschlossen ist; und nichts aus
+    einem Modul, das für sie aus ist. Sonst nennte die Auswertung Titel und Zielgruppe fremder Bereiche (B-51)."""
+    module = {"seite": "bereiche", "nachricht": "nachrichten", "prozess": "prozesse"}.get(source)
+    if module and not user.sees(module):
+        return False
+    if user.has("admin"):
+        return True
+    values = {"id": item_id, "u": user.id}
+    if source == "seite":
+        sql = (f"SELECT 1 FROM pages pg, ({PROFILES}) prof WHERE pg.id = :id AND prof.id = :u AND EXISTS "
+               f"(SELECT 1 FROM space_access r WHERE r.space_id = pg.space_id AND {matches()})")
+    elif source == "nachricht":
+        sql = (f"SELECT 1 FROM news n, ({PROFILES}) prof WHERE n.id = :id AND prof.id = :u "
+               f"AND (n.author_id = :u OR {NEWS_VISIBLE})")
+    elif source == "dokument":
+        ref_id = (await conn.execute(text("SELECT ref_id FROM ack_requests WHERE id = :id AND kind = 'dokument'"),
+                                     values)).scalar_one_or_none()
+        return ref_id is not None and not await files.document_closed(conn, user, ref_id)
+    else:
+        return source == "prozess"
+    return (await conn.execute(text(sql), values)).first() is not None
+
+
+async def request_visible(conn: AsyncConnection, user: User, request_id: int) -> bool:
+    """Wie visible, für eine Anforderung (Prozess oder Dokument) über ihre Nummer."""
+    kind = (await conn.execute(text("SELECT kind FROM ack_requests WHERE id = :id"), {"id": request_id})).scalar_one_or_none()
+    return kind is not None and await visible(conn, user, kind, request_id)
+
+
 async def find(conn: AsyncConnection, source: str, item_id: int) -> Item | None:
     """Ein Eintrag der Auswertung mit Zahlen."""
     if source in dict(KINDS):
@@ -199,7 +234,8 @@ async def overview(conn: AsyncConnection, user: User, limit: int = 200) -> list[
         keys += [("seite", i) for i in (await conn.execute(text(
             "SELECT id FROM pages WHERE must_confirm ORDER BY read_by NULLS LAST, id DESC LIMIT :l"),
             {"l": limit})).scalars()]
-    items = [item for source, item_id in keys if (item := await find(conn, source, item_id)) is not None]
+    items = [item for source, item_id in keys
+             if await visible(conn, user, source, item_id) and (item := await find(conn, source, item_id)) is not None]
     return sorted(items, key=lambda i: (i.closed, i.total == i.confirmed))
 
 

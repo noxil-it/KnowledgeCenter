@@ -262,9 +262,9 @@ async def submit_form(request: Request, form_id: int, user: User = READER):
             return redirect(f"{PAGE}/{form_id}", error="Dieses Formular nimmt von Ihnen keine Antwort mehr an.")
         try:
             answers = forms.read_answers(await forms.questions_of(conn, form_id), data)
+            response_id = await forms.store_response(conn, form, user.id, answers)
         except forms.FormError as exc:
             return redirect(f"{PAGE}/{form_id}", error=str(exc))
-        response_id = await forms.store_response(conn, form, user.id, answers)
         if form["approval"]:
             at = await approvals.submitted(conn, form, response_id, user)
             return redirect(f"{PAGE}/antrag/{response_id}", ok=f"Antrag gestellt. Er liegt bei {at} zur Genehmigung.",

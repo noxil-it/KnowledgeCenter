@@ -107,9 +107,8 @@ async def mark_reviewed(conn: AsyncConnection, *, document_id: int, user: User, 
         )
     ).one_or_none()
     if review is None:
-        raise ReviewError("Für dieses Dokument ist keine Überprüfung eingerichtet.")
-    if not (user.can("docs.responsible") or review.responsible_id == user.id):
-        raise NotAllowed
+        raise ReviewError(NO_REVIEW)
+    await _may_manage(conn, user, document_id, review.responsible_id)
     next_due = await _add_months(conn, today, review.interval_months)
     await conn.execute(
         text("INSERT INTO review_log (document_id, reviewed_by, due, next_due, note) VALUES (:d, :u, :due, :next, :note)"),
@@ -127,12 +126,27 @@ async def mark_reviewed(conn: AsyncConnection, *, document_id: int, user: User, 
     return next_due
 
 
+NO_REVIEW = "Für dieses Dokument ist keine Überprüfung eingerichtet."
+
+
+async def _may_manage(conn: AsyncConnection, user: User, document_id: int, responsible_id: int | None) -> None:
+    """Erledigen und Prüfer festlegen dürfen die verantwortliche Person und wer Überprüfungen einrichten darf –
+    der aber nicht in einem Ordner der Ablage, den er nicht sehen darf: Für ihn gibt es die Überprüfung dort nicht,
+    sonst trüge er sich als Prüfer ein und sähe Dateiname, Verantwortlichen und Vermerke (B-46)."""
+    if responsible_id == user.id:
+        return
+    if not user.can("docs.responsible"):
+        raise NotAllowed
+    if await files.document_closed(conn, user, document_id):
+        raise ReviewError(NO_REVIEW)
+
+
 async def _review(conn: AsyncConnection, document_id: int):
     row = (await conn.execute(text(
         "SELECT r.responsible_id, r.next_due, d.filename FROM reviews r JOIN documents d ON d.id = r.document_id "
         "WHERE r.document_id = :d"), {"d": document_id})).one_or_none()
     if row is None:
-        raise ReviewError("Für dieses Dokument ist keine Überprüfung eingerichtet.")
+        raise ReviewError(NO_REVIEW)
     return row
 
 
@@ -142,8 +156,7 @@ async def set_reviewers(conn: AsyncConnection, *, document_id: int, user_ids: li
     und wer Überprüfungen einrichten darf. Wer neu dazukommt, bekommt eine Mitteilung; wer bleibt, behält seinen
     Vermerk. Liefert die Zahl der Einträge."""
     review = await _review(conn, document_id)
-    if not (user.can("docs.responsible") or review.responsible_id == user.id):
-        raise NotAllowed
+    await _may_manage(conn, user, document_id, review.responsible_id)
     wanted = set((await conn.execute(text("SELECT id FROM users WHERE id = ANY(:ids) AND active"),
                                      {"ids": user_ids})).scalars())
     wanted.discard(review.responsible_id)  # die verantwortliche Person prüft ohnehin
@@ -260,12 +273,14 @@ async def create_due_notifications(conn: AsyncConnection, *, today: date, notice
     Überprüfungen auswählt; zwei gleichzeitige Läufe erzeugen deshalb keine doppelten Mitteilungen.
     """
     created = 0
+    # Dateinamen aus eingeschränkten Ordnern gehen nur an Kanäle, die Eingeschränktes ausdrücklich erlauben
+    restricted = set((await conn.execute(text(files.RESTRICTED_FOLDERS))).scalars())
     due = await conn.execute(
         text(
             "UPDATE reviews r SET notified_due = r.next_due FROM documents d "
             "WHERE d.id = r.document_id AND r.next_due >= :today AND r.next_due <= :until "
             "AND r.notified_due IS DISTINCT FROM r.next_due "
-            "RETURNING r.responsible_id, r.next_due, d.filename, r.document_id"
+            "RETURNING r.responsible_id, r.next_due, d.filename, r.document_id, d.folder_id"
         ),
         {"today": today, "until": today + timedelta(days=notice_days)},
     )
@@ -276,13 +291,13 @@ async def create_due_notifications(conn: AsyncConnection, *, today: date, notice
                                    data={"dokument": row.filename, "faellig": german_date(row.next_due)})
             created += 1
         await teams.post(conn, "ueberpruefungen", f"Überprüfung fällig: „{row.filename}“",
-                         f"Fällig am {german_date(row.next_due)}.", LINK)
+                         f"Fällig am {german_date(row.next_due)}.", LINK, restricted=row.folder_id in restricted)
     overdue = await conn.execute(
         text(
             "UPDATE reviews r SET last_overdue_notice = :today FROM documents d "
             "WHERE d.id = r.document_id AND r.next_due < :today AND (r.last_overdue_notice IS NULL "
             "  OR (:repeat > 0 AND r.last_overdue_notice <= CAST(:today AS date) - :repeat)) "
-            "RETURNING r.responsible_id, r.next_due, d.filename, r.document_id"
+            "RETURNING r.responsible_id, r.next_due, d.filename, r.document_id, d.folder_id"
         ),
         {"today": today, "repeat": repeat_days},
     )
@@ -293,5 +308,5 @@ async def create_due_notifications(conn: AsyncConnection, *, today: date, notice
                                    data={"dokument": row.filename, "faellig": german_date(row.next_due)})
             created += 1
         await teams.post(conn, "ueberpruefungen", f"Überprüfung überfällig: „{row.filename}“",
-                         f"War fällig am {german_date(row.next_due)}.", LINK)
+                         f"War fällig am {german_date(row.next_due)}.", LINK, restricted=row.folder_id in restricted)
     return created

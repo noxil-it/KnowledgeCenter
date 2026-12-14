@@ -8,6 +8,10 @@ tests/test_i18n_programm.py meldet Texte, die hier fehlen.
 """
 
 TEXTS = {
+    'antwortet nicht (Zeitüberschreitung)': 'does not answer (timeout)',
+    'wird nicht geprüft (Ziel gehört zur Anwendung selbst)': 'is not checked (the target belongs to the application itself)',
+    'Zu viele Fehlversuche. Bitte warten Sie einige Minuten.': 'Too many failed attempts. Please wait a few minutes.',
+    'Ruhen ohne Anmeldung: Bitte eine Zahl von 0 bis 3650 Tagen.': 'Dormant without sign-in: please enter a number from 0 to 3650 days.',
     'Abgleich aus; Dateneigentümer werden von Hand eingetragen.': 'Sync is off; data owners are entered manually.',
     'Abgleich fehlgeschlagen. Den Grund sieht die Verwaltung unter Anbindungen.': 'Sync failed. Administrators see the reason under Connections.',
     'Abgleich: Bitte eine Zahl von 0 bis 10080 Minuten.': 'Sync: please enter a number from 0 to 10080 minutes.',
@@ -245,6 +249,7 @@ TEXTS = {
     'Dieses Bild gibt es nicht.': 'This image does not exist.',
     'Dieses Dokument gibt es in der Ablage nicht.': 'This document does not exist in the document store.',
     'Dieses Formular gehört jemand anderem.': 'This form belongs to someone else.',
+    'Dieses Formular haben Sie schon beantwortet.': 'You have already answered this form.',
     'Dieses Formular gibt es nicht.': 'This form does not exist.',
     'Dieses Formular nimmt von Ihnen keine Antwort mehr an.': 'This form no longer accepts an answer from you.',
     'Dieses Modul gibt es nicht.': 'This module does not exist.',
@@ -384,6 +389,8 @@ TEXTS = {
     'Prozess nicht gefunden': 'Process not found',
     'Prüfer legt die verantwortliche Person fest oder wer Überprüfungen einrichten darf.': 'Reviewers are chosen by the responsible person or by those who may set up reviews.',
     'Prüfung: Bitte eine Adresse angeben, die mit http:// oder https:// beginnt.': 'Check: please enter an address that starts with http:// or https://.',
+    'Prüfung: Bitte die Adresse ohne Benutzername und Kennwort angeben.': 'Check: please enter the address without user name and password.',
+    'Prüfung: Dieses Ziel gehört zur Anwendung selbst und wird nicht geprüft.': 'Check: this target belongs to the application itself and is not checked.',
     'Prüfung: Bitte Server und Port als server:port angeben.': 'Check: please enter server and port as server:port.',
     'Quote (über 0 bis 100) und Position sind Zahlen.': 'Share (above 0 up to 100) and position are numbers.',
     'Rechte je Datei lassen sich nur direkt über SMB lesen. Bitte zuerst die Rechte der Freigabe auf „für alle gleich“ stellen.': 'Permissions per file can only be read directly via SMB. Please set the permissions of the share to “the same for everyone” first.',
@@ -851,6 +858,7 @@ TEXTS.update({
     'Zuerst die Anmeldung über Active Directory (LDAP) einrichten: Von dort kommen Name und Gruppen.': 'First set up the sign-in via Active Directory (LDAP): name and groups come from there.',
     'In der Schlüsseltabelle steht kein Dienst HTTP/…': 'The keytab contains no service HTTP/…',
     'NTLM statt Kerberos': 'NTLM instead of Kerberos',
+    'keine einzelne E-Mail-Adresse': 'not a single e-mail address',
     'keine Schlüsseltabelle': 'not a keytab',
     'Schlüsseltabelle beschädigt': 'keytab damaged',
     'Ohne Eingabe (Kerberos)': 'Without typing (Kerberos)',

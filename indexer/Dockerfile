@@ -6,10 +6,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HOME=/tmp
 WORKDIR /srv/kc
-# Tesseract mit deutschem Sprachpaket für gescannte Seiten; libglib/libgl für OpenCV in Docling.
+# Tesseract mit deutschem Sprachpaket für gescannte Seiten; libglib/libgl für OpenCV in Docling. Davor die
+# Sicherheitskorrekturen von Debian, die das Basis-Image noch nicht enthält (C-183).
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 tesseract-ocr tesseract-ocr-deu \
-    && apt-get clean
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 COPY indexer/requirements.txt indexer/requirements.txt
 RUN pip install --require-hashes -r indexer/requirements.txt
 # Modelle für Seitenaufbau und Tabellen kommen ins Image: Der Indexer braucht zur Laufzeit kein Netz.

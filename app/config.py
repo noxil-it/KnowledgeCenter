@@ -89,6 +89,9 @@ class Settings(BaseSettings):
     api_limit_search_per_minute: int = 60
     api_auth_failures: int = 10  # ungültige Schlüssel je Minute und Adresse, danach Pause; 0: nicht zählen
     api_auth_lock_minutes: int = 15
+    # Schlüssel für ein Konto aus dem Verzeichnis ruht, wenn sich die Person so viele Tage nicht angemeldet hat:
+    # Gruppen und Rolle des Kontos stammen von der letzten Anmeldung (C-180); 0: gilt ohne Anmeldung weiter
+    api_key_login_days: int = 30
     backup_dir: str = ""
     backup_hours: int = 0  # automatische Sicherung alle … Stunden; 0: aus
     backup_keep: int = 7  # so viele automatische Sicherungen bleiben
@@ -168,7 +171,8 @@ class Settings(BaseSettings):
     ldap_bind_password: str = ""
     ldap_base_dn: str = ""
     ldap_user_filter: str = "(&(objectClass=user)(sAMAccountName={username}))"
-    ldap_admin_groups: str = ""  # Namen (CN) der Gruppen, die zum Administrator machen (kommagetrennt)
+    # Gruppen, die zum Administrator machen: Namen (CN) kommagetrennt oder ganze Einträge (CN=…,OU=…,DC=…) mit Semikolon
+    ldap_admin_groups: str = ""
     ldap_editor_groups: str = ""
     ldap_default_role: str = "leser"  # Rolle ohne passende Gruppe; leer: Anmeldung wird abgelehnt
     ldap_tls_verify: bool = True

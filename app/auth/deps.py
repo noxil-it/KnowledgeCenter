@@ -9,6 +9,7 @@ from app import apikeys, licensing
 from app.access import module_of, standard_labels
 from app.auth.service import Session, User, delete_session, load_session
 from app.logsetup import client_ip_var
+from app.ratelimit import TooManyRequests
 
 SESSION_COOKIE = "kc_session"
 
@@ -43,12 +44,20 @@ async def _api_session(request: Request) -> Session:
         raise NotAuthenticated
     settings, limiter = request.app.state.settings, request.app.state.api_limiter
     address, hashed = client_ip_var.get(), apikeys.hash_token(token)
-    limiter.check_address(address, hashed)
+    try:
+        limiter.check_address(address, hashed)
+        paused = None
+    except TooManyRequests as exc:
+        paused = exc
     async with request.app.state.engine.begin() as conn:
-        found = await apikeys.session_for(conn, token)
+        found = await apikeys.session_for(conn, token, settings.api_key_login_days)
     if found is None:
+        if paused is not None:
+            raise paused
         limiter.failed(address, settings.api_auth_failures, settings.api_auth_lock_minutes)
         raise NotAuthenticated
+    # ein gültiger Schlüssel kommt auch von einer gesperrten Adresse durch: Hinter einem Proxy oder einem gemeinsamen
+    # Internetzugang sperrte sonst ein fremdes Programm mit falschen Schlüsseln alle anderen aus (B-53)
     limiter.succeeded(hashed)
     search = request.url.path == apikeys.API_PREFIX + "/search"
     own = found.search_limit if search else found.rate_limit

@@ -38,6 +38,21 @@ REVIEW_NOTICE_DAYS = 14  # so lange vor dem Termin zeigt die Landkarte „Überp
 RELEASED_SQL = "(:drafts OR p.version > 0)"
 
 
+# Ein freigegebener Prozess, an dem wieder gearbeitet wird (status 'entwurf', version > 0): Wer keine Entwürfe sieht,
+# liest überall seine freigegebene Fassung, auch den Titel in Listen und Verweisen und bei der Suche (B-49).
+# READER_JOIN hängt sie als rv an; rv.content ist nur dann gesetzt. Beides braucht den Parameter :drafts.
+READER_JOIN = ("LEFT JOIN process_versions rv ON rv.process_id = p.id AND rv.version = p.version AND NOT :drafts "
+               "AND p.status = 'entwurf'")
+
+
+def reader_title(alias: str = "p", drafts: str = ":drafts") -> str:
+    """SQL für den Titel, wie ihn die Person liest; ohne READER_JOIN, für beliebige Abfragen. drafts: 'false' für
+    Stellen, an denen immer die freigegebene Fassung gilt."""
+    return (f"CASE WHEN NOT {drafts} AND {alias}.status = 'entwurf' THEN COALESCE((SELECT rt.content->>'title' "
+            f"FROM process_versions rt WHERE rt.process_id = {alias}.id AND rt.version = {alias}.version), "
+            f"{alias}.title) ELSE {alias}.title END")
+
+
 def sees_drafts(user) -> bool:
     return user.can("processes.edit") or user.can("processes.release")
 
@@ -297,8 +312,10 @@ async def release(conn: AsyncConnection, process_id: int, user_id: int, note: st
     if not current["steps"] or not current["purpose"]:
         raise ProcessError("Zum Freigeben braucht der Prozess mindestens Ziel und Zweck und einen Schritt.")
     version = current["version"] + 1
-    # mit den Angaben der eigenen Prozesse der Schritte, wie sie jetzt gelten: Die Fassung bleibt, wie sie freigegeben wurde
-    snapshot = {**(await with_details(conn, current)), "status": "freigegeben", "version": version}
+    # mit den Angaben der eigenen Prozesse der Schritte, wie sie jetzt gelten: Die Fassung bleibt, wie sie freigegeben
+    # wurde. Ein eigener Prozess ohne freigegebene Fassung bleibt draußen: Sein Entwurf wäre sonst mit freigegeben,
+    # für alle lesbar und durchsuchbar (B-49); der Schritt zeigt bis dahin seine eigenen Angaben
+    snapshot = {**(await with_details(conn, current, drafts=False)), "status": "freigegeben", "version": version}
     await conn.execute(text(
         "INSERT INTO process_versions (process_id, version, content, note, released_by) "
         "VALUES (:p, :v, CAST(:c AS jsonb), :n, :u)"),
@@ -530,12 +547,16 @@ async def org_roles(conn: AsyncConnection) -> dict[str, tuple[str, str]]:
 
 async def role_processes(conn: AsyncConnection, role: str, *, drafts: bool) -> list[dict]:
     """Prozesse, in deren Schritten diese Stelle steht (für das Organigramm). Schritte mit eigenem Prozess zählen
-    nicht: Für sie gelten dessen Angaben, und der nennt die Stelle selbst."""
+    nicht: Für sie gelten dessen Angaben, und der nennt die Stelle selbst. Ohne drafts zählen bei einem Prozess in
+    Arbeit die Schritte seiner freigegebenen Fassung."""
     rows = await conn.execute(text(
-        "SELECT DISTINCT p.id, p.title, p.variant_of, lower(p.title) AS sort FROM processes p "
-        "JOIN process_steps s ON s.process_id = p.id AND s.detail_id IS NULL WHERE EXISTS (SELECT 1 FROM "
-        f"unnest(s.roles) r WHERE lower(r) = lower(:t)) AND {RELEASED_SQL} ORDER BY sort, p.id"),
-        {"t": " ".join(role.split()), "drafts": drafts})
+        f"SELECT DISTINCT p.id, COALESCE(rv.content->>'title', p.title) AS title, p.variant_of, "
+        f"lower(COALESCE(rv.content->>'title', p.title)) AS sort FROM processes p {READER_JOIN} "
+        f"WHERE {RELEASED_SQL} AND CASE WHEN rv.content IS NOT NULL THEN EXISTS (SELECT 1 FROM "
+        "jsonb_array_elements(rv.content->'steps') st, jsonb_array_elements_text(st->'roles') r "
+        "WHERE st->>'detail_id' IS NULL AND lower(r) = lower(:t)) ELSE EXISTS (SELECT 1 FROM process_steps s, "
+        "unnest(s.roles) r WHERE s.process_id = p.id AND s.detail_id IS NULL AND lower(r) = lower(:t)) END "
+        "ORDER BY sort, p.id"), {"t": " ".join(role.split()), "drafts": drafts})
     return [dict(r) for r in rows.mappings()]
 
 
@@ -547,8 +568,9 @@ async def interfaces(conn: AsyncConnection, c: dict, *, drafts: bool) -> dict:
     Listen (receives, delivers, part_of) mit id und title. Varianten zählen nicht als Ziel."""
     own = c.get("variant_of") or c["id"]
     others = {r.key: {"id": r.id, "title": r.title} for r in await conn.execute(text(
-        "SELECT p.id, p.title, lower(p.title) AS key FROM processes p WHERE p.variant_of IS NULL AND p.id <> :id "
-        f"AND {RELEASED_SQL} ORDER BY p.id DESC"), {"id": own, "drafts": drafts})}
+        f"SELECT p.id, {reader_title()} AS title, lower({reader_title()}) AS key FROM processes p "
+        f"WHERE p.variant_of IS NULL AND p.id <> :id AND {RELEASED_SQL} ORDER BY p.id DESC"),
+        {"id": own, "drafts": drafts})}
     sides: dict[str, dict[int, dict]] = {"receives": {}, "delivers": {}, "part_of": {}}
     for step in c.get("steps", []):
         for field_, side in (("inputs", "receives"), ("outputs", "delivers")):
@@ -556,20 +578,31 @@ async def interfaces(conn: AsyncConnection, c: dict, *, drafts: bool) -> dict:
                 other = others.get(" ".join(name.split()).lower())
                 if other:
                     sides[side][other["id"]] = other
+    wanted = " ".join(c["title"].split()).lower()
+    found = [(r.id, r.title, r.gives, r.takes, r.part) for r in await conn.execute(text(
+        "SELECT DISTINCT p.id, p.title, EXISTS (SELECT 1 FROM unnest(s.outputs) x WHERE lower(x) = :t) AS gives, "
+        "EXISTS (SELECT 1 FROM unnest(s.inputs) x WHERE lower(x) = :t) AS takes, "
+        f"COALESCE(s.detail_id = :id, false) AS part FROM processes p {READER_JOIN} "
+        "JOIN process_steps s ON s.process_id = p.id WHERE p.variant_of IS NULL AND p.id <> :id "
+        f"AND {RELEASED_SQL} AND rv.content IS NULL"), {"t": wanted, "id": own, "drafts": drafts})]
+    # Prozesse in Arbeit, für alle ohne Entwürfe: Es zählen die Schritte der freigegebenen Fassung
     for r in await conn.execute(text(
-            "SELECT DISTINCT p.id, p.title, EXISTS (SELECT 1 FROM unnest(s.outputs) x WHERE lower(x) = lower(:t)) AS gives, "
-            "EXISTS (SELECT 1 FROM unnest(s.inputs) x WHERE lower(x) = lower(:t)) AS takes, "
-            "COALESCE(s.detail_id = :id, false) AS part FROM processes p "
-            f"JOIN process_steps s ON s.process_id = p.id WHERE p.variant_of IS NULL AND p.id <> :id AND {RELEASED_SQL}"),
-            {"t": " ".join(c["title"].split()), "id": own, "drafts": drafts}):
-        if r.gives:  # der andere nennt diesen Prozess als Ausgang: er liefert hierher
-            sides["receives"][r.id] = {"id": r.id, "title": r.title}
-        if r.takes:
-            sides["delivers"][r.id] = {"id": r.id, "title": r.title}
-        if r.part:
-            sides["part_of"][r.id] = {"id": r.id, "title": r.title}
+            f"SELECT p.id, rv.content FROM processes p {READER_JOIN} WHERE p.variant_of IS NULL AND p.id <> :id "
+            "AND rv.content IS NOT NULL"), {"id": own, "drafts": drafts}):
+        for step in r.content.get("steps") or []:
+            names = {side: {" ".join(str(v).split()).lower() for v in step.get(side) or []} for side in ("outputs", "inputs")}
+            found.append((r.id, r.content.get("title") or "", wanted in names["outputs"], wanted in names["inputs"],
+                          step.get("detail_id") == own))
+    for other_id, title, gives, takes, part in found:
+        other = {"id": other_id, "title": title}
+        if gives:  # der andere nennt diesen Prozess als Ausgang: er liefert hierher
+            sides["receives"][other_id] = other
+        if takes:
+            sides["delivers"][other_id] = other
+        if part:
+            sides["part_of"][other_id] = other
     return {"urls": {key: f"/prozesse/{other['id']}" for key, other in others.items()},
-            **{side: sorted(found.values(), key=lambda o: o["title"].lower()) for side, found in sides.items()}}
+            **{side: sorted(hits.values(), key=lambda o: o["title"].lower()) for side, hits in sides.items()}}
 
 
 async def detail_options(conn: AsyncConnection, c: dict) -> list[dict]:

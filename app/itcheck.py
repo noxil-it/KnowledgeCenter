@@ -10,8 +10,10 @@ HTTP gilt als erreichbar, wenn der Server antwortet und nicht mit 5xx; das Zerti
 """
 
 import asyncio
+import ipaddress
 import logging
 import re
+import socket
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
@@ -31,10 +33,49 @@ PARALLEL = 8
 AUTO_TITLE = "Nicht erreichbar (automatische Prüfung)"
 HOST_PORT = re.compile(r"([A-Za-z0-9.\-]{1,253}|\[[0-9A-Fa-f:]+\]):(\d{1,5})")
 PAGE = "/it-infrastruktur"
+# Die Prüfung ist für die Systeme des Unternehmens da, nicht für die Anwendung selbst: nicht die eigene Maschine,
+# nicht die Nachbar-Container (Dienste aus den Compose-Dateien) und keine Adressen, die nur am Gerät selbst gelten
+# (169.254.x.x: dort liegen in Cloud-Umgebungen Zugangsdaten). Sonst taugte sie zum Abtasten von innen (C-179).
+OWN_SERVICES = frozenset({"localhost", "db", "app", "indexer", "clamav", "embed", "rerank", "llm", "proxy", "testdb",
+                          "tests", "host.docker.internal"})
+NOT_ALLOWED = "Prüfung: Dieses Ziel gehört zur Anwendung selbst und wird nicht geprüft."
 
 
 class CheckError(ValueError):
     """Eingabe nicht brauchbar; der Text darf auf die Seite."""
+
+
+def _own_address(value: str) -> bool:
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    address = getattr(address, "ipv4_mapped", None) or address
+    return address.is_loopback or address.is_link_local or address.is_unspecified or address.is_multicast
+
+
+def own_host(host: str) -> bool:
+    """Name oder Adresse der Anwendung selbst (siehe OWN_SERVICES)."""
+    host = host.strip("[]").rstrip(".").lower()
+    return host in OWN_SERVICES or host.endswith(".localhost") or _own_address(host)
+
+
+def shown(kind: str, target: str) -> str:
+    """Das Ziel, wie es in Meldungen steht: bei einer Adresse nur Server und Port. Pfad und Abfrage tragen mitunter
+    einen Schlüssel und gehen nicht an alle, die Störungen sehen."""
+    if kind != "http":
+        return target
+    parts = urlsplit(target)
+    return f"{parts.scheme}://{parts.hostname}" + (f":{parts.port}" if parts.port else "")
+
+
+async def _resolves_to_own(host: str) -> bool:
+    """Löst der Name auf eine Adresse der eigenen Maschine auf (auch Schreibweisen wie 127.1 oder 2130706433)?"""
+    try:
+        found = await asyncio.get_running_loop().getaddrinfo(host.strip("[]"), None, type=socket.SOCK_STREAM)
+    except OSError:
+        return False  # nicht auflösbar: Das meldet die Prüfung selbst
+    return any(_own_address(entry[4][0].split("%")[0]) for entry in found)
 
 
 def clean_target(kind: str, target: str) -> tuple[str, str]:
@@ -48,15 +89,24 @@ def clean_target(kind: str, target: str) -> tuple[str, str]:
         parts = urlsplit(target)
         if parts.scheme not in ("http", "https") or not parts.hostname or any(c.isspace() for c in target):
             raise CheckError("Prüfung: Bitte eine Adresse angeben, die mit http:// oder https:// beginnt.")
+        if parts.username or parts.password:
+            raise CheckError("Prüfung: Bitte die Adresse ohne Benutzername und Kennwort angeben.")
+        host = parts.hostname
     else:
         found = HOST_PORT.fullmatch(target)
         if not found or not 1 <= int(found.group(2)) <= 65535:
             raise CheckError("Prüfung: Bitte Server und Port als server:port angeben.")
+        host = found.group(1)
+    if own_host(host):
+        raise CheckError(NOT_ALLOWED)
     return kind, target
 
 
 async def probe(kind: str, target: str, http: httpx.AsyncClient | None = None) -> str:
     """Einmal prüfen. Liefert leer, wenn das System antwortet, sonst den Grund."""
+    host = urlsplit(target).hostname or "" if kind == "http" else HOST_PORT.fullmatch(target).group(1)
+    if own_host(host) or (http is None and await _resolves_to_own(host)):
+        return "wird nicht geprüft (Ziel gehört zur Anwendung selbst)"
     try:
         if kind == "http":
             if http is not None:
@@ -111,12 +161,14 @@ async def run_checks(engine: AsyncEngine, probe_one=probe, now: datetime | None 
                 incident = (await conn.execute(text(
                     "INSERT INTO it_incidents (system_id, kind, title, description, started_at) VALUES (:s, 'ausfall', "
                     ":t, :d, :now) RETURNING id"),
-                    {"s": system.id, "t": AUTO_TITLE, "d": f"{system.check_target}: {error}", "now": now})).scalar_one()
+                    {"s": system.id, "t": AUTO_TITLE, "d": f"{shown(system.check_kind, system.check_target)}: {error}",
+                     "now": now})).scalar_one()
                 await conn.execute(text("UPDATE it_systems SET check_incident_id = :i WHERE id = :s"),
                                    {"i": incident, "s": system.id})
                 for user_id in await users_with_right(conn, "it.manage"):
                     await add_notification(conn, user_id, "it_pruefung", f"System nicht erreichbar: {system.name}",
-                                           f"{system.check_target}: {error}", f"{PAGE}/stoerung/{incident}")
+                                           f"{shown(system.check_kind, system.check_target)}: {error}",
+                                           f"{PAGE}/stoerung/{incident}")
                 counts["ausfall"] += 1
             elif not error and open_incident:
                 await conn.execute(text("UPDATE it_incidents SET ended_at = greatest(:now, started_at) WHERE id = :i"),

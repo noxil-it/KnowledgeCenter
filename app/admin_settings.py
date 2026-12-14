@@ -154,8 +154,10 @@ AREAS: tuple[Area, ...] = (
           Field("ldap_base_dn", "Suchbasis", placeholder="DC=firma,DC=local"),
           Field("ldap_user_filter", "Filter für Benutzer", help="{username} steht für den eingegebenen Namen.",
                 advanced=True),
-          Field("ldap_admin_groups", "Verzeichnisgruppen für Administratoren", help="Namen (CN), kommagetrennt."),
-          Field("ldap_editor_groups", "Verzeichnisgruppen für Redakteure", help="Namen (CN), kommagetrennt."),
+          Field("ldap_admin_groups", "Verzeichnisgruppen für Administratoren",
+                help="Namen (CN), kommagetrennt – oder ganze Einträge (CN=…,OU=…,DC=…), mit Semikolon getrennt."),
+          Field("ldap_editor_groups", "Verzeichnisgruppen für Redakteure",
+                help="Namen (CN), kommagetrennt – oder ganze Einträge (CN=…,OU=…,DC=…), mit Semikolon getrennt."),
           Field("ldap_default_role", "Ohne passende Verzeichnisgruppe", "select", options=ROLE_CHOICES),
           Field("ldap_tls_verify", "Zertifikat des Servers prüfen", "bool",
                 help="Nur zum Testen ausschalten.", advanced=True))),
@@ -277,6 +279,8 @@ API_AREA = Area("schnittstelle", "Grenzen der Schnittstelle", (
     Field("api_limit_search_per_minute", "Suchanfragen je Minute und Schlüssel", "int", help="0: unbegrenzt."),
     Field("api_auth_failures", "Ungültige Schlüssel je Minute und Adresse", "int", help="0: nicht zählen."),
     Field("api_auth_lock_minutes", "Danach Pause in Minuten", "int"),
+    Field("api_key_login_days", "Schlüssel eines Verzeichniskontos ruht nach … Tagen ohne Anmeldung", "int",
+          help="0: nie."),
 ), testable=False)
 FIELDS = {f.key: f for area in (*AREAS, PHONE_AREA, DESIGN_AREA, MAIL_FOOTER_AREA, START_AREA, MAINTENANCE_AREA,
                                 OFFSITE_AREA, AUDIT_AREA, API_AREA)
@@ -404,6 +408,8 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 1000.")
     if f.key == "api_auth_lock_minutes" and not 1 <= value <= 1440:
         raise SettingsError("Pause: Bitte eine Zahl von 1 bis 1440 Minuten.")
+    if f.key == "api_key_login_days" and not 0 <= value <= 3650:
+        raise SettingsError("Ruhen ohne Anmeldung: Bitte eine Zahl von 0 bis 3650 Tagen.")
     if f.key == "backup_target_keep" and not 0 <= value <= 365:
         raise SettingsError("Am Ziel aufbewahren: Bitte eine Zahl von 0 bis 365.")
     if f.key == "backup_target_hostkey" and value and not re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", value):

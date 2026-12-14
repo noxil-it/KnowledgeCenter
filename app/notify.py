@@ -11,6 +11,7 @@ ohne E-Mail oder ganz aus. Der Stand gilt für den Prozess und wird mit den Eins
 import asyncio
 import json
 import logging
+import re
 import smtplib
 from email.message import EmailMessage
 
@@ -113,14 +114,25 @@ class Mailer:
     def send(self, to: str, subject: str, body: str, *, highlight: str = "") -> None:
         """Als multipart/alternative: der Text und daraus das HTML im eingestellten Design (app/mailhtml.py).
         highlight: ein Wert, den das HTML groß zeigt (Code der Anmeldung)."""
+        if not single_address(to):
+            raise ValueError("keine einzelne E-Mail-Adresse")
         message = build_message(self.settings, to, subject, body, highlight=highlight)
         with self._open() as server:
-            server.send_message(message)
+            server.send_message(message, to_addrs=[to])  # genau ein Empfänger, gleich was im Kopf steht
 
     def check(self) -> None:
         """Verbinden und anmelden, ohne etwas zu verschicken (Verbindungstest in der Verwaltung)."""
         with self._open() as server:
             server.noop()
+
+
+_ADDRESS = re.compile(r"[^\s@,;:<>()\[\]\\\"]+@[^\s@,;:<>()\[\]\\\"]+")
+
+
+def single_address(value: str) -> bool:
+    """Genau eine E-Mail-Adresse: keine Liste („a@x, b@y“), kein Anzeigename, keine Leer- oder Steuerzeichen. Mit
+    einer Liste im Feld des Kontos gingen dessen Mitteilungen sonst an beliebige weitere Empfänger (C-178)."""
+    return len(value) <= 254 and value.isprintable() and _ADDRESS.fullmatch(value) is not None
 
 
 def build_message(settings: Settings, to: str, subject: str, body: str, *, highlight: str = "") -> EmailMessage:

@@ -132,6 +132,20 @@ def access_denied(exc: Exception) -> bool:
     return isinstance(exc, PermissionError) or "STATUS_ACCESS_DENIED" in f"{type(exc).__name__}: {exc}"
 
 
+REPARSE_POINT, MOUNT_POINT = 0x400, 0xA0000003  # FILE_ATTRIBUTE_REPARSE_POINT, IO_REPARSE_TAG_MOUNT_POINT
+
+
+def is_junction(entry) -> bool:
+    """Ordner-Verknüpfung (Junction, eingehängtes Laufwerk): Sie zeigt an eine andere Stelle des Servers, auch
+    außerhalb der Freigabe. Der Server folgt ihr selbst, deshalb sieht sie wie ein gewöhnlicher Ordner aus; zu
+    erkennen ist sie nur an ihrer Markierung (bei Verzeichniseinträgen steht sie im Feld ea_size)."""
+    info = getattr(entry, "smb_info", None)
+    try:
+        return bool(info.file_attributes & REPARSE_POINT) and info.ea_size == MOUNT_POINT
+    except (AttributeError, TypeError):
+        return False
+
+
 def walk(target: SmbTarget, excluded_dirs: frozenset[str], only: tuple[str, ...] = (),
          accept=lambda name: True, progress=None, denied: list[str] | None = None) -> tuple[list[RemoteFile], int]:
     """Alle Dateien, die accept(name) annimmt, und die Zahl der übrigen. Versteckte Ordner, Verknüpfungen und
@@ -155,7 +169,7 @@ def walk(target: SmbTarget, excluded_dirs: frozenset[str], only: tuple[str, ...]
             raise
         subdirs = []
         for entry in entries:
-            if entry.is_symlink():
+            if entry.is_symlink() or is_junction(entry):
                 continue
             if entry.is_dir():
                 if not entry.name.startswith(".") and entry.name not in excluded_dirs:

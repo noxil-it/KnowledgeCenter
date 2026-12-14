@@ -421,7 +421,8 @@ async def user_principals(app, object_id: str) -> tuple[str, ...]:
 
 async def user_access(app, object_id: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Kennungen eines Benutzers für Dokumente aus Microsoft 365: er selbst, alle Gruppen, in denen er direkt oder
-    über andere Gruppen Mitglied ist (auch Microsoft-365-Gruppen, also Teams), und org – aber nur für Mitglieder
+    über andere Gruppen Mitglied ist (auch Microsoft-365-Gruppen, also Teams), die Gruppen, deren Besitzer er ist
+    (go:…), und org – aber nur für Mitglieder
     des Mandanten. Gäste bekommen org nicht: Freigaben für „alle in der Organisation“ und „Jeder außer externen
     Benutzern“ gelten in Microsoft 365 nicht für sie.
 
@@ -452,7 +453,25 @@ async def user_access(app, object_id: str) -> tuple[tuple[str, ...], tuple[str, 
         url = data.get("@odata.nextLink")
         if not url:
             break
-    principals = tuple(sorted({*(["org"] if member else []), f"u:{object_id.lower()}", *(f"g:{g}" for g in groups)}))
+    # Gruppen, deren Besitzer er ist: Was in SharePoint nur den Besitzern einer Seite gehört, finden nur sie (B-42).
+    # Verweigert Microsoft die Auskunft, gilt er nirgends als Besitzer
+    owned: set[str] = set()
+    url = f"{GRAPH}/users/{object_id}/ownedObjects/microsoft.graph.group?$select=id&$top=999"
+    for _ in range(20):
+        response = await app.state.http.get(url, headers=headers, timeout=10)
+        if response.status_code != 200:
+            if response.status_code not in (400, 403, 404):
+                raise M365Error(_graph_message(response))
+            log.warning("Gruppen in Besitz nicht abrufbar", extra={"status": response.status_code})
+            owned = set()
+            break
+        data = response.json()
+        owned |= {g["id"].lower() for g in data.get("value", [])}
+        url = data.get("@odata.nextLink")
+        if not url:
+            break
+    principals = tuple(sorted({*(["org"] if member else []), f"u:{object_id.lower()}", *(f"g:{g}" for g in groups),
+                               *(f"go:{g}" for g in owned)}))
     return principals, account_sids(own_sid, group_sids), (sid_text(own_sid) if own_sid else None)
 
 
@@ -539,7 +558,7 @@ async def import_users(app, automatic: bool = False) -> dict[str, int]:
     counts = {"neu": 0, "vorhanden": 0, "belegt": 0}
     async with app.state.engine.begin() as conn:
         elsewhere = set((await conn.execute(text(
-            "SELECT lower(email) FROM users WHERE auth_provider = 'ldap' AND email IS NOT NULL"))).scalars()) \
+            "SELECT lower(email) FROM users WHERE auth_provider = 'ldap' AND email IS NOT NULL AND NOT email_self"))).scalars()) \
             if automatic else set()
         for member in members:
             oid, upn = member["id"].lower(), member["userPrincipalName"]

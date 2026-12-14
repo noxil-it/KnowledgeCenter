@@ -28,7 +28,7 @@ from app.auth.service import (
 from app.connections import connection_url
 from app.files import enqueue_index
 from app.m365 import M365Error, import_users, tenant_of
-from app.notify import add_notification, smtp_reason
+from app.notify import add_notification, single_address, smtp_reason
 from app.status import cached_status, current_status, forget_status
 from app.web.common import IntOrZero, checks_response, redirect, render, templates_for
 from shared import smb
@@ -293,6 +293,8 @@ async def update_user(request: Request, user_id: int, role: str = Form(""), acti
     """role leer: bei Benutzern aus einem Verzeichnis folgt die Rolle wieder den Gruppen; sonst ist sie fest."""
     if role not in ROLES and role != "":
         return redirect(_users_back(request), error="Unbekannte Gruppe.")
+    if email.strip() and not single_address(email.strip()):
+        return redirect(_users_back(request), error="Das ist keine gültige E-Mail-Adresse.")
     is_active = active == "on"
     async with request.app.state.engine.begin() as conn:
         if user_id == user.id and (role != "admin" or not is_active):
@@ -311,7 +313,9 @@ async def update_user(request: Request, user_id: int, role: str = Form(""), acti
                                                               "Administrator machen.")
         done = await conn.execute(
             text("UPDATE users SET role = COALESCE(CAST(NULLIF(:r, '') AS text), role), "
-                 "role_fixed = auth_provider <> 'local' AND :r <> '', active = :a, email = NULLIF(:e, ''), "
+                 "role_fixed = auth_provider <> 'local' AND :r <> '', active = :a, "
+                 # eine Adresse, die die Verwaltung einträgt, gilt als geprüft (B-41)
+                 "email_self = email_self AND lower(coalesce(email, '')) = lower(:e), email = NULLIF(:e, ''), "
                  "dir_locked_at = CASE WHEN active = :a THEN dir_locked_at END WHERE id = :id"),
             {"r": role, "a": is_active, "e": email.strip(), "id": user_id},
         )

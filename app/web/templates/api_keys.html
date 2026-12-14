@@ -32,6 +32,7 @@
             {% if not k.active %}<span class="badge badge-off">gesperrt</span>
             {% elif not k.user_active %}<span class="badge badge-off">Konto gesperrt</span>
             {% elif k.expired %}<span class="badge badge-off">abgelaufen</span>
+            {% elif k.dormant %}<span class="badge badge-off" title="Das Konto hat sich zu lange nicht angemeldet.">ruht</span>
             {% else %}<span class="badge badge-sheet">aktiv</span>{% endif %}
             {% if k.read_only %}<span class="badge">nur lesen</span>{% endif %}
             {% if k.expires_on and not k.expired %}<span class="block text-xs text-muted">bis {{ k.expires_on.strftime("%d.%m.%Y") }}</span>{% endif %}

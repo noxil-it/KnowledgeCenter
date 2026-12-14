@@ -34,20 +34,30 @@ async def _items(conn, *, drafts: bool, system: str = "", q: str = "", company: 
                  units: list[int] | None = None, closed: frozenset[int] = frozenset()) -> list[dict]:
     """Prozesse der Landkarte (gefiltert) mit Stand, Geltungsbereich und Zahl der Varianten. Ohne drafts nur
     Prozesse mit freigegebener Fassung; ein Prozess in Arbeit zählt dann als freigegeben (gelesen wird die Fassung)."""
+    # rv: die freigegebene Fassung eines Prozesses in Arbeit, für alle ohne Entwürfe (proc.READER_JOIN). Für sie
+    # gelten Titel, Verantwortlicher und die Suche aus dieser Fassung, nicht aus dem Arbeitsstand (B-49)
     rows = (await conn.execute(text(
-        "SELECT p.id, p.title, p.category, p.group_id, p.position, p.status, p.version, p.next_review, p.systems, "
-        "p.variant_of, COALESCE(NULLIF(p.owner_label, ''), u.name, '') AS owner, "
+        "SELECT p.id, COALESCE(rv.content->>'title', p.title) AS title, p.category, p.group_id, p.position, p.status, "
+        "p.version, p.next_review, p.systems, p.variant_of, CASE WHEN rv.content IS NOT NULL THEN "
+        "COALESCE(NULLIF(rv.content->>'owner_label', ''), rv.content->>'owner_unit', '') "
+        "ELSE COALESCE(NULLIF(p.owner_label, ''), u.name, '') END AS owner, "
         "ARRAY(SELECT c.name FROM process_companies pc JOIN org_companies c ON c.id = pc.company_id "
         "WHERE pc.process_id = p.id ORDER BY lower(c.name)) || ARRAY(SELECT 'Abt. ' || ou.name FROM process_units pu "
         "JOIN org_units ou ON ou.id = pu.unit_id WHERE pu.process_id = p.id ORDER BY lower(ou.name)) AS scope, "
         "(SELECT count(*) FROM processes v WHERE v.variant_of = p.id AND (:drafts OR v.version > 0)) AS variants "
-        "FROM processes p LEFT JOIN org_units u ON u.id = p.owner_unit_id "
-        f"WHERE {proc.APPLIES_SQL} AND {proc.RELEASED_SQL} AND (:sys = '' OR :sys = ANY(p.systems)) AND (:q = '' OR p.title ILIKE :p "
+        f"FROM processes p LEFT JOIN org_units u ON u.id = p.owner_unit_id {proc.READER_JOIN} "
+        f"WHERE {proc.APPLIES_SQL} AND {proc.RELEASED_SQL} AND (:sys = '' OR :sys = ANY(p.systems)) AND (:q = '' OR "
+        "CASE WHEN rv.content IS NOT NULL THEN (rv.content->>'title' ILIKE :p OR rv.content->>'owner_label' ILIKE :p "
+        "OR rv.content->>'owner_unit' ILIKE :p OR EXISTS (SELECT 1 FROM jsonb_array_elements(rv.content->'steps') st "
+        "WHERE st->>'title' ILIKE :p OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(st->'roles') r WHERE r ILIKE :p)) "
+        "OR EXISTS (SELECT 1 FROM jsonb_path_query(rv.content, '$.**.documents[*].id') di JOIN documents d "
+        "ON d.id = CAST(di #>> '{}' AS bigint) WHERE d.filename ILIKE :p AND NOT (d.folder_id = ANY(:closed)))) "
+        "ELSE (p.title ILIKE :p "
         "OR p.owner_label ILIKE :p OR u.name ILIKE :p OR EXISTS (SELECT 1 FROM process_steps s WHERE s.process_id = p.id "
         "AND (s.title ILIKE :p OR array_to_string(s.roles, ' ') ILIKE :p)) OR EXISTS (SELECT 1 FROM process_documents pd "
         "JOIN documents d ON d.id = pd.document_id WHERE pd.process_id = p.id AND d.filename ILIKE :p "
-        "AND NOT (d.folder_id = ANY(:closed)))) "  # closed: Ordner der Ablage, die die Person nicht sehen darf
-        "ORDER BY p.position, lower(p.title)"),
+        "AND NOT (d.folder_id = ANY(:closed)))) END) "  # closed: Ordner der Ablage, die die Person nicht sehen darf
+        "ORDER BY p.position, lower(COALESCE(rv.content->>'title', p.title))"),
         {"sys": system, "q": q, "p": f"%{q}%", "co": company, "units": units or [], "drafts": drafts,
          "closed": list(closed)})).mappings().all()
     today = date.today()
@@ -499,7 +509,7 @@ async def profile(request: Request, process_id: int, tab: str = "sicht", version
         # Pfad über dem Titel: bei einem Teilprozess der Weg des obersten Hauptprozesses, dann die Hauptprozesse
         chain = proc.ancestors(await proc.step_parents(conn), current["id"])
         trail = (await conn.execute(text(
-            "SELECT p.id, p.title, p.category, p.group_id, g.name AS group_name FROM processes p "
+            f"SELECT p.id, {proc.reader_title()} AS title, p.category, p.group_id, g.name AS group_name FROM processes p "
             f"LEFT JOIN process_groups g ON g.id = p.group_id WHERE p.id = ANY(:ids) AND {proc.RELEASED_SQL}"),
             {"ids": chain, "drafts": drafts})).mappings().all()
         trail = sorted(trail, key=lambda r: chain.index(r["id"]))

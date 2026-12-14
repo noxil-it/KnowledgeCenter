@@ -41,6 +41,11 @@ services:
       target: runtime
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
+    # Härtung (C-183): Dateisystem des Containers nur lesbar, keine Sonderrechte. Geschrieben wird nur in die
+    # eingehängten Ordner und nach /tmp (Zwischenablage beim Hochladen; auf der Platte, nicht im Arbeitsspeicher).
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-kc}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kc}
@@ -129,6 +134,7 @@ services:
       BACKUP_DIR: ${BACKUP_DIR:+/data/backups}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
+      - /tmp
       - ${UPLOAD_DIR:-./data/uploads}:/data/uploads
       # Sicherungen auf einem anderen Datenträger: BACKUP_DIR in .env. Leer: Ordner .sicherungen in UPLOAD_DIR,
       # dieser Ordner bleibt dann unbenutzt.
@@ -164,6 +170,10 @@ services:
       dockerfile: indexer/Dockerfile
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
+    # Härtung (C-183): keine Sonderrechte. Das Dateisystem bleibt beschreibbar, die Bibliotheken zum Lesen der
+    # Dokumente legen Zwischendateien an.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-kc}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kc}

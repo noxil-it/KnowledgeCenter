@@ -118,14 +118,19 @@ def _message(response: httpx.Response) -> str:
 
 # --- Rechte -----------------------------------------------------------------------------------------
 
+# Nummern der Seitengruppen, die SharePoint einer Teamwebsite beim Anlegen gibt (principalId in der Seite)
+OWNERS_GROUP, MEMBERS_GROUP = "3", "5"
+
+
 def map_permission(permission: dict, site_group: str | None, logins: dict[str, str] | None = None,
                    links_for_everyone: bool = True) -> tuple[set[str], int]:
     """Ein Recht aus Graph in Kennungen übersetzen. Liefert (Kennungen, Zahl nicht übersetzbarer Einträge).
 
-    site_group: die Microsoft-365-Gruppe der Seite (Teams), falls es eine gibt. Besitzer und Mitglieder einer
-    solchen Seite stehen in SharePoint als Seitengruppen mit Schreib- oder Besitzrecht; das sind genau die
-    Besitzer und Mitglieder der Gruppe. Die Besuchergruppe (nur lesen) und eigene Seitengruppen lassen sich
-    über Graph nicht auflösen und geben deshalb niemandem Zugriff.
+    site_group: die Microsoft-365-Gruppe der Seite (Teams), falls es eine gibt. Eine solche Seite hat drei
+    Seitengruppen, die SharePoint beim Anlegen mit festen Nummern vergibt: Besitzer (3), Besucher (4) und
+    Mitglieder (5). Die Mitglieder-Gruppe mit Schreibrecht sind die Mitglieder der Microsoft-365-Gruppe (g:…),
+    die Besitzer-Gruppe ihre Besitzer (go:…). Die Besuchergruppe und jede eigene Seitengruppe lassen sich über
+    Graph nicht auflösen und geben deshalb niemandem Zugriff, auch mit Schreibrecht nicht (B-42).
     logins: Anmeldename (UPN, klein) -> Objekt-ID der Benutzer im Mandanten. Damit lassen sich SharePoint-Benutzer
     ohne Objekt-ID („i:0#.f|membership|anna@firma.de“) zuordnen; wer darin fehlt (z. B. extern), bleibt zu.
     links_for_everyone: ob ein Link für die Organisation (oder für jeden) die Datei für alle auffindbar macht. Für
@@ -150,8 +155,11 @@ def map_permission(permission: dict, site_group: str | None, logins: dict[str, s
         elif group.get("id"):
             found.add(f"g:{group['id'].lower()}")
         elif site_grp is not None:
-            if site_group and roles & {"owner", "write"}:
+            number = str(site_grp.get("id") or "")
+            if site_group and number == MEMBERS_GROUP and roles & {"owner", "write"}:
                 found.add(f"g:{site_group.lower()}")
+            elif site_group and number == OWNERS_GROUP and "owner" in roles:
+                found.add(f"go:{site_group.lower()}")
             else:
                 unresolved += 1
         elif site_user:
@@ -159,7 +167,8 @@ def map_permission(permission: dict, site_group: str | None, logins: dict[str, s
             if "spo-grid-all-users" in login or login.startswith("c:0(.s|true"):
                 found.add("org")  # „Jeder außer externen Benutzern“ bzw. „Jeder“
             elif "federateddirectoryclaimprovider|" in login:
-                found.add("g:" + login.rsplit("|", 1)[-1].removesuffix("_o"))  # Microsoft-365-Gruppe (_o: Besitzer)
+                group = login.rsplit("|", 1)[-1]  # Microsoft-365-Gruppe; mit _o nur ihre Besitzer
+                found.add("go:" + group.removesuffix("_o") if group.endswith("_o") else "g:" + group)
             elif "|membership|" in login and (oid := (logins or {}).get(login.rsplit("|", 1)[-1])):
                 found.add(f"u:{oid}")  # Benutzer des Mandanten über seinen Anmeldenamen
             else:
@@ -249,6 +258,19 @@ def tenant_users(graph: GraphClient) -> list[TenantUser]:
                                 (u.get("userPrincipalName") or "").lower(), (u.get("mail") or "").lower(),
                                 guest=u.get("userType") == "Guest"))
     return users
+
+
+def owned_groups(graph: GraphClient, object_id: str) -> set[str]:
+    """Microsoft-365- und Sicherheitsgruppen, deren Besitzer der Benutzer ist. Verweigert Microsoft die Auskunft,
+    gilt er nirgends als Besitzer: Er findet dann, was er als Mitglied findet."""
+    try:
+        return {g["id"].lower() for g in graph.items(
+            f"/users/{quote(object_id)}/ownedObjects/microsoft.graph.group?$select=id&$top=999")}
+    except GraphError as exc:
+        if exc.status in (400, 403, 404):
+            log.warning("Gruppen in Besitz nicht abrufbar", extra={"status": exc.status})
+            return set()
+        raise
 
 
 def login_map(users: list[TenantUser]) -> dict[str, str]:

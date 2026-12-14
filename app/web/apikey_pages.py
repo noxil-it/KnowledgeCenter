@@ -19,7 +19,7 @@ ADMIN = Depends(require("admin"))
 
 async def _page(request: Request, session: Session, *, created: dict | None = None, status_code: int = 200):
     async with request.app.state.engine.connect() as conn:
-        keys = await apikeys.list_keys(conn)
+        keys = await apikeys.list_keys(conn, request.app.state.settings.api_key_login_days)
         people = await apikeys.accounts(conn)
         state = await page_state(conn, request.app.state.settings)
     base = (request.app.state.settings.app_base_url or str(request.base_url)).rstrip("/")

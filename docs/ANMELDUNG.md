@@ -130,7 +130,9 @@ Geht etwas schief, steht der Grund in der Karte, bei Fehlern von Microsoft mit d
 Wer sich mal über das Active Directory (Formular oder Kerberos) und mal über Microsoft 365 anmeldet, landet
 beide Male im selben Konto – in dem, das es zuerst gab. Erkannt wird die Person an ihrer Windows-Kennung (SID):
 Microsoft 365 kennt sie bei Konten, die aus dem Active Directory abgeglichen werden (Entra Connect). Fehlt sie auf
-einer Seite, zählt die E-Mail-Adresse (bei Microsoft 365 auch der Anmeldename). Verknüpft wird nur, wenn genau ein
+einer Seite, zählt die E-Mail-Adresse (bei Microsoft 365 auch der Anmeldename). Dabei gilt nur eine Adresse, die
+das Verzeichnis oder die Verwaltung eingetragen hat; eine unter „Mein Konto“ selbst eingetragene Adresse dient nur
+für Mitteilungen. Verknüpft wird nur, wenn genau ein
 Konto passt; nie mit einem Konto, dessen SID eine andere ist, nie für Gäste und nie mit einem Konto, das schon mit
 einem anderen Konto des anderen Wegs verknüpft ist. Passt keins, entsteht wie bisher ein neues Konto.
 
@@ -225,8 +227,11 @@ LDAP_EDITOR_GROUPS=KC-Redaktion
 ```
 
 - Das Dienstkonto braucht nur Leserechte auf Benutzer und ihre Gruppen.
-- Gruppen werden mit ihrem Namen (CN) angegeben, nicht mit dem ganzen Pfad. Ausgewertet werden die direkten
-  Mitgliedschaften (`memberOf`), keine verschachtelten Gruppen.
+- Gruppen werden mit ihrem Namen (CN) angegeben oder mit ihrem ganzen Eintrag, mehrere Einträge durch Semikolon
+  getrennt: `LDAP_ADMIN_GROUPS=CN=KC-Admins,OU=Gruppen,DC=firma,DC=local`. Der Name allein zählt für jede Gruppe
+  dieses Namens, gleich in welcher OU: Dürfen in der Domäne auch andere als die Domänen-Administratoren Gruppen
+  anlegen (delegierte OUs), gehört für Administratoren und Redakteure der ganze Eintrag hinein. Ausgewertet werden
+  die direkten Mitgliedschaften (`memberOf`), keine verschachtelten Gruppen.
 - Angemeldet wird mit dem Windows-Anmeldenamen (`sAMAccountName`). `LDAP_USER_FILTER` ändert das, zum
   Beispiel auf `(&(objectClass=user)(userPrincipalName={username}))`.
 - `ldaps://` ist dringend empfohlen: Über `ldap://` geht das Kennwort unverschlüsselt durchs Netz. Hat der
@@ -241,6 +246,9 @@ LDAP_EDITOR_GROUPS=KC-Redaktion
   Kommen von einer Adresse in einer Minute `LOGIN_ADDRESS_FAILURES` Fehlversuche (Vorgabe 20, gleich unter
   welchen Namen), wartet die Adresse ebenso lange – ausgenommen, wer sich in den letzten zwölf Stunden richtig
   angemeldet hat ([PRODUKTION.md](PRODUKTION.md), Abschnitt Sicherheit).
+- Dieselbe Sperre gilt in „Mein Konto“: Wer dort das Kennwort oder den Code der Zwei-Faktor-Anmeldung nachweisen
+  muss (Kennwort ändern, Schlüssel entfernen, Authenticator-App abschalten, neue Ersatzcodes), hat ebenfalls
+  `LOGIN_MAX_FAILURES` Versuche und wartet dann einige Minuten.
 
 ## Anmeldung ohne Eingabe (Kerberos)
 

@@ -111,7 +111,8 @@ docker compose ps
 curl http://localhost:8000/api/health
 ```
 
-Die Antwort nennt `"status": "ok"` und die Version. Der Dienst `clamav` (Virenprüfung) lädt nach dem ersten Start
+Die Antwort nennt `"status": "ok"`; die Version steht nach der Anmeldung unten in der Seitenleiste (auf dem Server:
+`docker compose exec app cat VERSION`). Der Dienst `clamav` (Virenprüfung) lädt nach dem ersten Start
 einige Minuten seine Signaturen; so lange werden Uploads abgelehnt.
 
 **A6. Lizenz eintragen und anmelden.** Im Browser `http://<App-Server>:8000/` öffnen. Die Anwendung zeigt zuerst die

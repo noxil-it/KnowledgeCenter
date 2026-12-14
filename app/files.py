@@ -24,6 +24,10 @@ CLOSED_FOLDERS = (
     f"WHERE NOT EXISTS (SELECT 1 FROM folder_access r, ({PROFILES}) prof WHERE r.folder_id = fa.folder_id "
     f"AND prof.id = :scope_user AND {matches()}) "
     "UNION SELECT f.id FROM folders f JOIN closed c ON f.parent_id = c.id) SELECT id FROM closed")
+# Alle eingeschränkten Ordner samt Unterordnern, gleich für wen: Was darin liegt, geht nicht an alle (Teams)
+RESTRICTED_FOLDERS = ("WITH RECURSIVE r(id) AS (SELECT DISTINCT folder_id FROM folder_access UNION SELECT f.id "
+                      "FROM folders f JOIN r ON f.parent_id = r.id) SELECT id FROM r")
+
 MAX_DEPARTMENTS = 30  # Abteilungen je Ordner
 
 

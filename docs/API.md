@@ -21,6 +21,12 @@ Verwaltung › Benutzer und Rechte › **API-Schlüssel** (nur Administratoren):
 3. Wahlweise **nur lesen**, ein Ablaufdatum und eigene Grenzen setzen (siehe „Grenzen“).
 4. Den angezeigten Schlüssel kopieren. Er wird nur dieses eine Mal gezeigt; gespeichert ist nur ein Prüfwert.
 
+Ein Schlüssel für das Konto einer Person aus dem Verzeichnis (Active Directory, Microsoft 365) **ruht**, wenn sich
+die Person 30 Tage nicht angemeldet hat: Gruppen und Rolle des Kontos stammen von ihrer letzten Anmeldung, und ein
+Schlüssel soll nicht auf Dauer mit einem alten Stand arbeiten. Die Liste zeigt dann „ruht“, die Schnittstelle
+antwortet mit 401; mit der nächsten Anmeldung der Person gilt der Schlüssel wieder. Die Frist steht unter
+**Grenzen** (`API_KEY_LOGIN_DAYS`, 0: nie). Für Programme ist ein Dienstkonto die bessere Wahl: Es ruht nie.
+
 Ein Schlüssel lässt sich jederzeit sperren, wieder freigeben oder löschen. Die Liste zeigt, wann und von welcher
 Adresse er zuletzt benutzt wurde. Zum Wechseln legt man einen zweiten Schlüssel für dasselbe Konto an („Handelt
 als“ das Dienstkonto), stellt das Programm um und löscht den alten. Mit dem letzten Schlüssel eines Dienstkontos
@@ -119,9 +125,8 @@ Gezählt wird je Schlüssel, nicht je Adresse: Mehrere Programme hinter derselbe
   nicht zählen) oder in `.env` (`API_LIMIT_PER_MINUTE`, `API_LIMIT_SEARCH_PER_MINUTE`, `API_AUTH_FAILURES`,
   `API_AUTH_LOCK_MINUTES`). Je Schlüssel lässt sich in der Liste unter „Je Minute“ eine eigene Grenze setzen (leer:
   Vorgabe, 0: unbegrenzt), etwa für ein Monitoring, das viele Meldungen auf einmal schickt.
-- Die Sperre nach ungültigen Schlüsseln trifft einen Schlüssel nicht, der in der letzten Stunde gültig war: Ein
-  falsch eingerichtetes Programm sperrt das richtig eingerichtete hinter derselben Adresse nicht aus. Anfragen ganz
-  ohne Schlüssel zählen nicht.
+- Die Sperre nach ungültigen Schlüsseln trifft keinen gültigen Schlüssel: Ein falsch eingerichtetes Programm
+  sperrt das richtig eingerichtete hinter derselben Adresse nicht aus. Anfragen ganz ohne Schlüssel zählen nicht.
 - `GET /api/v1` nennt unter `limits` die Grenzen des eigenen Schlüssels.
 - Die Zähler liegen im Arbeitsspeicher der Anwendung und beginnen nach einem Neustart neu.
 

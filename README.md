@@ -113,7 +113,7 @@ eigenen Server.
    curl http://localhost:8000/api/health
    ```
 
-   Die Antwort nennt `"status": "ok"` und die Version.
+   Die Antwort nennt `"status": "ok"`. Die Version steht nach der Anmeldung unten in der Seitenleiste.
 
 6. Im Browser `http://<server>:8000/` öffnen. Die Anwendung fragt zuerst nach dem **Lizenzschlüssel**; ohne ihn
    ist nichts weiter erreichbar ([PRODUKTION.md](docs/PRODUKTION.md#lizenz)). Danach mit `admin` (`ADMIN_USERNAME`) und

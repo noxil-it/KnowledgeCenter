@@ -8,7 +8,8 @@ liest den Inhalt, bevor es die Abhängigkeiten einer Route auflöst).
   Das reicht für Anmeldung, Code und Passkey.
 - Anfragen ohne Datei (Formular, JSON): bis REQUEST_MAX_MB.
 - Anfragen mit Dateien (multipart): zusammen bis UPLOAD_REQUEST_MAX_MB. Die einzelne Datei begrenzt weiter
-  UPLOAD_MAX_MB. Ausgenommen ist das Hochladen einer Sicherung (nur Administratoren, beliebig groß).
+  UPLOAD_MAX_MB. Ausgenommen ist das Hochladen einer Sicherung, und nur für Administratoren: Für alle anderen
+  gilt auch an dieser Adresse die Grenze, sonst füllte jede Sitzung die Platte, bevor die Route sie abweist (B-45).
 
 Gezählt wird, was wirklich ankommt, nicht nur die Angabe Content-Length. Abgelehnt wird mit 413 an der Stelle, an
 der die Anwendung den Inhalt liest: So antwortet sie mit ihrer Fehlerseite bzw. mit JSON an der Schnittstelle.
@@ -26,23 +27,25 @@ UNLIMITED = ("/verwaltung/wartung/hochladen",)  # Sicherung hochladen (app/web/m
 TOO_LARGE = "Die Anfrage ist zu groß."
 
 
-def limit_for(path: str, content_type: str, settings) -> int | None:
-    """Höchste Größe in Bytes; None: unbegrenzt."""
+def limit_for(path: str, content_type: str, settings) -> int:
+    """Höchste Größe in Bytes. Für Administratoren gilt sie an den Adressen aus UNLIMITED nicht."""
     if content_type.lower().startswith("multipart/"):
-        return None if path in UNLIMITED else settings.upload_request_max_mb << 20
+        return settings.upload_request_max_mb << 20
     return settings.request_max_mb << 20
 
 
-async def signed_in(request: Request) -> bool:
+async def role_of(request: Request) -> str:
+    """Stufe des angemeldeten Kontos; leer: nicht angemeldet (keine gültige Sitzung, kein gültiger Schlüssel)."""
     state = request.app.state
     api = request.url.path == apikeys.API_PREFIX or request.url.path.startswith(apikeys.API_PREFIX + "/")
     token = apikeys.token_from(request.headers) if api else request.cookies.get(SESSION_COOKIE)
     if not token:
-        return False
+        return ""
     async with state.engine.begin() as conn:
         if api:
-            return await apikeys.session_for(conn, token) is not None
-        return await load_session(conn, token, state.settings.session_hours) is not None
+            return "api" if await apikeys.session_for(conn, token, state.settings.api_key_login_days) is not None else ""
+        session = await load_session(conn, token, state.settings.session_hours)
+        return session.user.role if session is not None else ""
 
 
 class BodyLimit:
@@ -56,20 +59,25 @@ class BodyLimit:
             await self.app(scope, receive, send)
             return
         request = Request(scope)
-        limit = limit_for(scope["path"], request.headers.get("content-type", ""), request.app.state.settings)
+        content_type = request.headers.get("content-type", "")
+        limit = limit_for(scope["path"], content_type, request.app.state.settings)
+        unlimited = scope["path"] in UNLIMITED and content_type.lower().startswith("multipart/")
         declared = request.headers.get("content-length", "")
         received = int(declared) if declared.isdigit() else 0  # die Angabe gilt schon vor dem ersten Byte
-        known: bool | None = None
+        role: str | None = None
 
         async def check() -> None:
-            nonlocal known
-            if limit is not None and received > limit:
-                raise HTTPException(413, f"Die Anfrage ist größer als {limit >> 20} MB")
+            nonlocal role
+            too_big = HTTPException(413, f"Die Anfrage ist größer als {limit >> 20} MB")
+            if received > limit and not unlimited:
+                raise too_big
             if received > ANON_BYTES:
-                if known is None:
-                    known = await signed_in(request)
-                if not known:
+                if role is None:
+                    role = await role_of(request)
+                if not role:
                     raise HTTPException(413, TOO_LARGE)
+                if received > limit and role != "admin":
+                    raise too_big
 
         counted = 0
 

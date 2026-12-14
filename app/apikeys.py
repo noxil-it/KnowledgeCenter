@@ -65,15 +65,24 @@ def token_from(headers) -> str | None:
     return headers.get("x-api-key", "").strip() or None
 
 
-async def session_for(conn: AsyncConnection, token: str) -> Access | None:
+# Ein Konto aus dem Verzeichnis bekommt Gruppen, Rolle und Windows-Kennungen bei der Anmeldung der Person. Ein
+# Schlüssel für ein solches Konto meldet sich nie an: Er arbeitete sonst ohne Ende mit dem Stand von damals, auch
+# nachdem die Person eine Gruppe verloren hat. Deshalb ruht er, wenn die letzte Anmeldung zu lange her ist (C-180).
+DORMANT_SQL = ("(:login_days > 0 AND u.auth_provider IN ('ldap', 'oidc') AND (u.last_login_at IS NULL "
+               "OR u.last_login_at < now() - make_interval(days => :login_days)))")
+
+
+async def session_for(conn: AsyncConnection, token: str, login_days: int = 0) -> Access | None:
     """Sitzung für eine Anfrage mit diesem Schlüssel, ob er nur lesen darf, und seine Grenzen. None: Den Schlüssel
-    gibt es nicht, er ist gesperrt oder abgelaufen, oder sein Konto ist gesperrt."""
+    gibt es nicht, er ist gesperrt oder abgelaufen, sein Konto ist gesperrt, oder er ruht (DORMANT_SQL;
+    login_days: Einstellung api_key_login_days)."""
     hashed = hash_token(token)
     row = (await conn.execute(text(
         f"SELECT {_USER_COLUMNS}, {RIGHTS_SQL} AS rights, k.id AS key_id, k.read_only, k.rate_limit, "
         "k.search_limit, (k.last_used_at IS NULL OR k.last_used_at < now() - interval '1 minute') AS stale "
         "FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.token_hash = :t AND k.active AND u.active "
-        "AND (k.expires_on IS NULL OR k.expires_on >= current_date)"), {"t": hashed})).one_or_none()
+        f"AND (k.expires_on IS NULL OR k.expires_on >= current_date) AND NOT {DORMANT_SQL}"),
+        {"t": hashed, "login_days": login_days})).one_or_none()
     if row is None:
         return None
     if row.stale:  # nicht bei jeder Anfrage schreiben
@@ -123,14 +132,14 @@ async def create(conn: AsyncConnection, *, name: str, user_id: int | None, role:
     return key_id, token
 
 
-async def list_keys(conn: AsyncConnection) -> list[dict]:
+async def list_keys(conn: AsyncConnection, login_days: int = 0) -> list[dict]:
     rows = (await conn.execute(text(
         "SELECT k.id, k.name, k.prefix, k.read_only, k.active, k.expires_on, k.created_at, k.last_used_at, "
         "k.rate_limit, k.search_limit, k.last_used_ip, k.user_id, u.username, u.display_name, u.role, u.active AS user_active, "
         f"u.auth_provider = '{SERVICE}' AS service, c.display_name AS created_name, "
-        "k.expires_on IS NOT NULL AND k.expires_on < current_date AS expired "
+        f"k.expires_on IS NOT NULL AND k.expires_on < current_date AS expired, {DORMANT_SQL} AS dormant "
         "FROM api_keys k JOIN users u ON u.id = k.user_id LEFT JOIN users c ON c.id = k.created_by "
-        "ORDER BY lower(k.name), k.id"))).mappings().all()
+        "ORDER BY lower(k.name), k.id"), {"login_days": login_days})).mappings().all()
     return [dict(r) for r in rows]
 
 

@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from sqlalchemy import text
 
 from app import acks, audience, audit
+from app import processes as proc
 from app.acks import PAGE
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -33,7 +34,8 @@ async def ack_page(request: Request, art: str = "", ziel: IntOrZero = 0, user: U
         context = {"mine": mine, "manager": manager}
         if manager:
             processes = (await conn.execute(text(
-                "SELECT id, title FROM processes WHERE version > 0 ORDER BY lower(title)"))).mappings().all()
+                f"SELECT p.id, {proc.reader_title('p', 'false')} AS title FROM processes p WHERE p.version > 0 "
+                f"ORDER BY lower({proc.reader_title('p', 'false')})"))).mappings().all()
             context.update(items=await acks.overview(conn, user), processes=processes, kinds=acks.KINDS,
                            audience_kinds=audience.KINDS, choices=await audience.choices(conn),
                            preset={"art": art if art in dict(acks.KINDS) else "prozess", "ziel": ziel})
@@ -82,7 +84,7 @@ async def report(request: Request, source: str, item_id: int, format: str = "", 
     if source not in SOURCES:
         raise HTTPException(404, "Diese Auswertung gibt es nicht.")
     async with request.app.state.engine.connect() as conn:
-        item = await acks.find(conn, source, item_id)
+        item = await acks.find(conn, source, item_id) if await acks.visible(conn, user, source, item_id) else None
         if item is None:
             raise HTTPException(404, "Diese Auswertung gibt es nicht.")
         people = await acks.people(conn, source, item_id)
@@ -98,9 +100,16 @@ async def report(request: Request, source: str, item_id: int, format: str = "", 
     return render(request, "ack_report.html", {"item": item, "people": people}, session=session, active="acks")
 
 
+async def _own(conn, user: User, request_id: int) -> None:
+    """Eine Anforderung, deren Auswertung die Person nicht sehen darf, gibt es für sie nicht (404)."""
+    if not await acks.request_visible(conn, user, request_id):
+        raise HTTPException(404, "Diese Kenntnisnahme gibt es nicht.")
+
+
 @router.post(PAGE + "/{request_id:int}/erinnern", dependencies=[Depends(csrf_protect)])
 async def remind(request: Request, request_id: int, user: User = MANAGER):
     async with request.app.state.engine.begin() as conn:
+        await _own(conn, user, request_id)
         count = await acks.remind(conn, request_id)
     return redirect(PAGE, ok=f"{count} {'Person' if count == 1 else 'Personen'} erinnert.")
 
@@ -108,6 +117,7 @@ async def remind(request: Request, request_id: int, user: User = MANAGER):
 @router.post(PAGE + "/{request_id:int}/schliessen", dependencies=[Depends(csrf_protect)])
 async def close(request: Request, request_id: int, oeffnen: str = Form(""), user: User = MANAGER):
     async with request.app.state.engine.begin() as conn:
+        await _own(conn, user, request_id)
         if not await acks.close(conn, request_id, reopen=oeffnen == "1"):
             raise HTTPException(404, "Diese Kenntnisnahme gibt es nicht.")
         title = (await conn.execute(text("SELECT title FROM ack_requests WHERE id = :id"), {"id": request_id})).scalar_one()
@@ -118,6 +128,7 @@ async def close(request: Request, request_id: int, oeffnen: str = Form(""), user
 @router.post(PAGE + "/{request_id:int}/loeschen", dependencies=[Depends(csrf_protect)])
 async def delete(request: Request, request_id: int, user: User = MANAGER):
     async with request.app.state.engine.begin() as conn:
+        await _own(conn, user, request_id)
         title = (await conn.execute(text("DELETE FROM ack_requests WHERE id = :id RETURNING title"),
                                     {"id": request_id})).scalar_one_or_none()
         if title is None:

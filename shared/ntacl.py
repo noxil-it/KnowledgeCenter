@@ -104,3 +104,9 @@ def account_sids(own: str | None, groups: Iterable[str] = ()) -> tuple[str, ...]
     if own.startswith(DOMAIN_PREFIX) and own.count("-") >= 7:
         found.add(own.rsplit("-", 1)[0] + "-" + DOMAIN_USERS_RID)
     return tuple(sorted(found))
+
+
+# Konten (Alias u), deren Windows-Kennungen aus dem Active Directory stammen: von dort oder damit verknüpft (C-144).
+# Bei ihnen ersetzt Microsoft 365 die Kennungen nicht, es kennt nur die dorthin abgeglichenen Gruppen (B-43)
+AD_SIDS_SQL = ("(u.auth_provider = 'ldap' OR EXISTS (SELECT 1 FROM user_links k WHERE k.user_id = u.id "
+               "AND k.provider = 'ldap'))")

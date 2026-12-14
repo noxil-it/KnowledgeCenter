@@ -160,6 +160,7 @@ class LdapAuthenticator:
             display_name=first("displayName") or first("cn") or username,
             email=first("mail"),
             groups=tuple(sorted({group_name(str(g)) for g in attributes.get("memberOf") or []})),
+            group_dns=tuple(sorted({str(g).lower() for g in attributes.get("memberOf") or []})),
             sids=sids,
             sid=own_sid,
         ), dn, disabled

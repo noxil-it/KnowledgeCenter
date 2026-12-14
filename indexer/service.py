@@ -724,6 +724,8 @@ class Indexer:
             # Was unter einem Ordner ohne Leserecht liegt, gilt nicht als gelöscht: Es bleibt, wie es ist, bis der
             # Ordner wieder lesbar ist.
             visible = set(outside([r.path for r in rows], denied))
+            # Bei Rechten je Datei sind ihre Rechte aber nicht mehr lesbar: Bis dahin sieht sie niemand (B-44)
+            locked = [r.path for r in rows if r.path not in visible]
             known = {r.path: KnownDocument(r.size_bytes, r.mtime, r.status) for r in rows if r.path in visible}
             # Der Abgleich liest keine Datei: Er vergleicht Größe und Änderungsdatum und merkt vor. Die Prüfsumme
             # rechnet der Auftrag, der die Datei ohnehin liest. So stehen die Aufträge nach dem Durchlaufen der
@@ -736,6 +738,15 @@ class Indexer:
                 else:
                     missing = len(plan.deleted)
             if missing is not None:
+                if source.acl == "datei" and source.access == "smb":
+                    # angehalten wird das Löschen, nicht das Lesen der Rechte: Was noch da ist, bekommt den Stand
+                    # des Servers, sonst gälten die alten Rechte, bis jemand den Abgleich bestätigt (B-44)
+                    try:
+                        self.sync_file_rights(source_id, target, [info.path for info in files], locked=locked,
+                                              progress=lambda n: note("rechte", n, len(files)))
+                    except Exception as exc:
+                        log.warning("Rechte nicht aufgefrischt", extra={"source_id": source_id,
+                                                                        "error_type": type(exc).__name__})
                 raise RuntimeError(f"{len(plan.deleted)} von {len(known)} bekannten Dateien fehlen. Ist die Freigabe "
                                    "eingehängt? Es wurde nichts gelöscht.")
             summary["files_unchanged"] = plan.unchanged
@@ -805,7 +816,7 @@ class Indexer:
                 if source.access != "smb":
                     raise RuntimeError("Rechte je Datei lassen sich nur lesen, wenn die Freigabe direkt über SMB "
                                        "angebunden ist.")
-                unreadable = self.sync_file_rights(source_id, target, [info.path for info in files],
+                unreadable = self.sync_file_rights(source_id, target, [info.path for info in files], locked=locked,
                                                    progress=lambda n: note("rechte", n, len(files)))
                 if unreadable:
                     log.warning("Rechte nicht lesbar", extra={"source_id": source_id, "dateien": unreadable})
@@ -862,11 +873,15 @@ class Indexer:
         return sum(len(ids) for (old, _), ids in moves.items() if old == TITLE)
 
     # --- Rechte je Datei (Freigaben über SMB) -------------------------------------------------------
-    def sync_file_rights(self, source_id: int, target: smb.SmbTarget, paths: list[str], progress=None) -> int:
+    def sync_file_rights(self, source_id: int, target: smb.SmbTarget, paths: list[str], progress=None,
+                         locked: Iterable[str] = ()) -> int:
         """Je Datei lesen, wer sie auf dem Server lesen darf, und nach document_access schreiben (s:<SID> darf,
         x:<SID> darf nicht). Rechte ändern sich, ohne dass sich die Datei ändert: Deshalb liest jeder Abgleich sie
         für alle Dateien neu; geschrieben wird nur, was sich geändert hat (documents.acl_key). Eine Datei, deren
-        Rechte nicht lesbar sind, sieht niemand. Liefert deren Zahl."""
+        Rechte nicht lesbar sind, sieht niemand. Liefert deren Zahl.
+
+        locked: bekannte Dateien in Ordnern, die das Lesekonto nicht mehr lesen darf. Sie bleiben im Index, aber
+        ohne Rechte: Wer den Ordner gesperrt hat, hat ihn auch für die Suche gesperrt."""
         with self.engine.connect() as conn:
             known = {r.path: (r.id, r.acl_key) for r in conn.execute(
                 text("SELECT id, path, acl_key FROM documents WHERE source_id = :s"), {"s": source_id})}
@@ -886,6 +901,11 @@ class Indexer:
                              [{"d": doc, "k": key, "u": bad} for doc, key, _, bad in changes])
             changes.clear()
 
+        for path in locked:
+            if path in known and known[path][1] != "unlesbar":
+                changes.append((known[path][0], "unlesbar", [], 1))
+            unreadable += path in known
+        flush()
         for position, path in enumerate(paths):
             if progress is not None:
                 progress(position)
@@ -1155,21 +1175,27 @@ class Indexer:
                 found = list(graph.items(f"/users/{quote(user.m365_oid)}/transitiveMemberOf/microsoft.graph.group"
                                          "?$select=id,onPremisesSecurityIdentifier&$top=999"))
                 groups = {g["id"].lower() for g in found}
+                owned = m365.owned_groups(graph, user.m365_oid)
                 sids = list(ntacl.account_sids(me.get("onPremisesSecurityIdentifier"),
                                                [g.get("onPremisesSecurityIdentifier") or "" for g in found]))
             except m365.GraphError as exc:
                 if exc.status == 404:  # im Mandanten gelöscht: sieht nichts mehr aus Microsoft 365
-                    groups, principals, sids = set(), [], []
+                    principals, sids = [], []
                 else:
                     log.warning("Gruppen eines Benutzers nicht abrufbar", extra={"user_id": user.id, "status": exc.status})
                     continue
             else:
                 # Gäste ohne org: Freigaben für die ganze Organisation gelten in Microsoft 365 nicht für sie
                 principals = sorted({*(["org"] if member else []), f"u:{user.m365_oid.lower()}",
-                                     *(f"g:{g}" for g in groups)})
+                                     *(f"g:{g}" for g in groups), *(f"go:{g}" for g in owned)})
             with self.engine.begin() as conn:
-                conn.execute(text("UPDATE users SET m365_principals = :p, m365_principals_at = now(), sids = :s "
-                                  "WHERE id = :id"), {"p": principals, "s": sids, "id": user.id})
+                # Windows-Kennungen aus Microsoft 365 nur für Konten ohne Active Directory: Dessen Anmeldung kennt
+                # alle Gruppen, Microsoft 365 nur die dorthin abgeglichenen. Ein Verbot für eine Gruppe, die
+                # Microsoft 365 nicht kennt, griffe sonst nicht mehr (B-43)
+                conn.execute(text(
+                    "UPDATE users u SET m365_principals = :p, m365_principals_at = now(), "
+                    f"sids = CASE WHEN {ntacl.AD_SIDS_SQL} THEN u.sids ELSE CAST(:s AS text[]) END WHERE u.id = :id"),
+                    {"p": principals, "s": sids, "id": user.id})
             updated += 1
         return updated
 

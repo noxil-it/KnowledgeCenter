@@ -181,7 +181,8 @@ def ldap_people(authenticator) -> list[dict]:
                 people.append({"key": first("objectGUID") or entry.entry_dn.lower(), "dn": entry.entry_dn.lower(),
                                "username": username, "name": first("displayName") or first("cn") or username,
                                "email": first("mail") or None,
-                               "groups": sorted({group_name(str(g)) for g in a.get("memberOf") or []})})
+                               "groups": sorted({group_name(str(g)) for g in a.get("memberOf") or []}),
+                               "dns": sorted({str(g).lower() for g in a.get("memberOf") or []})})
             controls = (conn.result or {}).get("controls") or {}
             cookie = ((controls.get("1.2.840.113556.1.4.319") or {}).get("value") or {}).get("cookie")
             if not cookie:
@@ -203,13 +204,14 @@ async def import_ldap(app) -> dict[str, int]:
             "SELECT external_id FROM users WHERE auth_provider = 'ldap' AND external_id IS NOT NULL"))).scalars())
         # ohne Anmeldung über Microsoft 365 sind dessen Konten keine Anmeldung mehr wert (C-143)
         elsewhere = set((await conn.execute(text(
-            "SELECT lower(email) FROM users WHERE auth_provider = 'oidc' AND email IS NOT NULL"))).scalars()) \
+            "SELECT lower(email) FROM users WHERE auth_provider = 'oidc' AND email IS NOT NULL AND NOT email_self"))).scalars()) \
             if app.state.oidc.enabled else set()
         for p in people:
             if p["key"] in known or p["dn"] in known or (p["email"] or "").lower() in elsewhere:
                 counts["vorhanden"] += 1
                 continue
-            role = map_role(tuple(p["groups"]), s.ldap_admin_groups, s.ldap_editor_groups, s.ldap_default_role)
+            role = map_role(tuple(p["groups"]), s.ldap_admin_groups, s.ldap_editor_groups, s.ldap_default_role,
+                            tuple(p.get("dns", ())))
             if role is None:
                 continue
             created = (await conn.execute(text(

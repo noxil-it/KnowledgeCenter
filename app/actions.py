@@ -39,17 +39,38 @@ def source_url(kind: str, ref: int | None) -> str:
             "stoerung": f"/it-infrastruktur/stoerung/{ref}"}.get(kind, "")
 
 
-async def source_label(conn: AsyncConnection, kind: str, ref: int | None) -> str:
-    """Name der Herkunft zum Zeitpunkt des Anlegens; ActionError, wenn es sie nicht gibt."""
+async def source_label(conn: AsyncConnection, user: User, kind: str, ref: int | None) -> str:
+    """Name der Herkunft zum Zeitpunkt des Anlegens; ActionError, wenn es sie nicht gibt – oder wenn diese Person
+    sie nicht sehen darf: Sonst nennte die Maßnahmenliste Dateinamen aus eingeschränkten Ordnern, Titel von
+    Prozessen im Entwurf und Störungen jedem, der Maßnahmen verwalten darf (B-47)."""
     if kind == "frei":
         return ""
-    queries = {"risiko": "SELECT 'Prozess ' || title FROM processes WHERE id = :r",
-               "ueberpruefung": "SELECT 'Überprüfung ' || filename FROM documents WHERE id = :r",
-               "stoerung": "SELECT 'Störung ' || title FROM it_incidents WHERE id = :r"}
-    label = (await conn.execute(text(queries[kind]), {"r": ref})).scalar_one_or_none() if ref and kind in queries else None
+    label = await _visible_source(conn, user, kind, ref) if ref else None
     if label is None:
         raise ActionError("Die Herkunft der Maßnahme gibt es nicht (mehr).")
     return label[:300]
+
+
+async def _visible_source(conn: AsyncConnection, user: User, kind: str, ref: int) -> str | None:
+    from app import processes, reviews
+
+    if kind == "risiko" and user.sees("prozesse"):
+        row = (await conn.execute(text("SELECT title, status, version FROM processes WHERE id = :r"),
+                                  {"r": ref})).one_or_none()
+        if row is None or not (row.version > 0 or processes.sees_drafts(user)):
+            return None
+        title = row.title
+        if row.status == "entwurf" and not processes.sees_drafts(user):  # in Arbeit: es gilt die freigegebene Fassung
+            title = (await processes.released_content(conn, ref, row.version) or {}).get("title") or title
+        return f"Prozess {title}"
+    if kind == "ueberpruefung" and user.sees("ueberpruefungen"):
+        # wie die Liste der Überprüfungen: alle nur mit dem Recht dazu, aus geschlossenen Ordnern nur die eigenen
+        names = {r["document_id"]: r["filename"] for r in await reviews.list_reviews(conn, user=user, only_mine=False)}
+        return f"Überprüfung {names[ref]}" if ref in names else None
+    if kind == "stoerung" and user.sees("it") and user.can("it.view"):
+        title = (await conn.execute(text("SELECT title FROM it_incidents WHERE id = :r"), {"r": ref})).scalar_one_or_none()
+        return f"Störung {title}" if title is not None else None
+    return None
 
 
 async def user_by_name(conn: AsyncConnection, name: str) -> int:
@@ -70,7 +91,7 @@ async def create(conn: AsyncConnection, user: User, *, title: str, description: 
         raise ActionError("Bitte angeben, was zu tun ist.")
     if source_kind not in SOURCE_LABELS:
         raise ActionError("Unbekannte Herkunft.")
-    label = await source_label(conn, source_kind, source_ref)
+    label = await source_label(conn, user, source_kind, source_ref)
     action_id = (await conn.execute(text(
         "INSERT INTO actions (title, description, source_kind, source_ref, source_label, responsible_id, due_on, "
         "created_by) VALUES (:t, :d, :k, :r, :l, :p, :due, :u) RETURNING id"),

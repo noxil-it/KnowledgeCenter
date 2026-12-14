@@ -11,7 +11,7 @@ from markupsafe import Markup
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import audience, pagefiles, richtext, spaces, storage, virus
+from app import audience, forms, pagefiles, richtext, spaces, storage, virus
 from app import processes as proc
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -223,11 +223,12 @@ async def page_view(request: Request, page_id: int, version: OptInt = None, user
             f"JOIN {FROM_DOCUMENTS} ON d.id = l.target_id WHERE l.page_id = :p AND l.kind = 'dokument' AND {where} "
             "ORDER BY lower(d.filename)"), {**params, "p": page_id})).mappings().all()
         related = (await conn.execute(text(
-            "SELECT l.id, l.kind, l.target_id, coalesce(pr.title, f.title) AS title FROM page_links l "
+            f"SELECT l.id, l.kind, l.target_id, coalesce({proc.reader_title('pr')}, f.title) AS title FROM page_links l "
             "LEFT JOIN processes pr ON l.kind = 'prozess' AND pr.id = l.target_id AND (:drafts OR pr.version > 0) "
-            "LEFT JOIN forms f ON l.kind = 'formular' AND f.id = l.target_id "
-            "WHERE l.page_id = :p AND l.kind <> 'dokument' AND coalesce(pr.title, f.title) IS NOT NULL "
-            "ORDER BY l.kind, 4"), {"p": page_id, "drafts": drafts})).mappings().all()
+            # ein verknüpftes Formular sieht nur, wer es auch sonst kennt: Empfänger, wer es angelegt hat, Administratoren
+            f"LEFT JOIN forms f ON l.kind = 'formular' AND f.id = l.target_id AND {forms.VISIBLE} "
+            f"WHERE l.page_id = :p AND l.kind <> 'dokument' AND coalesce({proc.reader_title('pr')}, f.title) IS NOT NULL "
+            "ORDER BY l.kind, 4"), {"p": page_id, "drafts": drafts, **forms.visible_for(user)})).mappings().all()
         tasks = (await conn.execute(text(
             "SELECT t.id, t.text, t.due, t.done, t.assignee_id, u.display_name AS assignee FROM page_tasks t "
             "LEFT JOIN users u ON u.id = t.assignee_id WHERE t.page_id = :p ORDER BY t.done, t.due NULLS LAST, t.id"),
@@ -245,11 +246,12 @@ async def page_view(request: Request, page_id: int, version: OptInt = None, user
         if can_edit:
             extra = {"users": (await audience.choices(conn))["benutzer"], "readers": await spaces.reader_count(conn, space["id"]),
                      "processes": (await conn.execute(text(
-                         "SELECT id, title FROM processes WHERE :drafts OR version > 0 ORDER BY lower(title)"),
+                         f"SELECT p.id, {proc.reader_title()} AS title FROM processes p "
+                         f"WHERE :drafts OR p.version > 0 ORDER BY lower({proc.reader_title()})"),
                          {"drafts": drafts})).mappings().all(),
                      "forms": (await conn.execute(text(
-                         "SELECT id, title FROM forms WHERE NOT is_template AND status <> 'entwurf' "
-                         "ORDER BY lower(title)"))).mappings().all()}
+                         f"SELECT f.id, f.title FROM forms f WHERE NOT f.is_template AND f.status <> 'entwurf' "
+                         f"AND {forms.VISIBLE} ORDER BY lower(f.title)"), forms.visible_for(user))).mappings().all()}
         access = {}
         for lvl, _label in spaces.LEVELS:
             access[lvl] = [e["label"] for e in await audience.describe(conn, (await conn.execute(text(
@@ -482,9 +484,7 @@ async def add_comment(request: Request, page_id: int, body: str = Form(""), user
             return redirect(_page_url(page_id) + "#kommentare", error="Der Kommentar ist leer.")
         await conn.execute(text("INSERT INTO page_comments (page_id, user_id, body) VALUES (:p, :u, :b)"),
                            {"p": page_id, "u": user.id, "b": body})
-        watchers = (await conn.execute(text("SELECT user_id FROM page_watchers WHERE page_id = :p AND user_id <> :u"),
-                                       {"p": page_id, "u": user.id})).scalars().all()
-        for watcher in watchers:
+        for watcher in await spaces.watchers(conn, page_id, user.id):
             await add_notification(conn, watcher, "page_comment", f"Kommentar zu: {page['title']}",
                                    f"{user.display_name}: {body[:200]}", _page_url(page_id) + "#kommentare")
     return redirect(_page_url(page_id) + "#kommentare")
@@ -579,10 +579,15 @@ async def add_link(request: Request, page_id: int, kind: str = Form(""), target:
                 "AND (CAST(d.id AS text) = :v OR lower(d.filename) = lower(:v)) ORDER BY d.id LIMIT 1"),
                 {**params, "v": document_id.strip() if document_id.strip().isdigit() else target.strip()})).scalar_one_or_none()
         elif kind in ("prozess", "formular") and target.isdigit():
-            # Prozesse nur, wenn man sie auch sieht (Entwürfe: wer bearbeiten oder freigeben darf)
-            found = "processes WHERE (:drafts OR version > 0) AND" if kind == "prozess" else "forms WHERE :drafts IS NOT NULL AND"
-            target_id = (await conn.execute(text(f"SELECT id FROM {found} id = :t"),
-                                            {"t": int(target), "drafts": proc.sees_drafts(user)})).scalar_one_or_none()
+            # Prozesse nur, wenn man sie auch sieht (Entwürfe: wer bearbeiten oder freigeben darf); Formulare ebenso
+            # (Empfänger, wer sie angelegt hat, Administratoren): Sonst zeigte die Seite den Titel jedes Formulars (B-50)
+            if kind == "prozess":
+                target_id = (await conn.execute(text("SELECT id FROM processes WHERE (:drafts OR version > 0) AND id = :t"),
+                                                {"t": int(target), "drafts": proc.sees_drafts(user)})).scalar_one_or_none()
+            else:
+                target_id = (await conn.execute(text(
+                    f"SELECT f.id FROM forms f WHERE f.id = :t AND NOT f.is_template AND f.status <> 'entwurf' "
+                    f"AND {forms.VISIBLE}"), {"t": int(target), **forms.visible_for(user)})).scalar_one_or_none()
         if target_id is None:
             return redirect(back, error="Das Dokument wurde nicht gefunden." if kind == "dokument"
                             else "Bitte etwas zum Verknüpfen wählen.")

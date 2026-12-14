@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from app.access import HAS_REVIEWS_SQL, RIGHTS_SQL, closed_modules, module_states
 from app.config import Settings
 from app.news import UNREAD_SQL
+from app.notify import single_address
 
 log = logging.getLogger("kc.auth")
 
@@ -285,6 +286,8 @@ async def create_user(conn: AsyncConnection, *, username: str, display_name: str
     problem = username_problem(username) or password_problem(password, settings)
     if role not in ROLES:
         problem = problem or "Unbekannte Gruppe."
+    if (email or "").strip() and not single_address(email.strip()):
+        problem = problem or "Das ist keine gültige E-Mail-Adresse."
     if problem:
         raise ValueError(problem)
     try:

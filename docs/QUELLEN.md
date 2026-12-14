@@ -60,7 +60,9 @@ auch nichts daraus.
   `tokenGroups`, also auch Gruppen in Gruppen), bei der Anmeldung mit Microsoft 365 über Microsoft Graph
   (`onPremisesSecurityIdentifier` des Kontos und seiner Gruppen). Das setzt voraus, dass Konten und Gruppen aus
   dem Active Directory nach Microsoft 365 abgeglichen werden. Bei Microsoft 365 frischt jeder Abgleich der
-  Freigabe die Gruppen auf, beim Active Directory die nächste Anmeldung.
+  Freigabe die Gruppen auf, beim Active Directory die nächste Anmeldung. Ein Konto, das sich (auch) über das
+  Active Directory anmeldet, behält dessen Kennungen: Microsoft 365 kennt nur die dorthin abgeglichenen Gruppen
+  und ersetzt sie deshalb nicht.
 - **Konten ohne Windows-Kennung** (lokale Konten, reine Cloud-Konten) finden aus solchen Freigaben nichts. Das gilt
   auch für Administratoren. Meldet die Zeile der Freigabe „kein Konto mit Windows-Kennung“, hat sich seit dem
   Update noch niemand über das Verzeichnis angemeldet.
@@ -108,6 +110,14 @@ Dateien.
 Darf das Lesekonto einen einzelnen Unterordner nicht lesen, läuft der Abgleich für alles Übrige weiter. Der Ordner
 wird übergangen und im Log des Indexers genannt („Ordner ohne Leserecht übersprungen“); was aus ihm schon im Index
 steht, bleibt, bis er wieder lesbar ist. Soll sein Inhalt gefunden werden, braucht das Lesekonto dort Leserecht.
+Bei „Rechte je Datei vom Server“ findet den Inhalt eines solchen Ordners in der Zwischenzeit niemand: Seine Rechte
+lassen sich nicht mehr lesen, die Zeile der Freigabe zählt die Dateien unter „ohne lesbare Rechte“. Ohne Rechte je
+Datei bleibt er für alle auffindbar, die die Freigabe sehen; soll er verschwinden, den Ordner aus der Freigabe
+nehmen oder seinen Namen in `SCAN_EXCLUDE_DIRS` (`.env`) eintragen.
+
+Ordner-Verknüpfungen (Junctions, eingehängte Laufwerke) betritt der Abgleich über SMB nicht, ebenso wenig
+symbolische Verknüpfungen: Sie können an eine Stelle außerhalb der Freigabe zeigen. Hält die Sperre gegen das
+Löschen vieler Dateien einen Abgleich an, liest er die Rechte der vorhandenen Dateien trotzdem neu.
 
 Eine eingehängte Freigabe lässt sich unter „Zugang“ auf SMB umstellen. Liegen dort dieselben Dateien, bleibt
 der Index erhalten; nichts wird neu gelesen.
@@ -309,13 +319,16 @@ bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und
 - **Rechte je Datei**: Jeder findet nur, was er in Microsoft 365 öffnen darf, auch Administratoren der
   Anwendung. Übernommen werden Benutzer, Entra- und Microsoft-365-Gruppen (Teams), Freigaben für die ganze
   Organisation (in SharePoint und Teams auch Freigabelinks dafür) sowie Besitzer und Mitglieder von Seiten, die
-  zu einer Microsoft-365-Gruppe gehören. Die Gruppen eines Benutzers holt die Anwendung bei der Anmeldung mit
-  Microsoft und bei jedem Abgleich, auch über mehrere Stufen. Wer sich nicht mit Microsoft anmeldet, sieht keine
+  zu einer Microsoft-365-Gruppe gehören: Was die Mitglieder-Gruppe der Seite bearbeiten darf, finden die
+  Mitglieder der Gruppe; was nur der Besitzer-Gruppe gehört, finden nur die Besitzer. Die Gruppen eines Benutzers
+  (Mitglied und Besitzer) holt die Anwendung bei der Anmeldung mit Microsoft und bei jedem Abgleich, auch über
+  mehrere Stufen. Wer sich nicht mit Microsoft anmeldet, sieht keine
   Dateien aus Microsoft 365.
 - **Gäste** des Mandanten zählen nicht zur Organisation: Sie finden nur, was ihnen selbst oder ihren Gruppen
   freigegeben ist, wie in Microsoft 365.
-- Was sich nicht auflösen lässt (Besuchergruppen, eigene SharePoint-Gruppen, externe Benutzer), gibt
-  niemandem Zugriff. Die Übersicht der Verwaltung zählt Dateien, die deshalb für niemanden sichtbar sind.
+- Was sich nicht auflösen lässt (Besuchergruppen, eigene SharePoint-Gruppen auch mit Schreibrecht, externe
+  Benutzer), gibt niemandem Zugriff. Mitglieder- und Besitzer-Gruppe erkennt der Abgleich an den Nummern, die
+  SharePoint ihnen beim Anlegen der Seite gibt (5 und 3). Die Übersicht der Verwaltung zählt Dateien, die deshalb für niemanden sichtbar sind.
 - Treffer öffnen sich in Microsoft 365; dort prüft Microsoft die Rechte noch einmal.
 - Die Übersicht der Verwaltung zeigt je Quelle Bibliotheken bzw. OneDrive-Speicher, Dateien und den letzten
   Abgleich; ausgeschaltet heißt die Quelle dort „aus“.

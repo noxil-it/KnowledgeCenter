@@ -70,7 +70,7 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
     """Alle aktiven Mitglieder des Mandanten mit Vorgesetztem (Gäste nicht)."""
     headers = {"Authorization": f"Bearer {await app_token(app)}"}
     url = (f"{GRAPH}/users?$select=id,displayName,jobTitle,department,officeLocation,mail,businessPhones,"
-           "mobilePhone,accountEnabled,userType,companyName,userPrincipalName,assignedLicenses"
+           "accountEnabled,userType,companyName,userPrincipalName,assignedLicenses"
            "&$expand=manager($select=id)&$top=999")
     people = []
     for _ in range(100):
@@ -83,7 +83,8 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
         for u in data.get("value", []):
             if u.get("accountEnabled") is False or u.get("userType") == "Guest":
                 continue
-            phones = [*(u.get("businessPhones") or []), u.get("mobilePhone") or ""]
+            # nur dienstliche Nummern: Die Mobilnummer steht in der Telefonliste, und dort blendet man sie aus (B-48)
+            phones = u.get("businessPhones") or []
             people.append(DirectoryPerson(
                 u["id"].lower(), u.get("displayName") or u.get("mail") or u["id"], (u.get("jobTitle") or "").strip(),
                 (u.get("department") or "").strip(), (u.get("officeLocation") or "").strip(), u.get("mail") or "",

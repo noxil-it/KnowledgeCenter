@@ -26,6 +26,14 @@ ANONYMOUS_MIN = 5
 # SQL auf forms f: Das Formular läuft (gesendet, keine Vorlage, Frist nicht vorbei)
 RUNNING = "f.status = 'laeuft' AND NOT f.is_template AND (f.deadline IS NULL OR f.deadline >= current_date)"
 OTHER = "Sonstiges"
+# Wer ein Formular (Alias f) kennt: Administratoren, wer es angelegt hat, und seine Empfänger. Die Parameter liefert
+# visible_for(); so nennen auch andere Seiten (Verknüpfungen der Bereiche) nur Formulare, die die Person sieht.
+VISIBLE = ("(:form_admin OR f.owner_id = :form_user OR EXISTS (SELECT 1 FROM form_recipients fr, "
+           f"({audience.PROFILES}) fp WHERE fr.form_id = f.id AND fp.id = :form_user AND {audience.matches('fr', 'fp')}))")
+
+
+def visible_for(user) -> dict:
+    return {"form_admin": user.has("admin"), "form_user": user.id}
 
 
 class FormError(ValueError):
@@ -196,8 +204,12 @@ def read_answers(questions: list[dict], form) -> dict[int, object]:
 async def store_response(conn: AsyncConnection, form, user_id: int, answers: dict[int, object]) -> int:
     """Antwort speichern; liefert ihre Nummer. Ein Antrag (Formular mit Genehmigung) lässt sich beliebig oft
     stellen, alles andere beantwortet jede Person einmal."""
-    await conn.execute(text("INSERT INTO form_done (form_id, user_id) VALUES (:f, :u) ON CONFLICT DO NOTHING"),
-                       {"f": form["id"], "u": user_id})
+    first = (await conn.execute(text("INSERT INTO form_done (form_id, user_id) VALUES (:f, :u) ON CONFLICT DO NOTHING"),
+                                {"f": form["id"], "u": user_id})).rowcount
+    if not first and not form["approval"]:
+        # zwei Abgaben zur selben Zeit: Die zweite wartet an dieser Zeile auf die erste und zählt dann nicht mehr.
+        # Die Prüfung der Seite davor sieht die erste noch nicht (B-52)
+        raise FormError("Dieses Formular haben Sie schon beantwortet.")
     response_id = (await conn.execute(text(
         "INSERT INTO form_responses (form_id, user_id, created_at) VALUES (:f, :u, "
         "CASE WHEN :anon THEN date_trunc('day', now()) ELSE now() END) RETURNING id"),

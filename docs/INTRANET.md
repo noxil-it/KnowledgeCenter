@@ -333,7 +333,8 @@ Favoriten gehören zum Konto. Active Directory und Microsoft 365 führen dieselb
 entstandene doppelte Konten führt die Verwaltung zusammen, die Favoriten gehen mit ([ANMELDUNG.md](ANMELDUNG.md#ein-konto-je-person-active-directory-und-microsoft-365)).
 
 **Datenschutz**: Mitarbeitende blenden ihre Mobilnummer unter „Mein Konto“ aus (abschaltbar). Das Drucken lässt
-sich abschalten.
+sich abschalten. Das Organigramm zeigt aus Microsoft 365 nur die dienstliche Nummer (`businessPhones`), nie die
+Mobilnummer.
 
 ## Tätigkeitsfelder und Anlaufstelle
 
@@ -768,7 +769,8 @@ Auszeichnung, HTML wird nicht ausgeführt:
 zeigt die Liste; eine alte Version lässt sich ansehen und von Bearbeitern wiederherstellen (das ergibt wieder
 eine neue Version).
 
-**Beobachten**: Wer eine Seite beobachtet, bekommt eine Mitteilung, wenn sie geändert oder kommentiert wird.
+**Beobachten**: Wer eine Seite beobachtet, bekommt eine Mitteilung, wenn sie geändert oder kommentiert wird –
+solange die Person den Bereich lesen darf.
 
 **Lesebestätigung**: Mit „Lesebestätigung erforderlich“ (wahlweise „Lesen bis“) zeigt die Seite den Knopf
 „Als gelesen bestätigen“. Bearbeiter sehen, wie viele der Leseberechtigten bestätigt haben. „Bestätigungen neu
@@ -781,7 +783,9 @@ Mitteilung und hakt die Aufgabe selbst ab; Bearbeiter können alle Aufgaben abha
 Seite hängen. Verknüpft wird das Dokument selbst, keine Kopie: Es öffnet sich immer der aktuelle Stand. Jede
 Person sieht nur die Dateien, die sie auch unter Dokumente findet.
 
-**Verknüpft**: Prozesse und Formulare, die zur Seite gehören.
+**Verknüpft**: Prozesse und Formulare, die zur Seite gehören. Zur Wahl stehen die Formulare, die die Person
+selbst kennt (Empfänger, wer es angelegt hat, Administratoren); auf der Seite sieht ein verknüpftes Formular
+ebenfalls nur, wer es kennt.
 
 **Kommentare** schreibt jeder Leseberechtigte; löschen kann, wer den Kommentar geschrieben hat oder die Seite
 bearbeiten darf.
@@ -881,6 +885,9 @@ es wieder antwortet, schließt sie ihn. „Jetzt prüfen“ am System zeigt das 
 - HTTP gilt als erreichbar, wenn der Server antwortet und keinen Fehler 5xx meldet (auch eine Anmeldeseite oder
   „kein Zugriff“ zählt als erreichbar); das Zertifikat wird nicht geprüft.
 - Geprüft wird vom Server der Anwendung aus: Er muss das System im Netz erreichen können.
+- Nicht prüfen lässt sich die Anwendung selbst: der eigene Rechner (`localhost`, `127.0.0.1`), die Dienste der
+  Anwendung (`db`, `app`, `indexer` …) und Adressen aus `169.254.x.x`. Die Adresse steht ohne Benutzername und
+  Kennwort; in der Störung und der Mitteilung erscheinen von ihr nur Server und Port.
 - Ein vorhandenes Monitoring braucht die Prüfung nicht. Es meldet Störungen über die Schnittstelle
   ([API.md](API.md), `POST /api/v1/it/incidents` und `…/resolve`); beides zusammen für dasselbe System ergäbe
   doppelte Einträge.

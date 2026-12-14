@@ -528,11 +528,11 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 f"ON d.id = l.document_id WHERE l.unit_id = :u AND {where} ORDER BY lower(d.filename)"),
                 {**params, "u": einheit})).mappings().all()
             owned = (await conn.execute(text(
-                f"SELECT p.id, p.title FROM processes p WHERE p.owner_unit_id = :u AND {proc.RELEASED_SQL} "
-                "ORDER BY lower(p.title)"), {"u": einheit, "drafts": drafts})).mappings().all()
+                f"SELECT p.id, {proc.reader_title()} AS title FROM processes p WHERE p.owner_unit_id = :u "
+                f"AND {proc.RELEASED_SQL} ORDER BY lower({proc.reader_title()})"), {"u": einheit, "drafts": drafts})).mappings().all()
             scoped = (await conn.execute(text(
-                "SELECT p.id, p.title FROM process_units pu JOIN processes p ON p.id = pu.process_id "
-                f"WHERE pu.unit_id = :u AND {proc.RELEASED_SQL} ORDER BY lower(p.title)"),
+                f"SELECT p.id, {proc.reader_title()} AS title FROM process_units pu JOIN processes p ON p.id = pu.process_id "
+                f"WHERE pu.unit_id = :u AND {proc.RELEASED_SQL} ORDER BY lower({proc.reader_title()})"),
                 {"u": einheit, "drafts": drafts})).mappings().all()
             contact_choices = []
             if user.can("org.edit") and topics_on:  # Anlaufstelle: Funktionen und Räume zuerst, dann Personen
@@ -550,8 +550,8 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 "FROM org_companies c LEFT JOIN org_companies m ON m.id = c.parent_id "
                 "WHERE c.id = :id"), {"id": gesellschaft})).mappings().one()
             scoped = (await conn.execute(text(
-                "SELECT p.id, p.title, p.variant_of FROM process_companies pc JOIN processes p ON p.id = pc.process_id "
-                f"WHERE pc.company_id = :c AND {proc.RELEASED_SQL} ORDER BY lower(p.title)"),
+                f"SELECT p.id, {proc.reader_title()} AS title, p.variant_of FROM process_companies pc "
+                f"JOIN processes p ON p.id = pc.process_id WHERE pc.company_id = :c AND {proc.RELEASED_SQL} ORDER BY lower({proc.reader_title()})"),
                 {"c": gesellschaft, "drafts": drafts})).mappings().all()
             company_detail = {"company": row, "node": companies[gesellschaft], "processes": scoped,
                               "choices": _member_choices(companies, gesellschaft) if row["is_group"] else [],

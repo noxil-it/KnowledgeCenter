@@ -179,7 +179,7 @@ def render(request: Request, name: str, context: dict | None = None, *, session:
             flash = {**flash, "text": i18n.t(flash["text"])}
     values = {
         "lang": lang, "languages": i18n.LANGS,
-        "active": active, "v": STATIC_VERSION, "version": request.app.state.version, "flash": flash,
+        "active": active, "v": STATIC_VERSION, "version": request.app.state.version if session else "", "flash": flash,
         "user": session.user if session else None, "csrf_token": session.csrf_token if session else "",
         "unread": session.unread if session else 0,
         "news_unread": session.news_unread if session else 0,

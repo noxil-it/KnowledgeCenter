@@ -33,6 +33,7 @@ from app.auth.service import (
 )
 from app.logsetup import client_ip_var
 from app.m365 import with_m365_principals
+from app.notify import single_address
 from app.web.common import redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -149,8 +150,8 @@ async def login(request: Request, username: str = Form(""), password: str = Form
         if identity is not None:
             s = state.settings
             try:
-                user = await _provision(request, identity, map_role(identity.groups, s.ldap_admin_groups,
-                                                                    s.ldap_editor_groups, s.ldap_default_role))
+                user = await _provision(request, identity, map_role(
+                    identity.groups, s.ldap_admin_groups, s.ldap_editor_groups, s.ldap_default_role, identity.group_dns))
             except LoginRefused as exc:
                 await _refused(request, name, "Active Directory", str(exc))
                 return _login_page(request, target=target, username=username, status_code=403, error=str(exc))
@@ -437,7 +438,7 @@ async def kerberos_login(request: Request, weiter: str = "/"):
     s = state.settings
     try:
         user = await _provision(request, identity, map_role(identity.groups, s.ldap_admin_groups, s.ldap_editor_groups,
-                                                            s.ldap_default_role))
+                                                            s.ldap_default_role, identity.group_dns))
     except LoginRefused as exc:
         await _refused(request, name, "Kerberos", str(exc))
         return failed(str(exc), 403)
@@ -588,11 +589,36 @@ async def totp_confirm(request: Request, session: Session = Depends(current_sess
     return await _account(request, session, recovery_codes=codes)
 
 
+TOO_MANY = "Zu viele Fehlversuche. Bitte warten Sie einige Minuten."
+
+
+class _Proof:
+    """Kennwort oder Code in der laufenden Sitzung nachweisen (Kennwort ändern, zweiten Faktor ab- oder umstellen).
+    Fehlversuche zählen je Konto wie bei der Anmeldung: Wer an eine offene Sitzung kommt, soll das Kennwort oder den
+    sechsstelligen Code nicht durchprobieren können (C-178)."""
+
+    def __init__(self, request: Request, session: Session):
+        self.throttle, self.key = request.app.state.throttle, f"konto:{session.user.id}"
+
+    @property
+    def locked(self) -> bool:
+        return self.throttle.locked(self.key)
+
+    def result(self, ok: bool) -> bool:
+        if ok:
+            self.throttle.succeeded(self.key)
+        else:
+            self.throttle.failed(self.key)
+        return ok
+
+
 @router.post("/konto/zweifaktor/ersatzcodes", dependencies=[Depends(csrf_protect)])
 async def totp_recovery(request: Request, session: Session = Depends(current_session), code: str = Form(""),
                         current: str = Form("")):
     """Neue Ersatzcodes: mit dem Code der App, ohne App (nur Schlüssel hinterlegt) mit dem Kennwort."""
-    user = session.user
+    user, proof = session.user, _Proof(request, session)
+    if proof.locked:
+        return await _account(request, session, error=TOO_MANY)
     async with request.app.state.engine.begin() as conn:
         if user.totp:
             proven = await totp.verify(conn, user.id, code, request.app.state.box) is not None
@@ -600,6 +626,7 @@ async def totp_recovery(request: Request, session: Session = Depends(current_ses
             stored = (await conn.execute(text("SELECT password_hash FROM users WHERE id = :id"),
                                          {"id": user.id})).scalar_one()
             proven = user.keys and verify_password(stored, current)
+        proof.result(bool(proven))
         codes = None
         if proven:
             codes = await totp.renew_recovery(conn, user.id)
@@ -615,12 +642,15 @@ async def totp_disable(request: Request, session: Session = Depends(current_sess
                        code: str = Form("")):
     if request.app.state.settings.totp_required and not session.user.keys:
         return redirect(TWO_FACTOR, error="Die Zwei-Faktor-Anmeldung ist für lokale Konten Pflicht.")
+    proof = _Proof(request, session)
+    if proof.locked:
+        return redirect(TWO_FACTOR, error=TOO_MANY)
     async with request.app.state.engine.begin() as conn:
         stored = (await conn.execute(text("SELECT password_hash FROM users WHERE id = :id"),
                                      {"id": session.user.id})).scalar_one()
-        if not verify_password(stored, current):
+        if not proof.result(verify_password(stored, current)):
             return redirect(TWO_FACTOR, error="Das Kennwort stimmt nicht.")
-        if await totp.verify(conn, session.user.id, code, request.app.state.box) is None:
+        if not proof.result(await totp.verify(conn, session.user.id, code, request.app.state.box) is not None):
             return redirect(TWO_FACTOR, error="Der Code stimmt nicht oder ist abgelaufen.")
         await totp.disable(conn, session.user.id)
         await audit.record(conn, "zweifaktor.abgeschaltet", session.user, session.user.username)
@@ -678,11 +708,13 @@ async def key_add(request: Request, session: Session = Depends(current_session),
 @router.post("/konto/schluessel/{key_id}/entfernen", dependencies=[Depends(csrf_protect)])
 async def key_remove(request: Request, key_id: int, session: Session = Depends(current_session),
                      current: str = Form("")):
-    user, state = session.user, request.app.state
+    user, state, proof = session.user, request.app.state, _Proof(request, session)
+    if proof.locked:
+        return redirect(TWO_FACTOR, error=TOO_MANY)
     async with state.engine.begin() as conn:
         stored = (await conn.execute(text("SELECT password_hash FROM users WHERE id = :id"),
                                      {"id": user.id})).scalar_one()
-        if not verify_password(stored, current):
+        if not proof.result(verify_password(stored, current)):
             return redirect(TWO_FACTOR, error="Das Kennwort stimmt nicht.")
         if state.settings.totp_required and not user.totp and len(await passkeys.credentials(conn, user.id)) <= 1:
             return redirect(TWO_FACTOR, error="Die Zwei-Faktor-Anmeldung ist Pflicht: Der letzte Schlüssel bleibt, "
@@ -699,7 +731,7 @@ async def key_remove(request: Request, key_id: int, session: Session = Depends(c
 @router.post("/konto/email", dependencies=[Depends(csrf_protect)])
 async def change_email(request: Request, session: Session = Depends(current_session), email: str = Form("")):
     email = email.strip()
-    if email and ("@" not in email or len(email) > 254 or any(ch.isspace() for ch in email)):
+    if email and not single_address(email):
         return redirect("/konto", error="Das ist keine gültige E-Mail-Adresse.")
     async with request.app.state.engine.begin() as conn:
         # Über die Adresse hängen Abteilung, Standort und der eigene Eintrag der Telefonliste am Konto: Die Adresse
@@ -725,8 +757,10 @@ async def change_email(request: Request, session: Session = Depends(current_sess
             return redirect("/konto", error="Diese Adresse gehört zu einer Person aus dem Verzeichnis der "
                                             "Berechtigungsanträge. Einem Konto ordnet sie die Verwaltung zu "
                                             "(Benutzer und Rechte).")
-        await conn.execute(text("UPDATE users SET email = NULLIF(:e, '') WHERE id = :id"),
-                           {"e": email, "id": session.user.id})
+        # selbst eingetragen: gilt für Mitteilungen, aber nicht als Beleg, wem das Konto gehört (B-41)
+        await conn.execute(text(
+            "UPDATE users SET email_self = :e <> '' AND (email_self OR lower(coalesce(email, '')) <> lower(:e)), "
+            "email = NULLIF(:e, '') WHERE id = :id"), {"e": email, "id": session.user.id})
     return redirect("/konto", ok="E-Mail-Adresse gespeichert." if email else "E-Mail-Adresse entfernt.")
 
 
@@ -762,10 +796,13 @@ async def change_password(request: Request, session: Session = Depends(current_s
     settings = request.app.state.settings
     if session.user.auth_provider != "local":
         return redirect("/konto", error="Ihr Kennwort verwaltet der Anmeldedienst Ihres Unternehmens.")
+    proof = _Proof(request, session)
+    if proof.locked:
+        return redirect("/konto", error=TOO_MANY)
     async with request.app.state.engine.begin() as conn:
         stored = (await conn.execute(text("SELECT password_hash FROM users WHERE id = :id"),
                                      {"id": session.user.id})).scalar_one()
-        if not verify_password(stored, current):
+        if not proof.result(verify_password(stored, current)):
             return redirect("/konto", error="Das bisherige Kennwort stimmt nicht.")
         if new != repeat:
             return redirect("/konto", error="Die beiden neuen Kennwörter sind verschieden.")

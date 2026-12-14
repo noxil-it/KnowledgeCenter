@@ -42,6 +42,16 @@ async def reader_count(conn: AsyncConnection, space_id: int) -> int:
         f"WHERE r.space_id = :s AND {audience.matches()})"), {"s": space_id})).scalar_one()
 
 
+async def watchers(conn: AsyncConnection, page_id: int, but: int) -> list[int]:
+    """Wer die Seite beobachtet und ihren Bereich noch lesen darf (ohne die handelnde Person `but`). Wer das
+    Leserecht verloren hat, bekäme sonst weiter Titel und Kommentare zugeschickt (B-50)."""
+    return list((await conn.execute(text(
+        f"SELECT w.user_id FROM page_watchers w JOIN pages pg ON pg.id = w.page_id JOIN ({audience.PROFILES}) prof "
+        "ON prof.id = w.user_id JOIN users wu ON wu.id = w.user_id WHERE w.page_id = :p AND w.user_id <> :u "
+        "AND (wu.role = 'admin' OR EXISTS (SELECT 1 FROM space_access r WHERE r.space_id = pg.space_id "
+        f"AND {audience.matches()})) ORDER BY w.user_id"), {"p": page_id, "u": but})).scalars())
+
+
 async def tree(conn: AsyncConnection, space_id: int) -> list[dict]:
     """Seiten des Bereichs in Baumreihenfolge, jede mit ihrer Tiefe."""
     rows = (await conn.execute(text(
@@ -193,9 +203,7 @@ async def save_page(conn: AsyncConnection, *, space_id: int, page_id: int | None
             "SELECT p.id, p.version, p.title, p.body, :u, coalesce((SELECT f.filename FROM page_files f "
             "WHERE f.page_id = p.id), '') FROM pages p WHERE p.id = :p"), {"u": user.id, "p": page_id})
         await index_page(conn, page_id)
-        watchers = (await conn.execute(text("SELECT user_id FROM page_watchers WHERE page_id = :p AND user_id <> :u"),
-                                       {"p": page_id, "u": user.id})).scalars().all()
-        for watcher in watchers:
+        for watcher in await watchers(conn, page_id, user.id):
             await add_notification(conn, watcher, "page_changed", f"Seite geändert: {title}",
                                    f"von {user.display_name}", f"/bereiche/seite/{page_id}")
     return page_id
