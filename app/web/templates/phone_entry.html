@@ -22,6 +22,10 @@
       <label class="field-label" for="t-name" x-text="kind === 'person' ? 'Name' : 'Bezeichnung'">Name</label>
       <input class="input" id="t-name" name="name" type="text" value="{{ entry.name if entry }}" maxlength="120" required>
     </div>
+    <div x-show="kind === 'person'" {% if entry and entry.kind != "person" %}x-cloak{% endif %}>
+      <label class="field-label" for="t-titel">Titel (optional)</label>
+      <input class="input" id="t-titel" name="honorific" type="text" value="{{ entry.honorific if entry }}" maxlength="64" placeholder="z. B. Dr.">
+    </div>
     <div>
       <label class="field-label" for="t-title" x-text="kind === 'person' ? 'Position (optional)' : 'Hinweis (optional)'">Hinweis (optional)</label>
       <input class="input" id="t-title" name="title" type="text" value="{{ entry.title if entry }}" maxlength="120">

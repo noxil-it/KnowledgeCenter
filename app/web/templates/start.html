@@ -138,7 +138,7 @@
         {% for f in favorites %}
         <li><a class="flex items-center gap-4 py-2 text-sm hover:text-link" href="{{ f.tel or '/telefonliste?eintrag=' ~ f.id }}">
           <span class="w-12 shrink-0 font-mono font-semibold text-link">{{ f.ext }}</span>
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ f.name }}{% if f.department %} <span class="text-muted">· {{ f.department }}</span>{% endif %}</span>
+          <span class="min-w-0 [overflow-wrap:anywhere]">{{ f.full_name }}{% if f.department %} <span class="text-muted">· {{ f.department }}</span>{% endif %}</span>
         </a></li>
         {% endfor %}
       </ul>

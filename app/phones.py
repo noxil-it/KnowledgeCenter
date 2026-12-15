@@ -13,9 +13,10 @@ sein. Einträge von Hand haben keine. Dasselbe Konto liefert den Status aus Team
 
 Einträge von Hand (Personen ohne Konto, Räume, Funktionsnummern) fasst der Abgleich nicht an.
 
-Position, Abteilung, Standort, Firma und Fax liest der Abgleich aus den üblichen Feldern der Verzeichnisse (MAPPED); die
-Verwaltung kann je Quelle ein anderes Feld eintragen. Für die Kurzwahl kennen die Verzeichnisse kein eigenes Feld:
-Sie kommt nur aus einem eingetragenen. Welche Spalten die Liste zeigt, steht in `phone_columns`.
+Titel, Position, Abteilung, Standort, Firma und Fax liest der Abgleich aus den üblichen Feldern der Verzeichnisse
+(MAPPED); die Verwaltung kann je Quelle ein anderes Feld eintragen. Für die Kurzwahl kennen die Verzeichnisse kein
+eigenes Feld, Microsoft 365 auch keines für den Titel (Dr., Prof.): Sie kommen dort nur aus einem eingetragenen. Der
+Titel steht vor dem Namen (`full_name`); sortiert und zugeordnet wird nach dem Namen ohne ihn. Welche Spalten die Liste zeigt, steht in `phone_columns`.
 """
 
 import asyncio
@@ -56,7 +57,8 @@ TEAMS_CHAT = "https://teams.microsoft.com/l/chat/0/0"
 # Ohne Vorgabe (Kurzwahl, Eintrittsdatum im Active Directory) liest der Abgleich die Angabe nur, wenn ein Feld
 # eingetragen ist. Das Eintrittsdatum (`joined`) sagt, ab wann jemand „Neu im Team“ ist. Wann das Konto angelegt
 # wurde, zählt dafür nicht: Konten entstehen oft Wochen vor dem ersten Arbeitstag (B-30).
-MAPPED = (("title", "Position", "jobTitle", ("title",)),
+MAPPED = (("honorific", "Titel", "", ("personalTitle",)),
+          ("title", "Position", "jobTitle", ("title",)),
           ("department", "Abteilung", "department", ("department",)),
           ("location", "Standort", "officeLocation", ("physicalDeliveryOfficeName", "l")),
           ("company", "Firma", "companyName", ("company",)),
@@ -86,6 +88,8 @@ class Record:
     source: str
     key: str
     name: str
+    # Titel wie Dr. oder Prof. (Active Directory: personalTitle); `title` ist die Position
+    honorific: str = ""
     title: str = ""
     department: str = ""
     location: str = ""
@@ -272,10 +276,20 @@ def initials(name: str, kind: str) -> str:
     return "".join(p[0] for p in parts[:2]).upper() or "?"
 
 
+def full_name(honorific: str, name: str) -> str:
+    """Name mit vorangestelltem Titel. Steht der Titel schon im Namen vorn (manche pflegen ihn im Anzeigenamen),
+    nicht noch einmal."""
+    honorific = honorific.strip()
+    if not honorific or name.lower().startswith(honorific.lower()):
+        return name
+    return f"{honorific} {name}"
+
+
 def vcard(row: dict) -> str:
     def esc(value: str) -> str:
         return value.replace("\\", "\\\\").replace("\r", "").replace("\n", "\\n").replace(",", "\\,").replace(";", "\\;")
-    lines = ["BEGIN:VCARD", "VERSION:3.0", f"FN:{esc(row['name'])}", f"N:{esc(row['name'])};;;;"]
+    lines = ["BEGIN:VCARD", "VERSION:3.0", f"FN:{esc(row['full_name'])}",
+             f"N:{esc(row['name'])};;;{esc(row['honorific'])};"]
     if row["title"]:
         lines.append(f"TITLE:{esc(row['title'])}")
     if row.get("company") or row["department"]:
@@ -297,7 +311,7 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int, wit
     """Alle Einträge, wie die Liste sie zeigt: mit Durchwahl, Anruf-Verweis und ausgeblendeter Mobilnummer.
     `with_topics`: mit den Tätigkeitsfeldern (Modul „Tätigkeitsfelder“, app/topics.py)."""
     result = await conn.execute(text(
-        "SELECT e.id, e.source, e.kind, e.name, e.title, e.department, e.location, e.landline, e.mobile, e.extension, "
+        "SELECT e.id, e.source, e.kind, e.name, e.honorific, e.title, e.department, e.location, e.landline, e.mobile, e.extension, "
         "e.email, e.company, e.speed_dial, e.fax, e.teams, e.m365_id, e.updated_at, e.created_at, "
         "w.display_name AS updated_name, "
         "EXISTS (SELECT 1 FROM users u WHERE u.hide_mobile AND NOT u.email_self AND e.email <> '' "
@@ -313,7 +327,8 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int, wit
         shown_topics = list(r["topics"]) if with_topics else []
         rows.append({
             "id": r["id"], "source": r["source"], "source_label": SOURCE_LABELS[r["source"]], "kind": r["kind"],
-            "name": r["name"], "title": r["title"], "department": r["department"], "location": r["location"],
+            "name": r["name"], "honorific": r["honorific"], "full_name": full_name(r["honorific"], r["name"]),
+            "title": r["title"], "department": r["department"], "location": r["location"],
             "company": r["company"], "landline": r["landline"], "mobile": mobile, "email": r["email"], "ext": ext,
             "speed_dial": r["speed_dial"], "fax": r["fax"], "fav": r["fav"], "topics": shown_topics,
             "ini": initials(r["name"], r["kind"]), "photo": photos.url("/telefonliste", r["photo_id"], r["photo_v"]),
@@ -324,7 +339,7 @@ async def list_rows(conn: AsyncConnection, settings: Settings, user_id: int, wit
             "hand": r["source"] == "hand", "created_at": r["created_at"],
             "note": (f"Von Hand gepflegt · {r['updated_name'] or 'unbekannt'} · {r['updated_at']:%d.%m.%Y}"
                      if r["source"] == "hand" else f"Aus {SOURCE_NAMES[r['source']]} · Änderungen dort pflegen"),
-            "text": " ".join([r["name"], r["title"], r["company"], r["department"], r["location"], ext, r["speed_dial"],
+            "text": " ".join([r["honorific"], r["name"], r["title"], r["company"], r["department"], r["location"], ext, r["speed_dial"],
                               digits(r["speed_dial"]), digits(r["landline"]), digits(mobile), digits(r["fax"]),
                               *shown_topics]).lower(),
         })
@@ -525,7 +540,7 @@ def merge(first: list[Record], second: list[Record]) -> list[Record]:
             used.add(id(twin))
             taken |= _addresses(r) | _addresses(twin)
             r = replace(r, **{f: getattr(r, f) or getattr(twin, f)
-                              for f in ("title", "department", "location", "company", "landline", "mobile", "extension",
+                              for f in ("honorific", "title", "department", "location", "company", "landline", "mobile", "extension",
                                         "speed_dial", "fax", "joined", "email", "teams", "m365_id")})
         merged.append(r)
     return merged + [r for r in second if id(r) not in used and not (_addresses(r) & taken)]
@@ -579,11 +594,12 @@ async def store(conn: AsyncConnection, records: list[Record], counts: dict[str, 
     now = datetime.now(UTC)
     for r in records:
         await conn.execute(text(
-            "INSERT INTO phone_entries (source, external_key, name, title, department, location, company, landline, "
+            "INSERT INTO phone_entries (source, external_key, name, honorific, title, department, location, company, landline, "
             "mobile, extension, speed_dial, fax, email, teams, m365_id, joined_at, synced_at, updated_at) "
-            "VALUES (:s, :k, :n, :t, :d, :l, :c, :f, :m, :x, :q, :fax, :e, COALESCE(CAST(:tm AS text), ''), "
+            "VALUES (:s, :k, :n, :h, :t, :d, :l, :c, :f, :m, :x, :q, :fax, :e, COALESCE(CAST(:tm AS text), ''), "
             "COALESCE(CAST(:mid AS text), ''), :j, :now, :now) "
-            "ON CONFLICT (source, external_key) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, "
+            "ON CONFLICT (source, external_key) DO UPDATE SET name = EXCLUDED.name, honorific = EXCLUDED.honorific, "
+            "title = EXCLUDED.title, "
             "department = EXCLUDED.department, location = EXCLUDED.location, company = EXCLUDED.company, "
             "landline = EXCLUDED.landline, mobile = EXCLUDED.mobile, extension = EXCLUDED.extension, "
             "speed_dial = EXCLUDED.speed_dial, fax = EXCLUDED.fax, "
@@ -591,7 +607,7 @@ async def store(conn: AsyncConnection, records: list[Record], counts: dict[str, 
             "m365_id = COALESCE(CAST(:mid AS text), phone_entries.m365_id), "
             "email = EXCLUDED.email, joined_at = EXCLUDED.joined_at, synced_at = EXCLUDED.synced_at, "
             "updated_at = EXCLUDED.updated_at"),
-            {"s": r.source, "k": r.key, "n": r.name, "t": r.title, "d": r.department, "l": r.location, "c": r.company,
+            {"s": r.source, "k": r.key, "n": r.name, "h": r.honorific[:64], "t": r.title, "d": r.department, "l": r.location, "c": r.company,
              "f": r.landline, "m": r.mobile, "x": r.extension, "q": r.speed_dial[:40], "fax": r.fax[:40],
              "e": r.email, "tm": None if r.teams is None else r.teams[:200],
              "mid": None if r.m365_id is None else r.m365_id[:64], "j": r.joined, "now": now})

@@ -230,12 +230,13 @@ Was dahinter steht:
 
 ### Felder aus dem Verzeichnis
 
-Position, Firma, Abteilung, Standort und Fax liest der Abgleich aus den üblichen Feldern. Wer diese Angaben woanders
+Titel, Position, Firma, Abteilung, Standort und Fax liest der Abgleich aus den üblichen Feldern. Wer diese Angaben woanders
 pflegt, trägt unter **Verwaltung › Anbindungen › Telefonliste › Felder aus dem Verzeichnis** je Quelle ein anderes
 Feld ein. Ein leeres Feld heißt: das übliche.
 
 | Angabe | Microsoft 365 | Active Directory |
 |---|---|---|
+| Titel | – | `personalTitle` |
 | Position | `jobTitle` | `title` |
 | Abteilung | `department` | `department` |
 | Standort | `officeLocation` | `physicalDeliveryOfficeName`, sonst `l` |
@@ -243,6 +244,13 @@ Feld ein. Ein leeres Feld heißt: das übliche.
 | Fax | `faxNumber` | `facsimileTelephoneNumber` |
 | Kurzwahl | – | – |
 | Eintrittsdatum | `employeeHireDate` | – |
+
+**Titel** (Dr., Prof.): steht in Liste, Details, Favoriten auf der Startseite und vCard vor dem Namen; sortiert
+wird nach dem Namen ohne Titel. Steht der Titel schon vorn im Anzeigenamen, erscheint er nicht doppelt. Im Active
+Directory ist es `personalTitle` (in „Active Directory-Benutzer und -Computer“ nur über den Attribut-Editor). Microsoft
+365 hat kein Feld dafür: Dort kommt der Titel nur aus einem eingetragenen Feld, zum Beispiel `extensionAttribute4`;
+ohne Eintrag liest der Abgleich keinen. Steht ein Konto in beiden Verzeichnissen, gilt der Titel der bevorzugten
+Quelle, sonst der der anderen.
 
 **Kurzwahl**: Die Verzeichnisse kennen dafür kein eigenes Feld (im Active Directory gibt es auf dem Reiter
 „Rufnummern“ nur Privat, Pager, Mobil, Fax, IP-Telefon und ihre „Weitere“-Felder). Die Kurzwahl kommt deshalb nur
@@ -269,7 +277,7 @@ bevorzugten Quelle, sonst das der anderen.
   Angabe leer.
 - Private Angaben und Kennwörter (`homePhone`, `homePostalAddress`, `userPassword` und ähnliche) lassen sich
   nicht eintragen.
-- Die Änderung wirkt mit dem nächsten Abgleich. Einträge von Hand haben Firma, Fax und Kurzwahl als eigene
+- Die Änderung wirkt mit dem nächsten Abgleich. Einträge von Hand haben Titel, Firma, Fax und Kurzwahl als eigene
   Felder; als Nummer genügt dort auch ein Fax allein.
 
 ### Profilbilder aus dem Verzeichnis

@@ -69,7 +69,7 @@
           <td>
             <button type="button" class="flex items-center gap-3 text-left" :aria-pressed="(sel === {{ r.id }}).toString()">
               <span class="relative shrink-0">{{ avatar(r.kind, r.ini, r.photo) }}{% if live.presence and r.account %}<span class="presence" role="img" x-cloak x-show="pres[{{ r.id }}]" :class="presKind({{ r.id }})" :title="presText({{ r.id }})" :aria-label="presText({{ r.id }})"></span>{% endif %}</span>
-              <span class="min-w-32"><span class="block font-semibold">{{ r.name }}</span>{% if r.title and "position" not in column_keys %}<span class="block text-xs text-muted">{{ r.title }}</span>{% endif %}</span>
+              <span class="min-w-32"><span class="block font-semibold">{{ r.full_name }}</span>{% if r.title and "position" not in column_keys %}<span class="block text-xs text-muted">{{ r.title }}</span>{% endif %}</span>
             </button>
           </td>
           {% elif c.key == "position" %}<td>{{ r.title }}</td>
@@ -104,7 +104,7 @@
       <img class="avatar h-11 w-11 object-cover" alt="" {% if selected.photo %}src="{{ selected.photo }}"{% endif %} :src="cur.photo || null" x-show="cur.photo" {% if not selected.photo %}x-cloak{% endif %}>
       <span class="avatar h-11 w-11 {{ 'avatar-thing' if selected.kind != 'person' }}" :class="{ 'avatar-thing': cur.kind !== 'person' }" aria-hidden="true" x-text="cur.ini" x-show="!cur.photo" {% if selected.photo %}x-cloak{% endif %}>{{ selected.ini }}</span>
       <div>
-        <p class="heading text-lg" x-text="cur.name">{{ selected.name }}</p>
+        <p class="heading text-lg" x-text="cur.full_name">{{ selected.full_name }}</p>
         <p class="text-sm text-muted" x-text="cur.title" x-show="cur.title" {% if not selected.title %}x-cloak{% endif %}>{{ selected.title }}</p>
         {% if live.presence %}<p id="phone-presence" class="mt-1 flex items-center gap-1.5 text-sm" x-cloak x-show="pres[sel]"><span class="presence presence-inline" :class="presKind(sel)" aria-hidden="true"></span><span x-text="presText(sel)"></span></p>{% endif %}
       </div>

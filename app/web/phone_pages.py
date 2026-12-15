@@ -145,7 +145,7 @@ async def entry_vcard(request: Request, entry_id: int, user: User = EXPORT):
     row = next((r for r in rows if r["id"] == entry_id), None)
     if row is None:
         raise HTTPException(404, "Diesen Eintrag gibt es nicht.")
-    name = quote(row["name"].replace("/", "-") + ".vcf")
+    name = quote(row["full_name"].replace("/", "-") + ".vcf")
     return Response(phones.vcard(row), media_type="text/vcard; charset=utf-8",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
 
@@ -188,8 +188,10 @@ async def entry_form(request: Request, entry_id: int | None = None, user: User =
 
 
 def _entry_values(kind: str, name: str, title: str, department: str, location: str, landline: str, mobile: str,
-                  email: str, company: str = "", speed_dial: str = "", fax: str = "") -> dict:
-    values = {"k": kind if kind in dict(phones.KINDS) else "person", "n": " ".join(name.split())[:120],
+                  email: str, company: str = "", speed_dial: str = "", fax: str = "", honorific: str = "") -> dict:
+    kind = kind if kind in dict(phones.KINDS) else "person"
+    values = {"k": kind, "n": " ".join(name.split())[:120],
+              "h": " ".join(honorific.split())[:64] if kind == "person" else "",
               "t": title.strip()[:120], "d": department.strip()[:120], "l": location.strip()[:120],
               "c": company.strip()[:120], "q": " ".join(speed_dial.split())[:40], "x": fax.strip()[:40],
               "f": landline.strip()[:40], "m": mobile.strip()[:40], "e": email.strip()[:200]}
@@ -205,22 +207,24 @@ def _entry_values(kind: str, name: str, title: str, department: str, location: s
 async def save_entry(request: Request, entry_id: int | None = None, kind: str = Form("person"), name: str = Form(""),
                      title: str = Form(""), department: str = Form(""), location: str = Form(""),
                      landline: str = Form(""), mobile: str = Form(""), email: str = Form(""),
-                     company: str = Form(""), speed_dial: str = Form(""), fax: str = Form(""), user: User = EDITOR):
+                     company: str = Form(""), speed_dial: str = Form(""), fax: str = Form(""),
+                     honorific: str = Form(""), user: User = EDITOR):
     back = f"{PAGE}/eintrag" + (f"/{entry_id}" if entry_id is not None else "")
     try:
         values = _entry_values(kind, name, title, department, location, landline, mobile, email, company, speed_dial,
-                               fax)
+                               fax, honorific)
     except ValueError as exc:
         return redirect(back, error=str(exc))
     async with request.app.state.engine.begin() as conn:
         if entry_id is None:
             entry_id = (await conn.execute(text(
-                "INSERT INTO phone_entries (source, kind, name, title, department, location, company, landline, mobile, "
-                "speed_dial, fax, email, updated_by) VALUES ('hand', :k, :n, :t, :d, :l, :c, :f, :m, :q, :x, :e, :u) "
+                "INSERT INTO phone_entries (source, kind, name, honorific, title, department, location, company, landline, "
+                "mobile, speed_dial, fax, email, updated_by) "
+                "VALUES ('hand', :k, :n, :h, :t, :d, :l, :c, :f, :m, :q, :x, :e, :u) "
                 "RETURNING id"),
                 {**values, "u": user.id})).scalar_one()
         elif not (await conn.execute(text(
-                "UPDATE phone_entries SET kind = :k, name = :n, title = :t, department = :d, location = :l, company = :c, "
+                "UPDATE phone_entries SET kind = :k, name = :n, honorific = :h, title = :t, department = :d, location = :l, company = :c, "
                 "landline = :f, mobile = :m, speed_dial = :q, fax = :x, email = :e, updated_by = :u, updated_at = now() "
                 "WHERE id = :id AND source = 'hand'"), {**values, "u": user.id, "id": entry_id})).rowcount:
             raise HTTPException(404, "Diesen Eintrag gibt es nicht oder er kommt aus dem Verzeichnis.")

@@ -148,7 +148,8 @@ class Settings(BaseSettings):
     # Status aus Teams am Eintrag (app/presence.py); braucht Microsoft 365 und das Recht Presence.Read.All
     phone_presence: bool = False
     phone_exclude_group: str = ""  # Mitglieder dieser Gruppe erscheinen nicht
-    # Feld im Verzeichnis für Position, Abteilung, Standort und Firma; leer: das übliche (app/phones.py, MAPPED)
+    # Feld im Verzeichnis für Titel, Position, Abteilung, Standort und Firma; leer: das übliche (app/phones.py, MAPPED)
+    phone_attr_m365_honorific: str = ""  # Titel (Dr., Prof.): Microsoft 365 hat kein Feld dafür, ohne Eintrag keiner
     phone_attr_m365_title: str = ""
     phone_attr_m365_department: str = ""
     phone_attr_m365_location: str = ""
@@ -156,6 +157,7 @@ class Settings(BaseSettings):
     phone_attr_m365_fax: str = ""
     phone_attr_m365_speed_dial: str = ""  # Kurzwahl: ohne Feld liest der Abgleich keine
     phone_attr_m365_joined: str = ""  # Eintrittsdatum für „Neu im Team“; leer: employeeHireDate
+    phone_attr_ldap_honorific: str = ""  # leer: personalTitle
     phone_attr_ldap_title: str = ""
     phone_attr_ldap_department: str = ""
     phone_attr_ldap_location: str = ""

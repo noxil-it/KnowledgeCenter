@@ -14,13 +14,14 @@ from app.web import phone_pages as pages
 router = APIRouter(prefix=f"{PREFIX}/phones", tags=["Telefonliste"])
 READER = Depends(require("leser"))
 EDITOR = Depends(require("phones.edit"))
-FIELDS = ("kind", "name", "title", "company", "department", "location", "landline", "mobile", "speed_dial", "fax",
+FIELDS = ("kind", "name", "honorific", "title", "company", "department", "location", "landline", "mobile", "speed_dial", "fax",
           "email")
 
 
 class EntryIn(Body):
     name: str
     kind: Literal["person", "raum", "funktion"] = "person"
+    honorific: str = ""
     title: str = ""
     company: str = ""
     department: str = ""
@@ -35,6 +36,7 @@ class EntryIn(Body):
 class EntryChange(Body):
     name: str | None = None
     kind: Literal["person", "raum", "funktion"] | None = None
+    honorific: str | None = None
     title: str | None = None
     company: str | None = None
     department: str | None = None

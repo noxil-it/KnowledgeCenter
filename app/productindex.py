@@ -127,7 +127,7 @@ async def _contacts(conn: AsyncConnection, settings: Settings) -> list[Item]:
         if contact and contact["id"] == r["id"]:
             contact = None
         body = _lines((
-            (labels.get(r["kind"], "Person"), r["name"]), ("Position", r["title"]), ("Abteilung", r["department"]),
+            (labels.get(r["kind"], "Person"), r["full_name"]), ("Position", r["title"]), ("Abteilung", r["department"]),
             ("Firma", r["company"]), ("Standort", r["location"]), ("Durchwahl", r["ext"]), ("Telefon", r["landline"]),
             ("Mobil", r["mobile"]), ("Kurzwahl", r["speed_dial"]), ("Fax", r["fax"]), ("E-Mail", r["email"]),
             ("Anlaufstelle für", ", ".join(f"Abteilung {name}" for name in sorted(serves.get(r["id"], []))))))
@@ -135,7 +135,8 @@ async def _contacts(conn: AsyncConnection, settings: Settings) -> list[Item]:
             body = f"{topics.ASK}? {topics.responsible(r['name'], r['topics'], contact)}\n{body}"
         elif contact:
             body = f"{body}\n{topics.help_text(contact)}"
-        items.append(Item(str(r["id"]), r["name"], _place("Telefonliste", r["company"], r["department"]), [(r["name"], body)]))
+        items.append(Item(str(r["id"]), r["full_name"], _place("Telefonliste", r["company"], r["department"]),
+                          [(r["full_name"], body)]))
     return items
 
 
