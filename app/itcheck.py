@@ -32,10 +32,14 @@ TIMEOUT_S = 10
 PARALLEL = 8
 AUTO_TITLE = "Nicht erreichbar (automatische Prüfung)"
 HOST_PORT = re.compile(r"([A-Za-z0-9.\-]{1,253}|\[[0-9A-Fa-f:]+\]):(\d{1,5})")
+LABEL = re.compile(r"[A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?")  # ein Teil eines Servernamens
 PAGE = "/it-infrastruktur"
 # Die Prüfung ist für die Systeme des Unternehmens da, nicht für die Anwendung selbst: nicht die eigene Maschine,
 # nicht die Nachbar-Container (Dienste aus den Compose-Dateien) und keine Adressen, die nur am Gerät selbst gelten
 # (169.254.x.x: dort liegen in Cloud-Umgebungen Zugangsdaten). Sonst taugte sie zum Abtasten von innen (C-179).
+# Die Namen der Dienste sind nur die halbe Sperre: Docker löst auch die Namen der Container auf, und der Rechner,
+# auf dem Docker läuft, steht in jedem der Netze. Deshalb gilt zusätzlich jede Adresse aus einem Netz, an dem der
+# Container der Anwendung selbst hängt (own_networks), als eigene (B-57).
 OWN_SERVICES = frozenset({"localhost", "db", "app", "indexer", "clamav", "embed", "rerank", "llm", "proxy", "testdb",
                           "tests", "host.docker.internal"})
 NOT_ALLOWED = "Prüfung: Dieses Ziel gehört zur Anwendung selbst und wird nicht geprüft."
@@ -45,13 +49,40 @@ class CheckError(ValueError):
     """Eingabe nicht brauchbar; der Text darf auf die Seite."""
 
 
+def own_networks(route_file: str = "/proc/net/route", v6_file: str = "/proc/net/if_inet6") -> list:
+    """Die Netze, an denen dieser Container (oder Rechner) unmittelbar hängt, wie der Kern sie führt: bei Docker
+    die Netze der Compose-Dateien. Jedes Mal gelesen: Sie ändern sich, wenn ein Netz dazukommt."""
+    found = []
+    try:
+        with open(route_file, encoding="ascii") as file:
+            for line in file.read().splitlines()[1:]:
+                parts = line.split()
+                if len(parts) < 8 or parts[2] != "00000000" or parts[7] == "00000000" or not int(parts[3], 16) & 1:
+                    continue  # über ein Gateway, die Vorgabe-Route oder nicht aktiv
+                address, mask = (bytes.fromhex(parts[i])[::-1] for i in (1, 7))
+                found.append(ipaddress.ip_network((address, bin(int.from_bytes(mask, "big")).count("1"))))
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        with open(v6_file, encoding="ascii") as file:
+            for line in file.read().splitlines():
+                parts = line.split()
+                if len(parts) >= 3:
+                    found.append(ipaddress.ip_interface((bytes.fromhex(parts[0]), int(parts[2], 16))).network)
+    except (OSError, ValueError, IndexError):
+        pass
+    return found
+
+
 def _own_address(value: str) -> bool:
     try:
         address = ipaddress.ip_address(value)
     except ValueError:
         return False
     address = getattr(address, "ipv4_mapped", None) or address
-    return address.is_loopback or address.is_link_local or address.is_unspecified or address.is_multicast
+    if address.is_loopback or address.is_link_local or address.is_unspecified or address.is_multicast:
+        return True
+    return any(address.version == network.version and address in network for network in own_networks())
 
 
 def own_host(host: str) -> bool:
@@ -66,16 +97,32 @@ def shown(kind: str, target: str) -> str:
     if kind != "http":
         return target
     parts = urlsplit(target)
-    return f"{parts.scheme}://{parts.hostname}" + (f":{parts.port}" if parts.port else "")
+    try:
+        port = parts.port
+    except ValueError:  # ein früher gespeichertes Ziel mit unmöglichem Port
+        port = None
+    return f"{parts.scheme}://{parts.hostname}" + (f":{port}" if port else "")
 
 
 async def _resolves_to_own(host: str) -> bool:
     """Löst der Name auf eine Adresse der eigenen Maschine auf (auch Schreibweisen wie 127.1 oder 2130706433)?"""
     try:
         found = await asyncio.get_running_loop().getaddrinfo(host.strip("[]"), None, type=socket.SOCK_STREAM)
-    except OSError:
-        return False  # nicht auflösbar: Das meldet die Prüfung selbst
+    except (OSError, UnicodeError):
+        return False  # nicht auflösbar oder kein gültiger Name: Das meldet die Prüfung selbst
     return any(_own_address(entry[4][0].split("%")[0]) for entry in found)
+
+
+def valid_host(host: str) -> bool:
+    """Adresse oder Name aus Teilen mit 1 bis 63 Zeichen. Ein Name wie „a..b“ ließe die Namensauflösung mit einem
+    Fehler abbrechen, den die Prüfung nicht erwartet (B-57)."""
+    host = host.strip("[]")
+    try:
+        ipaddress.ip_address(host.split("%")[0])
+        return True
+    except ValueError:
+        pass
+    return len(host) <= 253 and all(LABEL.fullmatch(label) for label in host.rstrip(".").split("."))
 
 
 def clean_target(kind: str, target: str) -> tuple[str, str]:
@@ -91,12 +138,18 @@ def clean_target(kind: str, target: str) -> tuple[str, str]:
             raise CheckError("Prüfung: Bitte eine Adresse angeben, die mit http:// oder https:// beginnt.")
         if parts.username or parts.password:
             raise CheckError("Prüfung: Bitte die Adresse ohne Benutzername und Kennwort angeben.")
+        try:
+            parts.port  # noqa: B018 - wirft bei einem Port außerhalb von 0–65535
+        except ValueError:
+            raise CheckError("Prüfung: Der Port in der Adresse ist ungültig.") from None
         host = parts.hostname
     else:
         found = HOST_PORT.fullmatch(target)
         if not found or not 1 <= int(found.group(2)) <= 65535:
             raise CheckError("Prüfung: Bitte Server und Port als server:port angeben.")
         host = found.group(1)
+    if not valid_host(host):
+        raise CheckError("Prüfung: Der Name des Servers ist ungültig.")
     if own_host(host):
         raise CheckError(NOT_ALLOWED)
     return kind, target
@@ -104,7 +157,10 @@ def clean_target(kind: str, target: str) -> tuple[str, str]:
 
 async def probe(kind: str, target: str, http: httpx.AsyncClient | None = None) -> str:
     """Einmal prüfen. Liefert leer, wenn das System antwortet, sonst den Grund."""
-    host = urlsplit(target).hostname or "" if kind == "http" else HOST_PORT.fullmatch(target).group(1)
+    found = None if kind == "http" else HOST_PORT.fullmatch(target)
+    host = (urlsplit(target).hostname or "") if kind == "http" else (found.group(1) if found else "")
+    if not host or not valid_host(host):
+        return "nicht prüfbar (ungültiges Ziel)"  # früher gespeichert; neue Ziele weist clean_target ab
     if own_host(host) or (http is None and await _resolves_to_own(host)):
         return "wird nicht geprüft (Ziel gehört zur Anwendung selbst)"
     try:
@@ -115,14 +171,13 @@ async def probe(kind: str, target: str, http: httpx.AsyncClient | None = None) -
                 async with httpx.AsyncClient(verify=False) as client:  # noqa: S501 - Erreichbarkeit, nicht Zertifikat
                     response = await client.get(target, timeout=TIMEOUT_S, follow_redirects=False)
             return f"antwortet mit Fehler {response.status_code}" if response.status_code >= 500 else ""
-        found = HOST_PORT.fullmatch(target)
         host, port = found.group(1).strip("[]"), int(found.group(2))
         _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), TIMEOUT_S)
         writer.close()
         return ""
     except (TimeoutError, httpx.TimeoutException):
         return "antwortet nicht (Zeitüberschreitung)"
-    except (OSError, httpx.HTTPError) as exc:
+    except (OSError, httpx.HTTPError, httpx.InvalidURL, UnicodeError, ValueError) as exc:
         return f"nicht erreichbar ({type(exc).__name__})"
 
 
@@ -146,7 +201,12 @@ async def run_checks(engine: AsyncEngine, probe_one=probe, now: datetime | None 
 
     async def one(system) -> str:
         async with gate:
-            return await probe_one(system.check_kind, system.check_target)
+            try:
+                return await probe_one(system.check_kind, system.check_target)
+            except Exception as exc:  # ein Ziel, das die Prüfung nicht verträgt, hält die anderen nicht auf (B-57)
+                log.warning("Prüfung eines Systems abgebrochen", extra={"system_id": system.id,
+                                                                       "error_type": type(exc).__name__})
+                return f"nicht prüfbar ({type(exc).__name__})"
 
     results = await asyncio.gather(*(one(s) for s in systems))
     counts = {"geprueft": len(systems), "ausfall": 0, "behoben": 0}

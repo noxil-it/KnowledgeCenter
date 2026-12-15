@@ -20,6 +20,9 @@ class IndexerSettings(BaseSettings):
     # Kommt ein Leseprozess so lange an einer Datei nicht voran, beendet ihn die Aufsicht (parse_timeout_s greift nur
     # zwischen Seiten). Wer eine sehr große Datei liest und dabei Abschnitte schreibt, gilt nicht als hängend.
     job_timeout_s: float = 1800.0
+    # Dateien von einem Dateiserver oder aus Microsoft 365 liegen zum Lesen kurz in der Zwischenablage (/tmp). So viel
+    # Platz bleibt dort immer frei: Eine Datei, die nicht daneben passt, wird nicht geholt und bekommt einen Fehler.
+    temp_reserve_mb: int = 1024
     # Dokumente mit Fehler von selbst erneut lesen: erster Versuch nach so vielen Minuten, danach jeweils doppelt so
     # spät, höchstens täglich; 0 schaltet das ab. Kam der Indexer gar nicht an die Datei (Dateiserver, Microsoft 365
     # nicht erreichbar), wiederholt er ohne Grenze; scheitert er am Inhalt, höchstens error_retry_max-mal.

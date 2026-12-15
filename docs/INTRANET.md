@@ -39,9 +39,19 @@ Die Antwort der KI folgt der Sprache der Frage und der Dokumente, nicht der der 
 
 Was die Startseite zeigt, richtet sich nach Abteilung und Standort der angemeldeten Person. Beides kommt aus dem
 Organigramm, sonst aus der Telefonliste; zugeordnet wird über die E-Mail-Adresse des Kontos. Sie kommt bei der Anmeldung aus dem
-Verzeichnis oder wird unter Verwaltung › Benutzer und Rechte eingetragen; unter Mein Konto lässt sich nur eine Adresse
-eintragen, die zu keiner Person in Organigramm oder Telefonliste und zu keinem anderen Konto gehört. Ohne
-Treffer sieht die Person alles, was an alle gerichtet ist.
+Verzeichnis; bei lokalen Konten wird sie unter Verwaltung › Benutzer und Rechte eingetragen. Die Adresse eines
+Kontos aus Active Directory oder Microsoft 365 führt allein das Verzeichnis: Unter Mein Konto und unter Benutzer und
+Rechte steht sie nur zur Ansicht, geändert wird sie im Verzeichnis (Einzelheiten in
+[ANMELDUNG.md](ANMELDUNG.md#e-mail-adresse-aus-dem-verzeichnis)). Lokale Konten tragen ihre Adresse unter Mein Konto
+selbst ein, mit ihrem Kennwort und nur eine, die zu keiner Person in Organigramm oder Telefonliste und zu keinem
+anderen Konto gehört. Ohne Treffer sieht die Person alles, was an alle gerichtet ist.
+
+Eine unter Mein Konto selbst eingetragene Adresse gilt für Mitteilungen, ordnet aber nichts zu: weder Abteilung und
+Standort noch den eigenen Eintrag der Telefonliste, Tätigkeitsfelder oder die Rolle als Vorgesetzter, Eigentümer
+einer Berechtigungsgruppe oder Dateneigentümer. Das gilt auch, wenn die Person später in Organigramm oder
+Telefonliste eingetragen wird. Zugeordnet wird sie, sobald die Verwaltung die Adresse einträgt oder in Benutzer und
+Rechte an der Zeile des Kontos „Adresse bestätigen“ anhakt und speichert. Administratoren mit lokalem Konto tragen
+ihre eigene Adresse gültig ein.
 
 ## Startseite
 
@@ -886,8 +896,11 @@ es wieder antwortet, schließt sie ihn. „Jetzt prüfen“ am System zeigt das 
   „kein Zugriff“ zählt als erreichbar); das Zertifikat wird nicht geprüft.
 - Geprüft wird vom Server der Anwendung aus: Er muss das System im Netz erreichen können.
 - Nicht prüfen lässt sich die Anwendung selbst: der eigene Rechner (`localhost`, `127.0.0.1`), die Dienste der
-  Anwendung (`db`, `app`, `indexer` …) und Adressen aus `169.254.x.x`. Die Adresse steht ohne Benutzername und
-  Kennwort; in der Störung und der Mitteilung erscheinen von ihr nur Server und Port.
+  Anwendung (`db`, `app`, `indexer` …), Adressen aus `169.254.x.x` und jede Adresse aus den Docker-Netzen, an
+  denen der Container der Anwendung hängt – damit auch die Namen der Container (`knowledgecenter-db-1`) und der
+  Rechner, auf dem Docker läuft, unter seiner Adresse in diesen Netzen. Unter seiner Adresse im Firmennetz bleibt
+  er prüfbar. Die Adresse steht ohne Benutzername und Kennwort; in der Störung und der Mitteilung erscheinen von
+  ihr nur Server und Port.
 - Ein vorhandenes Monitoring braucht die Prüfung nicht. Es meldet Störungen über die Schnittstelle
   ([API.md](API.md), `POST /api/v1/it/incidents` und `…/resolve`); beides zusammen für dasselbe System ergäbe
   doppelte Einträge.

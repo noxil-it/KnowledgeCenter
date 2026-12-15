@@ -176,8 +176,8 @@ async def users_page(request: Request, q: str = "", quelle: str = "", user: User
     settings = request.app.state.settings
     async with request.app.state.engine.connect() as conn:
         users = (await conn.execute(text(
-            "SELECT id, username, display_name, email, role, role_fixed, active, must_change_password, auth_provider, "
-            "groups, last_login_at, dir_locked_at, (external_id IS NULL AND m365_oid IS NOT NULL) "
+            "SELECT id, username, display_name, email, email_self, role, role_fixed, active, must_change_password, "
+            "auth_provider, groups, last_login_at, dir_locked_at, (external_id IS NULL AND m365_oid IS NOT NULL) "
             "OR (auth_provider = 'ldap' AND last_login_at IS NULL) AS waiting, "
             "totp_enabled_at IS NOT NULL OR EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = users.id) "
             "AS totp, EXISTS (SELECT 1 FROM api_keys k WHERE k.user_id = users.id) AS has_keys "
@@ -289,8 +289,11 @@ async def merge_accounts(request: Request, konto: int | None = Form(None), user:
 
 @router.post("/verwaltung/benutzer/{user_id}", dependencies=[Depends(csrf_protect)])
 async def update_user(request: Request, user_id: int, role: str = Form(""), active: str = Form(""),
-                      email: str = Form(""), user: User = ADMIN):
-    """role leer: bei Benutzern aus einem Verzeichnis folgt die Rolle wieder den Gruppen; sonst ist sie fest."""
+                      email: str = Form(""), email_ok: str = Form(""), user: User = ADMIN):
+    """role leer: bei Benutzern aus einem Verzeichnis folgt die Rolle wieder den Gruppen; sonst ist sie fest.
+    email_ok: Die Verwaltung bestätigt eine vom Benutzer selbst eingetragene Adresse, ohne sie zu ändern.
+    Die Adresse eines Kontos aus Active Directory oder Microsoft 365 führt das Verzeichnis: email und email_ok
+    gelten nur für lokale Konten und Dienstkonten (C-191)."""
     if role not in ROLES and role != "":
         return redirect(_users_back(request), error="Unbekannte Gruppe.")
     if email.strip() and not single_address(email.strip()):
@@ -314,17 +317,20 @@ async def update_user(request: Request, user_id: int, role: str = Form(""), acti
         done = await conn.execute(
             text("UPDATE users SET role = COALESCE(CAST(NULLIF(:r, '') AS text), role), "
                  "role_fixed = auth_provider <> 'local' AND :r <> '', active = :a, "
-                 # eine Adresse, die die Verwaltung einträgt, gilt als geprüft (B-41)
-                 "email_self = email_self AND lower(coalesce(email, '')) = lower(:e), email = NULLIF(:e, ''), "
+                 # eine Adresse, die die Verwaltung einträgt oder ausdrücklich bestätigt, gilt als geprüft (B-41, B-59)
+                 "email_self = CASE WHEN auth_provider IN ('ldap', 'oidc') THEN email_self "
+                 "ELSE email_self AND NOT :ok AND lower(coalesce(email, '')) = lower(:e) END, "
+                 "email = CASE WHEN auth_provider IN ('ldap', 'oidc') THEN email ELSE NULLIF(:e, '') END, "
                  "dir_locked_at = CASE WHEN active = :a THEN dir_locked_at END WHERE id = :id"),
-            {"r": role, "a": is_active, "e": email.strip(), "id": user_id},
+            {"r": role, "a": is_active, "e": email.strip(), "id": user_id, "ok": email_ok == "on"},
         )
         if not is_active:
             await delete_user_sessions(conn, user_id)
         if done.rowcount:
-            name = (await conn.execute(text("SELECT username FROM users WHERE id = :id"), {"id": user_id})).scalar_one()
-            await audit.record(conn, "benutzer.geaendert", user, name, gruppe=_group_name(request, role) if role else "nach Verzeichnis", aktiv=is_active,
-                               email=email.strip() or "–")
+            saved = (await conn.execute(text("SELECT username, email FROM users WHERE id = :id"), {"id": user_id})).one()
+            await audit.record(conn, "benutzer.geaendert", user, saved.username,
+                               gruppe=_group_name(request, role) if role else "nach Verzeichnis", aktiv=is_active,
+                               email=saved.email or "–")
     if done.rowcount == 0:
         return redirect(_users_back(request), error="Diesen Benutzer gibt es nicht mehr.")
     log.info("Benutzer geändert", extra={"by": user.id, "user_id": user_id, "role": role, "active": is_active})

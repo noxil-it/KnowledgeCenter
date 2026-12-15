@@ -71,7 +71,8 @@ async def save(conn: AsyncConnection, email: str, topics: list[str], user_id: in
 
 
 async def own_email(conn: AsyncConnection, user_id: int) -> str:
-    return ((await conn.execute(text("SELECT lower(email) FROM users WHERE id = :u"),
+    """Die Adresse des Kontos, soweit sie belegt, wer es ist (access.PROVEN_EMAIL); sonst leer."""
+    return ((await conn.execute(text("SELECT CASE WHEN email_self THEN NULL ELSE lower(email) END FROM users WHERE id = :u"),
                                 {"u": user_id})).scalar_one_or_none() or "").strip()
 
 
@@ -104,7 +105,7 @@ async def person_name(conn: AsyncConnection, email: str) -> str | None:
     return (await conn.execute(text(
         "SELECT name FROM (SELECT name, 1 AS o FROM org_people WHERE lower(email) = :e AND NOT vacant "
         "UNION ALL SELECT name, 2 FROM phone_entries WHERE lower(email) = :e "
-        "UNION ALL SELECT display_name, 3 FROM users WHERE lower(email) = :e) x ORDER BY o LIMIT 1"),
+        "UNION ALL SELECT display_name, 3 FROM users WHERE lower(email) = :e AND NOT email_self) x ORDER BY o LIMIT 1"),
         {"e": email.strip().lower()})).scalar_one_or_none()
 
 

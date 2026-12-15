@@ -67,6 +67,7 @@
           <form method="post" action="/konto/zweifaktor/bestaetigen" class="flex flex-wrap items-end gap-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div><label class="field-label" for="zf-code">Code der App</label><input class="input w-36 font-mono" id="zf-code" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></div>
+            <div><label class="field-label" for="zf-kennwort-ein">Kennwort</label><input class="input" id="zf-kennwort-ein" name="current" type="password" autocomplete="current-password" required></div>
             <button type="submit" class="btn btn-primary">Einschalten</button>
           </form>
           <form method="post" action="/konto/zweifaktor/abbrechen"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet btn-small">Abbrechen</button></form>
@@ -109,14 +110,18 @@
       <p class="text-sm text-muted">Nur über https und unter einem Namen (keine IP-Adresse).</p>
       {% elif two_factor["keys"] | length < two_factor.max_keys %}
       <div x-data="kcPasskey">
-        <form method="post" action="/konto/schluessel" class="flex flex-wrap items-end gap-2" x-ref="form" x-show="available" @submit.prevent="run('create', '/konto/schluessel/optionen')">
+        <form method="post" action="/konto/schluessel" class="flex flex-wrap items-end gap-2" x-ref="form" x-show="available" @submit.prevent="run('create', '/konto/schluessel/optionen', { current: $refs.current.value })">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="credential" x-ref="credential">
           <div><label class="field-label" for="sk-name">Name (optional)</label><input class="input w-56" id="sk-name" name="name" maxlength="60" placeholder="z. B. Laptop, Sicherheitsschlüssel"></div>
+          {# ohne name: Das Kennwort geht nur an die Anfrage nach der Aufgabe, nicht noch einmal mit dem Formular #}
+          <div><label class="field-label" for="sk-kennwort-neu">Kennwort</label><input class="input" id="sk-kennwort-neu" type="password" autocomplete="current-password" required x-ref="current"></div>
           <button type="submit" class="btn {{ 'btn-quiet' if two_factor['keys'] or two_factor.enabled_at else 'btn-primary' }}" :disabled="busy">Hinzufügen</button>
         </form>
         <p class="text-sm text-muted" x-show="!available" x-cloak>Nur über https und in einem Browser, der Passkeys kann.</p>
         <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'abbruch'" x-cloak>Abgebrochen.</p>
+        <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'kennwort'" x-cloak>Das Kennwort stimmt nicht.</p>
+        <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'gesperrt'" x-cloak>Zu viele Fehlversuche. Bitte warten Sie einige Minuten.</p>
         <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'vorhanden'" x-cloak>Dieser Schlüssel ist schon hinterlegt.</p>
         <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'adresse'" x-cloak>Unter dieser Adresse sind Passkeys nicht möglich.</p>
         <p role="alert" class="mt-2 text-sm text-danger" x-show="error === 'fehler'" x-cloak>Das hat nicht geklappt. Bitte laden Sie die Seite neu.</p>
@@ -155,6 +160,13 @@
   </form>
 
   {% if not user.must_change_password %}
+  {% if user.auth_provider != "local" %}
+  <div class="card mt-6 p-6">
+    <p class="field-label">E-Mail-Adresse für Mitteilungen</p>
+    <p class="mt-1">{{ email or "–" }}</p>
+    <p class="mt-1 text-sm text-muted">{% if user.auth_provider == "oidc" %}Kommt aus Microsoft 365 und wird dort geändert.{% else %}Kommt aus dem Active Directory und wird dort geändert.{% endif %}</p>
+  </div>
+  {% else %}
   <form method="post" action="/konto/email" class="card mt-6 space-y-4 p-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div>
@@ -165,8 +177,10 @@
         {% else %}Der E-Mail-Versand ist auf diesem Server nicht eingerichtet; Mitteilungen erscheinen nur in der Anwendung.{% endif %}
       </p>
     </div>
+    <div><label class="field-label" for="email-kennwort">Kennwort</label><input class="input" id="email-kennwort" name="current" type="password" autocomplete="current-password" required></div>
     <button type="submit" class="btn btn-quiet">Speichern</button>
   </form>
+  {% endif %}
   {% if may_hide_mobile %}
   <form method="post" action="/konto/mobilnummer" class="card mt-6 space-y-4 p-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

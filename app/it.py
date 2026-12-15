@@ -135,6 +135,7 @@ def report_xlsx(stats: list[SystemStats], total: dict, history: list[dict], firs
     Ausfallzeit, Wartung, Verfügbarkeit und die Summe) und Blatt „Verlauf“ (die Störungen und Wartungen). Zeiten und
     Dauern sind Werte, mit denen die Tabellenkalkulation rechnen kann."""
     from openpyxl import Workbook
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
 
@@ -148,6 +149,10 @@ def report_xlsx(stats: list[SystemStats], total: dict, history: list[dict], firs
     def put(sheet, row: int, column: int, value, number_format: str = "", font=None):
         if isinstance(value, datetime):
             value = value.astimezone().replace(tzinfo=None)  # Excel kennt keine Zeitzonen: Ortszeit des Servers
+        if isinstance(value, str):
+            # Steuerzeichen (aus einer gemeldeten Störung, einem Systemnamen) nimmt Excel nicht an: Die Datei käme
+            # sonst gar nicht zustande, für niemanden (B-63)
+            value = ILLEGAL_CHARACTERS_RE.sub("", value)
         cell = sheet.cell(row=row, column=column, value=value)
         if isinstance(value, str):
             cell.data_type = "s"  # eingegebener Text wie „=HYPERLINK(…)“ bleibt Text und wird keine Formel

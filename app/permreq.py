@@ -45,9 +45,10 @@ RESERVED = ("vorname", "nachname")  # stehen immer da
 
 
 def account_is(address: str) -> str:
-    """SQL: Das Konto `o` gehört zu dieser Adresse (klein). Es zählt seine E-Mail-Adresse; bei Konten aus
-    Microsoft 365 auch der Anmeldename, denn ohne Postfach liefert Microsoft keine E-Mail-Adresse."""
-    return (f"((o.email IS NOT NULL AND lower(o.email) = {address}) "
+    """SQL: Das Konto `o` gehört zu dieser Adresse (klein). Es zählt seine E-Mail-Adresse, außer einer selbst
+    eingetragenen (B-59); bei Konten aus Microsoft 365 auch der Anmeldename, denn ohne Postfach liefert Microsoft
+    keine E-Mail-Adresse."""
+    return (f"((o.email IS NOT NULL AND NOT o.email_self AND lower(o.email) = {address}) "
             f"OR (o.auth_provider = 'oidc' AND lower(o.username) = {address}))")
 
 
@@ -245,7 +246,8 @@ async def deciders(conn: AsyncConnection, emails: list[str]) -> dict[int, int]:
     accounts: dict[str, list[int]] = {}
     wanted = {e for e in low if e}
     for row in (await conn.execute(text(
-            "SELECT o.id, lower(coalesce(o.email, '')) AS email, CASE WHEN o.auth_provider = 'oidc' THEN lower(o.username) "
+            "SELECT o.id, CASE WHEN o.email_self THEN '' ELSE lower(coalesce(o.email, '')) END AS email, "
+            "CASE WHEN o.auth_provider = 'oidc' THEN lower(o.username) "
             f"ELSE '' END AS login FROM users o WHERE o.active AND {account_is('ANY(:e)')}"), {"e": sorted(wanted)})):
         for address in {row.email, row.login} & wanted:
             accounts.setdefault(address, []).append(row.id)

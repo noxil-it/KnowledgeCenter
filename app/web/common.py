@@ -28,6 +28,19 @@ OptInt = Annotated[int | None, _blank_as(None)]
 IntOrZero = Annotated[int, _blank_as(0)]
 
 WEB_DIR = Path(__file__).parent
+
+
+def local_target(target: str | None, fallback: str = "/") -> str:
+    """Ziel innerhalb der Anwendung, sonst fallback: für jede Adresse, die aus der Anfrage kommt und als Verweis
+    oder Weiterleitung zurückgeht. Browser lesen einen Rückstrich wie einen Schrägstrich und streichen Tab und
+    Zeilenumbruch aus Adressen: Schrägstrich, Tab, Schrägstrich ist für sie der Anfang einer fremden Adresse (B-62)."""
+    target = target or ""
+    if (target.startswith("/") and not target.startswith("//") and "\\" not in target
+            and not any(ch < " " or ch == "\x7f" for ch in target)):
+        return target
+    return fallback
+
+
 STATIC_DIR = WEB_DIR / "static"
 STATIC_VERSION = str(int(time.time()))  # hängt an den Asset-URLs, damit Browser nach einem Update neu laden
 FLASH_COOKIE = "kc_flash"

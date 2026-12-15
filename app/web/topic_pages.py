@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from app import productindex, topics
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
-from app.web.common import redirect, render
+from app.web.common import local_target, redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.topics")
@@ -19,7 +19,7 @@ READER = Depends(require("leser"))
 
 def _back(target: str) -> str:
     """Zurück auf die Seite, von der die Person kam; nur Adressen dieser Anwendung."""
-    return target if target.startswith("/") and not target.startswith("//") and "\\" not in target else "/konto"
+    return local_target(target, "/konto")
 
 
 async def _check(request: Request, user: User, email: str) -> str:

@@ -811,7 +811,7 @@ PATTERNS += (
 
 # Einzelheiten eines Protokolleintrags: die Namen der Angaben (app/audit.py, describe)
 AUDIT_KEYS = {
-    'neuer_benutzer': 'new_user',
+    'neuer_benutzer': 'new_user', 'quelle': 'source',
     'anzahl': 'count',
     'monate': 'months',
     'bereich': 'area',
@@ -920,3 +920,12 @@ TEXTS.update({
     'Microsoft verweigert das Lesen des Status: unter Anbindungen › Microsoft 365 „Schlüssel erneuern“ wählen, das trägt das Recht nach.': 'Microsoft refuses to let the status be read: choose “Renew key” under Connections › Microsoft 365, which adds the permission.',
     'Der Status aus Teams ließ sich nicht lesen.': 'The status from Teams could not be read.',
 })
+
+TEXTS.update({
+    'Ihr Konto ist im Active Directory deaktiviert.': 'Your account is disabled in Active Directory.',
+    'Die E-Mail-Adresse dieses Kontos kommt aus dem Verzeichnis und wird dort geändert.': 'The email address of this account comes from the directory and is changed there.',
+    'Die Anmeldung kam aus einem anderen Microsoft-Mandanten als dem eingerichteten. Geändert wurde nichts. Soll die Anwendung den Mandanten wechseln: zuerst bei „Anmeldung über Microsoft 365“ auf „Werte aus .env“, dann neu einrichten.': 'The sign-in came from a different Microsoft tenant than the one set up. Nothing was changed. To switch the tenant: first choose “Values from .env” at “Sign-in via Microsoft 365”, then set up again.',
+})
+PATTERNS += (
+    ('{}: Die Verbindung hat sich geändert (Port, Verschlüsselung oder Art) – bitte neu eingeben.', '{t}: The connection has changed (port, encryption or kind) – please enter it again.'),
+)

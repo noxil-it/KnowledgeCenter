@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     admin_username: str = "admin"
     admin_password: str = ""  # nur für die Erstanlage; danach ohne Wirkung
     password_min_length: int = 10
-    session_hours: int = 12
+    session_hours: int = 12  # so lange nach der Anmeldung endet die Sitzung, auch wenn sie genutzt wird
     audit_retention_days: int = 365  # Protokoll (Verwaltung › Protokoll) so lange aufbewahren; 0: unbegrenzt
     account_sync_minutes: int = 15  # in M365/AD gesperrte Konten alle … Minuten auch hier sperren; 0: aus (B-12)
     account_import: bool = True  # derselbe Abgleich legt neue Konten aus M365/AD an, vor der ersten Anmeldung (C-103)

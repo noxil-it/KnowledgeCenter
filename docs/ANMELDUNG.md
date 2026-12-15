@@ -108,6 +108,7 @@ Geht etwas schief, steht der Grund in der Karte, bei Fehlern von Microsoft mit d
 | „erlaubt keine Anmeldung per Code“ (AADSTS7000218, 70002) | dort „Öffentliche Clientflows zulassen“ einschalten |
 | „Microsoft kennt den geheimen Schlüssel (noch) nicht“ (AADSTS7000215) | kurz nach der Einrichtung ein paar Minuten warten, sonst „Schlüssel erneuern“ |
 | „Der geheime Schlüssel ist abgelaufen“ (AADSTS7000222) | „Schlüssel erneuern“ |
+| „Die Anmeldung kam aus einem anderen Microsoft-Mandanten als dem eingerichteten“ | mit einem Konto des eingerichteten Mandanten anmelden. Soll die Anwendung den Mandanten wechseln: bei „Anmeldung über Microsoft 365“ auf „Werte aus .env“, dann neu einrichten. Konten des alten Mandanten bleiben bestehen und sind unter Benutzer und Rechte zu prüfen |
 
 ### Benutzer und Gruppen
 
@@ -132,7 +133,7 @@ beide Male im selben Konto – in dem, das es zuerst gab. Erkannt wird die Perso
 Microsoft 365 kennt sie bei Konten, die aus dem Active Directory abgeglichen werden (Entra Connect). Fehlt sie auf
 einer Seite, zählt die E-Mail-Adresse (bei Microsoft 365 auch der Anmeldename). Dabei gilt nur eine Adresse, die
 das Verzeichnis oder die Verwaltung eingetragen hat; eine unter „Mein Konto“ selbst eingetragene Adresse dient nur
-für Mitteilungen. Verknüpft wird nur, wenn genau ein
+für Mitteilungen (selbst eintragen können sie nur lokale Konten). Verknüpft wird nur, wenn genau ein
 Konto passt; nie mit einem Konto, dessen SID eine andere ist, nie für Gäste und nie mit einem Konto, das schon mit
 einem anderen Konto des anderen Wegs verknüpft ist. Passt keins, entsteht wie bisher ein neues Konto.
 
@@ -140,6 +141,14 @@ Für das verknüpfte Konto bestimmt das Verzeichnis, aus dem es stammt, weiter N
 Die Anmeldung über Microsoft 365 bringt die Rechte für Dateien aus Microsoft 365 mit, die über das Active Directory
 die Windows-Kennungen für Freigaben. Ein gesperrtes Konto bleibt auch auf dem anderen Weg gesperrt. Das Protokoll
 hält jede neue Verknüpfung fest („Anmeldeweg mit vorhandenem Konto verknüpft“).
+
+Was das Active Directory bestimmt (bei einem Konto von dort: Standardgruppe, Gruppen, Name; immer: die
+Windows-Kennungen), holt auch die Anmeldung über Microsoft 365 von dort – mit dem Dienstkonto, als hätte sich die
+Person am Active Directory angemeldet. So greift ein dort entzogenes Recht bei der nächsten Anmeldung, gleich über
+welchen Weg. Gesucht wird der Eintrag über den Anmeldenamen (bei einem Namen mit @ auch über den Teil davor);
+übernommen wird er nur, wenn seine Kennung die des Kontos ist. Ist das Verzeichnis gerade nicht erreichbar oder
+der Eintrag nicht zu finden, gelingt die Anmeldung mit dem letzten Stand, und das Log vermerkt es. Ein im Active
+Directory deaktiviertes Konto wird abgelehnt.
 
 **Doppelte Konten zusammenführen:** Sind vorher schon zwei Konten für dieselbe Person entstanden, zeigt Verwaltung ›
 Benutzer und Rechte sie unter „Doppelte Konten“ (gleiche E-Mail-Adresse, bei Microsoft 365 auch als Anmeldename;
@@ -246,9 +255,12 @@ LDAP_EDITOR_GROUPS=KC-Redaktion
   Kommen von einer Adresse in einer Minute `LOGIN_ADDRESS_FAILURES` Fehlversuche (Vorgabe 20, gleich unter
   welchen Namen), wartet die Adresse ebenso lange – ausgenommen, wer sich in den letzten zwölf Stunden richtig
   angemeldet hat ([PRODUKTION.md](PRODUKTION.md), Abschnitt Sicherheit).
-- Dieselbe Sperre gilt in „Mein Konto“: Wer dort das Kennwort oder den Code der Zwei-Faktor-Anmeldung nachweisen
-  muss (Kennwort ändern, Schlüssel entfernen, Authenticator-App abschalten, neue Ersatzcodes), hat ebenfalls
-  `LOGIN_MAX_FAILURES` Versuche und wartet dann einige Minuten.
+- Dieselbe Sperre gilt in „Mein Konto“. Lokale Konten weisen dort das Kennwort oder den Code der
+  Zwei-Faktor-Anmeldung nach, bevor sich an der Anmeldung etwas ändert: Kennwort ändern, Authenticator-App
+  einschalten oder abschalten, Passkey oder Sicherheitsschlüssel hinterlegen oder entfernen, neue Ersatzcodes,
+  E-Mail-Adresse ändern (dorthin geht der Code, der den zweiten Faktor ersetzt). Eine offene Sitzung allein reicht
+  dafür nicht. Es gibt `LOGIN_MAX_FAILURES` Versuche, danach einige Minuten Pause; ein richtiges Kennwort setzt
+  die Zählung nicht zurück. Gezählt wird je Konto und getrennt von den Benutzernamen der Anmeldeseite.
 
 ## Anmeldung ohne Eingabe (Kerberos)
 
@@ -477,10 +489,33 @@ Abschalten: **Verwaltung › Anbindungen › Anmeldung › Benutzer aus dem Verz
 anlegen“) oder `ACCOUNT_IMPORT=false` in `.env`. Dann entstehen Benutzer wieder bei der ersten Anmeldung, und für
 Microsoft 365 gibt es den Knopf „Benutzer aus Microsoft 365 übernehmen“.
 
+## E-Mail-Adresse aus dem Verzeichnis
+
+Die E-Mail-Adresse eines Kontos aus Active Directory oder Microsoft 365 führt allein das Verzeichnis (im Active
+Directory das Attribut `mail`). In der Anwendung steht sie nur zur Ansicht, unter „Mein Konto“ wie unter
+Verwaltung › Benutzer und Rechte; geändert wird sie im Verzeichnis. Lokale Konten bekommen ihre Adresse von der
+Verwaltung oder tragen sie selbst ein.
+
+Die Anwendung übernimmt die Adresse bei jeder Anmeldung und beim Abgleich der Konten (alle `ACCOUNT_SYNC_MINUTES`
+Minuten und über „Jetzt abgleichen“ in Benutzer und Rechte). Das Konto wird dabei über seine Kennung im Verzeichnis
+gefunden, nie über die Adresse. Bekommt eine Person erst später eine Adresse, steht sie deshalb am selben Konto;
+ein neues entsteht nicht. Was gilt:
+
+- **Active Directory:** Der Abgleich übernimmt die Adresse des Verzeichnisses, auch eine geänderte.
+- **Microsoft 365:** Der Abgleich trägt eine fehlende Adresse nach; eine geänderte bringt die nächste Anmeldung mit.
+- Nennt das Verzeichnis keine Adresse, bleibt eine früher eingetragene stehen. Ohne Adresse bekommt das Konto keine
+  E-Mails und keine Abteilung aus Organigramm oder Telefonliste.
+- An der Adresse erkennt die Anmeldung dieselbe Person im anderen Verzeichnis (siehe „Ein Konto je Person“). Steht
+  sie im Active Directory, hat der Abgleich sie aber noch nicht übernommen, und meldet sich die Person in dieser
+  Zeit zum ersten Mal über Microsoft 365 an, entsteht ein zweites Konto. Die beiden lassen sich unter Benutzer und
+  Rechte › „Doppelte Konten“ zusammenführen. Mit `ACCOUNT_SYNC_MINUTES=0` kommt die Adresse nur mit der Anmeldung
+  über das Verzeichnis, aus dem das Konto stammt.
+
 ## Gesperrte und gelöschte Konten
 
 Wer im Verzeichnis gesperrt oder gelöscht wird, kann sich nicht mehr neu anmelden. Eine laufende Sitzung
-verlängert sich aber bei jeder Nutzung. Deshalb gleicht die Anwendung die Konten im Hintergrund ab, alle
+bleibt aber bis zu ihrem Ende gültig: `SESSION_HOURS` nach der Anmeldung (Vorgabe 12), auch wenn sie genutzt
+wird. Deshalb gleicht die Anwendung die Konten im Hintergrund ab, alle
 `ACCOUNT_SYNC_MINUTES` Minuten (Vorgabe 15, `0` schaltet den Abgleich ab):
 
 - **Microsoft 365:** Konten mit Objekt-ID, über Microsoft Graph (`accountEnabled`). Das braucht die

@@ -84,7 +84,7 @@ async def current_session(request: Request) -> Session:
         if not token:
             raise NotAuthenticated
         async with request.app.state.engine.begin() as conn:
-            session = await load_session(conn, token, request.app.state.settings.session_hours)
+            session = await load_session(conn, token)
             if session is not None and session.user.auth_provider == "oidc" and not request.app.state.settings.oidc_login:
                 # Anmeldung über Microsoft 365 abgeschaltet: wer so angemeldet ist, meldet sich neu an (C-143)
                 await delete_session(conn, session.token_hash)

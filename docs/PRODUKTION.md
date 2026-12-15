@@ -576,7 +576,8 @@ wie man sie an ein SIEM weitergibt, steht in `BERECHTIGUNGEN.md` unter „Protok
 
 ## Sicherheit
 
-- Kennwörter als Argon2id; Sitzungen auf dem Server, im Cookie steht nur ein Zufallswert
+- Kennwörter als Argon2id; Sitzungen auf dem Server, im Cookie steht nur ein Zufallswert. Eine Sitzung endet
+  `SESSION_HOURS` nach der Anmeldung und verlängert sich nicht mit der Nutzung
 - Bei Anmeldung über das Verzeichnis sieht oder speichert die Anwendung kein Kennwort (OpenID Connect) bzw.
   speichert es nicht (LDAP)
 - CSRF-Schutz für alle schreibenden Anfragen der Oberfläche
@@ -587,8 +588,11 @@ wie man sie an ein SIEM weitergibt, steht in `BERECHTIGUNGEN.md` unter „Protok
   der Einstellungen
 - Ein gespeichertes Kennwort geht nur an den Server, für den es eingegeben wurde: Wer die Adresse eines Dienstes
   oder einer Freigabe auf einen anderen Server ändert, gibt das Kennwort neu ein (oder entfernt es) – sonst
-  lehnen „Verbindung testen“ und Speichern ab. Das gilt auch für Kennwörter und Schlüssel aus `.env`. Ein anderer
-  Port oder Ordner auf demselben Server zählt nicht als Änderung.
+  lehnen „Verbindung testen“ und Speichern ab. Das gilt auch für Kennwörter und Schlüssel aus `.env`. Als anderer
+  Server zählt auch derselbe Name mit anderem Port oder Protokoll (`https` statt `http`, `ldaps` statt `ldap`),
+  eine geänderte Verschlüsselung (STARTTLS, SSL/TLS, Zertifikatsprüfung), eine andere Art des Sicherungsziels, ein
+  geleerter Fingerabdruck des SFTP-Servers und eine Adresse mit Benutzerangabe oder Sonderzeichen im Servernamen.
+  Ein anderer Ordner oder Pfad auf demselben Server zählt nicht als Änderung.
 - Der Zugriff des Microsoft-Administrators bei „Mit Microsoft einrichten“ wird nur für diesen Vorgang genutzt
   und nicht gespeichert; die angelegte App-Registrierung liest nur
 - Sperre nach wiederholten Fehlversuchen bei der Anmeldung: je Benutzername (`LOGIN_MAX_FAILURES`,

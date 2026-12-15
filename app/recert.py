@@ -50,7 +50,8 @@ async def confirm(conn: AsyncConnection, location_id: int, user: User, note: str
     """Zugriffe bestätigen. Liefert den Namen des Orts; None, wenn es ihn nicht gibt oder die Person es nicht darf."""
     row = (await conn.execute(text(
         "SELECT l.name, EXISTS (SELECT 1 FROM data_owners o JOIN users u ON u.id = :u WHERE o.location_id = l.id "
-        "AND o.email <> '' AND lower(o.email) = lower(u.email)) AS owner FROM data_locations l WHERE l.id = :l"),
+        "AND o.email <> '' AND NOT u.email_self AND lower(o.email) = lower(u.email)) AS owner "
+        "FROM data_locations l WHERE l.id = :l"),
         {"l": location_id, "u": user.id})).one_or_none()
     if row is None or not (row.owner or user.can("owners.edit")):
         return None
@@ -78,7 +79,8 @@ async def send_due_reminders(conn: AsyncConnection, default_months: int, today: 
     sent = 0
     for row in due:
         accounts = (await conn.execute(text(
-            "SELECT DISTINCT u.id FROM data_owners o JOIN users u ON u.active AND lower(u.email) = lower(o.email) "
+            "SELECT DISTINCT u.id FROM data_owners o JOIN users u ON u.active AND NOT u.email_self "
+            "AND lower(u.email) = lower(o.email) "
             "WHERE o.location_id = :l AND o.email <> ''"), {"l": row.id})).scalars().all()
         for user_id in accounts:
             await add_notification(conn, user_id, "rezertifizierung", f"Zugriffe prüfen: {row.name}",

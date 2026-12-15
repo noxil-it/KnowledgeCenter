@@ -44,7 +44,7 @@ async def role_of(request: Request) -> str:
     async with state.engine.begin() as conn:
         if api:
             return "api" if await apikeys.session_for(conn, token, state.settings.api_key_login_days) is not None else ""
-        session = await load_session(conn, token, state.settings.session_hours)
+        session = await load_session(conn, token)
         return session.user.role if session is not None else ""
 
 

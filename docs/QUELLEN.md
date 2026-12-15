@@ -107,6 +107,11 @@ nennt die neue Zahl. Sind die Dateien inzwischen zurück, löscht er nichts. Wer
 Vorher prüfen, ob die Freigabe wirklich erreichbar ist: Ein leerer Ordner sieht für den Abgleich aus wie gelöschte
 Dateien.
 
+Bei einer Freigabe über SMB mit Rechten je Datei findet die fehlenden Dateien bis dahin niemand: Sie bleiben im
+Index, aber ihre Rechte lassen sich auf dem Server nicht mehr lesen, und die zuletzt gelesenen gelten nicht weiter.
+Sind die Dateien wieder da, bringt der nächste Abgleich ihre Rechte zurück. Das gilt auch für einen Ordner, den
+der Server dem Lesekonto nicht mehr auflistet (zugriffsbasierte Aufzählung): Für den Abgleich fehlt er.
+
 Darf das Lesekonto einen einzelnen Unterordner nicht lesen, läuft der Abgleich für alles Übrige weiter. Der Ordner
 wird übergangen und im Log des Indexers genannt („Ordner ohne Leserecht übersprungen“); was aus ihm schon im Index
 steht, bleibt, bis er wieder lesbar ist. Soll sein Inhalt gefunden werden, braucht das Lesekonto dort Leserecht.
@@ -380,7 +385,13 @@ bleiben in Microsoft 365: Der Indexer lädt jede nur kurz zum Lesen herunter und
   ihr nicht voran, startet die Aufsicht ihn neu; die anderen arbeiten weiter. Die Datei wird einmal erneut
   versucht und dann als Fehler vermerkt. Die Liste steht in der Verwaltung, mit Schaltfläche zum erneuten
   Versuch. Wer eine sehr große Textdatei liest und dabei laufend Abschnitte schreibt, gilt nicht als hängend
-  und darf so lange brauchen, wie die Datei lang ist.
+  und darf so lange brauchen, wie die Datei lang ist. Dasselbe gilt für das Holen einer großen Datei.
+- Zwischenablage: Dateien von einem Dateiserver (Zugang SMB) und aus Microsoft 365 holt der Indexer zum Lesen in
+  seinen Ordner `/tmp` und löscht sie danach. Eine Grenze für die Größe gibt es nicht; geprüft wird der freie Platz.
+  Passt eine Datei nicht neben die Reserve `TEMP_RESERVE_MB` (Vorgabe 1 GB), wird sie nicht geholt und steht mit
+  „In der Zwischenablage fehlt Platz“ in der Liste der Fehler; der Indexer versucht sie von selbst wieder. Der Platz
+  wird auch während des Holens geprüft, weil eine Datei wachsen kann und mehrere Leseprozesse gleichzeitig holen.
+  Reste eines beendeten Leseprozesses räumt sein nächster Start.
 - Dokumente mit Fehler liest der Indexer von selbst erneut: zuerst nach `ERROR_RETRY_MINUTES` (Vorgabe 60), dann
   jeweils nach der doppelten Zeit, höchstens einmal am Tag. War die Datei nicht erreichbar (Dateiserver oder
   Microsoft 365 antwortet nicht, Datei fehlt), wiederholt er das ohne Grenze; ein Ausfall des Dateiservers

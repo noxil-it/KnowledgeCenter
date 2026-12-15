@@ -130,7 +130,10 @@ async def risk_register(conn: AsyncConnection, *, drafts: bool) -> list[dict]:
         first = r["id"] not in seen
         seen.add(r["id"])
         if not drafts and r["status"] == "entwurf":  # in Arbeit: es gilt die freigegebene Fassung
-            released = (await released_content(conn, r["id"], r["version"]) if first else None) or {}
+            if not first:
+                continue
+            released = await released_content(conn, r["id"], r["version"]) or {}
+            base["process"] = released.get("title") or r["title"]  # auch ihr Titel, nicht der Arbeitstitel (B-58)
             register += [{**base, "level": "", "text": t, "measure": "", "step": "", "number": 0}
                          for t in released.get("risks") or []]
             register += [{**base, "level": k.get("level", ""), "text": k.get("text", ""), "measure": k.get("measure", ""),

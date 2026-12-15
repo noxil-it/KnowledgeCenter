@@ -187,6 +187,27 @@ async def linked_account(conn: AsyncConnection, identity: ExternalIdentity) -> i
     return await _link(conn, identity, ids[0], "E-Mail-Adresse") if len(ids) == 1 else None
 
 
+async def ad_names(conn: AsyncConnection, user_id: int) -> list[str]:
+    """Namen, unter denen ein Konto im Active Directory zu suchen ist: sein Anmeldename, bei einem Namen oder einer
+    Adresse mit @ auch der Teil davor. Leer, wenn das Konto weder von dort stammt noch damit verknüpft ist."""
+    row = (await conn.execute(text(
+        f"SELECT u.username, CASE WHEN u.email_self THEN NULL ELSE u.email END AS email FROM users u "
+        f"WHERE u.id = :id AND {AD_SIDS_SQL}"), {"id": user_id})).one_or_none()
+    if row is None:
+        return []
+    names = [row.username, row.username.partition("@")[0], (row.email or "").partition("@")[0]]
+    return list(dict.fromkeys(name for name in names if name))
+
+
+async def is_ad_entry_of(conn: AsyncConnection, user_id: int, identity: ExternalIdentity) -> bool:
+    """Gehört der Eintrag aus dem Active Directory zu diesem Konto? Es zählt die Kennung des Eintrags, nicht der
+    Name: Unter demselben Namen kann im Verzeichnis jemand anderes stehen."""
+    return (await conn.execute(text(
+        "SELECT 1 FROM users u WHERE u.id = :id AND ((u.auth_provider = 'ldap' AND u.external_id = :x) OR EXISTS "
+        "(SELECT 1 FROM user_links k WHERE k.user_id = u.id AND k.provider = 'ldap' AND k.external_id = :x))"),
+        {"id": user_id, "x": identity.external_id})).first() is not None
+
+
 async def _link(conn: AsyncConnection, identity: ExternalIdentity, user_id: int, by: str) -> int:
     from app import audit
 

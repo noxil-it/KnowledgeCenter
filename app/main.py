@@ -202,6 +202,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.has_users = True
     app.state.throttle = LoginThrottle(settings.login_max_failures, settings.login_lock_minutes,
                                        settings.login_address_failures)
+    # Nachweise in einer Sitzung und der Code-Schritt der Anmeldung zählen getrennt von den Benutzernamen: Sonst
+    # sperrte ein erfundener Name wie „konto:7“ an der Anmeldeseite das Konto 7 aus (B-55)
+    app.state.proofs = LoginThrottle(settings.login_max_failures, settings.login_lock_minutes)
     app.state.api_limiter = ApiLimiter()
     app.state.challenges = Challenges()  # Aufgaben an Passkeys und Sicherheitsschlüssel (app/passkeys.py)
     app.state.mail_codes = MailCodes()  # Codes per E-Mail beim zweiten Schritt der Anmeldung (app/mailcode.py)

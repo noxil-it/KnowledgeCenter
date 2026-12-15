@@ -72,7 +72,7 @@ async def structure(conn: AsyncConnection) -> tuple[dict[int, dict], dict[int, d
 
 async def approver_for(conn: AsyncConnection, user_id: int) -> int | None:
     """Konto der vorgesetzten Person mit Genehmigungsrecht für dieses Konto; None, wenn es keine gibt."""
-    email = (await conn.execute(text("SELECT lower(email) FROM users WHERE id = :u"), {"u": user_id})).scalar_one_or_none()
+    email = (await conn.execute(text("SELECT CASE WHEN email_self THEN NULL ELSE lower(email) END FROM users WHERE id = :u"), {"u": user_id})).scalar_one_or_none()
     if not email:
         return None
     people, units, leads = await structure(conn)
@@ -80,7 +80,8 @@ async def approver_for(conn: AsyncConnection, user_id: int) -> int | None:
     if me is None:
         return None
     accounts = {r.email: r.id for r in await conn.execute(text(
-        "SELECT lower(email) AS email, id FROM users WHERE active AND email IS NOT NULL AND email <> ''"))}
+        "SELECT lower(email) AS email, id FROM users WHERE active AND email IS NOT NULL AND email <> '' "
+        "AND NOT email_self"))}
     for candidate in superiors(me, people, units, leads):
         person = people[candidate]
         account = accounts.get(person["email"]) if person["email"] else None

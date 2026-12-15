@@ -10,7 +10,7 @@ from app import files, notify, reviews
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.search.fulltext import folder_paths
-from app.web.common import redirect, render
+from app.web.common import local_target, redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.reviews")
@@ -154,4 +154,4 @@ async def read_one(request: Request, notification_id: int, weiter: str = Form(""
             await conn.execute(text("SELECT link FROM notifications WHERE id = :id AND user_id = :u"),
                                {"id": notification_id, "u": user.id})
         ).scalar_one_or_none()
-    return redirect(link if weiter == "1" and link and link.startswith("/") and not link.startswith("//") else "/mitteilungen")
+    return redirect(local_target(link, "/mitteilungen") if weiter == "1" else "/mitteilungen")

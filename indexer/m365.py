@@ -93,7 +93,8 @@ class GraphClient:
         for page in self.pages(url):
             yield from page.get("value", [])
 
-    def download(self, drive_id: str, item_id: str, target: Path) -> None:
+    def download(self, drive_id: str, item_id: str, target: Path, written=None) -> None:
+        """written: wird nach jedem Stück mit dessen Länge aufgerufen (Platz prüfen, Fortschritt vermerken)."""
         url = f"{GRAPH}/drives/{quote(drive_id)}/items/{quote(item_id)}/content"
         with self._http.stream("GET", url, headers=self._auth()) as response:
             if response.status_code >= 400:
@@ -102,6 +103,8 @@ class GraphClient:
             with target.open("wb") as handle:
                 for chunk in response.iter_bytes(1 << 20):
                     handle.write(chunk)
+                    if written:
+                        written(len(chunk))
 
 
 def _message(response: httpx.Response) -> str:

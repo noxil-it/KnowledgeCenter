@@ -137,6 +137,13 @@ async def provision(http: httpx.AsyncClient, token: str, settings: Settings, *, 
     tenant_id = claims.get("tid")
     if not tenant_id:
         raise M365Error("Die Anmeldung hat keinen Mandanten geliefert (privates Microsoft-Konto?).")
+    if settings.m365_tenant_id and settings.m365_tenant_id.lower() != str(tenant_id).lower():
+        # Welcher Mandant eingerichtet wird, bestimmt das Konto, mit dem sich jemand bei Microsoft anmeldet. Ein
+        # anderer Mandant hieße: Dessen Konten melden sich hier an und werden über ihre E-Mail-Adresse den
+        # vorhandenen zugeordnet. Das geschieht nicht nebenbei beim „Schlüssel erneuern“ (C-189)
+        raise M365Error("Die Anmeldung kam aus einem anderen Microsoft-Mandanten als dem eingerichteten. Geändert "
+                        "wurde nichts. Soll die Anwendung den Mandanten wechseln: zuerst bei „Anmeldung über "
+                        "Microsoft 365“ auf „Werte aus .env“, dann neu einrichten.")
     graph = Graph(http, token, pause)
     base = settings.app_base_url.rstrip("/")
     redirect_uri = base + CALLBACK_PATH

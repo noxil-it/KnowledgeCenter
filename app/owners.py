@@ -232,7 +232,8 @@ async def list_rows(conn: AsyncConnection, settings: Settings, *, editor: bool) 
     for o in (await conn.execute(text(
             "SELECT o.id, o.location_id, o.source, o.name, o.email, "
             "coalesce(nullif(o.phone, ''), p.landline, '') AS phone, coalesce(nullif(o.mobile, ''), p.mobile, '') AS mobile, "
-            "EXISTS (SELECT 1 FROM users u WHERE u.hide_mobile AND o.email <> '' AND lower(u.email) = lower(o.email)) AS hide "
+            "EXISTS (SELECT 1 FROM users u WHERE u.hide_mobile AND NOT u.email_self AND o.email <> '' "
+            "AND lower(u.email) = lower(o.email)) AS hide "
             "FROM data_owners o LEFT JOIN LATERAL (SELECT e.landline, e.mobile FROM phone_entries e "
             "WHERE o.email <> '' AND lower(e.email) = lower(o.email) ORDER BY e.source = 'hand', e.id LIMIT 1) p ON true "
             "ORDER BY o.position, lower(o.name), o.id"))).mappings():  # der Rang am Ort: 1., 2., 3.

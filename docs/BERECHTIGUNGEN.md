@@ -30,7 +30,7 @@ Warnung im Log). Zusätzlich sichert es die Datenbank selbst ab.
 Ein Konto, das nur zur Gruppe Leser gehört und kein weiteres Recht hat, kann lesen, was für es freigegeben ist, und ändert nur,
 was es selbst betrifft:
 
-- **eigenes Konto**: Kennwort und Zwei-Faktor-Anmeldung (lokale Konten), E-Mail-Adresse für Mitteilungen, Farbmodus, die eigene
+- **eigenes Konto**: Kennwort, Zwei-Faktor-Anmeldung und E-Mail-Adresse für Mitteilungen (lokale Konten), Farbmodus, die eigene
   Mobilnummer in der Telefonliste ausblenden (wenn die Verwaltung das erlaubt). Über die Adresse hängen Abteilung,
   Standort und der eigene Eintrag der Telefonliste am Konto. Deshalb lässt sich selbst nur eine Adresse eintragen,
   die zu keinem anderen Konto und zu keiner Person in Organigramm oder Telefonliste gehört; solche Adressen kommen

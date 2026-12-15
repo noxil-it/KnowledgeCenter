@@ -19,6 +19,7 @@ import hashlib
 import json
 import logging
 import multiprocessing
+import shutil
 import signal
 import sys
 import tempfile
@@ -60,6 +61,9 @@ STUCK_CHECK_S = 30.0
 STORE_BATCH = 500  # so viele Abschnitte schreibt ein Leseprozess auf einmal; eine sehr große Datei kommt in Teilen
 DEPTH_BATCH = 500  # so viele Dokumente stuft ein Abgleich in einer Transaktion um
 PROGRESS_NOTE_S = 30.0  # so oft vermerkt er dabei, dass er vorankommt (die Aufsicht beendet nur, wer stillsteht)
+SCRATCH = ("kc-smb-", "kc-m365-")  # Ordner der Zwischenablage, je Leseprozess mit seiner Nummer dahinter
+SPACE_CHECK_BYTES = 64 << 20  # so oft wird beim Holen einer Datei der freie Platz geprüft
+PROGRESS_EVERY_S = 30.0  # und so oft der Fortschritt vermerkt
 ORPHAN_CHECK_S = 60.0  # so oft sieht ein Leseprozess nach Aufträgen, deren Abschluss er nicht speichern konnte
 STEP_NOTE_S = 2.0  # so oft schreibt ein laufender Abgleich höchstens seinen Stand
 LICENSE_CHECK_S = 30.0  # so oft liest der Indexer den Lizenzschlüssel neu
@@ -379,29 +383,62 @@ class Indexer:
             raise ValueError("Pfad führt aus der Quelle heraus")
         return target
 
-    def _fetch_m365(self, stack: ExitStack, path: str, filename: str) -> Path:
-        """Datei aus Microsoft 365 in einen temporären Ordner laden; mit dem Verlassen von stack wird sie gelöscht."""
+    def _scratch(self, stack: ExitStack, prefix: str, document_id: int, size: int):
+        """Ordner der Zwischenablage für eine Datei dieser Größe; mit dem Verlassen von stack wird er gelöscht.
+        Liefert den Ordner und eine Funktion, die nach jedem geschriebenen Stück mit dessen Länge aufzurufen ist.
+
+        Eine Grenze für die Größe gibt es nicht. Geprüft wird der freie Platz: vor dem Holen gegen die Größe, die
+        der Server nennt, und währenddessen laufend, denn die Datei kann wachsen und andere Leseprozesse holen
+        gleichzeitig. So füllt eine sehr große Datei die Platte nicht (B-61). Der Fortschritt wird vermerkt: Wer
+        lange an einer großen Datei holt, gilt nicht als hängend; wer nicht mehr vorankommt, schon."""
+        folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix=f"{prefix}{self.worker or 0}-")))
+        reserve = self.settings.temp_reserve_mb << 20
+
+        def need(extra: int) -> None:
+            free = shutil.disk_usage(folder).free
+            if free - extra < reserve:
+                raise NoSpace(f"In der Zwischenablage fehlt Platz: Die Datei hat {_size(max(size, extra))}, frei sind "
+                              f"{_size(free)} (davon bleiben {_size(reserve)} frei).")
+
+        need(size)
+        state = {"bytes": 0, "noted": time.monotonic()}
+
+        def written(count: int) -> None:
+            state["bytes"] += count
+            if state["bytes"] < SPACE_CHECK_BYTES:
+                return
+            state["bytes"] = 0
+            need(0)
+            if time.monotonic() - state["noted"] >= PROGRESS_EVERY_S:
+                state["noted"] = time.monotonic()
+                self._note_progress(document_id)
+
+        return folder, written
+
+    def _fetch_m365(self, stack: ExitStack, path: str, filename: str, document_id: int = 0, size: int = 0) -> Path:
+        """Datei aus Microsoft 365 in die Zwischenablage laden; mit dem Verlassen von stack wird sie gelöscht."""
         drive_id, item_id = path.split("/", 1)
-        folder = stack.enter_context(tempfile.TemporaryDirectory(prefix="kc-m365-"))
-        local = Path(folder) / ("datei" + PurePosixPath(filename).suffix.lower())
-        self.graph().download(drive_id, item_id, local)
+        folder, written = self._scratch(stack, "kc-m365-", document_id, size)
+        local = folder / ("datei" + PurePosixPath(filename).suffix.lower())
+        self.graph().download(drive_id, item_id, local, written)
         return local
 
-    def _fetch_share(self, stack: ExitStack, doc) -> tuple[Path, Seen]:
+    def _fetch_share(self, stack: ExitStack, doc, document_id: int = 0) -> tuple[Path, Seen]:
         """Datei einer Freigabe bereitstellen und dabei die Prüfsumme rechnen. Über SMB wird sie dafür einmal in
-        einen temporären Ordner geholt (mit dem Verlassen von stack gelöscht), sonst an ihrem Ort gelesen."""
+        die Zwischenablage geholt (mit dem Verlassen von stack gelöscht), sonst an ihrem Ort gelesen."""
         if doc.access == "smb":
             target = smb.target_from_stored(doc.smb, self.box)
             stat = smb.stat_file(target, doc.path)
             if stat is None:
                 raise FileNotFoundError("Datei auf dem Dateiserver nicht gefunden")
-            folder = stack.enter_context(tempfile.TemporaryDirectory(prefix="kc-smb-"))
-            local = Path(folder) / ("datei" + Path(doc.path).suffix.lower())
+            folder, written = self._scratch(stack, "kc-smb-", document_id, stat[0])
+            local = folder / ("datei" + Path(doc.path).suffix.lower())
             digest = hashlib.sha256()
             with smb.open_read(target, doc.path) as source, local.open("wb") as copy:
                 while block := source.read(1 << 20):
                     digest.update(block)
                     copy.write(block)
+                    written(len(block))
             return local, Seen(digest.hexdigest(), *stat)
         local = self._file_path(doc.kind, doc.root, doc.path)
         if not local.is_file():
@@ -531,7 +568,8 @@ class Indexer:
         """Fehler an der Datei bleiben auf das Dokument begrenzt und stehen danach in documents.error."""
         with self.engine.connect() as conn:
             doc = conn.execute(
-                text("SELECT d.path, d.filename, d.sha256, d.status, d.depth, s.kind, s.root, s.enabled, s.access, s.smb "
+                text("SELECT d.path, d.filename, d.sha256, d.status, d.depth, d.size_bytes, "
+                     "s.kind, s.root, s.enabled, s.access, s.smb "
                      "FROM documents d JOIN sources s ON s.id = d.source_id WHERE d.id = :id"),
                 {"id": document_id},
             ).one_or_none()
@@ -548,7 +586,7 @@ class Indexer:
                 local = None
                 if doc.kind == "share":
                     # Die Prüfsumme rechnet erst dieser Auftrag, beim einzigen Lesen der Datei, nicht der Abgleich.
-                    local, seen = self._fetch_share(stack, doc)
+                    local, seen = self._fetch_share(stack, doc, document_id)
                     if seen.sha256 == doc.sha256 and doc.status in ("ok", "skipped"):
                         with self.engine.begin() as conn:  # nur das Änderungsdatum war neu
                             self._mark(conn, document_id, doc.status,
@@ -566,7 +604,7 @@ class Indexer:
                 if copied:
                     return {"status": "ok", "chunks": copied, "uebernommen": True}
                 if doc.kind == "m365":
-                    local = self._fetch_m365(stack, doc.path, doc.filename)
+                    local = self._fetch_m365(stack, doc.path, doc.filename, document_id, doc.size_bytes or 0)
                     fetched = True
                 blocks = self.parse(local)
                 s = self.settings
@@ -740,9 +778,15 @@ class Indexer:
             if missing is not None:
                 if source.acl == "datei" and source.access == "smb":
                     # angehalten wird das Löschen, nicht das Lesen der Rechte: Was noch da ist, bekommt den Stand
-                    # des Servers, sonst gälten die alten Rechte, bis jemand den Abgleich bestätigt (B-44)
+                    # des Servers, sonst gälten die alten Rechte, bis jemand den Abgleich bestätigt (B-44).
+                    # Was der Server nicht mehr zeigt, sieht bis dahin niemand: Es bleibt im Index, aber seine
+                    # Rechte sind nicht mehr lesbar. Ein Ordner, den der Server dem Lesekonto gar nicht erst
+                    # auflistet (zugriffsbasierte Aufzählung), fehlt und gilt nicht als gesperrt (B-58)
+                    present = {info.path for info in files}
+                    gone = [path for path in known if path not in present]
                     try:
-                        self.sync_file_rights(source_id, target, [info.path for info in files], locked=locked,
+                        self.sync_file_rights(source_id, target, [info.path for info in files],
+                                              locked=[*locked, *gone],
                                               progress=lambda n: note("rechte", n, len(files)))
                     except Exception as exc:
                         log.warning("Rechte nicht aufgefrischt", extra={"source_id": source_id,
@@ -1259,11 +1303,35 @@ class Stop:
             time.sleep(min(1.0, seconds))
 
 
+class NoSpace(OSError):
+    """Für eine Datei ist in der Zwischenablage kein Platz."""
+
+
+def _size(count: int) -> str:
+    return f"{count / (1 << 30):.1f} GB".replace(".", ",") if count >= 1 << 30 else f"{max(count, 0) >> 20} MB"
+
+
+def clear_scratch(worker: int | None = None, folder: str | None = None) -> int:
+    """Reste der Zwischenablage löschen: Wird ein Leseprozess mitten im Holen einer Datei beendet (hängt, zu wenig
+    Arbeitsspeicher, Neustart), bleibt ihr Ordner liegen. worker: nur die Ordner dieses Leseprozesses, beim Start
+    des Leseprozesses; ohne Angabe alle, beim Start des Indexers, bevor ein Leseprozess läuft. Liefert die Zahl."""
+    count = 0
+    for prefix in SCRATCH:
+        for path in Path(folder or tempfile.gettempdir()).glob(f"{prefix}{'*' if worker is None else worker}-*"):
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path, ignore_errors=True)
+                count += 1
+    if count:
+        log.warning("Reste der Zwischenablage gelöscht", extra={"ordner": count, **({"leser": worker} if worker else {})})
+    return count
+
+
 def reader_main(number: int) -> None:
     """Ein Leseprozess: arbeitet Aufträge ab, bis er beendet wird. Der erste hat zusätzlich die Spur für Uploads."""
     settings = IndexerSettings()
     setup_logging(settings)
     stop = Stop()
+    clear_scratch(number)
     engine = create_engine(settings.database_url, pool_pre_ping=True, hide_parameters=True)
     indexer = Indexer(settings, engine, load_token_counter(settings.tokenizer_file), worker=number, vectors=False)
     indexer.refresh_settings(force=True)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
@@ -1353,6 +1421,7 @@ def main() -> None:
     wait_for_schema(engine)
     embedder = Embedder(settings) if settings.embed_base_url else None
     indexer = Indexer(settings, engine, None, embedder=embedder)  # der Leitprozess liest keine Dateien
+    clear_scratch()
     indexer.recover()
     indexer.refresh_settings(force=True)  # in der Verwaltung gespeicherte Einstellungen gelten statt .env
     indexer.check_embedding_model()

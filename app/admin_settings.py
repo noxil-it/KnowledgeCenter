@@ -499,35 +499,78 @@ def read_form(area: Area, form, settings: Settings) -> dict[str, str]:
     return values
 
 
-# Kennwort oder Schlüssel -> das Feld mit der Adresse, an die er geht
+# Kennwort oder Schlüssel -> die Felder, die bestimmen, wohin er geht und wie geschützt: zuerst die Adresse, danach
+# was sonst daran hängt (Port, Verschlüsselung, Art des Ziels, gemerkter Fingerabdruck des Servers)
 SECRET_SERVERS = {
-    "oidc_client_secret": "oidc_issuer", "ldap_bind_password": "ldap_url", "smtp_password": "smtp_host",
-    "embed_api_key": "embed_base_url", "rerank_api_key": "rerank_base_url", "llm_api_key": "llm_base_url",
-    "backup_target_password": "backup_target_location",
+    "oidc_client_secret": ("oidc_issuer",),
+    "ldap_bind_password": ("ldap_url", "ldap_tls_verify", "ldap_ca_file"),
+    "smtp_password": ("smtp_host", "smtp_port", "smtp_starttls", "smtp_ssl"),
+    "embed_api_key": ("embed_base_url",), "rerank_api_key": ("rerank_base_url",), "llm_api_key": ("llm_base_url",),
+    "backup_target_password": ("backup_target_location", "backup_target", "backup_target_hostkey"),
 }
+_PORTS = {"http": 80, "https": 443, "ldap": 389, "ldaps": 636, "sftp": 22}
+_HOST = r"(?:[a-z0-9.\-]+|\[[0-9a-f:]+\])"
+_PLAIN_NETLOC = re.compile(_HOST + r"(?::\d{1,5})?")
 
 
-def server_of(address: str) -> str:
-    """Der Server einer Adresse, klein geschrieben: aus einer URL, einem Pfad wie \\\\server\\freigabe oder einem Namen."""
+def endpoint_of(address: str, kind: str = "") -> tuple[str, str, int] | None:
+    """(Protokoll, Server, Port), wohin ein Kennwort mit dieser Adresse ginge; None, wenn sie sich nicht eindeutig
+    lesen lässt. kind: Art des Sicherungsziels (smb, sftp), sonst leer.
+
+    Gelesen wird die Adresse so, wie der jeweilige Baustein sie liest (shared/smb.py, app/offsite.py), nicht mit
+    einer eigenen Zerlegung: Eine Adresse wie „fremd.example?@“ las die frühere Fassung als „kein Server“, der
+    SFTP-Baustein aber als fremd.example (B-60). Bei Adressen für HTTP, LDAP und SMTP gilt nur ein schlichter
+    Servername mit Port; Benutzerangaben, Rückstriche oder Fragezeichen im Servernamen liest nicht jede Bibliothek
+    gleich."""
     address = (address or "").strip()
-    if address.startswith(("\\\\", "//")):
-        return address.replace("/", "\\").lstrip("\\").split("\\", 1)[0].lower()
-    if "://" in address:
-        return (urlsplit(address).hostname or "").lower()
-    return address.split("/", 1)[0].rsplit("@", 1)[-1].split(":", 1)[0].lower()
+    if kind == "smb" or (not kind and address.startswith(("\\\\", "//"))):
+        from shared import smb
+
+        try:
+            return "smb", smb.SmbTarget.parse_location(address)[0].lower(), 445
+        except smb.SmbError:
+            return None
+    if kind == "sftp":
+        try:
+            parts = urlsplit(address if "://" in address else f"sftp://{address}")
+            return (parts.scheme.lower(), parts.hostname.lower(), parts.port or 22) if parts.hostname else None
+        except ValueError:
+            return None
+    if "://" not in address:  # ein Servername allein (SMTP)
+        return ("", address.lower(), 0) if re.fullmatch(_HOST, address.lower()) else None
+    try:
+        parts = urlsplit(address)
+        scheme, netloc = parts.scheme.lower(), parts.netloc.lower()
+        if not _PLAIN_NETLOC.fullmatch(netloc) or not parts.hostname:
+            return None
+        return scheme, parts.hostname.lower(), parts.port or _PORTS.get(scheme, 0)
+    except ValueError:
+        return None
 
 
 def _keep_secrets_at_their_server(area: Area, values: dict[str, str], settings: Settings) -> None:
     """Ein gespeichertes Kennwort geht nicht an einen anderen Server: Ändert sich der Server und bleibt das
     Kennwortfeld leer, ist es neu einzugeben. Sonst ließe es sich über „Verbindung testen“ oder Speichern an einen
-    fremden Server schicken, obwohl die Oberfläche es nie zeigt."""
+    fremden Server schicken, obwohl die Oberfläche es nie zeigt. Als anderer Server zählt auch derselbe Name mit
+    anderem Protokoll oder Port (ein anderer Dienst, oder dieselbe Verbindung unverschlüsselt) und eine Adresse,
+    die sich nicht eindeutig lesen lässt; ebenso eine geänderte Verschlüsselung, eine andere Art des Sicherungsziels
+    und ein geleerter Fingerabdruck des SFTP-Servers (B-60)."""
     for f in area.fields:
-        address = SECRET_SERVERS.get(f.key)
-        if not address or address not in values or f.key in values or not getattr(settings, f.key):
+        fields = SECRET_SERVERS.get(f.key)
+        if not fields or f.key in values or not getattr(settings, f.key):
             continue
-        new = server_of(values[address])
-        if new and new != server_of(display_value(settings, address)):
-            raise SettingsError(f"{f.label}: Der Server hat sich geändert – bitte neu eingeben.")
+        address, *others = fields
+        if address in values:
+            new, old = values[address].strip(), display_value(settings, address).strip()
+            kinds = ((values.get("backup_target", settings.backup_target), settings.backup_target)
+                     if f.key == "backup_target_password" else ("", ""))
+            if new and new != old and (endpoint_of(new, kinds[0]) is None
+                                       or endpoint_of(new, kinds[0]) != endpoint_of(old, kinds[1])):
+                raise SettingsError(f"{f.label}: Der Server hat sich geändert – bitte neu eingeben.")
+        for key in others:
+            if key in values and coerce(Settings, key, values[key]) != getattr(settings, key):
+                raise SettingsError(f"{f.label}: Die Verbindung hat sich geändert (Port, Verschlüsselung oder Art) – "
+                                    "bitte neu eingeben.")
 
 
 def candidate(settings: Settings, values: dict[str, str]) -> Settings:

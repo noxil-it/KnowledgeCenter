@@ -125,6 +125,15 @@ class LdapAuthenticator:
             return None
         return found[0]
 
+    def account(self, username: str) -> tuple[ExternalIdentity, bool] | None:
+        """Der Benutzer zu einem Anmeldenamen und ob er im Verzeichnis deaktiviert ist, ohne Kennwort: zum
+        Auffrischen eines Kontos, das sich über Microsoft 365 angemeldet hat (B-56). None: unbekannt oder nicht
+        eindeutig. Blockiert (Netzwerk)."""
+        if not username.strip():
+            return None
+        found = self._find(username)
+        return None if found is None else (found[0], found[2])
+
     def _find(self, username: str) -> tuple[ExternalIdentity, str, bool] | None:
         """(Benutzer, Eintrag im Verzeichnis, deaktiviert) zum Anmeldenamen, gesucht mit dem Dienstkonto."""
         from ldap3.utils.conv import escape_filter_chars

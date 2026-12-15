@@ -391,9 +391,9 @@ Recht hat, sieht alle, nach Termin geordnet.
 - Mitteilungen erscheinen immer in der Anwendung. Ist ein Mailserver eingetragen (Verwaltung › Anbindungen ›
   Allgemein oder `SMTP_HOST`/`SMTP_FROM` in `.env`) und hat der Benutzer eine E-Mail-Adresse, gehen sie
   zusätzlich per E-Mail hinaus, gesammelt alle `NOTIFY_INTERVAL_MINUTES` Minuten (Standard 15). Die Adresse
-  kommt bei Konten aus Microsoft 365 oder Active Directory aus dem Verzeichnis; sonst trägt die Verwaltung sie
-  unter Benutzer ein, oder jeder selbst unter „Mein Konto“ (dort nur Adressen, die zu keinem anderen Konto und zu
-  keiner Person in Organigramm oder Telefonliste gehören).
+  kommt bei Konten aus Microsoft 365 oder Active Directory allein aus dem Verzeichnis; bei lokalen Konten trägt
+  die Verwaltung sie unter Benutzer ein oder die Person selbst unter „Mein Konto“ (dort nur Adressen, die zu
+  keinem anderen Konto und zu keiner Person in Organigramm oder Telefonliste gehören).
 - Für die Einrichtung lassen sich Mitteilungen für alle abschalten (Verwaltung › Anbindungen › Mitteilungen ›
   „Mitteilungen an alle“ oder `NOTIFY_MODE` in `.env`):
   - **An** (Vorgabe): in der Anwendung und per E-Mail.

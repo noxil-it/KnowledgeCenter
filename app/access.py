@@ -88,14 +88,22 @@ MAX_DIRECTORY = 50  # so viele Gruppen aus dem Verzeichnis lassen sich einer Gru
 MAX_DEPARTMENTS = 30  # so viele Abteilungen lassen sich einer Gruppe zuordnen
 
 
+# Die E-Mail-Adresse des Kontos `u`, klein – aber nur eine, die das Verzeichnis oder die Verwaltung eingetragen
+# hat. Über die Adresse hängen Abteilung, Standort, der eigene Eintrag der Telefonliste, Tätigkeitsfelder und die
+# Rolle als Vorgesetzter, Eigentümer einer Berechtigungsgruppe oder Dateneigentümer am Konto. Eine unter „Mein
+# Konto“ selbst eingetragene Adresse (email_self) dient nur für Mitteilungen: Sonst trüge sich jemand die absehbare
+# Adresse einer Person ein, die noch nirgends geführt wird, und bekäme all das, sobald sie eingetragen wird (B-59).
+PROVEN_EMAIL = "(CASE WHEN u.email_self THEN NULL ELSE lower(u.email) END)"
+
+
 def profile_value(column: str) -> str:
     """SQL: Abteilung (`department`) oder Standort (`location`) des Kontos `u`, leer, wenn unbekannt. Aus dem
     Organigramm (bei der Abteilung die Einheit der Person), sonst aus der Telefonliste; zugeordnet über die
-    E-Mail-Adresse."""
+    E-Mail-Adresse, soweit sie belegt, wer das Konto ist (PROVEN_EMAIL)."""
     org = "coalesce(un.name, p.department)" if column == "department" else "p.location"
     return (f"coalesce((SELECT nullif({org}, '') FROM org_people p LEFT JOIN org_units un ON un.id = p.unit_id "
-            "WHERE p.email <> '' AND lower(p.email) = lower(u.email) ORDER BY p.id LIMIT 1), "
-            f"(SELECT nullif(e.{column}, '') FROM phone_entries e WHERE e.email <> '' AND lower(e.email) = lower(u.email) "
+            f"WHERE p.email <> '' AND lower(p.email) = {PROVEN_EMAIL} ORDER BY p.id LIMIT 1), "
+            f"(SELECT nullif(e.{column}, '') FROM phone_entries e WHERE e.email <> '' AND lower(e.email) = {PROVEN_EMAIL} "
             "ORDER BY e.id LIMIT 1), '')")
 
 

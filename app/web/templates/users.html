@@ -94,10 +94,13 @@
             {% if photos_on %}</div></div>{% endif %}
           </td>
           <td>
-            <form method="post" action="/verwaltung/benutzer/{{ row.id }}" class="flex flex-wrap items-center gap-2">
+            <form method="post" action="/verwaltung/benutzer/{{ row.id }}" class="flex flex-wrap items-start gap-2">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <label class="sr-only" for="benutzer-rolle-{{ row.id }}">Gruppe</label>
-              <select class="input w-auto" id="benutzer-rolle-{{ row.id }}" name="role">
+              {# Zwei Blöcke fester Breite: Gruppe, Adresse, „aktiv“ und „Speichern“ stehen in jeder Zeile an derselben
+                 Stelle. Reicht die Breite nicht für beide nebeneinander, steht die Gruppe über dem zweiten Block,
+                 gleich breit wie er #}
+              <select class="input min-w-0 max-w-[24.5rem] flex-[1_1_21rem]" id="benutzer-rolle-{{ row.id }}" name="role">
                 {% if row.auth_provider == "api" %}
                 {% for role in service_roles %}<option value="{{ role }}" {{ "selected" if role == row.role }}>{{ role_labels[role] | t }}</option>{% endfor %}
                 {% else %}
@@ -105,10 +108,18 @@
                 {% for role in roles %}<option value="{{ role }}" {{ "selected" if role == row.role and (row.role_fixed or row.auth_provider == "local") }}>{{ role_labels[role] | t }}{% if row.auth_provider != "local" %} (fest){% endif %}</option>{% endfor %}
                 {% endif %}
               </select>
-              <label class="sr-only" for="benutzer-email-{{ row.id }}">E-Mail</label>
-              <input class="input w-56" id="benutzer-email-{{ row.id }}" name="email" type="email" value="{{ row.email or '' }}" placeholder="E-Mail (optional)">
-              <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" name="active" {{ "checked" if row.active }}> aktiv</label>
-              <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
+              <span class="flex w-[24.5rem] flex-none flex-wrap items-center gap-2">
+                {% if row.auth_provider in ("ldap", "oidc") %}
+                {# ohne name: nur zur Ansicht, geht nicht mit dem Formular #}
+                <input class="input min-w-0 flex-1 basis-40 cursor-default text-muted" type="email" value="{{ row.email or '' }}" readonly tabindex="-1" aria-label="E-Mail" placeholder="keine Adresse im Verzeichnis" title="Die Adresse kommt aus dem Verzeichnis und wird dort geändert.">
+                {% else %}
+                <label class="sr-only" for="benutzer-email-{{ row.id }}">E-Mail</label>
+                <input class="input min-w-0 flex-1 basis-40" id="benutzer-email-{{ row.id }}" name="email" type="email" value="{{ row.email or '' }}" placeholder="E-Mail (optional)">
+                {% endif %}
+                {% if row.email_self and row.auth_provider not in ("ldap", "oidc") %}<label class="flex flex-none items-center gap-1.5 text-sm" title="Vom Benutzer selbst eingetragen: gilt für Mitteilungen, ordnet aber weder Abteilung noch Zuständigkeiten zu."><input type="checkbox" name="email_ok"> Adresse bestätigen</label>{% endif %}
+                <label class="flex flex-none items-center gap-1.5 text-sm"><input type="checkbox" name="active" {{ "checked" if row.active }}> aktiv</label>
+                <button type="submit" class="btn btn-quiet btn-small flex-none">Speichern</button>
+              </span>
             </form>
           </td>
           <td class="whitespace-nowrap">{{ row.last_login_at | dt }}</td>

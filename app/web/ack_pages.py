@@ -15,7 +15,7 @@ from app.acks import PAGE
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.csvsafe import cell
-from app.web.common import IntOrZero, redirect, render
+from app.web.common import IntOrZero, local_target, redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.acks")
@@ -72,7 +72,7 @@ async def create_request(request: Request, user: User = MANAGER):
 async def confirm(request: Request, request_id: int, weiter: str = Form(""), user: User = READER):
     async with request.app.state.engine.begin() as conn:
         done = await acks.confirm(conn, request_id, user)
-    back = weiter if weiter.startswith("/") and not weiter.startswith("//") and "\\" not in weiter else PAGE
+    back = local_target(weiter, PAGE)
     if not done:
         return redirect(back, error="Diese Kenntnisnahme ist nicht (mehr) an Sie gerichtet.")
     return redirect(back, ok="Zur Kenntnis genommen.")

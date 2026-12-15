@@ -95,6 +95,7 @@ EVENTS = {
     "sicherung.erstellt": "Sicherung erstellt",
     "sicherung.wiederhergestellt": "Sicherung wiederhergestellt",
     "sicherung.geloescht": "Sicherung gelöscht",
+    "sicherung.heruntergeladen": "Sicherung heruntergeladen",
     "sicherung.uebertragen": "Sicherung ans externe Ziel übertragen",
 }
 PAGE_SIZE = 200

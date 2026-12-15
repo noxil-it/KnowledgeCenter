@@ -44,7 +44,7 @@ async def phone_page(request: Request, q: str = "", quelle: str = "", sortierung
         rows = await phones.list_rows(conn, settings, user.id, with_topics=topics_on)
         state = await phones.sync_state(conn)
         stamp = await phones.stamp(conn)
-        own_email = (await conn.execute(text("SELECT lower(email) FROM users WHERE id = :u"),
+        own_email = (await conn.execute(text("SELECT CASE WHEN email_self THEN NULL ELSE lower(email) END FROM users WHERE id = :u"),
                                         {"u": user.id})).scalar_one_or_none()
         by_email, by_name = await org.person_places(conn) if user.sees("organigramm") else ({}, {})
         allowed = await topics.editable(conn, user) if topics_on else frozenset()

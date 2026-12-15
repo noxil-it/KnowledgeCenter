@@ -181,6 +181,14 @@ class LoginThrottle:
         self._address_locked[address] = now + self.lock_seconds
         return True
 
+    def forgive(self, username: str) -> None:
+        """Einen vorab gezählten Versuch zurücknehmen, weil er richtig war. Frühere Fehlversuche bleiben stehen."""
+        count, since = self._failures.get(username, (0, 0.0))
+        if count > 1:
+            self._failures[username] = (count - 1, since)
+        else:
+            self._failures.pop(username, None)
+
     def succeeded(self, username: str) -> None:
         self._failures.pop(username, None)
         if len(self._known) >= self.MAX_NAMES:
@@ -237,7 +245,10 @@ async def create_session(conn: AsyncConnection, user_id: int, hours: int) -> str
     return token
 
 
-async def load_session(conn: AsyncConnection, token: str, hours: int) -> Session | None:
+async def load_session(conn: AsyncConnection, token: str) -> Session | None:
+    """Die Sitzung zum Cookie. Sie endet session_hours nach der Anmeldung, wie ihr Cookie im Browser, und verlängert
+    sich nicht mit der Nutzung: Ein kopierter Cookie ließ sich sonst durch regelmäßige Anfragen ohne Ende am Leben
+    halten, während der Browser der Person längst abgemeldet war (C-188)."""
     hashed = token_hash(token)
     row = (
         await conn.execute(
@@ -251,12 +262,8 @@ async def load_session(conn: AsyncConnection, token: str, hours: int) -> Session
     ).one_or_none()
     if row is None:
         return None
-    if row.stale:  # Ablauf gleitet mit der Nutzung; nicht bei jeder Anfrage schreiben
-        await conn.execute(
-            text("UPDATE sessions SET last_seen_at = now(), expires_at = now() + make_interval(hours => :h) "
-                 "WHERE token_hash = :t"),
-            {"t": hashed, "h": hours},
-        )
+    if row.stale:  # zuletzt genutzt; nicht bei jeder Anfrage schreiben
+        await conn.execute(text("UPDATE sessions SET last_seen_at = now() WHERE token_hash = :t"), {"t": hashed})
     user = user_from_row(row)
     closed = closed_modules(await module_states(conn), user.role == "admin", user.rights)
     return Session(replace(user, closed=closed), row.csrf_token, hashed, row.unread, row.news_unread, row.has_reviews)

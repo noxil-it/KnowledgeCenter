@@ -609,7 +609,7 @@ async def catalog(conn: AsyncConnection, settings: Settings, only: str | None = 
     module = settings.permreq_owner_source == "modul"
     explicit, prefixes, m365, patterns = await _places(conn) if module else ({}, {}, {}, ())
     accounts = {e for e in (await conn.execute(text(  # wie permreq.account_is: E-Mail, bei Microsoft 365 der Anmeldename
-        "SELECT lower(email) FROM users WHERE active AND email IS NOT NULL AND email <> '' UNION "
+        "SELECT lower(email) FROM users WHERE active AND email IS NOT NULL AND email <> '' AND NOT email_self UNION "
         "SELECT lower(username) FROM users WHERE active AND auth_provider = 'oidc'"))).scalars()}
     found = []
     for r in (await conn.execute(text(

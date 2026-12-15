@@ -217,8 +217,11 @@ def _path(request: Request, name: str) -> Path:
 
 @router.get(PAGE + "/sicherung/{name}")
 async def download_backup(request: Request, name: str, user: User = ADMIN):
+    path = _path(request, name)
+    # Eine Sicherung enthält den ganzen Bestand: Wer sie mitnimmt, steht im Protokoll (C-187)
+    await audit.record_now(request.app.state.engine, "sicherung.heruntergeladen", user, name)
     log.info("Sicherung heruntergeladen", extra={"by": user.id, "datei": name})
-    return FileResponse(_path(request, name), media_type="application/zip", filename=name)
+    return FileResponse(path, media_type="application/zip", filename=name)
 
 
 @router.post(PAGE + "/sicherung/{name}/loeschen", dependencies=[Depends(csrf_protect)])

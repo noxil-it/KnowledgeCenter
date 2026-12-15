@@ -843,7 +843,13 @@ document.addEventListener("alpine:init", () => {
           headers: { "Content-Type": "application/json", ...(token ? { "X-CSRF-Token": token.content } : {}) },
           body: JSON.stringify(body),
         });
-        if (!response.ok) throw new Error("server");
+        if (!response.ok) {
+          // der Server nennt den Grund, wenn er die Aufgabe nicht herausgibt: kennwort, gesperrt
+          const why = await response.json().catch(() => ({}));
+          const refused = new Error("server");
+          refused.name = `server-${why.grund || ""}`;
+          throw refused;
+        }
         const options = await response.json();
         options.challenge = bytes(options.challenge);
         if (options.user) options.user.id = bytes(options.user.id);
@@ -873,7 +879,14 @@ document.addEventListener("alpine:init", () => {
         });
         this.$refs.form.submit();
       } catch (problem) {
-        const kinds = { NotAllowedError: "abbruch", AbortError: "abbruch", InvalidStateError: "vorhanden", SecurityError: "adresse" };
+        const kinds = {
+          NotAllowedError: "abbruch",
+          AbortError: "abbruch",
+          InvalidStateError: "vorhanden",
+          SecurityError: "adresse",
+          "server-kennwort": "kennwort",
+          "server-gesperrt": "gesperrt",
+        };
         this.error = kinds[problem.name] || "fehler";
         this.busy = false;
       }

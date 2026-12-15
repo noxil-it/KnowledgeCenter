@@ -30,6 +30,7 @@ from app.auth.external import clean_username, map_role
 from app.auth.ldap import group_name
 from app.config import Settings
 from app.m365 import GRAPH, M365Error, app_token, import_users, tenant_of
+from app.notify import single_address
 
 log = logging.getLogger("kc.auth")
 
@@ -76,10 +77,11 @@ async def ldap_groups(app) -> list[tuple[str, str]] | None:
 
 # --- Aus den Verzeichnissen lesen ---------------------------------------------------------------------
 
-async def enabled_m365(app) -> set[str]:
-    """Objekt-IDs aller Konten des Mandanten, die nicht gesperrt sind (klein geschrieben)."""
+async def enabled_m365(app, mails: dict[str, str] | None = None) -> set[str]:
+    """Objekt-IDs aller Konten des Mandanten, die nicht gesperrt sind (klein geschrieben). mails: bekommt dabei
+    zu jeder Objekt-ID die E-Mail-Adresse, die das Verzeichnis führt (C-191)."""
     headers = {"Authorization": f"Bearer {await app_token(app)}"}
-    url = f"{GRAPH}/users?$select=id,accountEnabled&$top=999"
+    url = f"{GRAPH}/users?$select=id,accountEnabled,mail&$top=999"
     seen, enabled = 0, set()
     for _ in range(100):  # höchstens 99.900 Konten
         response = await app.state.http.get(url, headers=headers, timeout=20)
@@ -92,6 +94,8 @@ async def enabled_m365(app) -> set[str]:
             seen += 1
             if u.get("id") and u.get("accountEnabled") is not False:
                 enabled.add(u["id"].lower())
+                if mails is not None and u.get("mail"):
+                    mails[u["id"].lower()] = str(u["mail"]).strip()
         url = data.get("@odata.nextLink")
         if not url:
             break
@@ -102,9 +106,10 @@ async def enabled_m365(app) -> set[str]:
     return enabled
 
 
-def enabled_ldap(authenticator) -> set[str]:
+def enabled_ldap(authenticator, mails: dict[str, str] | None = None) -> set[str]:
     """Kennungen aller nicht gesperrten Konten unter der Suchbasis, wie die Anmeldung sie speichert (objectGUID,
-    sonst der Eintrag klein geschrieben). Seitenweise. Blockiert (Netzwerk)."""
+    sonst der Eintrag klein geschrieben). Seitenweise. Blockiert (Netzwerk). mails: bekommt dabei zu jeder Kennung
+    die E-Mail-Adresse, die das Verzeichnis führt (C-191)."""
     s = authenticator.settings
     query = s.ldap_user_filter.replace("{username}", "*")
     conn = authenticator._connect(s.ldap_bind_dn, s.ldap_bind_password)
@@ -114,7 +119,7 @@ def enabled_ldap(authenticator) -> set[str]:
             raise AccountsError("Das Dienstkonto wurde vom Active Directory abgelehnt; es wurde niemand gesperrt.")
         cookie = None
         for _ in range(1000):
-            if not conn.search(s.ldap_base_dn, query, attributes=["objectGUID", "userAccountControl"],
+            if not conn.search(s.ldap_base_dn, query, attributes=["objectGUID", "userAccountControl", "mail"],
                                paged_size=500, paged_cookie=cookie) and (conn.result or {}).get("result") not in (0, None):
                 raise AccountsError("Die Suche im Active Directory ist fehlgeschlagen; es wurde niemand gesperrt.")
             for entry in conn.entries:
@@ -131,6 +136,11 @@ def enabled_ldap(authenticator) -> set[str]:
                 enabled.add(entry.entry_dn.lower())
                 if guid:
                     enabled.add(str(guid))
+                mail = (a.get("mail") or [None])[0]
+                if mails is not None and mail not in (None, "", b""):
+                    for key in (entry.entry_dn.lower(), str(guid) if guid else None):
+                        if key:
+                            mails[key] = str(mail).strip()
             controls = (conn.result or {}).get("controls") or {}
             cookie = ((controls.get("1.2.840.113556.1.4.319") or {}).get("value") or {}).get("cookie")
             if not cookie:
@@ -248,6 +258,33 @@ async def import_new(app) -> dict[str, int]:
 
 # --- Abgleichen ---------------------------------------------------------------------------------------
 
+async def take_mails(conn, provider: str, mails: dict[str, str]) -> int:
+    """E-Mail-Adressen aus dem Verzeichnis an die vorhandenen Konten schreiben (C-191). Die Adresse eines Kontos aus
+    Active Directory oder Microsoft 365 führt allein das Verzeichnis; in der Anwendung lässt sie sich nicht ändern.
+    Bekommt eine Person dort erst später eine Adresse, steht sie mit dem nächsten Abgleich an ihrem Konto, nicht
+    erst mit ihrer nächsten Anmeldung: An der Adresse erkennen Anmeldung und Übernahme dieselbe Person im anderen
+    Verzeichnis, und ohne sie bekäme die Person dort ein zweites Konto.
+
+    Das Konto wird über die Kennung des Verzeichnisses gefunden (objectGUID oder Eintrag, Objekt-ID), nie über die
+    Adresse. Active Directory: Die Adresse des Verzeichnisses gilt, auch eine geänderte. Microsoft 365: Der
+    Abgleich trägt nur eine fehlende oder selbst eingetragene Adresse nach; eine geänderte bringt die Anmeldung mit
+    (sie liest die Adresse aus der Anmeldung selbst, und die soll nicht mit diesem Abgleich hin- und herwechseln).
+    Nennt das Verzeichnis keine Adresse, bleibt die vorhandene. Liefert die Zahl der geänderten Konten."""
+    usable = {key: mail for key, mail in mails.items() if single_address(mail)}
+    if not usable:
+        return 0
+    column, differs = (("m365_oid", "u.email IS NULL") if provider == "oidc" else
+                       ("external_id", "lower(coalesce(u.email, '')) <> lower(d.mail)"))
+    changed = (await conn.execute(text(
+        "UPDATE users u SET email = d.mail, email_self = false "
+        "FROM unnest(CAST(:keys AS text[]), CAST(:mails AS text[])) AS d(key, mail) "
+        f"WHERE u.auth_provider = :p AND u.{column} = d.key AND (u.email_self OR {differs}) RETURNING u.username, u.email"),
+        {"p": provider, "keys": list(usable), "mails": list(usable.values())})).all()
+    for row in changed:
+        await audit.record(conn, "benutzer.geaendert", None, row.username, email=row.email, quelle="Verzeichnis")
+    return len(changed)
+
+
 def _plan(rows, enabled: set[str], label: str) -> tuple[list[int], list[int]]:
     """Wen sperren, wen wieder freigeben. rows: id, key (Kennung im Verzeichnis), active, dir_locked."""
     lock = [r.id for r in rows if r.active and r.key not in enabled]
@@ -271,13 +308,18 @@ async def sync(app) -> dict[str, int]:
             "WHERE auth_provider = 'ldap' AND external_id IS NOT NULL"))).all() if ldap_ready(s) else []
     # erst alles lesen und prüfen, dann schreiben: Scheitert eine Quelle, ändert sich nichts
     lock, unlock = [], []
+    m365_mails: dict[str, str] = {}
+    ldap_mails: dict[str, str] = {}
     if m365_rows:
-        more = _plan(m365_rows, await enabled_m365(app), "Microsoft 365")
+        more = _plan(m365_rows, await enabled_m365(app, m365_mails), "Microsoft 365")
         lock, unlock = lock + more[0], unlock + more[1]
     if ldap_rows:
-        more = _plan(ldap_rows, await asyncio.to_thread(enabled_ldap, app.state.ldap), "dem Active Directory")
+        more = _plan(ldap_rows, await asyncio.to_thread(enabled_ldap, app.state.ldap, ldap_mails),
+                     "dem Active Directory")
         lock, unlock = lock + more[0], unlock + more[1]
     async with app.state.engine.begin() as conn:
+        # vor dem Anlegen neuer Konten: Die Übernahme erkennt dieselbe Person im anderen Verzeichnis an der Adresse
+        addresses = await take_mails(conn, "oidc", m365_mails) + await take_mails(conn, "ldap", ldap_mails)
         if lock:
             # nie den letzten aktiven Administrator: Bliebe sonst keiner, lässt der Abgleich die Administratoren unter
             # den zu sperrenden Konten aktiv (C-44)
@@ -304,8 +346,9 @@ async def sync(app) -> dict[str, int]:
         await conn.execute(text("INSERT INTO meta (key, value) VALUES ('accounts_synced_at', :v) "
                                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"),
                            {"v": datetime.now(UTC).isoformat()})
-    counts = {"geprueft": len(m365_rows) + len(ldap_rows), "gesperrt": len(lock), "freigegeben": len(unlock)}
-    if lock or unlock:
+    counts = {"geprueft": len(m365_rows) + len(ldap_rows), "gesperrt": len(lock), "freigegeben": len(unlock),
+              "adressen": addresses}
+    if lock or unlock or addresses:
         log.info("Konten mit dem Verzeichnis abgeglichen", extra=counts)
     if s.account_import:  # erst nach dem Sperren: Scheitert das Anlegen, gelten die Sperren trotzdem
         counts.update(await import_new(app))

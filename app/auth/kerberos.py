@@ -13,7 +13,9 @@ die Anmeldung an SMB-Freigaben verändern (pyspnego nimmt Kerberos, sobald das P
 import base64
 import ctypes
 import logging
+import os
 import struct
+import tempfile
 from ctypes import POINTER, Structure, byref, c_char_p, c_int, c_size_t, c_uint32, c_void_p
 from dataclasses import dataclass
 from functools import lru_cache
@@ -143,9 +145,17 @@ def _split(principal: str) -> tuple[str, str]:
     return name, realm
 
 
+def _replay_folder() -> None:
+    """Kerberos merkt sich benutzte Tickets in einer Datei, damit keines zweimal gilt; kann es sie nicht schreiben,
+    lehnt es jedes Ticket ab. Seine Vorgabe /var/tmp ist im Container nur lesbar (C-183), deshalb der temporäre
+    Ordner der Anwendung. Wer KRB5RCACHEDIR selbst setzt, behält seinen Ordner (B-54)."""
+    os.environ.setdefault("KRB5RCACHEDIR", tempfile.gettempdir())
+
+
 def accept_token(token: bytes, keytab: Path | None = None) -> Ticket:
     """Das Ticket aus der Kopfzeile des Browsers prüfen. Blockiert kurz (liest die Schlüsseltabelle, rechnet)."""
     keytab = keytab or KEYTAB
+    _replay_folder()
     if b"NTLMSSP\x00" in token[:256]:
         raise NoTicket("NTLM statt Kerberos")
     lib = _lib()
