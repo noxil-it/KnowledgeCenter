@@ -250,7 +250,7 @@ wird nach dem Namen ohne Titel. Steht der Titel schon vorn im Anzeigenamen, ersc
 Directory ist es `personalTitle` (in „Active Directory-Benutzer und -Computer“ nur über den Attribut-Editor). Microsoft
 365 hat kein Feld dafür: Dort kommt der Titel nur aus einem eingetragenen Feld, zum Beispiel `extensionAttribute4`;
 ohne Eintrag liest der Abgleich keinen. Steht ein Konto in beiden Verzeichnissen, gilt der Titel der bevorzugten
-Quelle, sonst der der anderen.
+Quelle, sonst der der anderen. Das Organigramm liest den Titel aus demselben Feld.
 
 **Kurzwahl**: Die Verzeichnisse kennen dafür kein eigenes Feld (im Active Directory gibt es auf dem Reiter
 „Rufnummern“ nur Privat, Pager, Mobil, Fax, IP-Telefon und ihre „Weitere“-Felder). Die Kurzwahl kommt deshalb nur

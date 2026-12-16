@@ -359,7 +359,7 @@
       {% for p in position.people %}
       <li class="flex items-start gap-2">
         {{ face(p.name, p.photo_id, p.photo_v, "h-8 w-8 text-xs") }}
-        <span class="min-w-0"><span class="block font-medium [overflow-wrap:anywhere]">{{ p.name }}</span>
+        <span class="min-w-0"><span class="block font-medium [overflow-wrap:anywhere]">{{ p.full_name }}</span>
           {% if p.email %}<a class="block text-link [overflow-wrap:anywhere]" href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %}
           {% if p.phone or p.location %}<span class="block text-muted">{{ [p.phone, p.location] | select | join(" · ") }}</span>{% endif %}
           {{ person_topics(p.email) }}</span>
@@ -397,7 +397,7 @@
     {% for p in post.people %}
     <div class="mt-4 flex items-center gap-3">
       {{ face(p.name, p.photo_id, p.photo_v, "h-11 w-11") }}
-      <div class="min-w-0 text-sm"><p class="text-base font-semibold [overflow-wrap:anywhere]">{{ p.name }}</p>
+      <div class="min-w-0 text-sm"><p class="text-base font-semibold [overflow-wrap:anywhere]">{{ p.full_name }}</p>
         {% if p.email %}<a class="block text-link [overflow-wrap:anywhere]" href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %}
         {% if p.phone or p.location %}<p class="text-muted">{{ [p.phone, p.location] | select | join(" · ") }}</p>{% endif %}
         {{ person_topics(p.email) }}</div>
@@ -445,11 +445,11 @@
     {% if u.lead_name %}
     <div class="mt-4 flex items-center gap-3">
       {{ face(u.lead_name, u.lead_photo_id, u.lead_photo_v, "h-11 w-11") }}
-      <div class="min-w-0"><p class="font-semibold [overflow-wrap:anywhere]">{{ u.lead_name }}</p><p class="text-sm text-muted">{{ u.lead_title or "Leitung" }}</p>{{ person_topics(u.lead_email) }}</div>
+      <div class="min-w-0"><p class="font-semibold [overflow-wrap:anywhere]">{{ u.lead_full }}</p><p class="text-sm text-muted">{{ u.lead_title or "Leitung" }}</p>{{ person_topics(u.lead_email) }}</div>
     </div>
     {% endif %}
     <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
-      {% if u.deputy_name %}<dt class="text-muted">Stellvertretung</dt><dd class="text-right">{{ u.deputy_name }}</dd>{% endif %}
+      {% if u.deputy_name %}<dt class="text-muted">Stellvertretung</dt><dd class="text-right">{{ u.deputy_full }}</dd>{% endif %}
       <dt class="text-muted">Mitarbeitende</dt><dd class="text-right">{{ detail.total }}</dd>
       {% if u.location %}<dt class="text-muted">Standort</dt><dd class="text-right">{{ u.location }}</dd>{% endif %}
       {% if detail.contact %}<dt class="text-muted">Anlaufstelle</dt><dd class="text-right [overflow-wrap:anywhere]"><a class="text-link" href="/telefonliste?eintrag={{ detail.contact.id }}">{{ detail.contact.name }}</a>{% if detail.contact.unit_id != u.id %}<span class="block text-xs text-muted">{{ detail.contact.unit }}</span>{% endif %}</dd>{% endif %}
@@ -491,7 +491,7 @@
       <summary class="cursor-pointer text-sm text-link">{{ detail.members | length }} {{ "Person" if detail.members | length == 1 else "Personen" }} direkt in der Abteilung</summary>
       <ul class="mt-2 space-y-1 text-sm">
         {% for m in detail.members %}
-        <li class="flex items-center gap-2"><span class="min-w-0 {{ 'text-muted' if m.vacant }}">{{ m.name }}{% if m.title %} <span class="text-muted">· {{ m.title }}</span>{% endif %}{% if m.can_approve %} <span class="badge" title="Entscheidet Anträge der unterstellten Personen">genehmigt</span>{% endif %}{% if not m.vacant %}{{ person_topics(m.email) }}{% endif %}</span>
+        <li class="flex items-center gap-2"><span class="min-w-0 {{ 'text-muted' if m.vacant }}">{{ m.full_name }}{% if m.title %} <span class="text-muted">· {{ m.title }}</span>{% endif %}{% if m.can_approve %} <span class="badge" title="Entscheidet Anträge der unterstellten Personen">genehmigt</span>{% endif %}{% if not m.vacant %}{{ person_topics(m.email) }}{% endif %}</span>
           {% if can_edit and not m.vacant %}
           <form method="post" action="/organigramm/personen/{{ m.id }}/genehmigung" class="ml-auto print:hidden">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="unit_id" value="{{ u.id }}">
@@ -688,7 +688,7 @@
     <tbody>
       {% for p in people if not p.vacant %}
       <tr>
-        <td class="font-medium">{{ p.name }}<div class="font-normal">{{ person_topics(p.email) }}</div></td>
+        <td class="font-medium">{{ p.full_name }}<div class="font-normal">{{ person_topics(p.email) }}</div></td>
         <td>{{ p.title }}</td>
         <td>{% if p.unit_id %}<a class="text-link" href="/organigramm?einheit={{ p.unit_id }}">{{ p.unit }}</a>{% endif %}</td>
         <td>{{ p.location }}</td>
@@ -704,7 +704,7 @@
   <section class="card p-6">
     <h2 class="font-semibold">{{ location }} <span class="text-sm font-normal text-muted">· {{ members | length }} {{ "Person" if members | length == 1 else "Personen" }}</span></h2>
     <ul class="mt-2 space-y-1 text-sm">
-      {% for p in members %}<li>{{ p.name }}{% if p.unit %} <span class="text-muted">· {{ p.unit }}</span>{% endif %}</li>{% endfor %}
+      {% for p in members %}<li>{{ p.full_name }}{% if p.unit %} <span class="text-muted">· {{ p.unit }}</span>{% endif %}</li>{% endfor %}
     </ul>
   </section>
   {% else %}<p class="text-muted">Keine Personen{% if q %} zu „{{ q }}“{% endif %}.</p>{% endfor %}

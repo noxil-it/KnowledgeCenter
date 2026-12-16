@@ -117,7 +117,7 @@ async def _structure(request: Request) -> dict:
                 "JOIN org_people p ON p.id = cl.person_id AND NOT p.hidden ORDER BY lower(cl.title), lower(p.name)"))).mappings():
             leads.setdefault(r["company_id"], []).append({k: r[k] for k in ("id", "title", "person_id", "name")})
         people = (await conn.execute(text(
-            "SELECT id, name, title, unit_id, email, phone, location, source FROM org_people "
+            "SELECT id, name, honorific, title, unit_id, email, phone, location, source FROM org_people "
             "WHERE NOT hidden AND NOT vacant ORDER BY lower(name), id"))).mappings().all()
         more: dict[int, list] = {}  # an welchen Stellen eine Person zusätzlich steht
         for r in (await conn.execute(text(

@@ -301,7 +301,7 @@ Gibt es im Ordner schon ein Dokument dieses Namens, lehnt die Ablage ab (400); e
 
 | | Adresse | Verlangt | |
 |---|---|---|---|
-| GET | `/org` | – | Gesellschaften (mit Geschäftsführung), Abteilungen, Positionen, Personen |
+| GET | `/org` | – | Gesellschaften (mit Geschäftsführung), Abteilungen, Positionen, Personen (`name` ohne Titel, Titel wie Dr. unter `honorific`) |
 | POST | `/org/units` | Organigramm bearbeiten | Abteilung: `name`, `parent_id` oder `company_id` |
 | PATCH | `/org/units/{id}` | Organigramm bearbeiten | `name`, `parent_id`, `company_id`, `lead_id`, `deputy_id`, `location`, `description`, `position` |
 | DELETE | `/org/units/{id}` | Organigramm bearbeiten | |

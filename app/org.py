@@ -1,6 +1,7 @@
 """Organigramm: Personen und Abteilungen aus Microsoft 365 oder Active Directory, von Hand ergänzt.
 
-Aus dem Verzeichnis kommen je Person Name, Position, Abteilung, Standort, E-Mail, Telefon und der Vorgesetzte.
+Aus dem Verzeichnis kommen je Person Name, Titel (Dr., Prof.; aus demselben Feld wie in der Telefonliste), Position,
+Abteilung, Standort, E-Mail, Telefon und der Vorgesetzte. Angezeigt wird der Titel vor dem Namen (display_name).
 Daraus entstehen die Abteilungen:
 
 - Leitung einer Abteilung ist, wer in ihr arbeitet und dessen Vorgesetzter nicht in ihr arbeitet (bei mehreren:
@@ -40,6 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app import photos, syncjobs
 from app.config import Settings
 from app.m365 import GRAPH, M365Error, app_token
+from app.phones import _graph_value, ldap_attributes, m365_attributes
 
 log = logging.getLogger("kc.org")
 
@@ -62,6 +64,14 @@ class DirectoryPerson:
     company: str = ""
     login: str = ""  # Anmeldename (userPrincipalName); seine Domain zählt, wenn es keine E-Mail-Adresse gibt
     licensed: bool = True  # Microsoft 365: hat eine Lizenz (Konten nur für die Administration haben meist keine)
+    honorific: str = ""  # Titel wie Dr. oder Prof.
+
+
+def display_name(alias: str) -> str:
+    """SQL: Name der Person mit dem Titel davor, wie phones.full_name (steht der Titel schon im Namen, nur der Name)."""
+    a = alias
+    return (f"CASE WHEN {a}.honorific = '' OR left(lower({a}.name), length({a}.honorific)) = lower({a}.honorific) "
+            f"THEN {a}.name ELSE {a}.honorific || ' ' || {a}.name END")
 
 
 # --- Aus dem Verzeichnis lesen ------------------------------------------------------------------------
@@ -69,8 +79,11 @@ class DirectoryPerson:
 async def fetch_m365(app) -> list[DirectoryPerson]:
     """Alle aktiven Mitglieder des Mandanten mit Vorgesetztem (Gäste nicht)."""
     headers = {"Authorization": f"Bearer {await app_token(app)}"}
+    # der Titel steht in Microsoft 365 nur in einem eingetragenen Feld (Telefonliste › Felder aus dem Verzeichnis)
+    honorific = m365_attributes(app.state.settings).get("honorific", "")
+    extra = f",{honorific.split('.')[0]}" if honorific else ""
     url = (f"{GRAPH}/users?$select=id,displayName,jobTitle,department,officeLocation,mail,businessPhones,"
-           "accountEnabled,userType,companyName,userPrincipalName,assignedLicenses"
+           f"accountEnabled,userType,companyName,userPrincipalName,assignedLicenses{extra}"
            "&$expand=manager($select=id)&$top=999")
     people = []
     for _ in range(100):
@@ -90,7 +103,8 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
                 (u.get("department") or "").strip(), (u.get("officeLocation") or "").strip(), u.get("mail") or "",
                 next((p for p in phones if p), ""), ((u.get("manager") or {}).get("id") or "").lower() or None,
                 (u.get("companyName") or "").strip(), u.get("userPrincipalName") or "",
-                licensed=u.get("assignedLicenses") != []))  # fehlt die Angabe, gilt das Konto als lizenziert
+                licensed=u.get("assignedLicenses") != [],  # fehlt die Angabe, gilt das Konto als lizenziert
+                honorific=_graph_value(u, honorific)[:64] if honorific else ""))
         url = data.get("@odata.nextLink")
         if not url:
             break
@@ -100,6 +114,7 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
 def fetch_ldap(authenticator) -> list[DirectoryPerson]:
     """Alle aktiven Benutzer unter der Suchbasis, seitenweise. Blockiert (Netzwerk)."""
     s = authenticator.settings
+    titles = ldap_attributes(s)["honorific"]  # wie in der Telefonliste, Vorgabe personalTitle
     conn = authenticator._connect(s.ldap_bind_dn, s.ldap_bind_password)
     people = []
     try:
@@ -107,7 +122,8 @@ def fetch_ldap(authenticator) -> list[DirectoryPerson]:
             raise RuntimeError("Das Dienstkonto wurde vom Active Directory abgelehnt.")
         cookie = None
         for _ in range(1000):
-            conn.search(s.ldap_base_dn, LDAP_FILTER, attributes=LDAP_ATTRIBUTES, paged_size=500, paged_cookie=cookie)
+            conn.search(s.ldap_base_dn, LDAP_FILTER, attributes=list(dict.fromkeys([*LDAP_ATTRIBUTES, *titles])),
+                        paged_size=500, paged_cookie=cookie)
             for entry in conn.entries:
                 a = entry.entry_attributes_as_dict
 
@@ -118,7 +134,8 @@ def fetch_ldap(authenticator) -> list[DirectoryPerson]:
                 people.append(DirectoryPerson(
                     entry.entry_dn.lower(), first("displayName") or first("cn"), first("title"), first("department"),
                     first("physicalDeliveryOfficeName") or first("l"), first("mail"), first("telephoneNumber"),
-                    first("manager").lower() or None, first("company"), first("userPrincipalName")))
+                    first("manager").lower() or None, first("company"), first("userPrincipalName"),
+                    honorific=next((v for v in map(first, titles) if v), "")[:64]))
             controls = (conn.result or {}).get("controls") or {}
             cookie = ((controls.get("1.2.840.113556.1.4.319") or {}).get("value") or {}).get("cookie")
             if not cookie:
@@ -199,7 +216,7 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
     await conn.execute(text("UPDATE org_people SET placed = false WHERE placed AND unit_id IS NULL"))
     known = {r.external_key: tuple(r)[1:] for r in await conn.execute(text(
         "SELECT external_key, name, CASE WHEN placed THEN NULL ELSE title END, department, location, email, phone, "
-        "manager_key, company FROM org_people WHERE source = :s"), {"s": source})}
+        "manager_key, company, honorific FROM org_people WHERE source = :s"), {"s": source})}
     new = changed = 0
     for p in people:
         if p.key not in known:
@@ -207,17 +224,17 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
         else:
             old = known[p.key]
             changed += (p.name, p.title if old[1] is not None else None, p.department, p.location, p.email, p.phone,
-                        p.manager_key, p.company) != old
+                        p.manager_key, p.company, p.honorific) != old
         await conn.execute(text(
             "INSERT INTO org_people (source, external_key, name, title, department, location, email, phone, "
-            "manager_key, company, synced_at) VALUES (:s, :k, :n, :t, :d, :l, :e, :ph, :m, :co, :now) "
-            "ON CONFLICT (source, external_key) DO UPDATE SET name = EXCLUDED.name, "
+            "manager_key, company, honorific, synced_at) VALUES (:s, :k, :n, :t, :d, :l, :e, :ph, :m, :co, :h, :now) "
+            "ON CONFLICT (source, external_key) DO UPDATE SET name = EXCLUDED.name, honorific = EXCLUDED.honorific, "
             "title = CASE WHEN org_people.placed THEN org_people.title ELSE EXCLUDED.title END, "
             "department = EXCLUDED.department, location = EXCLUDED.location, email = EXCLUDED.email, "
             "phone = EXCLUDED.phone, manager_key = EXCLUDED.manager_key, company = EXCLUDED.company, "
             "synced_at = EXCLUDED.synced_at"),
             {"s": source, "k": p.key, "n": p.name, "t": p.title, "d": p.department, "l": p.location, "e": p.email,
-             "ph": p.phone, "m": p.manager_key, "co": p.company, "now": now})
+             "ph": p.phone, "m": p.manager_key, "co": p.company, "h": p.honorific, "now": now})
     # wer im Verzeichnis fehlt, geht; ebenso alles aus der anderen Verzeichnisquelle, wenn sie gewechselt wurde
     removed = (await conn.execute(text(
         "DELETE FROM org_people WHERE source IN ('m365', 'ldap') AND (source <> :s OR synced_at < :now)"),

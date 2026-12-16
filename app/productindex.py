@@ -141,7 +141,7 @@ async def _contacts(conn: AsyncConnection, settings: Settings) -> list[Item]:
 
 
 def _stellen(positions) -> list[str]:
-    return [f"- {stelle.title}: {', '.join([p['name'] for p in stelle.people] + ['unbesetzt'] * len(stelle.vacant)) or 'unbesetzt'}"
+    return [f"- {stelle.title}: {', '.join([p['full_name'] for p in stelle.people] + ['unbesetzt'] * len(stelle.vacant)) or 'unbesetzt'}"
             for stelle in positions]
 
 
@@ -189,7 +189,7 @@ async def _org(conn: AsyncConnection, settings: Settings) -> list[Item]:
 
     items = []
     for unit in by_id.values():
-        lead = f"{unit.lead} ({unit.lead_title})" if unit.lead and unit.lead_title else unit.lead or ""
+        lead = f"{unit.lead_full} ({unit.lead_title})" if unit.lead_full and unit.lead_title else unit.lead_full or ""
         info = extra.get(unit.id)
         body = _lines((("Abteilung", unit.name), ("Gesellschaft", company_name(unit)), ("Gehört zu", above(unit.above)),
                        ("Leitung", lead), ("Stellvertretung", info.deputy if info else ""), ("Standort", unit.location),

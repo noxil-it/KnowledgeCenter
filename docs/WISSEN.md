@@ -201,7 +201,10 @@ Abteilungen ihre Anlaufstelle (z. B. „IT-Support“); wer sie pflegt, steht in
 
 - **Abgleich** (Verwaltung › Anbindungen › Organigramm): aus Microsoft 365 (Abteilung, Position, Standort,
   Vorgesetzter aus Entra ID; braucht „Mit Microsoft einrichten“) oder aus Active Directory (über das
-  LDAP-Dienstkonto: `department`, `title`, `physicalDeliveryOfficeName`, `manager`, `company`). Ist eine Quelle
+  LDAP-Dienstkonto: `department`, `title`, `physicalDeliveryOfficeName`, `manager`, `company`). Den **Titel**
+  (Dr., Prof.) liest er aus demselben Feld wie die Telefonliste (Active Directory `personalTitle`, Microsoft 365 nur
+  ein eingetragenes Feld, siehe [INTRANET.md](INTRANET.md#felder-aus-dem-verzeichnis)); er steht im Organigramm vor
+  dem Namen, sortiert wird nach dem Namen ohne Titel. Ist eine Quelle
   gewählt, gleicht die Anwendung einmal täglich im Hintergrund ab, zur eingestellten Uhrzeit (Vorgabe 02:00,
   Ortszeit des Servers; leer heißt nur auf Knopfdruck). Dort stehen auch **Jetzt abgleichen**, der letzte Abgleich
   mit Ergebnis und Zahl der Änderungen, der nächste geplante Abgleich und nach einem Fehlschlag der Grund. Schlägt

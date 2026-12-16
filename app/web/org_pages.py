@@ -53,7 +53,7 @@ class Post:
 
     @property
     def person_name(self) -> str:
-        return ", ".join(p["name"] for p in self.people)
+        return ", ".join(p["full_name"] for p in self.people)
 
 
 @dataclass
@@ -69,6 +69,7 @@ class Unit:
     company_id: int | None = None
     matrix: int = 0  # fachliche Zuständigkeiten (ausgehend)
     lead_id: int | None = None
+    lead_full: str | None = None  # Leitung mit Titel (Anzeige); lead ist der Name allein
     children: list["Unit"] = field(default_factory=list)
     positions: list[Stelle] = field(default_factory=list)
     posts: list[Post] = field(default_factory=list)  # Positionen direkt in der Abteilung
@@ -178,12 +179,13 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
     Gesellschaft (above ist leer) stehen ganz oben."""
     rows = await conn.execute(text(
         "SELECT u.id, u.name, u.source, u.parent_id, u.location, u.company_id, u.lead_id, l.name AS lead, "
+        f"{org.display_name('l')} AS lead_full, "
         "l.title AS lead_title, (SELECT count(*) FROM org_people p WHERE p.unit_id = u.id AND NOT p.vacant AND NOT p.hidden) AS staff, "
         "(SELECT count(*) FROM org_matrix m WHERE m.unit_id = u.id) AS matrix "
         "FROM org_units u LEFT JOIN org_people l ON l.id = u.lead_id AND NOT l.hidden "
         "WHERE NOT u.hidden ORDER BY u.position, lower(u.name)"))
     by_id = {r.id: Unit(r.id, r.name, r.source, r.parent_id, r.lead, r.lead_title, r.staff, r.location, r.company_id,
-                        r.matrix, r.lead_id) for r in rows}
+                        r.matrix, r.lead_id, r.lead_full) for r in rows}
     companies = {r.id: Company(r.id, r.name, r.source, r.parent_id, r.share, r.location, logo=r.logo, group=r.is_group)
                  for r in await conn.execute(text(
                      "SELECT id, name, source, parent_id, share, location, CASE WHEN logo IS NULL THEN 0 ELSE logo_version "
@@ -192,7 +194,7 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
     placed = set()  # (Abteilung, Stelle, Person): wo jemand seinen Platz hat
     for p in (await conn.execute(text(
             "SELECT p.id, p.name, p.title, p.unit_id, p.source, p.vacant, p.placed, p.email, p.phone, p.location, "
-            "NULL AS assignment_id, "
+            f"NULL AS assignment_id, {org.display_name('p')} AS full_name, "
             f"ph.id AS photo_id, ph.version AS photo_v FROM org_people p {photos.JOIN.format(p='p')} "
             "WHERE p.unit_id IS NOT NULL AND NOT p.hidden ORDER BY lower(p.name)"))).mappings():
         staff[p["unit_id"]].append(p)
@@ -200,7 +202,7 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
     # wer zusätzlich an einer Stelle steht (org_assignments); bringt der Abgleich jemanden genau dorthin, zählt er einmal
     for p in (await conn.execute(text(
             "SELECT p.id, p.name, a.title, a.unit_id, p.source, false AS vacant, p.placed, p.email, p.phone, p.location, "
-            "a.id AS assignment_id, "
+            f"a.id AS assignment_id, {org.display_name('p')} AS full_name, "
             f"ph.id AS photo_id, ph.version AS photo_v FROM org_assignments a JOIN org_people p ON p.id = a.person_id "
             f"AND NOT p.hidden AND NOT p.vacant {photos.JOIN.format(p='p')} WHERE a.unit_id IS NOT NULL"))).mappings():
         if (p["unit_id"], _title(p["title"]).lower(), p["id"]) not in placed:
@@ -212,7 +214,7 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
     leads: dict[int, dict[str, Stelle]] = defaultdict(dict)
     for p in (await conn.execute(text(
             "SELECT cl.id AS lead_id, cl.company_id, cl.title AS lead_title, p.id, p.name, p.title, p.source, p.email, "
-            "p.phone, p.location, ph.id AS photo_id, ph.version AS photo_v "
+            f"p.phone, p.location, {org.display_name('p')} AS full_name, ph.id AS photo_id, ph.version AS photo_v "
             "FROM org_company_leads cl JOIN org_people p ON p.id = cl.person_id AND NOT p.hidden "
             f"{photos.JOIN.format(p='p')} ORDER BY lower(cl.title), lower(p.name)"))).mappings():
         leads[p["company_id"]].setdefault(p["lead_title"].lower(),
@@ -224,10 +226,10 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
     posts = {}
     for o in (await conn.execute(text(
             "SELECT o.id, o.name, o.unit_id, o.company_id, o.position, p.id AS person_id, p.name AS person, p.email, "
-            "p.phone, p.location, ph.id AS photo_id, ph.version AS photo_v "
+            f"p.phone, p.location, {org.display_name('p')} AS full_name, ph.id AS photo_id, ph.version AS photo_v "
             "FROM org_positions o LEFT JOIN org_people p ON p.id = o.person_id AND NOT p.vacant AND NOT p.hidden "
             f"{photos.JOIN.format(p='p')} ORDER BY o.position, lower(o.name), o.id"))).mappings():
-        person = {"id": o["person_id"], "name": o["person"], "email": o["email"], "phone": o["phone"],
+        person = {"id": o["person_id"], "name": o["person"], "full_name": o["full_name"], "email": o["email"], "phone": o["phone"],
                   "location": o["location"], "photo_id": o["photo_id"], "photo_v": o["photo_v"]} if o["person_id"] else None
         post = posts[o["id"]] = Post(o["id"], o["name"], o["position"], [person] if person else [])
         if o["unit_id"] in by_id:
@@ -237,12 +239,14 @@ async def _units(conn) -> tuple[list[Unit], dict[int, Unit], list[Company], dict
             companies[o["company_id"]].posts.append(post)
             post.above = ("c", o["company_id"])
     for a in (await conn.execute(text(  # weitere Personen einer Position, in der Reihenfolge, in der sie dazukamen
-            "SELECT a.position_id, p.id, p.name, p.email, p.phone, p.location, ph.id AS photo_id, ph.version AS photo_v "
+            f"SELECT a.position_id, p.id, p.name, {org.display_name('p')} AS full_name, p.email, p.phone, p.location, "
+            "ph.id AS photo_id, ph.version AS photo_v "
             "FROM org_assignments a JOIN org_people p ON p.id = a.person_id AND NOT p.vacant AND NOT p.hidden "
             f"{photos.JOIN.format(p='p')} WHERE a.position_id IS NOT NULL ORDER BY a.id"))).mappings():
         post = posts.get(a["position_id"])
         if post and a["id"] not in {p["id"] for p in post.people}:
-            post.people.append({k: a[k] for k in ("id", "name", "email", "phone", "location", "photo_id", "photo_v")})
+            post.people.append({k: a[k] for k in ("id", "name", "full_name", "email", "phone", "location", "photo_id",
+                                                  "photo_v")})
 
     def company_of(unit: Unit) -> int | None:
         seen, current = set(), unit
@@ -342,7 +346,7 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
     base = levels or 2
 
     def names_of(people: list) -> list[str]:
-        names = [p["name"] for p in people]
+        names = [p["full_name"] for p in people]
         return (names[:MAX_NAMES] + ([f"+ {len(names) - MAX_NAMES} weitere"] if len(names) > MAX_NAMES else [])) or ["unbesetzt"]
 
     def stelle_node(s: Stelle, owner: str, **target) -> Node:
@@ -375,7 +379,7 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
 
     def unit_node(u: Unit, depth: int, only: list[Node] | None = None) -> Node:
         """only: statt allem, was unter der Abteilung steht, nur diese Kästen (Ausschnitt einer Stelle oder Position)."""
-        node = Node("abteilung", f"u:{u.id}", u.name, link(einheit=u.id), lines=[u.lead] if u.lead else [],
+        node = Node("abteilung", f"u:{u.id}", u.name, link(einheit=u.id), lines=[u.lead_full] if u.lead_full else [],
                     meta=f"{u.total} MA" if u.total else "", matrix=u.matrix, on=focus == ("u", u.id) and not stelle,
                     leaf=not (u.children or u.positions or u.posts))
         children = only if only is not None else (
@@ -385,7 +389,7 @@ def _chart(roots, by_id, company_roots, companies, posts, focus: tuple[str, int]
 
     def company_node(c: Company, depth: int, only: list[Node] | None = None) -> Node:
         node = Node("gesellschaft", f"c:{c.id}", c.name, link(gesellschaft=c.id),
-                    lines=[p["name"] for s in c.positions for p in s.people][:6],
+                    lines=[p["full_name"] for s in c.positions for p in s.people][:6],
                     meta=" · ".join(x for x in (c.location, f"{c.total} MA" if c.total else "") if x),
                     share=share_text(c.share), on=focus == ("c", c.id) and not stelle, logo=c.logo_url, group=c.group)
         children = only if only is not None else (
@@ -502,8 +506,9 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         pattern = f"%{q}%"
         people = (await conn.execute(text(
             "SELECT p.id, p.name, p.title, p.location, p.email, p.phone, p.source, p.vacant, u.id AS unit_id, "
+            f"{org.display_name('p')} AS full_name, "
             "u.name AS unit FROM org_people p LEFT JOIN org_units u ON u.id = p.unit_id AND NOT u.hidden "
-            "WHERE NOT p.hidden AND (:q = '' OR p.name ILIKE :p OR p.title ILIKE :p OR u.name ILIKE :p OR p.location ILIKE :p "
+            "WHERE NOT p.hidden AND (:q = '' OR p.name ILIKE :p OR p.honorific ILIKE :p OR p.title ILIKE :p OR u.name ILIKE :p OR p.location ILIKE :p "
             "OR (:t AND EXISTS (SELECT 1 FROM person_topics t WHERE p.email <> '' AND t.email = lower(p.email) "
             "AND array_to_string(t.topics, ' ') ILIKE :p))) "
             "ORDER BY lower(p.name) LIMIT 2000"), {"q": q, "p": pattern, "t": topics_on})).mappings().all()
@@ -512,6 +517,7 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
         if einheit in by_id:
             row = (await conn.execute(text(
                 "SELECT u.*, l.name AS lead_name, l.title AS lead_title, l.email AS lead_email, d.name AS deputy_name, "
+                f"{org.display_name('l')} AS lead_full, {org.display_name('d')} AS deputy_full, "
                 "pu.name AS parent_name, c.name AS company_name, ph.id AS lead_photo_id, ph.version AS lead_photo_v "
                 "FROM org_units u LEFT JOIN org_people l ON l.id = u.lead_id AND NOT l.hidden "
                 f"{photos.JOIN.format(p='l')} "
@@ -519,7 +525,8 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
                 "LEFT JOIN org_units pu ON pu.id = u.parent_id LEFT JOIN org_companies c ON c.id = u.company_id "
                 "WHERE u.id = :id"), {"id": einheit})).mappings().one()
             members = (await conn.execute(text(
-                "SELECT id, name, title, email, source, vacant, placed, can_approve FROM org_people WHERE unit_id = :u "
+                f"SELECT id, name, {org.display_name('org_people')} AS full_name, title, email, source, vacant, placed, "
+                "can_approve FROM org_people WHERE unit_id = :u "
                 "ORDER BY lower(name)"),
                 {"u": einheit})).mappings().all()
             where, params = scope_sql(AccessScope.of(user))  # nur verknüpfte Dokumente, die er auch finden darf
@@ -575,13 +582,13 @@ async def org_page(request: Request, ansicht: str = "abteilungen", q: str = "", 
     if q:  # Treffer der Suche zum Anklicken
         hits = [("Gruppe" if c.group else "Gesellschaft", c.name, "", link(gesellschaft=c.id))
                 for c in companies.values() if q.lower() in c.name.lower()]
-        hits += [("Abteilung", u.name, u.lead or "", link(einheit=u.id)) for u in by_id.values()
-                 if q.lower() in f"{u.name} {u.lead or ''}".lower()]
+        hits += [("Abteilung", u.name, u.lead_full or "", link(einheit=u.id)) for u in by_id.values()
+                 if q.lower() in f"{u.name} {u.lead_full or ''}".lower()]
         hits += [("Position", o.name, o.person_name or "unbesetzt", link(position=o.id)) for o in posts.values()
                  if q.lower() in f"{o.name} {o.person_name}".lower()]
-        hits += [("Person", p["name"], " · ".join(x for x in (p["title"], p["unit"]) if x),
+        hits += [("Person", p["full_name"], " · ".join(x for x in (p["title"], p["unit"]) if x),
                   link(einheit=p["unit_id"], stelle=p["title"]) if p["unit_id"] else f"{PAGE}?ansicht=personen&q={q}")
-                 for p in people if not p["vacant"] and q.lower() in f"{p['name']} {p['title']}".lower()][:40]
+                 for p in people if not p["vacant"] and q.lower() in f"{p['full_name']} {p['title']}".lower()][:40]
     locations: dict[str, list] = defaultdict(list)
     for person in people:
         if not person["vacant"]:
