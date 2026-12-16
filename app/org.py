@@ -38,7 +38,7 @@ from datetime import UTC, datetime, time, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import photos, syncjobs
+from app import photos, syncjobs, titles
 from app.config import Settings
 from app.m365 import GRAPH, M365Error, app_token
 from app.phones import _graph_value, ldap_attributes, m365_attributes
@@ -68,10 +68,8 @@ class DirectoryPerson:
 
 
 def display_name(alias: str) -> str:
-    """SQL: Name der Person mit dem Titel davor, wie phones.full_name (steht der Titel schon im Namen, nur der Name)."""
-    a = alias
-    return (f"CASE WHEN {a}.honorific = '' OR left(lower({a}.name), length({a}.honorific)) = lower({a}.honorific) "
-            f"THEN {a}.name ELSE {a}.honorific || ' ' || {a}.name END")
+    """SQL: Name der Person mit dem Titel davor (titles.sql)."""
+    return titles.sql(alias)
 
 
 # --- Aus dem Verzeichnis lesen ------------------------------------------------------------------------
@@ -351,6 +349,7 @@ async def store(conn: AsyncConnection, source: str, people: list[DirectoryPerson
     for key, value in (("org_synced_at", now.isoformat()), ("org_synced_from", source)):
         await conn.execute(text("INSERT INTO meta (key, value) VALUES (:k, :v) "
                                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"k": key, "v": value})
+    await titles.apply_titles(conn)  # Konten tragen den Titel ihres Eintrags
     return {"personen": len(people), "abteilungen": len(plan), "neu": new, "geaendert": changed, "entfernt": removed,
             "abteilungen_entfernt": gone}
 

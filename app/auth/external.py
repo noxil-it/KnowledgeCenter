@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app import titles
 from app.auth.service import LAST_ADMIN_SQL, ROLES, User, user_from_row
 from shared.ntacl import AD_SIDS_SQL
 
@@ -101,7 +102,7 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
     if existing is not None:
         row = (await conn.execute(
             # die Gruppen des Verzeichnisses nehmen dem letzten aktiven Administrator die Stufe nicht (C-44)
-            text("UPDATE users u SET external_id = :x, display_name = :n, email = COALESCE(:e, email), "
+            text("UPDATE users u SET external_id = :x, plain_name = :n, email = COALESCE(:e, email), "
                  "email_self = email_self AND CAST(:e AS text) IS NULL, "
                  f"role = CASE WHEN role_fixed OR {LAST_ADMIN_SQL} THEN role ELSE CAST(:r AS text) END, groups = :g, "
                  "m365_oid = COALESCE(:oid, m365_oid), m365_principals = COALESCE(CAST(:mp AS text[]), m365_principals), "
@@ -117,7 +118,7 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
             async with conn.begin_nested():
                 row = (
                     await conn.execute(
-                        text("INSERT INTO users (username, display_name, email, role, auth_provider, external_id, groups, "
+                        text("INSERT INTO users (username, plain_name, email, role, auth_provider, external_id, groups, "
                              "m365_oid, m365_principals, m365_principals_at, last_login_at, sids) VALUES (:u, :n, :e, :r, :p, "
                              ":x, :g, :oid, COALESCE(CAST(:mp AS text[]), '{}'), CASE WHEN CAST(:mp AS text[]) IS NULL "
                              "THEN NULL ELSE now() END, now(), COALESCE(CAST(:sids AS text[]), '{}')) " + RETURNING),
@@ -128,6 +129,9 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
             raise LoginRefused("Zu Ihrem Benutzernamen gibt es in der Anwendung schon ein anderes Konto. "
                                "Bitte wenden Sie sich an die Verwaltung.") from None
         log.info("Benutzer aus dem Verzeichnis angelegt", extra={"provider": identity.provider, "role": role})
+    if await titles.apply_titles(conn, row.id):  # neues Konto oder neue Adresse: Titel aus Telefonliste/Organigramm
+        row = (await conn.execute(text(f"SELECT {RETURNING.removeprefix('RETURNING ')} FROM users WHERE id = :id"),
+                                  {"id": row.id})).one()
     if not row.active:
         raise LoginRefused("Ihr Konto ist in dieser Anwendung gesperrt.")
     return user_from_row(row)

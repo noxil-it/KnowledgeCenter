@@ -489,6 +489,16 @@ Abschalten: **Verwaltung › Anbindungen › Anmeldung › Benutzer aus dem Verz
 anlegen“) oder `ACCOUNT_IMPORT=false` in `.env`. Dann entstehen Benutzer wieder bei der ersten Anmeldung, und für
 Microsoft 365 gibt es den Knopf „Benutzer aus Microsoft 365 übernehmen“.
 
+## Titel aus dem Verzeichnis
+
+Konten aus Active Directory und Microsoft 365 tragen den Titel (Dr., Prof.) vor dem Namen, überall, wo die Anwendung
+den Namen zeigt: Seitenleiste, Listen, Auswahlfelder, Protokoll, E-Mails. Der Titel kommt aus dem Eintrag der
+Telefonliste mit derselben E-Mail-Adresse, sonst aus dem des Organigramms (nur Einträge aus dem Verzeichnis, siehe
+[INTRANET.md](INTRANET.md#felder-aus-dem-verzeichnis)). Übernommen wird er bei jedem Abgleich von Telefonliste und
+Organigramm, beim Abgleich der Konten und bei der Anmeldung; fällt er im Verzeichnis weg, fällt er auch am Konto weg.
+Lokale Konten und selbst eingetragene Adressen bekommen keinen. Sortiert und verglichen wird nach dem Namen ohne
+Titel; die Begrüßung auf der Startseite und die Anfangsbuchstaben lassen ihn weg.
+
 ## E-Mail-Adresse aus dem Verzeichnis
 
 Die E-Mail-Adresse eines Kontos aus Active Directory oder Microsoft 365 führt allein das Verzeichnis (im Active

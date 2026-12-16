@@ -276,11 +276,12 @@ async def suggestions(conn: AsyncConnection, settings: Settings, user_id: int) -
     found: dict[str, dict] = {}
     for r in await phones.list_rows(conn, settings, user_id):
         if r["kind"] == "person":
-            found.setdefault(r["name"].lower(), {"name": r["name"], "email": r["email"],
+            found.setdefault(r["name"].lower(), {"name": r["full_name"], "email": r["email"],
                                                  "phone": r["landline"] or r["mobile"]})
-    for u in (await conn.execute(text("SELECT display_name, email FROM users WHERE active AND display_name <> ''"))).mappings():
-        found.setdefault(u["display_name"].lower(), {"name": u["display_name"], "email": u["email"] or "", "phone": ""})
-    return sorted(found.values(), key=lambda p: p["name"].lower())
+    for u in (await conn.execute(text(
+            "SELECT display_name, plain_name, email FROM users WHERE active AND plain_name <> ''"))).mappings():
+        found.setdefault(u["plain_name"].lower(), {"name": u["display_name"], "email": u["email"] or "", "phone": ""})
+    return [found[key] for key in sorted(found)]  # nach dem Namen ohne Titel
 
 
 async def sync_state(conn: AsyncConnection) -> syncjobs.State:

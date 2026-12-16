@@ -24,7 +24,7 @@ import re
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import approvals
+from app import approvals, titles
 from app.auth.service import User
 
 MODULE = "taetigkeitsfelder"  # Modul (app/access.py): aus, an oder im Testbetrieb
@@ -103,8 +103,9 @@ def may_edit(allowed: frozenset[str] | None, email: str | None) -> bool:
 async def person_name(conn: AsyncConnection, email: str) -> str | None:
     """Name der Person mit dieser E-Mail-Adresse aus Organigramm, Telefonliste oder Konten; None, wenn es sie nicht gibt."""
     return (await conn.execute(text(
-        "SELECT name FROM (SELECT name, 1 AS o FROM org_people WHERE lower(email) = :e AND NOT vacant "
-        "UNION ALL SELECT name, 2 FROM phone_entries WHERE lower(email) = :e "
+        f"SELECT name FROM (SELECT {titles.sql('org_people')} AS name, 1 AS o FROM org_people "
+        "WHERE lower(email) = :e AND NOT vacant "
+        f"UNION ALL SELECT {titles.sql('phone_entries')}, 2 FROM phone_entries WHERE lower(email) = :e "
         "UNION ALL SELECT display_name, 3 FROM users WHERE lower(email) = :e AND NOT email_self) x ORDER BY o LIMIT 1"),
         {"e": email.strip().lower()})).scalar_one_or_none()
 
@@ -150,7 +151,8 @@ async def unit_contacts(conn: AsyncConnection) -> dict[int, dict]:
     if not wanted:
         return {}
     entries = {r["id"]: dict(r) for r in (await conn.execute(text(
-        "SELECT id, kind, name, landline, mobile, email FROM phone_entries WHERE id = ANY(:ids)"),
+        f"SELECT id, kind, {titles.sql('phone_entries')} AS name, landline, mobile, email FROM phone_entries "
+        "WHERE id = ANY(:ids)"),
         {"ids": wanted})).mappings()}
     found = {}
     for unit_id in units:

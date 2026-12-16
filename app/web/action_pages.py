@@ -47,7 +47,7 @@ async def action_page(request: Request, ansicht: str = "", quelle: str = "", ref
             except actions.ActionError:
                 preset.update(kind="frei", ref=0)
             people = (await conn.execute(text(
-                f"SELECT display_name FROM users WHERE active AND {HUMAN} ORDER BY lower(display_name)"))).scalars().all()
+                f"SELECT display_name FROM users WHERE active AND {HUMAN} ORDER BY lower(plain_name)"))).scalars().all()
             context.update(preset=preset, people=people)
     return render(request, "actions.html", context, session=session, active="actions")
 

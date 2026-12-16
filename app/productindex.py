@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import access, forms, it, licensing, owners, phones, richtext, topics
+from app import access, forms, it, licensing, owners, phones, richtext, titles, topics
 from app.config import Settings
 from app.news import CURRENT
 
@@ -165,7 +165,8 @@ async def _org(conn: AsyncConnection, settings: Settings) -> list[Item]:
     person_topics = await topics.all_topics(conn) if on else {}
     duties: dict[int, list[str]] = {}  # Abteilung -> wofür ihre Personen zuständig sind
     for p in await conn.execute(text(
-            "SELECT unit_id, name, lower(email) AS email FROM org_people WHERE unit_id IS NOT NULL AND email <> '' "
+            f"SELECT unit_id, {titles.sql('org_people')} AS name, lower(email) AS email FROM org_people "
+            "WHERE unit_id IS NOT NULL AND email <> '' "
             "AND NOT hidden AND NOT vacant ORDER BY lower(name)")):
         if person_topics.get(p.email):
             duties.setdefault(p.unit_id, []).append(

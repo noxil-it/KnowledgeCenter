@@ -40,7 +40,7 @@ async def reviews_page(request: Request, ansicht: str = "meine", user: User = RE
         paths = folder_paths((await conn.execute(text("SELECT id, parent_id, name FROM folders"))).all())
         closed = await files.closed_folders(conn, user)
         people = (await conn.execute(text(
-            "SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))).mappings().all()
+            "SELECT id, display_name FROM users WHERE active ORDER BY lower(plain_name)"))).mappings().all()
         groups = (await conn.execute(text("SELECT id, name FROM user_groups ORDER BY lower(name)"))).mappings().all()
     items = [
         {**row, "status": reviews.status_of(row["next_due"], today, settings.review_notice_days),

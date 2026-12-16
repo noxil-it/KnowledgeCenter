@@ -26,7 +26,8 @@ class MergeError(RuntimeError):
 class Account:
     id: int
     username: str
-    display_name: str
+    display_name: str  # mit Titel
+    plain_name: str  # ohne Titel (Sortierung)
     email: str | None
     auth_provider: str
     created_at: datetime
@@ -39,7 +40,7 @@ class Pair:
     drop: Account
 
 
-COLUMNS = "id, username, display_name, email, auth_provider, created_at, last_login_at"
+COLUMNS = "id, username, display_name, plain_name, email, auth_provider, created_at, last_login_at"
 
 
 async def duplicate_pairs(conn: AsyncConnection) -> list[Pair]:
@@ -62,7 +63,7 @@ async def duplicate_pairs(conn: AsyncConnection) -> list[Pair]:
     for r in unique:
         a, b = sorted((accounts[r.oidc], accounts[r.ldap]), key=lambda x: (x.created_at, x.id))
         pairs.append(Pair(keep=a, drop=b))
-    return sorted(pairs, key=lambda p: p.keep.display_name.lower())
+    return sorted(pairs, key=lambda p: p.keep.plain_name.lower())
 
 
 async def _references(conn: AsyncConnection) -> list[tuple[str, str]]:

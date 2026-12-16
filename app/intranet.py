@@ -13,7 +13,7 @@ from datetime import date, datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import photos
+from app import photos, titles
 from app.audience import PROFILES
 
 WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
@@ -87,7 +87,7 @@ async def profile_of(conn: AsyncConnection, user_id: int) -> Profile:
 
 def greeting(display_name: str, now: datetime) -> str:
     name = display_name.split(",", 1)[1] if "," in display_name else display_name
-    first = (name.split() or [""])[0]
+    first = (titles.bare(name).split() or [""])[0]  # mit dem Vornamen, ohne Titel
     hello = "Guten Morgen" if now.hour < 11 else "Guten Tag" if now.hour < 18 else "Guten Abend"
     return f"{hello}, {first}." if first else f"{hello}."
 
@@ -208,7 +208,8 @@ async def new_colleagues(conn: AsyncConnection, days: int = 30) -> list:
     aus dem Verzeichnis nach `joined_at`). Wann jemand in die Telefonliste kam (B-29) oder wann sein Konto
     angelegt wurde (B-30), zählt nicht. Ohne Eintrittsdatum gilt niemand als neu, ein künftiges zählt ab dem Tag."""
     return (await conn.execute(text(
-        "SELECT e.name, e.title, e.department, e.location, e.joined_at, ph.id AS photo_id, ph.version AS photo_v "
+        f"SELECT e.name, {titles.sql('e')} AS full_name, e.title, e.department, e.location, e.joined_at, "
+        "ph.id AS photo_id, ph.version AS photo_v "
         f"FROM phone_entries e {photos.JOIN.format(p='e')} WHERE e.source <> 'hand' "
         "AND e.kind = 'person' AND e.joined_at > now() - make_interval(days => :d) AND e.joined_at <= now() "
         "ORDER BY e.joined_at DESC, e.id LIMIT 5"), {"d": days})).mappings().all()

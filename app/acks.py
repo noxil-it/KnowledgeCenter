@@ -161,7 +161,7 @@ async def people(conn: AsyncConnection, source: str, item_id: int) -> list[dict]
     ids = set(await audience.user_ids(conn, await _entries(conn, source, item_id))) | set(confirmed)
     rows = (await conn.execute(text(
         f"SELECT prof.id, prof.display_name, prof.dep FROM ({PROFILES}) prof WHERE prof.id = ANY(:ids) "
-        "ORDER BY lower(prof.display_name)"), {"ids": list(ids)})).all() if ids else []
+        "ORDER BY lower(prof.plain_name)"), {"ids": list(ids)})).all() if ids else []
     found = [{"id": r.id, "name": r.display_name, "department": r.dep, "confirmed_at": confirmed.get(r.id)} for r in rows]
     return sorted(found, key=lambda p: (p["confirmed_at"] is not None, p["name"].lower()))
 

@@ -77,7 +77,7 @@ async def user_by_name(conn: AsyncConnection, name: str) -> int:
     name = " ".join(name.split())
     if not name:
         raise ActionError("Bitte eine verantwortliche Person angeben.")
-    ids = (await conn.execute(text(f"SELECT id FROM users WHERE active AND {HUMAN} AND lower(display_name) = lower(:n)"),
+    ids = (await conn.execute(text(f"SELECT id FROM users WHERE active AND {HUMAN} AND lower(:n) IN (lower(display_name), lower(plain_name))"),
                               {"n": name})).scalars().all()
     if len(ids) != 1:
         raise ActionError(f"Die Person „{name}“ gibt es nicht oder nicht eindeutig.")

@@ -239,7 +239,7 @@ async def grants(conn: AsyncConnection) -> dict[str, list[dict]]:
         "SELECT r.right_key, r.kind, r.value, coalesce(g.name, u.display_name) AS name FROM right_grants r "
         "LEFT JOIN user_groups g ON r.kind = 'gruppe' AND CAST(g.id AS text) = r.value "
         "LEFT JOIN users u ON r.kind = 'benutzer' AND CAST(u.id AS text) = r.value "
-        "ORDER BY array_position(ARRAY['gruppe', 'abteilung', 'benutzer'], r.kind), lower(coalesce(g.name, u.display_name, r.value))"))).mappings().all()
+        "ORDER BY array_position(ARRAY['gruppe', 'abteilung', 'benutzer'], r.kind), lower(coalesce(g.name, u.plain_name, r.value))"))).mappings().all()
     found: dict[str, list[dict]] = {}
     for r in rows:
         if r["kind"] == "abteilung":

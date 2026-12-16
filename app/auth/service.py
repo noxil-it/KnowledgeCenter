@@ -301,7 +301,7 @@ async def create_user(conn: AsyncConnection, *, username: str, display_name: str
         async with conn.begin_nested():
             return (
                 await conn.execute(
-                    text("INSERT INTO users (username, display_name, email, role, password_hash, must_change_password) "
+                    text("INSERT INTO users (username, plain_name, email, role, password_hash, must_change_password) "
                          "VALUES (:username, :display_name, :email, :role, :hash, :must) RETURNING id"),
                     {"username": username, "display_name": display_name.strip() or username,
                      "email": (email or "").strip() or None, "role": role, "hash": hash_password(password),

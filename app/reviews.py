@@ -225,7 +225,7 @@ async def list_reviews(conn: AsyncConnection, *, user: User, only_mine: bool) ->
             "u.display_name AS responsible, u.active AS responsible_active, "
             "l.reviewed_at AS last_reviewed_at, lu.display_name AS last_reviewed_by, l.note AS last_note, "
             "coalesce((SELECT json_agg(json_build_object('id', x.user_id, 'name', xu.display_name, 'checked', "
-            "x.checked_at IS NOT NULL, 'note', x.note) ORDER BY lower(xu.display_name)) FROM review_reviewers x "
+            "x.checked_at IS NOT NULL, 'note', x.note) ORDER BY lower(xu.plain_name)) FROM review_reviewers x "
             "JOIN users xu ON xu.id = x.user_id WHERE x.document_id = r.document_id), '[]') AS reviewers, "
             "coalesce((SELECT json_agg(json_build_object('id', rg.group_id, 'name', g.name, 'checked', "
             "rg.checked_at IS NOT NULL, 'note', rg.note, 'by', cu.display_name, 'member', "

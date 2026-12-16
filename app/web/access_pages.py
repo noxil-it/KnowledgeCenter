@@ -55,7 +55,7 @@ async def access_page(request: Request, ansicht: str = "rechte", user: User = AD
         grants = await access.grants(conn)
         states = await access.module_states(conn)
         people = (await conn.execute(text(
-            "SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))).mappings().all()
+            "SELECT id, display_name FROM users WHERE active ORDER BY lower(plain_name)"))).mappings().all()
         directory = await _directory_groups(request, conn) if view == "gruppen" else []
         departments = (await audience.choices(conn))["abteilung"] if view != "gruppen" else []
     linked = {d["key"] for g in groups for d in g["directory"]}
@@ -190,7 +190,7 @@ async def group_page(request: Request, group_id: int, user: User = ADMIN, sessio
             f"EXISTS (SELECT 1 FROM user_group_departments ga WHERE ga.group_id = :g AND lower(ga.department) = "
             f"lower({access.DEPARTMENT_SQL})) AS by_department, "
             "(:s = 'leser' OR u.role = :s) AS standard "  # Standardgruppe: wer am Konto so eingetragen ist
-            "FROM users u WHERE u.active ORDER BY lower(u.display_name)"),
+            "FROM users u WHERE u.active ORDER BY lower(u.plain_name)"),
             {"g": group_id, "s": group["system_key"]})).mappings().all()
         directory = await _directory_groups(request, conn) if not group["system_key"] else []
         linked = (await access.directory_links(conn, group_id)).get(group_id, [])

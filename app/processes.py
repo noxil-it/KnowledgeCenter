@@ -23,7 +23,7 @@ from urllib.parse import urlencode
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import files
+from app import files, titles
 
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 RISK_LEVELS = ("niedrig", "mittel", "hoch")
@@ -153,7 +153,7 @@ async def risk_register(conn: AsyncConnection, *, drafts: bool) -> list[dict]:
 async def content(conn: AsyncConnection, process_id: int) -> dict | None:
     """Der ganze Steckbrief als Wörterbuch (so wird er auch als Fassung gespeichert)."""
     row = (await conn.execute(text(
-        "SELECT p.*, u.name AS owner_unit, l.name AS owner_lead, g.name AS group_name, b.title AS base_title, "
+        f"SELECT p.*, u.name AS owner_unit, {titles.sql('l')} AS owner_lead, g.name AS group_name, b.title AS base_title, "
         "a.name AS category_label FROM processes p LEFT JOIN org_units u ON u.id = p.owner_unit_id "
         "LEFT JOIN org_people l ON l.id = u.lead_id AND NOT l.hidden LEFT JOIN process_groups g ON g.id = p.group_id "
         "LEFT JOIN processes b ON b.id = p.variant_of LEFT JOIN process_areas a ON a.key = p.category "

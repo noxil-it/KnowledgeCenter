@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from sqlalchemy import text
 
-from app import audit, org, photos, productindex, syncjobs, topics, virus
+from app import audit, org, photos, productindex, syncjobs, titles, topics, virus
 from app import processes as proc
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
@@ -148,7 +148,7 @@ def share_text(value) -> str:
 
 
 def initials(name: str | None) -> str:
-    parts = [p for p in (name or "").replace(",", " ").split() if p[:1].isalpha()]
+    parts = [p for p in titles.bare((name or "").replace(",", " ")).split() if p[:1].isalpha()]
     return "".join(p[0] for p in (parts[:1] + parts[-1:] if len(parts) > 1 else parts)).upper() or "?"
 
 

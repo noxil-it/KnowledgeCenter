@@ -118,7 +118,7 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
         people = []
         if user.can("docs.responsible"):
             people = (await conn.execute(
-                text("SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))).mappings().all()
+                text("SELECT id, display_name FROM users WHERE active ORDER BY lower(plain_name)"))).mappings().all()
         sources = await browse.visible_sources(conn, scope)
         chosen = next((s for s in sources if s.id == quelle), None)
         tree, entries, total = [], [], 0

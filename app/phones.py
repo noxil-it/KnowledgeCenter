@@ -31,10 +31,11 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import photos, presence, syncjobs
+from app import photos, presence, syncjobs, titles
 from app.auth.ldap import group_name
 from app.config import Settings
 from app.m365 import GRAPH, M365Error, app_token, tenant_of
+from app.titles import full_name
 from shared.ntacl import sid_text
 
 log = logging.getLogger("kc.phones")
@@ -274,15 +275,6 @@ def initials(name: str, kind: str) -> str:
         return "R" if kind == "raum" else "F"
     parts = [p for p in re.split(r"[\s.,-]+", name) if p]
     return "".join(p[0] for p in parts[:2]).upper() or "?"
-
-
-def full_name(honorific: str, name: str) -> str:
-    """Name mit vorangestelltem Titel. Steht der Titel schon im Namen vorn (manche pflegen ihn im Anzeigenamen),
-    nicht noch einmal."""
-    honorific = honorific.strip()
-    if not honorific or name.lower().startswith(honorific.lower()):
-        return name
-    return f"{honorific} {name}"
 
 
 def vcard(row: dict) -> str:
@@ -617,6 +609,7 @@ async def store(conn: AsyncConnection, records: list[Record], counts: dict[str, 
     for key, value in (("phone_synced_at", now.isoformat()), ("phone_sync_counts", json.dumps(counts))):
         await conn.execute(text("INSERT INTO meta (key, value) VALUES (:k, :v) "
                                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), {"k": key, "v": value})
+    await titles.apply_titles(conn)  # Konten tragen den Titel ihres Eintrags
     return {"eintraege": len(records), "entfernt": removed}
 
 

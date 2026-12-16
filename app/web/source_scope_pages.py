@@ -66,7 +66,7 @@ async def scope_page(request: Request, source_id: int, user: User = ADMIN, sessi
                  "ORDER BY r.action DESC, r.kind DESC, lower(r.folder), r.pattern"), {"s": source_id})).mappings().all()
         root, by_id = await files.folder_tree(conn)
         people = (await conn.execute(
-            text("SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))).mappings().all()
+            text("SELECT id, display_name FROM users WHERE active ORDER BY lower(plain_name)"))).mappings().all()
         last = await intake.last(conn)
     names = {folder.id: " / ".join(f.name for f in files.breadcrumb(by_id, folder.id)[1:]) for folder in by_id.values()}
     return render(request, "source_scope.html", {

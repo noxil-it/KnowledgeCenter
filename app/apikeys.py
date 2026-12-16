@@ -105,7 +105,7 @@ async def _service_account(conn: AsyncConnection, name: str, role: str) -> int:
         number += 1
         username = f"api-{slug}-{number}"
     return (await conn.execute(text(
-        "INSERT INTO users (username, display_name, role, auth_provider) VALUES (:u, :n, :r, :p) RETURNING id"),
+        "INSERT INTO users (username, plain_name, role, auth_provider) VALUES (:u, :n, :r, :p) RETURNING id"),
         {"u": username, "n": name, "r": role, "p": SERVICE})).scalar_one()
 
 
@@ -148,7 +148,7 @@ async def accounts(conn: AsyncConnection) -> list[dict]:
     Schlüssel, etwa zum Wechseln)."""
     rows = (await conn.execute(text(
         f"SELECT id, username, display_name, auth_provider = '{SERVICE}' AS service FROM users WHERE active "
-        "ORDER BY service DESC, lower(display_name), id"))).mappings().all()
+        "ORDER BY service DESC, lower(plain_name), id"))).mappings().all()
     return [dict(r) for r in rows]
 
 

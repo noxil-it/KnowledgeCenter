@@ -24,6 +24,7 @@ import jwt
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app import titles
 from app.auth.oidc import CALLBACK_PATH
 from app.config import Settings
 from app.connections import connection_url
@@ -574,7 +575,7 @@ async def import_users(app, automatic: bool = False) -> dict[str, int]:
             values = {"oid": oid, "u": clean_username(upn), "n": member.get("displayName") or upn,
                       "e": member.get("mail"), "r": role or "leser"}  # gilt, bis die erste Anmeldung die Gruppen kennt
             found = (await conn.execute(text(
-                "UPDATE users SET display_name = :n, email = COALESCE(email, :e) WHERE m365_oid = :oid RETURNING id"),
+                "UPDATE users SET plain_name = :n, email = COALESCE(email, :e) WHERE m365_oid = :oid RETURNING id"),
                 values)).first()
             if found is None:  # schon angemeldet, als die Objekt-ID noch nicht gespeichert wurde (vor 0.8.0)
                 found = (await conn.execute(text(
@@ -586,9 +587,10 @@ async def import_users(app, automatic: bool = False) -> dict[str, int]:
             if automatic and role is None:
                 continue
             created = (await conn.execute(text(
-                "INSERT INTO users (username, display_name, email, role, auth_provider, m365_oid) "
+                "INSERT INTO users (username, plain_name, email, role, auth_provider, m365_oid) "
                 "VALUES (:u, :n, :e, :r, 'oidc', :oid) ON CONFLICT (username) DO NOTHING RETURNING id"), values)).first()
             counts["neu" if created else "belegt"] += 1
+        await titles.apply_titles(conn)  # neue Konten tragen gleich den Titel aus Telefonliste/Organigramm
     if counts["neu"] or counts["belegt"] or not automatic:
         log.info("Benutzer aus Microsoft 365 übernommen", extra=counts)
     return counts

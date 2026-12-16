@@ -30,7 +30,7 @@ async def audit_page(request: Request, von: str = "", bis: str = "", person: str
         rows = await audit.entries(conn, f, before=vor, limit=audit.PAGE_SIZE + 1)
         people = (await conn.execute(text(
             "SELECT id, COALESCE(NULLIF(display_name, ''), username) AS name FROM users "
-            "WHERE id IN (SELECT DISTINCT user_id FROM audit_log WHERE user_id IS NOT NULL) ORDER BY lower(display_name)"
+            "WHERE id IN (SELECT DISTINCT user_id FROM audit_log WHERE user_id IS NOT NULL) ORDER BY lower(plain_name)"
         ))).all()
     more = len(rows) > audit.PAGE_SIZE
     rows = rows[:audit.PAGE_SIZE]

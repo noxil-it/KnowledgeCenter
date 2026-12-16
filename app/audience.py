@@ -21,7 +21,7 @@ KIND_LABELS = dict(KINDS)
 
 # Aktive Konten mit Abteilung (dep), Standort (loc) und Gruppen. human: kein Dienstkonto der Schnittstelle; nur
 # diese zählen als Empfänger (Mitteilungen, Formulare), Rechte gelten für alle Konten
-PROFILES = (f"SELECT u.id, u.display_name, u.groups || {GROUP_NAMES_SQL} AS groups, {profile_value('department')} AS dep, "
+PROFILES = (f"SELECT u.id, u.display_name, u.plain_name, u.groups || {GROUP_NAMES_SQL} AS groups, {profile_value('department')} AS dep, "
             f"{profile_value('location')} AS loc, u.{HUMAN} AS human FROM users u WHERE u.active")
 
 
@@ -66,7 +66,7 @@ async def from_form(conn: AsyncConnection, form) -> list[tuple[str, str]]:
     if not value:
         raise ValueError(f"{KIND_LABELS[kind]}: Bitte einen Wert angeben.")
     if kind == "benutzer":
-        ids = (await conn.execute(text("SELECT id FROM users WHERE active AND lower(display_name) = lower(:n)"),
+        ids = (await conn.execute(text("SELECT id FROM users WHERE active AND lower(:n) IN (lower(display_name), lower(plain_name))"),
                                   {"n": value})).scalars().all()
         if len(ids) != 1:
             raise ValueError(f"Benutzer „{value}“ gibt es nicht oder nicht eindeutig.")
@@ -97,7 +97,7 @@ async def choices(conn: AsyncConnection) -> dict:
     groups = (await conn.execute(text(
         "SELECT name FROM user_groups UNION SELECT unnest(groups) FROM users WHERE active ORDER BY 1"))).scalars().all()
     users = [{"id": str(r.id), "name": r.display_name} for r in await conn.execute(text(
-        "SELECT id, display_name FROM users WHERE active ORDER BY lower(display_name)"))]
+        "SELECT id, display_name FROM users WHERE active ORDER BY lower(plain_name)"))]
     return {"abteilung": list(departments), "standort": list(locations), "gruppe": list(groups), "benutzer": users}
 
 

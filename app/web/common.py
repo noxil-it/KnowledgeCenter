@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from pydantic import BeforeValidator
 
-from app import design, i18n
+from app import design, i18n, titles
 from app.auth.service import ROLE_LABELS, ROLES, Session
 from app.connections import TABS
 
@@ -66,8 +66,8 @@ STATUS_LABELS = {"pending": "wird indexiert", "ok": "durchsuchbar", "error": "Fe
 
 
 def _initials(name: str | None) -> str:
-    """Anfangsbuchstaben des ersten und letzten Namensteils (Kreis im Benutzerbereich der Seitenleiste)."""
-    parts = [p for p in (name or "").replace(",", " ").split() if p[:1].isalpha()]
+    """Anfangsbuchstaben des ersten und letzten Namensteils (Kreis im Benutzerbereich der Seitenleiste), ohne Titel."""
+    parts = [p for p in titles.bare((name or "").replace(",", " ")).split() if p[:1].isalpha()]
     return "".join(p[0] for p in (parts[:1] + parts[-1:] if len(parts) > 1 else parts)).upper() or "?"
 
 

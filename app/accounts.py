@@ -25,7 +25,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
 
-from app import audit, syncjobs
+from app import audit, syncjobs, titles
 from app.auth.external import clean_username, map_role
 from app.auth.ldap import group_name
 from app.config import Settings
@@ -225,11 +225,12 @@ async def import_ldap(app) -> dict[str, int]:
             if role is None:
                 continue
             created = (await conn.execute(text(
-                "INSERT INTO users (username, display_name, email, role, auth_provider, external_id, groups) "
+                "INSERT INTO users (username, plain_name, email, role, auth_provider, external_id, groups) "
                 "VALUES (:u, :n, :e, :r, 'ldap', :x, :g) ON CONFLICT (username) DO NOTHING RETURNING id"),
                 {"u": clean_username(p["username"]), "n": p["name"], "e": p["email"], "r": role, "x": p["key"],
                  "g": p["groups"]})).first()
             counts["neu" if created else "belegt"] += 1
+        await titles.apply_titles(conn)  # neue Konten tragen gleich den Titel aus Telefonliste/Organigramm
     return counts
 
 
