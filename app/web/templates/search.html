@@ -18,7 +18,7 @@
            placeholder="{{ 'z. B. Wie beantrage ich einen VPN-Zugang?' if ai.llm else 'z. B. Antrag VPN Zugang' }}"
            class="min-h-12 min-w-0 flex-1 bg-transparent text-lg text-fg outline-none placeholder:text-muted">
     <button type="button" class="btn btn-quiet" x-show="phase === 'answering'" x-cloak @click="stop">Abbrechen</button>
-    <button type="submit" class="btn btn-primary min-h-12 rounded-xl px-7 text-base" :disabled="busy || !question.trim()">{{ "Fragen" if ai.llm else "Suchen" }}</button>
+    <button type="submit" class="btn btn-primary min-h-12 rounded-xl px-7 text-base" :disabled="busy || !question.trim()" :class="{ 'btn-busy': busy }">{{ "Fragen" if ai.llm else "Suchen" }}</button>
   </form>
 
   <div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Quellen eingrenzen" x-show="sources.length > 1" x-cloak>
@@ -42,15 +42,15 @@
 
       <div aria-live="polite" class="mt-5 space-y-4">
         <p x-show="phase === 'idle'" class="text-muted">Stellen Sie oben eine Frage. Die gefundenen Dokumente erscheinen sofort, die Antwort kurz danach.</p>
-        <p x-show="phase === 'searching'" x-cloak class="text-muted">Suche in den Dokumenten …</p>
+        <div x-show="phase === 'searching'" x-cloak><p class="text-muted">Suche in den Dokumenten …</p><div class="mt-4" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton w-2/3"></span></div></div>
         <p x-show="phase === 'answering' && queuePosition > 0" x-cloak class="text-muted">
           Die KI ist gerade beschäftigt. Position in der Warteschlange: <strong class="text-fg" x-text="queuePosition"></strong>
         </p>
-        <p x-show="phase === 'answering' && queuePosition === 0 && !answer" x-cloak class="text-muted">Die KI liest die Quellen …</p>
+        <div x-show="phase === 'answering' && queuePosition === 0 && !answer" x-cloak><p class="text-muted">Die KI liest die Quellen …</p><div class="mt-4" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton w-2/3"></span></div></div>
         <p x-show="message" x-cloak class="rounded-xl bg-accent-surface px-4 py-3" x-text="message"></p>
         <p x-show="answerError" x-cloak role="alert" class="notice notice-error" x-text="answerError"></p>
 
-        <p x-show="answer" x-cloak class="whitespace-pre-wrap text-lg leading-8" :class="phase === 'answering' && 'cursor-blink'"><template
+        <p x-show="answer" x-cloak class="reveal whitespace-pre-wrap text-lg leading-8" :class="phase === 'answering' && 'cursor-blink'"><template
             x-for="(segment, index) in segments" :key="index"><span><template x-if="segment.cite && sourceByNumber(segment.cite)"><a
                 class="cite" target="_blank" rel="noopener" :href="openUrl(sourceByNumber(segment.cite).document_id, sourceByNumber(segment.cite).page)"
                 :title="sourceByNumber(segment.cite).filename" x-text="segment.text"></a></template><template
@@ -99,6 +99,9 @@
       <div aria-live="polite">
         <p x-show="!searched && phase === 'idle'" class="mt-4 text-muted">Noch keine Suche.</p>
         <p x-show="phase === 'searching'" x-cloak class="mt-4 text-muted">Suche läuft …</p>
+        <div x-show="phase === 'searching' && !hits.length" x-cloak class="mt-4 space-y-6" aria-hidden="true">
+          {% for n in range(3) %}<div><span class="skeleton w-1/2"></span><span class="skeleton"></span><span class="skeleton w-4/5"></span></div>{% endfor %}
+        </div>
         <p x-show="error" x-cloak role="alert" class="notice notice-error mt-4" x-text="error"></p>
         <p x-show="degraded.length" x-cloak class="mt-4 text-sm text-muted">Ein KI-Dienst war bei dieser Suche nicht erreichbar; die Treffer stammen aus der einfacheren Suche.</p>
         <p x-show="searched && !hits.length && !error" x-cloak class="mt-4 text-muted">Dazu wurde in den freigegebenen Dokumenten nichts gefunden.</p>

@@ -87,7 +87,7 @@
   <div class="flex flex-wrap gap-2 xl:col-span-2">
     <button type="submit" class="btn btn-primary">Speichern</button>
     <a class="btn btn-quiet" href="/verwaltung/berechtigungen?ansicht=gruppen">Abbrechen</a>
-    {% if not group.system_key %}<button type="submit" class="btn btn-danger ml-auto" formaction="/verwaltung/gruppen/{{ group.id }}/loeschen" formnovalidate onclick="return confirm('Gruppe löschen? Ihre Rechte werden entzogen.')">Gruppe löschen</button>{% endif %}
+    {% if not group.system_key %}<button type="submit" class="btn btn-danger ml-auto" formaction="/verwaltung/gruppen/{{ group.id }}/loeschen" formnovalidate data-frage="Gruppe löschen? Ihre Rechte werden entzogen.">Gruppe löschen</button>{% endif %}
   </div>
 </form>
 {% endblock %}

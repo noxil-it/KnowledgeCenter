@@ -1784,6 +1784,27 @@ TEXTS = {
     'Neuer Benutzer: weitere Angaben': 'New user: further details',
     'Vorname und Nachname stehen immer da': 'First and last name are always asked',
     'Vorname und Nachname stehen immer da.': 'First and last name are always asked.',
+    # Rückfragen vor dem Absenden (data-frage, C-195)
+    'ausblenden? Sie kommt aus dem Verzeichnis und lässt sich beim Bearbeiten unter „Ausgeblendet“ wieder anzeigen': 'hide? It comes from the directory and can be shown again under “Hidden” while editing',
+    'Bereich mit allen Seiten löschen': 'Delete space with all pages',
+    'Den gesamten Bestand durch die Sicherung vom': 'Replace everything with the backup of',
+    'Die gewählten Teile durch den Stand der Sicherung vom': 'Replace the chosen parts with the state of the backup of',
+    'Die Startseite auf die Vorgabe zurücksetzen': 'Reset the start page to the default',
+    'Eintrag löschen': 'Delete entry',
+    'entfernen? Ihre Verlinkungen bleiben als einzelne Kacheln': 'remove? Its links stay as single tiles',
+    'ersetzen? Alles, was danach geändert wurde, geht verloren. Vorher wird der jetzige Stand gesichert. Alle Benutzer müssen sich neu anmelden': '? Everything changed after that is lost. The current state is backed up first. All users have to sign in again',
+    'ersetzen? Was dort danach geändert wurde, geht verloren. Vorher wird der jetzige Stand gesichert': '? What was changed there after that is lost. The current state is backed up first',
+    'Farben und Schrift auf die Vorgabe zurücksetzen': 'Reset colours and font to the default',
+    'Formular beenden? Danach sind keine Antworten mehr möglich': 'Close form? No more answers are possible after that',
+    'Formular mit allen Antworten löschen': 'Delete form with all answers',
+    'Gruppe löschen? Ihre Rechte werden entzogen': 'Delete group? Its rights are withdrawn',
+    'in eine Position umwandeln? Aufgaben, Zuständigkeiten und Verknüpfungen der Abteilung entfallen': 'convert into a position? Tasks, responsibilities and links of the department are dropped',
+    'Kachel': 'Tile',
+    'löschen? Die Zuordnung verschwindet bei allen Prozessen': 'delete? The assignment disappears from all processes',
+    'löschen? Ihre Prozesse und Untergruppen rücken eine Ebene nach oben': 'delete? Its processes and subgroups move up one level',
+    'mit allen Versionen löschen': 'delete with all versions',
+    'Seite mit allen Unterseiten löschen': 'Delete page with all subpages',
+    'System mit allen Störungen löschen': 'Delete system with all incidents',
 }
 
 PATTERNS = (

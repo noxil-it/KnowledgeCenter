@@ -60,7 +60,7 @@
               </form>
               <form method="post" action="/verwaltung/api-schluessel/{{ k.id }}/loeschen">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button type="submit" class="btn btn-danger btn-small" data-frage="Schlüssel „{{ k.name }}“ löschen? Programme, die ihn verwenden, verlieren den Zugang." onclick="return confirm(this.dataset.frage)">Löschen</button>
+                <button type="submit" class="btn btn-danger btn-small" data-frage="Schlüssel „{{ k.name }}“ löschen? Programme, die ihn verwenden, verlieren den Zugang.">Löschen</button>
               </form>
             </div>
           </td>

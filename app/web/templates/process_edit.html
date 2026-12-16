@@ -74,7 +74,7 @@
         {% for richtung, label, disabled in (("hoch", "↑ nach oben", loop.first), ("runter", "↓ nach unten", loop.last)) %}
         <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}/verschieben"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="richtung" value="{{ richtung }}"><button type="submit" class="btn btn-quiet btn-small" {{ "disabled" if disabled }}>{{ label | t }}</button></form>
         {% endfor %}
-        <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}/loeschen" x-data data-confirm="Schritt „{{ s.title }}“ löschen?" @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button></form>
+        <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}/loeschen" data-frage="Schritt „{{ s.title }}“ löschen?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button></form>
       </div>
     </div>
     <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}" class="mt-3 grid gap-3 sm:grid-cols-2">
@@ -166,7 +166,7 @@
 <div class="mt-8 flex flex-wrap items-center gap-3">
   <a class="btn btn-quiet" href="/prozesse/{{ p.id }}">Zum Steckbrief</a>
   {% if can_release %}
-  <form method="post" action="/prozesse/{{ p.id }}/loeschen" x-data data-confirm="Prozess „{{ p.title }}“ mit allen Versionen löschen?" @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()">
+  <form method="post" action="/prozesse/{{ p.id }}/loeschen" data-halten data-frage="Prozess „{{ p.title }}“ mit allen Versionen löschen?">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" class="btn btn-danger">Prozess löschen</button>
   </form>

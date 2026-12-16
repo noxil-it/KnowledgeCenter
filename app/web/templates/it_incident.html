@@ -56,7 +56,7 @@
     <button type="submit" class="btn btn-primary">Speichern</button>
     <a class="btn btn-quiet" href="/it-infrastruktur">Abbrechen</a>
     {% if incident and user.sees('massnahmen') and user.can('actions.manage') %}<a class="btn btn-quiet" href="/massnahmen?quelle=stoerung&amp;ref={{ incident.id }}#neu">+ Maßnahme</a>{% endif %}
-    {% if incident %}<button type="submit" class="btn btn-danger ml-auto" formaction="/it-infrastruktur/stoerung/{{ incident.id }}/loeschen" formnovalidate onclick="return confirm('Eintrag löschen?')">Löschen</button>{% endif %}
+    {% if incident %}<button type="submit" class="btn btn-danger ml-auto" formaction="/it-infrastruktur/stoerung/{{ incident.id }}/loeschen" formnovalidate data-frage="Eintrag löschen?">Löschen</button>{% endif %}
   </div>
 </form>
 {% endif %}

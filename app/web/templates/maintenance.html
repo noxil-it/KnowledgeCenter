@@ -3,7 +3,7 @@
 {% macro post(action, label, cls="btn btn-quiet", ask="") %}
 <form method="post" action="{{ action }}" class="inline">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <button type="submit" class="{{ cls }}" {{ "disabled" if busy }} {% if ask %}data-frage="{{ ask }}" onclick="return confirm(this.dataset.frage)"{% endif %}>{{ label | t }}</button>
+  <button type="submit" class="{{ cls }}" {{ "disabled" if busy }} {% if ask %}data-frage="{{ ask }}"{% endif %}>{{ label | t }}</button>
 </form>
 {% endmacro %}
 {% block content %}
@@ -94,7 +94,7 @@
     {% endfor %}
     <div class="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-3">
       <button type="submit" class="btn btn-quiet">Speichern</button>
-      <button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
+      <button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy" :class="{ 'btn-busy': busy }"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
     </div>
     <ul class="space-y-1 text-sm sm:col-span-2 xl:col-span-3" aria-live="polite" x-show="checks.length" x-cloak>
       <template x-for="check in checks" :key="check.label"><li :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></li></template>

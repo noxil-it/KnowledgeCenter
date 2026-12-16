@@ -116,7 +116,7 @@
 {% if may_withdraw %}
 <form method="post" action="/berechtigungsantraege/{{ r.id }}/zurueckziehen" class="mt-6">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <button type="submit" class="btn btn-danger" data-frage="Antrag zurückziehen?" onclick="return confirm(this.dataset.frage)">Antrag zurückziehen</button>
+  <button type="submit" class="btn btn-danger" data-frage="Antrag zurückziehen?">Antrag zurückziehen</button>
 </form>
 {% endif %}
 {% endblock %}

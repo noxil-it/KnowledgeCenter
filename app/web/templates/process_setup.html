@@ -18,7 +18,7 @@
         <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
       </form>
       <span class="pb-2 text-xs text-muted">{{ area_usage.get(a.key, 0) }} {{ "Prozess" if area_usage.get(a.key, 0) == 1 else "Prozesse" }}</span>
-      <form method="post" action="/prozesse/verwaltung/bereiche/{{ a.id }}/loeschen" x-data data-confirm="Kategorie „{{ a.name }}“ löschen?" @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()">
+      <form method="post" action="/prozesse/verwaltung/bereiche/{{ a.id }}/loeschen" data-frage="Kategorie „{{ a.name }}“ löschen?">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button>
       </form>
     </li>
@@ -46,7 +46,7 @@
         <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
       </form>
       <span class="pb-2 text-xs text-muted">{{ usage.get(s.key, 0) }} {{ "Prozess" if usage.get(s.key, 0) == 1 else "Prozesse" }}</span>
-      <form method="post" action="/prozesse/verwaltung/systeme/{{ s.id }}/loeschen" x-data data-confirm="Managementsystem „{{ s.name }}“ löschen? Die Zuordnung verschwindet bei allen Prozessen." @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()">
+      <form method="post" action="/prozesse/verwaltung/systeme/{{ s.id }}/loeschen" data-frage="Managementsystem „{{ s.name }}“ löschen? Die Zuordnung verschwindet bei allen Prozessen.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button>
       </form>
     </li>
@@ -74,7 +74,7 @@
         <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
       </form>
       <span class="pb-2 text-xs text-muted">{{ counts.get(g.id, 0) }} {{ "Prozess" if counts.get(g.id, 0) == 1 else "Prozesse" }}</span>
-      <form method="post" action="/prozesse/verwaltung/gruppen/{{ g.id }}/loeschen" x-data data-confirm="Gruppe „{{ g.name }}“ löschen? Ihre Prozesse und Untergruppen rücken eine Ebene nach oben." @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()">
+      <form method="post" action="/prozesse/verwaltung/gruppen/{{ g.id }}/loeschen" data-frage="Gruppe „{{ g.name }}“ löschen? Ihre Prozesse und Untergruppen rücken eine Ebene nach oben.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button>
       </form>
     </li>

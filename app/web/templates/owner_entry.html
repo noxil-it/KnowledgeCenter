@@ -115,7 +115,7 @@
   <div class="flex flex-wrap gap-2 sm:col-span-2">
     <button type="submit" class="btn btn-primary">Eintrag speichern</button>
     <a class="btn btn-quiet" href="/dateneigentuemer">Abbrechen</a>
-    {% if entry and entry.id and not m365 %}<button type="submit" class="btn btn-danger ml-auto" formaction="/dateneigentuemer/eintrag/{{ entry.id }}/loeschen" formnovalidate onclick="return confirm('Eintrag löschen?')">Löschen</button>{% endif %}
+    {% if entry and entry.id and not m365 %}<button type="submit" class="btn btn-danger ml-auto" formaction="/dateneigentuemer/eintrag/{{ entry.id }}/loeschen" formnovalidate data-frage="Eintrag löschen?">Löschen</button>{% endif %}
   </div>
 </form>
 {% endblock %}

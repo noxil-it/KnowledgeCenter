@@ -51,7 +51,7 @@
         <form method="post" action="/verwaltung/benutzer/zusammenfuehren">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="konto" value="{{ pair.keep.id }}">
-          <button type="submit" class="btn btn-quiet btn-small" data-frage="{{ pair.drop.username }} in {{ pair.keep.username }} zusammenführen?" onclick="return confirm(this.dataset.frage)">Zusammenführen</button>
+          <button type="submit" class="btn btn-quiet btn-small" data-halten data-frage="{{ pair.drop.username }} in {{ pair.keep.username }} zusammenführen?">Zusammenführen</button>
         </form>
       </li>
       {% endfor %}
@@ -59,7 +59,7 @@
     {% if duplicates | length > 1 %}
     <form method="post" action="/verwaltung/benutzer/zusammenfuehren" class="mt-3">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button type="submit" class="btn btn-quiet btn-small" data-frage="Alle {{ duplicates | length }} Paare zusammenführen?" onclick="return confirm(this.dataset.frage)">Alle zusammenführen</button>
+      <button type="submit" class="btn btn-quiet btn-small" data-halten data-frage="Alle {{ duplicates | length }} Paare zusammenführen?">Alle zusammenführen</button>
     </form>
     {% endif %}
   </div>
@@ -128,7 +128,7 @@
             {% if not row.has_keys %}
             <form method="post" action="/verwaltung/benutzer/{{ row.id }}/loeschen" class="mt-2">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button type="submit" class="btn btn-danger btn-small" data-frage="Dienstkonto {{ row.username }} löschen?" onclick="return confirm(this.dataset.frage)">Löschen</button>
+              <button type="submit" class="btn btn-danger btn-small" data-frage="Dienstkonto {{ row.username }} löschen?">Löschen</button>
             </form>
             {% endif %}
             {% elif row.auth_provider != "local" %}<span class="text-muted">im Verzeichnis</span>{% else %}
@@ -145,7 +145,7 @@
               {% if row.totp %}
               <form method="post" action="/verwaltung/benutzer/{{ row.id }}/zweifaktor" class="mt-2">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button type="submit" class="btn btn-quiet btn-small" data-frage="Zwei-Faktor-Anmeldung von {{ row.username }} zurücksetzen?" onclick="return confirm(this.dataset.frage)">Zwei-Faktor zurücksetzen</button>
+                <button type="submit" class="btn btn-quiet btn-small" data-frage="Zwei-Faktor-Anmeldung von {{ row.username }} zurücksetzen?">Zwei-Faktor zurücksetzen</button>
               </form>
               {% endif %}
             </details>

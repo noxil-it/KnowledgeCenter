@@ -143,10 +143,10 @@
     <div class="flex flex-wrap gap-2 border-t border-line pt-4">
       {% if form.status == "laeuft" %}
       <button type="submit" class="btn btn-quiet btn-small" formaction="/formulare/{{ form.id }}/erinnern" formnovalidate>Erinnerung senden</button>
-      <button type="submit" class="btn btn-quiet btn-small" formaction="/formulare/{{ form.id }}/beenden" formnovalidate onclick="return confirm('Formular beenden? Danach sind keine Antworten mehr möglich.')">Beenden</button>
+      <button type="submit" class="btn btn-quiet btn-small" formaction="/formulare/{{ form.id }}/beenden" formnovalidate data-frage="Formular beenden? Danach sind keine Antworten mehr möglich.">Beenden</button>
       {% endif %}
       {% if not form.is_template %}<button type="submit" class="btn btn-quiet btn-small" formaction="/formulare/{{ form.id }}/vorlage" formnovalidate>Als Vorlage speichern</button>{% endif %}
-      <button type="submit" class="btn btn-danger btn-small" formaction="/formulare/{{ form.id }}/loeschen" formnovalidate onclick="return confirm('Formular mit allen Antworten löschen?')">Löschen</button>
+      <button type="submit" class="btn btn-danger btn-small" formaction="/formulare/{{ form.id }}/loeschen" formnovalidate data-halten data-frage="Formular mit allen Antworten löschen?">Löschen</button>
     </div>
   </aside>
 </form>

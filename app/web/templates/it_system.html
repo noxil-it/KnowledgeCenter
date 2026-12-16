@@ -32,7 +32,7 @@
     <button type="submit" class="btn btn-primary">Speichern</button>
     <a class="btn btn-quiet" href="/it-infrastruktur">Abbrechen</a>
     {% if system and system.check_kind %}<button type="submit" class="btn btn-quiet" formaction="/it-infrastruktur/system/{{ system.id }}/pruefen" formnovalidate>Jetzt prüfen</button>{% endif %}
-    {% if system %}<button type="submit" class="btn btn-danger ml-auto" formaction="/it-infrastruktur/system/{{ system.id }}/loeschen" formnovalidate onclick="return confirm('System mit allen Störungen löschen?')">Löschen</button>{% endif %}
+    {% if system %}<button type="submit" class="btn btn-danger ml-auto" formaction="/it-infrastruktur/system/{{ system.id }}/loeschen" formnovalidate data-halten data-frage="System mit allen Störungen löschen?">Löschen</button>{% endif %}
   </div>
 </form>
 {% endblock %}

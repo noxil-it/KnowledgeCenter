@@ -843,8 +843,15 @@ JS = (
     'Die Suche ist fehlgeschlagen.',
     'Die KI-Antwort konnte nicht erzeugt werden.',
     'Die Suche ist fehlgeschlagen. Bitte versuchen Sie es noch einmal.',
+    'Abbrechen',
+    'Bestätigen',
+    'Zum Bestätigen gedrückt halten.',
+    'Zum Bestätigen noch einmal auslösen.',
 )
 TEXTS.update({
+    'Bestätigen': 'Confirm',
+    'Zum Bestätigen gedrückt halten.': 'Press and hold to confirm.',
+    'Zum Bestätigen noch einmal auslösen.': 'Activate once more to confirm.',
     'Weitere Treffer: bitte genauer eingeben.': 'More matches: please type more precisely.',
     'Keine Antwort von der Anwendung.': 'No answer from the application.',
     'Die Suche ist fehlgeschlagen.': 'The search failed.',

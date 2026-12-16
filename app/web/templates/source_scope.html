@@ -18,7 +18,7 @@
       </label>
       {% endfor %}
     </div>
-    <div><button type="submit" class="btn btn-primary" data-frage="Der nächste Abgleich stuft die Dokumente um. Wer herunterstuft, entfernt Volltext oder Vektoren. Fortfahren?" onclick="return confirm(this.dataset.frage)">Speichern</button></div>
+    <div><button type="submit" class="btn btn-primary" data-frage="Der nächste Abgleich stuft die Dokumente um. Wer herunterstuft, entfernt Volltext oder Vektoren. Fortfahren?">Speichern</button></div>
   </form>
 
   <form method="post" action="{{ url }}/regel" class="card grid content-start gap-4 p-6" autocomplete="off">
@@ -91,7 +91,7 @@
       {% if rules | selectattr("action", "equalto", "stufe") | selectattr("kind", "equalto", "datei") | list %}
       <form method="post" action="{{ url }}/liste/loeschen">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <button type="submit" class="btn btn-quiet btn-small" data-frage="Der nächste Abgleich stuft die Dokumente um. Wer herunterstuft, entfernt Volltext oder Vektoren. Fortfahren?" onclick="return confirm(this.dataset.frage)">Alle einzelnen Dateien entfernen</button>
+        <button type="submit" class="btn btn-quiet btn-small" data-frage="Der nächste Abgleich stuft die Dokumente um. Wer herunterstuft, entfernt Volltext oder Vektoren. Fortfahren?">Alle einzelnen Dateien entfernen</button>
       </form>
       {% endif %}
     </div>
@@ -112,9 +112,9 @@
         <form method="post" action="{{ url }}/regel/{{ rule.id }}/loeschen">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           {% if rule.action == "ablage" %}
-          <button type="submit" class="btn btn-quiet btn-small" data-frage="Die Dokumente bleiben in der Ablage, werden aber nicht mehr mit der Freigabe abgeglichen. Fortfahren?" onclick="return confirm(this.dataset.frage)">Entfernen</button>
+          <button type="submit" class="btn btn-quiet btn-small" data-frage="Die Dokumente bleiben in der Ablage, werden aber nicht mehr mit der Freigabe abgeglichen. Fortfahren?">Entfernen</button>
           {% else %}
-          <button type="submit" class="btn btn-quiet btn-small" data-frage="Der nächste Abgleich stuft die Dokumente um. Wer herunterstuft, entfernt Volltext oder Vektoren. Fortfahren?" onclick="return confirm(this.dataset.frage)">Entfernen</button>
+          <button type="submit" class="btn btn-quiet btn-small" data-frage="Der nächste Abgleich stuft die Dokumente um. Wer herunterstuft, entfernt Volltext oder Vektoren. Fortfahren?">Entfernen</button>
           {% endif %}
         </form>
       </li>

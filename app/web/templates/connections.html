@@ -242,7 +242,7 @@
       {% endif %}
       <div class="mt-5 flex flex-wrap items-center gap-2">
         <button type="submit" class="btn btn-primary">Speichern</button>
-        {% if area.testable %}<button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>{% endif %}
+        {% if area.testable %}<button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy" :class="{ 'btn-busy': busy }"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>{% endif %}
         {% if area.key == "email" %}<button type="submit" class="btn btn-quiet" formaction="/verwaltung/testmail" formnovalidate title="Legt eine Mitteilung an Sie an; mit eingerichtetem Versand kommt sie auch per E-Mail.">Testmitteilung an mich</button>{% endif %}
         {% if changed[area.key] %}
         <button type="submit" class="btn btn-quiet" formaction="/verwaltung/anbindungen/{{ area.key }}/zuruecksetzen" formnovalidate>Werte aus .env</button>
@@ -317,7 +317,7 @@
                 <div><label class="field-label" for="smb-pw-{{ source.id }}">Kennwort</label><input class="input" id="smb-pw-{{ source.id }}" name="smb_password" type="password" autocomplete="new-password" placeholder="{{ 'gespeichert – leer lassen, um es zu behalten' if source.smb_has_password else '' }}"></div>
                 <div class="flex flex-wrap gap-2">
                   <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
-                  <button type="button" class="btn btn-quiet btn-small" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
+                  <button type="button" class="btn btn-quiet btn-small" @click="run($el.form)" :disabled="busy" :class="{ 'btn-busy': busy }"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
                 </div>
                 <ul class="space-y-1 text-sm" aria-live="polite" x-show="checks.length" x-cloak>
                   <template x-for="check in checks" :key="check.label"><li :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></li></template>
@@ -380,7 +380,7 @@
               <form method="post" action="/verwaltung/quellen/{{ source.id }}/abgleich-trotzdem" class="flex">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <input type="hidden" name="fehlend" value="{{ source.missing }}">
-                <button type="submit" class="btn btn-quiet btn-small flex-1 whitespace-nowrap" {{ "disabled" if source.scanning }} data-frage="Freigabe „{{ source.name }}“: {{ source.missing }} Dateien fehlen. Trotzdem abgleichen? Die fehlenden Dokumente verschwinden aus Suche und Index." onclick="return confirm(this.dataset.frage)">Trotzdem abgleichen</button>
+                <button type="submit" class="btn btn-quiet btn-small flex-1 whitespace-nowrap" {{ "disabled" if source.scanning }} data-frage="Freigabe „{{ source.name }}“: {{ source.missing }} Dateien fehlen. Trotzdem abgleichen? Die fehlenden Dokumente verschwinden aus Suche und Index.">Trotzdem abgleichen</button>
               </form>
               {% endif %}
               {% if source.kind in ("share", "m365") and source.enabled %}
@@ -392,7 +392,7 @@
               {% if source.kind == "share" %}
               <form method="post" action="/verwaltung/quellen/{{ source.id }}/entfernen" class="flex">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button type="submit" class="btn btn-danger btn-small flex-1 whitespace-nowrap" data-frage="Freigabe „{{ source.name }}“ entfernen? {{ source.documents }} Dokumente verschwinden aus Suche und Index. Die Dateien auf dem Server bleiben unberührt." onclick="return confirm(this.dataset.frage)">Entfernen</button>
+                <button type="submit" class="btn btn-danger btn-small flex-1 whitespace-nowrap" data-halten data-frage="Freigabe „{{ source.name }}“ entfernen? {{ source.documents }} Dokumente verschwinden aus Suche und Index. Die Dateien auf dem Server bleiben unberührt.">Entfernen</button>
               </form>
               {% elif source.kind == "m365" and source.enabled %}
               <span class="btn btn-small invisible whitespace-nowrap border max-sm:hidden" aria-hidden="true">Entfernen</span>
@@ -422,7 +422,7 @@
       <div><label class="field-label" for="smb-pw">Kennwort</label><input class="input" id="smb-pw" name="smb_password" type="password" autocomplete="new-password" required></div>
       <div class="col-span-full flex flex-wrap items-center gap-2">
         <button type="submit" class="btn btn-primary" {{ "disabled" if not box_enabled }}>Aufnehmen und abgleichen</button>
-        <button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
+        <button type="button" class="btn btn-quiet" @click="run($el.form)" :disabled="busy" :class="{ 'btn-busy': busy }"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
         {% if not box_enabled %}<span class="text-sm text-danger">Zum Speichern von Kennwörtern fehlt SETTINGS_KEY in .env.</span>{% endif %}
       </div>
       <ul class="col-span-full space-y-1 text-sm" aria-live="polite" x-show="checks.length" x-cloak>
@@ -473,7 +473,7 @@
       {% else %}<span class="text-sm text-muted">noch nichts verschickt</span>{% endif %}
       {% if c.waiting %}<span class="text-sm text-muted">{{ c.waiting }} warten</span>{% endif %}
       <form method="post" action="/verwaltung/teams/{{ c.id }}/test"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet btn-small">Testnachricht</button></form>
-      <form method="post" action="/verwaltung/teams/{{ c.id }}/loeschen"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet btn-small" data-frage="Kanal „{{ c.name }}“ löschen?" onclick="return confirm(this.dataset.frage)">Löschen</button></form>
+      <form method="post" action="/verwaltung/teams/{{ c.id }}/loeschen"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet btn-small" data-frage="Kanal „{{ c.name }}“ löschen?">Löschen</button></form>
     </div>
     <details class="mt-3">
       <summary class="cursor-pointer text-link text-sm">Bearbeiten</summary>

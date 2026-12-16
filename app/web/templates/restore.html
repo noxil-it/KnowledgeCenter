@@ -40,9 +40,8 @@
   <div class="flex flex-wrap items-center gap-3">
     <button type="submit" class="btn btn-primary" {{ "disabled" if busy }}
             :disabled='{{ "true" if busy else "false" }} || (umfang === "teile" && !gewaehlt.length)'
-            data-teile="Die gewählten Teile durch den Stand der Sicherung vom {{ backup.created_at | dt }} ersetzen? Was dort danach geändert wurde, geht verloren. Vorher wird der jetzige Stand gesichert."
-            data-alles="Den gesamten Bestand durch die Sicherung vom {{ backup.created_at | dt }} ersetzen? Alles, was danach geändert wurde, geht verloren. Vorher wird der jetzige Stand gesichert. Alle Benutzer müssen sich neu anmelden."
-            onclick="return confirm(this.form.elements.umfang.value === 'alles' ? this.dataset.alles : this.dataset.teile)">Wiederherstellen</button>
+            data-halten data-fragefeld="umfang" data-frage="Die gewählten Teile durch den Stand der Sicherung vom {{ backup.created_at | dt }} ersetzen? Was dort danach geändert wurde, geht verloren. Vorher wird der jetzige Stand gesichert."
+            data-frage-alles="Den gesamten Bestand durch die Sicherung vom {{ backup.created_at | dt }} ersetzen? Alles, was danach geändert wurde, geht verloren. Vorher wird der jetzige Stand gesichert. Alle Benutzer müssen sich neu anmelden.">Wiederherstellen</button>
     <a class="btn btn-quiet" href="/verwaltung/wartung">Abbrechen</a>
     <span class="text-sm text-muted">Vorher wird der jetzige Stand gesichert.</span>
   </div>

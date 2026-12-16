@@ -3,7 +3,7 @@
 Die Vorlagen bleiben deutsch. Für Englisch lädt eine zweite Jinja-Umgebung dieselben Dateien und ersetzt beim Laden
 die festen Texte durch ihre Übersetzung aus dem Katalog (app/i18n_en.py):
 
-- Text zwischen den Elementen und in den Attributen placeholder, title, aria-label, alt und data-frage;
+- Text zwischen den Elementen und in den Attributen placeholder, title, aria-label, alt, data-frage und data-frage-<wert>;
 - Zeichenketten in Jinja-Ausdrücken, die angezeigt werden (`{{ "Eintragen" if … else "Bearbeiten" }}`), soweit sie
   wie Anzeigetext aussehen: Schlüssel wie "offen" oder "admin" bleiben, wie sie sind, damit Vergleiche und
   Formularwerte gelten.
@@ -26,7 +26,7 @@ COOKIE = "kc_lang"
 
 _JINJA = re.compile(r"\{#.*?#\}|\{%.*?%\}|\{\{.*?\}\}", re.S)
 _MARK = re.compile(r"\x00(\d+)\x00")
-_ATTRS = re.compile(r'\b(placeholder|title|aria-label|alt|data-frage)="([^"]*)"')
+_ATTRS = re.compile(r'\b(placeholder|title|aria-label|alt|data-frage(?:-[a-z]+)?)="([^"]*)"')
 # Alpine: Texte, die das Skript der Seite einsetzt (x-text, gebundene Attribute), stehen als '…' im Ausdruck
 _JS_ATTRS = re.compile(r'(x-text|:placeholder|:title|:aria-label)="([^"]*)"')
 _JS_LITERAL = re.compile(r"'((?:[^'\\\n]|\\.)*)'")

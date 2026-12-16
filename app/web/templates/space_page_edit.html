@@ -51,7 +51,7 @@
     <div class="flex flex-wrap gap-2">
       <button type="submit" class="btn btn-primary">Speichern</button>
       <a class="btn btn-quiet" href="{{ '/bereiche/seite/' ~ page.id if page else '/bereiche/' ~ space.id }}">Abbrechen</a>
-      {% if page %}<button type="submit" class="btn btn-danger ml-auto" formaction="/bereiche/seite/{{ page.id }}/loeschen" formnovalidate onclick="return confirm('Seite mit allen Unterseiten löschen?')">Löschen</button>{% endif %}
+      {% if page %}<button type="submit" class="btn btn-danger ml-auto" formaction="/bereiche/seite/{{ page.id }}/loeschen" formnovalidate data-halten data-frage="Seite mit allen Unterseiten löschen?">Löschen</button>{% endif %}
     </div>
   </aside>
 </form>

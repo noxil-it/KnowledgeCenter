@@ -57,7 +57,7 @@
             <form method="post" action="/kenntnisnahme/{{ i.id }}/erinnern" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet btn-small">Erinnern</button></form>
             {% endif %}
             <form method="post" action="/kenntnisnahme/{{ i.id }}/schliessen" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="oeffnen" value="{{ '1' if i.closed else '' }}"><button type="submit" class="btn btn-quiet btn-small">{{ "Wieder öffnen" if i.closed else "Abschließen" }}</button></form>
-            <form method="post" action="/kenntnisnahme/{{ i.id }}/loeschen" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small" data-frage="Kenntnisnahme „{{ i.title }}“ mit allen Bestätigungen löschen?" onclick="return confirm(this.dataset.frage)">Löschen</button></form>
+            <form method="post" action="/kenntnisnahme/{{ i.id }}/loeschen" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small" data-halten data-frage="Kenntnisnahme „{{ i.title }}“ mit allen Bestätigungen löschen?">Löschen</button></form>
             {% endif %}
           </td>
         </tr>

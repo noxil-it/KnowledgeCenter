@@ -13,7 +13,7 @@
 {%- endmacro %}
 {# Schritt mit eigenem Prozess, der einen Ablauf hat: Knopf öffnet dessen Diagramm über der Seite (Fenster am Ende) #}
 {% macro step_flow_button(s) -%}
-{% if s.detail and s.detail.flow %}<button type="button" class="btn btn-quiet btn-small shrink-0 font-sans tracking-normal print:hidden" x-data @click="document.getElementById('ablauf-{{ s.id }}').showModal()" aria-haspopup="dialog" title="Ablauf von {{ s.detail.title or s.title }}">Ablauf</button>{% endif %}
+{% if s.detail and s.detail.flow %}<button type="button" class="btn btn-quiet btn-small shrink-0 font-sans tracking-normal print:hidden" x-data @click="kcOpenDialog(document.getElementById('ablauf-{{ s.id }}'), $el)" aria-haspopup="dialog" title="Ablauf von {{ s.detail.title or s.title }}">Ablauf</button>{% endif %}
 {%- endmacro %}
 {% macro step_roles(s) -%}
 {% for v in s.roles %}{% set url = role_url(v) %}{% if url %}<a class="rounded-md bg-accent-surface px-2 py-0.5 text-link underline-offset-2 hover:underline" href="{{ url }}" title="Stelle im Organigramm">{{ v }}</a>{% else %}<span class="rounded-md bg-accent-surface px-2 py-0.5 text-link">{{ v }}</span>{% endif %}{% endfor %}

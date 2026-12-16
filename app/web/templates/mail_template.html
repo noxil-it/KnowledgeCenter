@@ -44,7 +44,7 @@
     </div>
     <div class="flex flex-wrap gap-2">
       <button type="submit" class="btn btn-primary">Speichern</button>
-      {% if origin == "eigen" %}<button type="submit" class="btn btn-quiet" formaction="{{ url }}/zuruecksetzen" formnovalidate data-frage="Eigene Vorlage entfernen?" onclick="return confirm(this.dataset.frage)">Zurücksetzen</button>{% endif %}
+      {% if origin == "eigen" %}<button type="submit" class="btn btn-quiet" formaction="{{ url }}/zuruecksetzen" formnovalidate data-frage="Eigene Vorlage entfernen?">Zurücksetzen</button>{% endif %}
       {% if mail_ready %}<button type="submit" class="btn btn-quiet ml-auto" formaction="{{ url }}/probe" formnovalidate title="Schickt die gespeicherte Vorlage mit Beispielwerten an die eigene Adresse">Probe an mich</button>{% endif %}
     </div>
   </form>

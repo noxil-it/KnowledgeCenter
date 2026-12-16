@@ -13,7 +13,7 @@
          x-model="q" @input="typed()" @focus="open = items.length > 0 || empty"
          @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.enter="enter($event)" @keydown.escape="open = false">
   <ul id="{{ uid }}-liste" role="listbox" aria-label="Gefundene Dokumente" x-show="open" x-cloak
-      class="absolute left-0 right-0 z-10 mt-1 max-h-80 min-w-64 overflow-y-auto rounded-xl border border-line bg-surface p-1 text-left shadow-lg">
+      class="pop absolute left-0 right-0 z-10 mt-1 max-h-80 min-w-64 overflow-y-auto rounded-xl border border-line bg-surface p-1 text-left shadow-lg">
     <template x-for="(item, index) in items" :key="item.id">
       <li role="option" :id="'{{ uid }}-' + index" :aria-selected="(index === active).toString()"
           class="flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-sm"

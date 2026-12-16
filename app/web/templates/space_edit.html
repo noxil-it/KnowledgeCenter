@@ -48,7 +48,7 @@
   <div class="flex flex-wrap gap-2 xl:col-span-2">
     <button type="submit" class="btn btn-primary">Speichern</button>
     <a class="btn btn-quiet" href="/bereiche/{{ space.id }}">Abbrechen</a>
-    <button type="submit" class="btn btn-danger ml-auto" formaction="/bereiche/{{ space.id }}/loeschen" formnovalidate onclick="return confirm('Bereich mit allen Seiten löschen?')">Bereich löschen</button>
+    <button type="submit" class="btn btn-danger ml-auto" formaction="/bereiche/{{ space.id }}/loeschen" formnovalidate data-halten data-frage="Bereich mit allen Seiten löschen?">Bereich löschen</button>
   </div>
 </form>
 {% endblock %}

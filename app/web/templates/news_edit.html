@@ -87,7 +87,7 @@
     <div class="flex flex-wrap gap-2">
       <button type="submit" class="btn btn-primary" name="aktion" value="speichern">{{ "Speichern" if item else "Veröffentlichen" }}</button>
       {% if not is_template %}<button type="submit" class="btn btn-quiet" name="aktion" value="vorlage">Als Vorlage speichern</button>{% endif %}
-      {% if item %}<button type="submit" class="btn btn-danger" formaction="/nachrichten/{{ item.id }}/loeschen" formnovalidate onclick="return confirm('{{ 'Vorlage' if is_template else 'Nachricht' }} löschen?')">Löschen</button>{% endif %}
+      {% if item %}<button type="submit" class="btn btn-danger" formaction="/nachrichten/{{ item.id }}/loeschen" formnovalidate data-frage="{{ 'Vorlage' if is_template else 'Nachricht' }} löschen?">Löschen</button>{% endif %}
     </div>
   </aside>
 </form>

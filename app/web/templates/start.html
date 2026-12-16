@@ -228,7 +228,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="layout" :value="json">
   <p class="heading mr-auto text-lg">Startseite bearbeiten <span class="text-sm font-normal text-muted">· gilt für alle</span></p>
-  <button type="submit" class="btn btn-quiet" formaction="/start/anordnung/zuruecksetzen" onclick="return confirm('Die Startseite auf die Vorgabe zurücksetzen?')">Vorgabe</button>
+  <button type="submit" class="btn btn-quiet" formaction="/start/anordnung/zuruecksetzen" data-frage="Die Startseite auf die Vorgabe zurücksetzen?">Vorgabe</button>
   <a class="btn btn-quiet" href="/">Abbrechen</a>
   <button type="submit" class="btn btn-primary">Speichern</button>
 </form>

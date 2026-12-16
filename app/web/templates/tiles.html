@@ -24,7 +24,7 @@
     <span class="flex items-center gap-x-3">
     {% if t.is_group %}<a class="text-link hover:underline" href="/anwendungen?gruppe={{ t.id }}#kachel-formular">+ Verlinkung</a>{% endif %}
     <a class="text-link hover:underline" href="/anwendungen?kachel={{ t.id }}#{{ 'gruppe-formular' if t.is_group else 'kachel-formular' }}">bearbeiten</a>
-    <form method="post" action="/anwendungen/{{ t.id }}/loeschen" x-data data-confirm="{% if t.is_group %}Gruppe „{{ t.name }}“ entfernen? Ihre Verlinkungen bleiben als einzelne Kacheln.{% else %}Kachel „{{ t.name }}“ entfernen?{% endif %}" @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()">
+    <form method="post" action="/anwendungen/{{ t.id }}/loeschen" data-frage="{% if t.is_group %}Gruppe „{{ t.name }}“ entfernen? Ihre Verlinkungen bleiben als einzelne Kacheln.{% else %}Kachel „{{ t.name }}“ entfernen?{% endif %}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button type="submit" class="text-danger hover:underline">entfernen</button>
     </form>

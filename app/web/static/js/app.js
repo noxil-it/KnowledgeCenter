@@ -56,6 +56,21 @@ function kcText(text) {
   return (window.kcTexte && window.kcTexte[text]) || text;
 }
 
+/** Öffnet ein Fenster (<dialog>) so, dass es von seinem Auslöser her aufgeht (C-197): Der Ursprung der Animation
+ *  aus input.css liegt auf der Mitte des Knopfs, der es geöffnet hat. Ohne Auslöser geht es aus seiner Mitte auf. */
+function kcOpenDialog(dialog, trigger) {
+  dialog.style.transformOrigin = "";
+  dialog.showModal();
+  if (!trigger || !trigger.isConnected) return;
+  dialog.style.animation = "none"; // erst ohne laufende Animation messen
+  const box = dialog.getBoundingClientRect();
+  const from = trigger.getBoundingClientRect();
+  dialog.style.transformOrigin =
+    `${from.left + from.width / 2 - box.left}px ${from.top + from.height / 2 - box.top}px`;
+  void dialog.offsetWidth; // damit die Animation danach von vorn beginnt
+  dialog.style.animation = "";
+}
+
 // Seitenleiste: den gewählten Eintrag in den sichtbaren Teil holen (bei vielen Reitern rollt die Leiste)
 document.addEventListener("DOMContentLoaded", () => {
   const current = document.querySelector('nav[data-hauptnavigation] [aria-current="page"]');
@@ -128,6 +143,7 @@ document.addEventListener("DOMContentLoaded", () => {
     box.style.maxHeight = Math.max(96, Math.min(288, up ? above : below)) + "px";
     box.style.top = up ? "" : rect.bottom + 4 + "px";
     box.style.bottom = up ? window.innerHeight - rect.top + 4 + "px" : "";
+    box.toggleAttribute("data-up", up);
   }
 
   function mark(index) {
@@ -318,6 +334,7 @@ document.addEventListener("DOMContentLoaded", () => {
     box.style.maxHeight = Math.max(96, Math.min(352, up ? above : below)) + "px";
     box.style.top = up ? "" : rect.bottom + 4 + "px";
     box.style.bottom = up ? window.innerHeight - rect.top + 4 + "px" : "";
+    box.toggleAttribute("data-up", up);
     box.style.left = "0px"; // erst die eigene Breite finden, dann am Feld ausrichten
     box.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 8 - box.offsetWidth)) + "px";
   }
@@ -459,6 +476,205 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("resize", place);
 })();
 
+// Rückfragen (überall gleich, C-195): Ein Absende-Knopf oder ein Formular mit data-frage="…" fragt vor dem Absenden
+// in einem eigenen Fenster nach, nicht im Dialog des Browsers. Überschrift ist der Fragesatz, der Rest steht darunter;
+// der Knopf zum Bestätigen trägt die Beschriftung des auslösenden Knopfs. data-halten: Der Knopf muss gedrückt
+// gehalten werden (Unumkehrbares, bei dem mehr verschwindet als der Eintrag selbst). data-fragefeld="<Feld>" nimmt
+// zum Wert dieses Felds die Frage aus data-frage-<wert>, sonst data-frage. Aus einem Skript: kcConfirm(text, {…});
+// origin nennt dort das Element, von dem her das Fenster aufgeht.
+(() => {
+  const HOLD_MS = 1200;
+  const DANGER = /\/(loeschen|entfernen|zuruecksetzen)\/?(\?|$)/;
+  let dialog = null;
+  let settle = null;
+
+  // Zerlegt in Sätze. Getrennt wird nach einem Fragezeichen und nach Punkt oder Ausrufezeichen hinter einem Wort ab
+  // fünf Zeichen: Abkürzungen (Dr., z. B., bzw.) und Zahlen mit Punkt bleiben im Satz.
+  function sentences(text) {
+    const parts = [];
+    const cut = /((?:[^\s.!?]{5,}[.!])|\?)\s+/g;
+    let start = 0;
+    let hit;
+    while ((hit = cut.exec(text))) {
+      parts.push(text.slice(start, hit.index + hit[1].length));
+      start = cut.lastIndex;
+    }
+    parts.push(text.slice(start));
+    return parts.map((part) => part.trim()).filter(Boolean);
+  }
+
+  function build() {
+    dialog = document.createElement("dialog");
+    dialog.className = "confirm-dialog";
+    dialog.setAttribute("aria-labelledby", "kc-frage-titel");
+    dialog.innerHTML =
+      '<h2 id="kc-frage-titel" class="confirm-title"></h2><p id="kc-frage-text" class="confirm-text"></p>' +
+      '<p class="confirm-hint" data-hint></p><div class="confirm-actions">' +
+      '<button type="button" class="btn btn-quiet" data-no></button>' +
+      '<button type="button" class="btn" data-yes><span class="hold-fill" aria-hidden="true"></span><span data-label></span></button></div>';
+    dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener("close", () => {
+      const done = settle;
+      settle = null;
+      if (done) done(dialog.returnValue === "ja");
+    });
+    dialog.querySelector("[data-no]").addEventListener("click", () => dialog.close());
+    document.body.append(dialog);
+  }
+
+  /** Fragt nach; liefert ein Versprechen mit true (bestätigt) oder false. */
+  function ask(text, { label = "", danger = false, hold = false, origin = null } = {}) {
+    if (!dialog) build();
+    if (dialog.open) dialog.close();
+    const parts = sentences(text);
+    const at = parts.findIndex((part) => part.endsWith("?"));
+    const title = at >= 0 ? parts.splice(at, 1)[0] : parts.shift() || "";
+    const rest = dialog.querySelector("#kc-frage-text");
+    dialog.querySelector("#kc-frage-titel").textContent = title;
+    rest.textContent = parts.join(" ");
+    rest.hidden = !parts.length;
+    dialog.querySelector("[data-no]").textContent = kcText("Abbrechen");
+    // der Knopf entsteht je Frage neu: so hängt nichts von der vorigen an ihm
+    const old = dialog.querySelector("[data-yes]");
+    const yes = old.cloneNode(true);
+    old.replaceWith(yes);
+    yes.className = "btn " + (danger || hold ? "btn-danger" : "btn-primary") + (hold ? " hold" : "");
+    yes.querySelector("[data-label]").textContent = label || kcText("Bestätigen");
+    const hint = dialog.querySelector("[data-hint]");
+    hint.textContent = hold ? kcText("Zum Bestätigen gedrückt halten.") : "";
+    hint.hidden = !hold;
+    const agree = () => dialog.close("ja");
+    if (!hold) yes.addEventListener("click", agree);
+    else {
+      let timer = null;
+      let byKey = false;
+      let asked = false;
+      const start = () => {
+        if (timer) return;
+        yes.classList.add("hold-on");
+        timer = setTimeout(agree, HOLD_MS);
+      };
+      const stop = () => {
+        clearTimeout(timer);
+        timer = null;
+        yes.classList.remove("hold-on");
+      };
+      yes.style.setProperty("--hold", HOLD_MS + "ms");
+      yes.addEventListener("pointerdown", (event) => { if (event.button === 0) start(); });
+      for (const name of ["pointerup", "pointerleave", "pointercancel", "blur"]) yes.addEventListener(name, stop);
+      yes.addEventListener("contextmenu", (event) => event.preventDefault()); // langes Tippen öffnet sonst ein Menü
+      yes.addEventListener("keydown", (event) => {
+        if (event.key !== " " && event.key !== "Enter") return;
+        event.preventDefault();
+        byKey = true;
+        if (!event.repeat) start();
+      });
+      yes.addEventListener("keyup", (event) => {
+        if (event.key !== " " && event.key !== "Enter") return;
+        event.preventDefault();
+        stop();
+        setTimeout(() => { byKey = false; });
+      });
+      // Ein Klick ohne Zeiger und ohne Taste kommt von einer Bedienhilfe: Sie kann nicht halten, zweimal auslösen genügt.
+      yes.addEventListener("click", (event) => {
+        if (event.detail !== 0 || byKey) return;
+        if (asked) return agree();
+        asked = true;
+        hint.textContent = kcText("Zum Bestätigen noch einmal auslösen.");
+      });
+    }
+    dialog.returnValue = "";
+    kcOpenDialog(dialog, origin);
+    return new Promise((resolve) => { settle = resolve; });
+  }
+  window.kcConfirm = ask;
+
+  function question(form, submitter) {
+    const source = [submitter, form].find((el) => el && el.dataset.frage !== undefined);
+    if (!source) return null;
+    let text = source.dataset.frage;
+    const by = source.dataset.fragefeld && form.elements[source.dataset.fragefeld];
+    if (by && by.value) text = source.getAttribute("data-frage-" + by.value) || text;
+    if (!text) return null;
+    let label = submitter ? submitter.textContent.trim() : "";
+    if (label.length < 3 && submitter) label = submitter.getAttribute("aria-label") || submitter.title || "";
+    if (label.length > 32) label = "";
+    const target = (submitter && submitter.getAttribute("formaction")) || form.getAttribute("action") || "";
+    return {
+      text,
+      label,
+      origin: submitter,
+      hold: source.hasAttribute("data-halten"),
+      danger: DANGER.test(target) || Boolean(submitter && submitter.classList.contains("btn-danger")),
+    };
+  }
+
+  // Vor allen anderen (Einfangphase): Erst nach dem Ja läuft das Absenden mit allem weiter, was am Formular hängt.
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || form.kcBestaetigt) return;
+    const found = question(form, event.submitter);
+    if (!found) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const submitter = event.submitter;
+    ask(found.text, found).then((yes) => {
+      if (!yes || !form.isConnected) return;
+      form.kcBestaetigt = true;
+      try {
+        if (submitter && submitter.isConnected && !submitter.disabled) form.requestSubmit(submitter);
+        else form.requestSubmit();
+      } finally {
+        form.kcBestaetigt = false;
+      }
+    });
+  }, true);
+})();
+
+// Knöpfe mit Laufanzeige (überall gleich, C-196): Ist ein Formular mit method="post" abgesendet, zeigt sein Knopf
+// einen Laufbalken (.btn-busy), bis die nächste Seite da ist, und ein zweiter Klick sendet nicht noch einmal. Der
+// Balken erscheint erst nach einem Augenblick: Was sofort antwortet, flackert nicht. Der Knopf wird dabei nicht
+// gesperrt (disabled): Sein Name und seine Adresse (formaction) gingen sonst nicht mit. Ein Formular, dessen Antwort
+// die Seite nicht verlässt (Datei zum Herunterladen), bekommt data-ohne-lauf.
+(() => {
+  const SHOW_MS = 350;
+  const FREE_MS = 120000; // danach gilt der Versuch als verloren, das Formular lässt sich wieder absenden
+  const running = new Map();
+
+  function free(form) {
+    const state = running.get(form);
+    if (!state) return;
+    clearTimeout(state.show);
+    clearTimeout(state.end);
+    if (state.button) {
+      state.button.classList.remove("btn-busy");
+      state.button.removeAttribute("aria-busy");
+    }
+    running.delete(form);
+  }
+
+  // nach allem, was am Formular hängt: Hat dort jemand das Absenden angehalten, läuft nichts
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+    const button = event.submitter || form.querySelector('button[type="submit"]');
+    const own = (name) => (event.submitter && event.submitter.getAttribute("form" + name)) || form.getAttribute(name) || "";
+    if (own("method").toLowerCase() !== "post" || !["", "_self"].includes(own("target"))) return;
+    if (form.hasAttribute("data-ohne-lauf")) return;
+    if (running.has(form)) return event.preventDefault();
+    const state = { button, end: setTimeout(() => free(form), FREE_MS) };
+    if (button) {
+      button.setAttribute("aria-busy", "true");
+      state.show = setTimeout(() => button.classList.add("btn-busy"), SHOW_MS);
+    }
+    running.set(form, state);
+  });
+  // „Zurück“ holt die Seite aus dem Speicher des Browsers: Dort liefe der Knopf sonst weiter
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) [...running.keys()].forEach(free);
+  });
+})();
+
 document.addEventListener("alpine:init", () => {
   // Verwaltung: Verbindung mit den eingegebenen Werten prüfen, ohne zu speichern
   // Verwaltung › Übersicht: Stand der verbundenen Dienste nachladen (die Seite wartet nicht auf die Prüfungen);
@@ -475,7 +691,11 @@ document.addEventListener("alpine:init", () => {
       try {
         const response = await fetch(url + (fresh ? "?neu=1" : ""), { headers: { Accept: "text/html" } });
         if (!response.ok) throw new Error(String(response.status));
-        this.$refs.body.innerHTML = await response.text();
+        const body = this.$refs.body;
+        body.innerHTML = await response.text();
+        body.classList.remove("reveal"); // der Stand blendet ein, statt den Platzhalter hart zu ersetzen
+        void body.offsetWidth;
+        body.classList.add("reveal");
       } catch (error) {
         this.failed = true;
       } finally {

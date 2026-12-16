@@ -147,7 +147,7 @@
 {# Löschen eines Knotens. Von Hand Angelegtes wird gelöscht; was aus dem Verzeichnis kommt, käme mit dem nächsten
    Abgleich zurück und wird deshalb ausgeblendet (dieselbe Adresse, der Server unterscheidet). #}
 {% macro remove_form(action, what, name, by_hand, classes, label) %}
-<form method="post" action="{{ action }}" class="{{ classes }}" x-data data-confirm="{% if by_hand %}{{ what }} „{{ name }}“ löschen?{% else %}{{ what }} „{{ name }}“ ausblenden? Sie kommt aus dem Verzeichnis und lässt sich beim Bearbeiten unter „Ausgeblendet“ wieder anzeigen.{% endif %}" @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()">
+<form method="post" action="{{ action }}" class="{{ classes }}" data-frage="{% if by_hand %}{{ what }} „{{ name }}“ löschen?{% else %}{{ what }} „{{ name }}“ ausblenden? Sie kommt aus dem Verzeichnis und lässt sich beim Bearbeiten unter „Ausgeblendet“ wieder anzeigen.{% endif %}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <button type="submit" class="btn btn-danger btn-small">{{ label | t }} {{ "löschen" if by_hand else "ausblenden" }}</button>
 </form>
@@ -430,7 +430,7 @@
         </select>
         <button type="submit" class="btn btn-primary btn-small">Speichern</button>
       </form>
-      <form method="post" action="/organigramm/positionen/{{ post.id }}/loeschen" class="mt-4" x-data data-confirm="Position „{{ post.name }}“ löschen?" @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()">
+      <form method="post" action="/organigramm/positionen/{{ post.id }}/loeschen" class="mt-4" data-frage="Position „{{ post.name }}“ löschen?">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="btn btn-danger btn-small">Position löschen</button>
       </form>
@@ -581,7 +581,7 @@
         <button type="submit" class="btn btn-quiet btn-small">Verknüpfen</button>
       </form>
       {% if u.source == "hand" and not detail.children %}
-      <form method="post" action="/organigramm/einheiten/{{ u.id }}/position" class="mt-4" x-data data-confirm="Abteilung „{{ u.name }}“ in eine Position umwandeln? Aufgaben, Zuständigkeiten und Verknüpfungen der Abteilung entfallen." @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()">
+      <form method="post" action="/organigramm/einheiten/{{ u.id }}/position" class="mt-4" data-frage="Abteilung „{{ u.name }}“ in eine Position umwandeln? Aufgaben, Zuständigkeiten und Verknüpfungen der Abteilung entfallen.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="btn btn-quiet btn-small">In Position umwandeln</button>
       </form>

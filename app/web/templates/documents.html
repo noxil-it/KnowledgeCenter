@@ -112,7 +112,7 @@
             </form>
             <form method="post" action="/ablage/dokument/{{ doc.id }}/entwurf/verwerfen">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button type="submit" class="btn btn-quiet btn-small" data-frage="Den Entwurf verwerfen? Es gilt weiter die bisherige Fassung." onclick="return confirm(this.dataset.frage)">Verwerfen</button>
+              <button type="submit" class="btn btn-quiet btn-small" data-frage="Den Entwurf verwerfen? Es gilt weiter die bisherige Fassung.">Verwerfen</button>
             </form>
           </div>
           {% endfor %}
