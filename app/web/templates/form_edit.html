@@ -65,7 +65,7 @@
       </section>
     </template>
     <section class="card flex flex-wrap items-center gap-2 border-dashed p-6" aria-label="Frage hinzufügen">
-      <span class="label-caps mr-1 text-xs">+ Frage</span>
+      <span class="label-quiet mr-1 text-xs">+ Frage</span>
       {% for key, label in kinds %}<button type="button" class="btn btn-quiet btn-small" @click="add('{{ key }}')">{{ label | t }}</button>{% endfor %}
     </section>
     {% else %}

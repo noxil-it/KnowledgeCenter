@@ -77,7 +77,7 @@ templates.env.filters["filesize"] = format_filesize
 templates.env.filters["isodate"] = lambda value: f"{value[8:10]}.{value[5:7]}.{value[:4]}" if value and len(value) >= 10 else "–"
 templates.env.filters["thousands"] = lambda value: f"{value:,}".replace(",", ".")
 templates.env.filters["initials"] = _initials
-templates.env.globals["badge_class"] = lambda ext: BADGE_CLASSES.get(ext, "")
+templates.env.globals["badge_class"] = lambda ext: f"badge-ext {BADGE_CLASSES.get(ext, '')}".strip()  # Dateiendung: bleibt groß
 templates.env.globals["role_labels"] = ROLE_LABELS
 templates.env.globals["roles"] = ROLES
 templates.env.globals["status_labels"] = STATUS_LABELS

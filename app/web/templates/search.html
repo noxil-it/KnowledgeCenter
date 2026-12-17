@@ -6,7 +6,7 @@
     <h1 class="page-title">{{ "Was möchten Sie wissen?" if ai.llm else "Was suchen Sie?" }}</h1>
     {% if user.can("search.stats") %}<a class="btn btn-quiet btn-small" href="/suchen/auswertung">Auswertung</a>{% endif %}
   </div>
-  <p class="mt-3 max-w-4xl text-[1.05rem] text-muted">
+  <p class="mt-3 max-w-4xl text-base text-muted">
     {% if ai.llm %}Fragen Sie in eigenen Worten. Durchsucht werden Dokumente, Seiten und die Angaben im Intranet; die Antwort nennt zu jeder Aussage die Quelle.
     {% else %}Durchsucht werden Dokumente, Seiten und die Angaben im Intranet.{% endif %}
   </p>
@@ -62,7 +62,7 @@
       </div>
 
       <div x-show="answerSources.length" x-cloak class="mt-7 border-t border-line pt-6">
-        <h3 class="label-caps">Quellen</h3>
+        <h3 class="label-quiet">Quellen</h3>
         <ol class="mt-3 space-y-1">
           <template x-for="source in answerSources" :key="source.n">
             <li>
@@ -97,7 +97,7 @@
         <span class="text-sm text-muted" x-show="searched" x-cloak x-text="`${hits.length} Treffer · ${seconds(elapsed)}`"></span>
       </div>
       <div aria-live="polite">
-        <p x-show="!searched && phase === 'idle'" class="mt-4 text-muted">Noch keine Suche.</p>
+        <p x-show="!searched && phase === 'idle'" class="empty empty-search mt-4">Noch keine Suche.</p>
         <p x-show="phase === 'searching'" x-cloak class="mt-4 text-muted">Suche läuft …</p>
         <div x-show="phase === 'searching' && !hits.length" x-cloak class="mt-4 space-y-6" aria-hidden="true">
           {% for n in range(3) %}<div><span class="skeleton w-1/2"></span><span class="skeleton"></span><span class="skeleton w-4/5"></span></div>{% endfor %}

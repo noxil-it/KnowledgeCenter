@@ -19,7 +19,7 @@
           <td class="whitespace-nowrap {{ 'text-danger' if m.overdue }}">{{ m.due_on.strftime("%d.%m.%Y") if m.due_on else "–" }}</td>
           <td class="whitespace-nowrap text-right">
             {% if m.source in ("prozess", "dokument") %}
-            <form method="post" action="/kenntnisnahme/{{ m.id }}/bestaetigen" class="inline">
+            <form method="post" action="/kenntnisnahme/{{ m.id }}/bestaetigen" data-haken class="inline">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <button type="submit" class="btn btn-primary btn-small">Gelesen und verstanden</button>
             </form>
@@ -32,7 +32,7 @@
       </tbody>
     </table>
     {% else %}
-    <p class="p-6 text-muted">Nichts offen.</p>
+    <p class="empty empty-done p-6">Nichts offen.</p>
     {% endif %}
   </div>
 </section>
@@ -50,14 +50,14 @@
           <td><a class="font-medium text-link hover:underline [overflow-wrap:anywhere]" href="/kenntnisnahme/auswertung/{{ i.source }}/{{ i.id }}">{{ i.title }}</a>{% if i.closed %} <span class="text-xs text-muted">abgeschlossen</span>{% endif %}</td>
           <td><span class="badge">{{ i.label | t }}</span></td>
           <td class="whitespace-nowrap {{ 'text-danger' if i.overdue and i.confirmed < i.total }}">{{ i.due_on.strftime("%d.%m.%Y") if i.due_on else "–" }}</td>
-          <td class="whitespace-nowrap text-right font-mono {{ 'text-success' if i.total and i.confirmed == i.total }}">{{ i.confirmed }} / {{ i.total }}</td>
+          <td class="whitespace-nowrap text-right font-mono {{ 'text-success' if i.total and i.confirmed == i.total }}">{% with done=i.confirmed, total=i.total %}{% include "_meter.html" %}{% endwith %} {{ i.confirmed }} / {{ i.total }}</td>
           <td class="whitespace-nowrap text-right">
             {% if i.source in ("prozess", "dokument") %}
             {% if not i.closed and i.confirmed < i.total %}
             <form method="post" action="/kenntnisnahme/{{ i.id }}/erinnern" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet btn-small">Erinnern</button></form>
             {% endif %}
             <form method="post" action="/kenntnisnahme/{{ i.id }}/schliessen" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="oeffnen" value="{{ '1' if i.closed else '' }}"><button type="submit" class="btn btn-quiet btn-small">{{ "Wieder öffnen" if i.closed else "Abschließen" }}</button></form>
-            <form method="post" action="/kenntnisnahme/{{ i.id }}/loeschen" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small" data-halten data-frage="Kenntnisnahme „{{ i.title }}“ mit allen Bestätigungen löschen?">Löschen</button></form>
+            <form method="post" action="/kenntnisnahme/{{ i.id }}/loeschen" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-remove btn-small" data-halten data-frage="Kenntnisnahme „{{ i.title }}“ mit allen Bestätigungen löschen?">Löschen</button></form>
             {% endif %}
           </td>
         </tr>
@@ -65,7 +65,7 @@
       </tbody>
     </table>
     {% else %}
-    <p class="p-6 text-muted">Noch keine Kenntnisnahme verlangt.</p>
+    <p class="empty p-6">Noch keine Kenntnisnahme verlangt.</p>
     {% endif %}
   </div>
 

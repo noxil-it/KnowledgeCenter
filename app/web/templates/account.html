@@ -44,7 +44,7 @@
     {% endif %}
 
     <div class="space-y-3">
-      <h3 class="label-caps">Authenticator-App</h3>
+      <h3 class="label-quiet">Authenticator-App</h3>
       {% if two_factor.enabled_at %}
       <p class="text-sm text-muted">Aktiv seit {{ two_factor.enabled_at | dt }}</p>
       {% if not two_factor.required or two_factor["keys"] %}
@@ -83,7 +83,7 @@
     </div>
 
     <div class="space-y-3 border-t border-line pt-5" id="schluessel">
-      <h3 class="label-caps">Passkeys und Sicherheitsschlüssel</h3>
+      <h3 class="label-quiet">Passkeys und Sicherheitsschlüssel</h3>
       {% if two_factor["keys"] %}
       <ul class="divide-y divide-line">
         {% for key in two_factor["keys"] %}
@@ -97,7 +97,7 @@
             <form method="post" action="/konto/schluessel/{{ key.id }}/entfernen" class="mt-2 flex flex-wrap items-end gap-2">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <div><label class="field-label" for="sk-kennwort-{{ key.id }}">Kennwort</label><input class="input" id="sk-kennwort-{{ key.id }}" name="current" type="password" autocomplete="current-password" required></div>
-              <button type="submit" class="btn btn-danger btn-small">Entfernen</button>
+              <button type="submit" class="btn btn-remove btn-small">Entfernen</button>
             </form>
           </details>
         </li>
@@ -131,7 +131,7 @@
 
     {% if two_factor.enabled_at or two_factor["keys"] %}
     <div class="space-y-3 border-t border-line pt-5">
-      <h3 class="label-caps">Ersatzcodes</h3>
+      <h3 class="label-quiet">Ersatzcodes</h3>
       <p class="text-sm text-muted">{{ two_factor.recovery_left }} übrig</p>
       <form method="post" action="/konto/zweifaktor/ersatzcodes" class="flex flex-wrap items-end gap-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

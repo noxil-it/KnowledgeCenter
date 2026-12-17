@@ -22,9 +22,9 @@
   <div class="mt-6 flex flex-wrap items-center gap-2 print:hidden">
     {% if item.link_url %}<a class="btn btn-quiet" href="{{ item.link_url }}" {% if not item.link_url.startswith("/") %}target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.link_label or "Öffnen" }}</a>{% endif %}
     {% if item.must_confirm %}
-      {% if item.confirmed_at %}<span class="text-sm text-success">✓ Gelesen bestätigt am {{ item.confirmed_at | date }}</span>
+      {% if item.confirmed_at %}<span class="text-sm text-success">{% include "_tick.html" %} Gelesen bestätigt am {{ item.confirmed_at | date }}</span>
       {% else %}
-      <form method="post" action="/nachrichten/{{ item.id }}/gelesen">
+      <form method="post" action="/nachrichten/{{ item.id }}/gelesen" data-haken>
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="btn btn-primary">Gelesen bestätigen</button>
       </form>

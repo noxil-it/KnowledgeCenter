@@ -1,0 +1,3 @@
+{# Haken; draw: zeichnet sich beim Erscheinen (sonst erst nach dem eigenen Bestätigen, siehe app.js);
+   still: ein Stand, der schon vorher galt (erledigt, geprüft, beobachtet) – zeichnet sich nie #}
+<svg class="tick{{ ' tick-draw' if draw }}{{ ' tick-still' if still }}" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 8.5l3.2 3.2L13 4.8" pathLength="1"/></svg>

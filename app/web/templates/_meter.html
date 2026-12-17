@@ -1,0 +1,2 @@
+{# Balken für „done von total“ (C-207); der Text daneben bleibt, der Balken ist Schmuck. Aufruf mit {% with done=…, total=… %}. #}
+<span class="meter{{ ' meter-full' if total and done >= total }}" aria-hidden="true"><span style="width: {{ ((100 * done / total) | round | int) if total else 0 }}%"></span></span>

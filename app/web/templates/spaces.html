@@ -39,7 +39,7 @@
       <li class="py-2 text-sm"><a class="font-semibold hover:text-link [overflow-wrap:anywhere]" href="/bereiche/seite/{{ p.id }}">{{ p.title }}</a>
         <span class="block text-xs text-muted">{{ p.space }} · {{ p.updated_at | date }}</span></li>
       {% else %}
-      <li class="py-2 text-sm text-muted">Nichts in den letzten 30 Tagen.</li>
+      <li class="empty py-2 text-sm">Nichts in den letzten 30 Tagen.</li>
       {% endfor %}
     </ul>
   </section>

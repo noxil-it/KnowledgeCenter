@@ -58,7 +58,7 @@
             <div class="mt-1 flex flex-wrap items-center gap-2">
               <label class="sr-only" for="s-{{ i.id }}">Vermerk zu {{ i.group_name }}</label>
               <input class="input h-9 min-h-9 w-48 flex-1 text-sm" id="s-{{ i.id }}" name="note" maxlength="500" placeholder="Vermerk" form="streichen-{{ i.id }}">
-              <button type="submit" class="btn btn-danger btn-small" form="streichen-{{ i.id }}">Streichen</button>
+              <button type="submit" class="btn btn-remove btn-small" form="streichen-{{ i.id }}">Streichen</button>
             </div>
           </details>
           {% endif %}

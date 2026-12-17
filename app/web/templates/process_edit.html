@@ -74,7 +74,7 @@
         {% for richtung, label, disabled in (("hoch", "↑ nach oben", loop.first), ("runter", "↓ nach unten", loop.last)) %}
         <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}/verschieben"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="richtung" value="{{ richtung }}"><button type="submit" class="btn btn-quiet btn-small" {{ "disabled" if disabled }}>{{ label | t }}</button></form>
         {% endfor %}
-        <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}/loeschen" data-frage="Schritt „{{ s.title }}“ löschen?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button></form>
+        <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}/loeschen" data-frage="Schritt „{{ s.title }}“ löschen?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-remove btn-small">Löschen</button></form>
       </div>
     </div>
     <form method="post" action="/prozesse/{{ p.id }}/schritte/{{ s.id }}" class="mt-3 grid gap-3 sm:grid-cols-2">
@@ -132,7 +132,7 @@
         {% for richtung, label, disabled in (("hoch", "↑", loop.first), ("runter", "↓", loop.last)) %}
         <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}/verschieben"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="richtung" value="{{ richtung }}"><button type="submit" class="btn btn-quiet btn-small" aria-label="{{ 'nach oben' if richtung == 'hoch' else 'nach unten' }}" {{ "disabled" if disabled }}>{{ label | t }}</button></form>
         {% endfor %}
-        <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}/loeschen"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button></form>
+        <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}/loeschen"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-remove btn-small">Löschen</button></form>
       </div>
     </div>
     <form method="post" action="/prozesse/{{ p.id }}/ablauf/{{ f.id }}" class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" x-data="{ kind: '{{ f.kind }}' }">

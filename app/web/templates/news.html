@@ -31,7 +31,7 @@
       <a class="btn btn-quiet btn-small" href="/nachrichten/{{ t.id }}/bearbeiten">Bearbeiten</a>
     </li>
     {% else %}
-    <li class="px-5 py-4 text-muted">Noch keine Vorlagen.</li>
+    <li class="empty px-5 py-4">Noch keine Vorlagen.</li>
     {% endfor %}
   </ul>
 </section>
@@ -54,7 +54,7 @@
     </a>
   </li>
   {% else %}
-  <li class="card p-6 text-muted">Keine Nachrichten.</li>
+  <li class="card empty p-6">Keine Nachrichten.</li>
   {% endfor %}
 </ul>
 {% endif %}

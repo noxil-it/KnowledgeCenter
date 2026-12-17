@@ -33,10 +33,10 @@
 </div>
 
 <div class="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-  <div class="card p-5"><p class="label-caps text-xs">Suchen</p><p class="mt-1 font-mono text-3xl font-bold text-link">{{ totals.searches | thousands }}</p><p class="text-xs text-muted">{{ totals.distinct_questions | thousands }} verschiedene · {{ totals.people | thousands }} Personen</p></div>
-  <div class="card p-5"><p class="label-caps text-xs">Ohne Treffer</p><p class="mt-1 font-mono text-3xl font-bold {{ 'text-danger' if totals.empty else 'text-link' }}">{{ totals.empty | thousands }}</p><p class="text-xs text-muted">{{ empty_share }} % der Suchen</p></div>
-  <div class="card p-5"><p class="label-caps text-xs">Hilfreich</p><p class="mt-1 font-mono text-3xl font-bold text-link">{{ totals.good | thousands }}</p><p class="text-xs text-muted">Rückmeldungen</p></div>
-  <div class="card p-5"><p class="label-caps text-xs">Nicht hilfreich</p><p class="mt-1 font-mono text-3xl font-bold {{ 'text-danger' if totals.bad else 'text-link' }}">{{ totals.bad | thousands }}</p><p class="text-xs text-muted">Rückmeldungen</p></div>
+  <div class="card p-5"><p class="label-quiet text-xs">Suchen</p><p class="mt-1 font-mono text-3xl font-bold text-link">{{ totals.searches | thousands }}</p><p class="text-xs text-muted">{{ totals.distinct_questions | thousands }} verschiedene · {{ totals.people | thousands }} Personen</p></div>
+  <div class="card p-5"><p class="label-quiet text-xs">Ohne Treffer</p><p class="mt-1 font-mono text-3xl font-bold {{ 'text-danger' if totals.empty else 'text-link' }}">{{ totals.empty | thousands }}</p><p class="text-xs text-muted">{{ empty_share }} % der Suchen</p></div>
+  <div class="card p-5"><p class="label-quiet text-xs">Hilfreich</p><p class="mt-1 font-mono text-3xl font-bold text-link">{{ totals.good | thousands }}</p><p class="text-xs text-muted">Rückmeldungen</p></div>
+  <div class="card p-5"><p class="label-quiet text-xs">Nicht hilfreich</p><p class="mt-1 font-mono text-3xl font-bold {{ 'text-danger' if totals.bad else 'text-link' }}">{{ totals.bad | thousands }}</p><p class="text-xs text-muted">Rückmeldungen</p></div>
 </div>
 
 <section class="mt-10" aria-labelledby="s-leer">

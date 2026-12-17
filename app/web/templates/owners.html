@@ -27,7 +27,7 @@
 {% block content %}
 <div x-data='kcOwners({{ q | tojson }})'>
 <h1 class="page-title">Dateneigentümer</h1>
-<p class="mt-3 text-[1.05rem] text-muted">{{ total }} {{ "Ort" if total == 1 else "Orte" }}{% if unowned %} · {{ unowned }} ohne Dateneigentümer{% endif %}{% if synced_at %} · abgeglichen {{ synced_at | dt }}{% endif %}
+<p class="mt-3 text-base text-muted">{{ total }} {{ "Ort" if total == 1 else "Orte" }}{% if unowned %} · {{ unowned }} ohne Dateneigentümer{% endif %}{% if synced_at %} · abgeglichen {{ synced_at | dt }}{% endif %}
   {%- if sync_error and (editor or is_admin) %} · <span class="text-sm text-warning" {% if is_admin %}title="{{ sync_error }}"{% endif %}>letzter Versuch {{ sync_tried_at | dt }} fehlgeschlagen</span>{% endif %}
   {%- if running %}<span class="text-sm" role="status"> · Abgleich läuft …</span>{% endif %}</p>
 
@@ -127,7 +127,7 @@
     </tbody>
     {% endfor %}
   </table>
-  <p class="p-6 text-muted" x-show="none" x-cloak>Kein Eintrag gefunden.</p>
+  <p class="empty empty-search p-6" x-show="none" x-cloak>Kein Eintrag gefunden.</p>
   {% else %}
   <p class="p-6 text-muted">Noch keine Einträge.{% if is_admin %} <a class="text-link underline" href="{{ connection }}">Abgleich einrichten</a>{% endif %}</p>
   {% endif %}

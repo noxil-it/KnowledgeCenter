@@ -32,7 +32,7 @@
                 <div class="sm:col-span-2"><label class="field-label" for="m-text-{{ a.id }}">Beschreibung</label><textarea class="input min-h-20 py-2" id="m-text-{{ a.id }}" name="description" maxlength="2000">{{ a.description }}</textarea></div>
                 <div class="flex flex-wrap gap-2 sm:col-span-2">
                   <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
-                  <button type="submit" class="btn btn-danger btn-small" formaction="/massnahmen/{{ a.id }}/loeschen" formnovalidate data-frage="Maßnahme „{{ a.title }}“ löschen?">Löschen</button>
+                  <button type="submit" class="btn btn-remove btn-small" formaction="/massnahmen/{{ a.id }}/loeschen" formnovalidate data-frage="Maßnahme „{{ a.title }}“ löschen?">Löschen</button>
                 </div>
               </form>
               {% endif %}

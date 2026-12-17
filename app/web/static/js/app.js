@@ -605,7 +605,7 @@ document.addEventListener("DOMContentLoaded", () => {
       label,
       origin: submitter,
       hold: source.hasAttribute("data-halten"),
-      danger: DANGER.test(target) || Boolean(submitter && submitter.classList.contains("btn-danger")),
+      danger: DANGER.test(target) || Boolean(submitter && (submitter.classList.contains("btn-danger") || submitter.classList.contains("btn-remove"))),
     };
   }
 
@@ -672,6 +672,388 @@ document.addEventListener("DOMContentLoaded", () => {
   // „Zurück“ holt die Seite aus dem Speicher des Browsers: Dort liefe der Knopf sonst weiter
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) [...running.keys()].forEach(free);
+  });
+})();
+
+// Datumsfelder (C-206). Aus <input type="date"> wird ein Textfeld in der Schreibweise der Anwendung (TT.MM.JJJJ) mit
+// eigenem Kalender statt dem des Browsers; den Wert für den Server (JJJJ-MM-TT) trägt ein verstecktes Feld mit dem
+// Namen. type="datetime-local" bekommt daneben ein Feld für die Uhrzeit, type="time" wird ein Textfeld (HH:MM).
+// Ohne Skript bleiben die Felder des Browsers. Später eingefügte Felder werden von selbst umgestellt.
+(() => {
+  const lang = document.documentElement.lang || "de";
+  const pad = (n) => String(n).padStart(2, "0");
+  const toIso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const show = (d) => `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+  const make = (y, m, d) => {
+    const date = new Date(y, m - 1, d);
+    return y > 999 && date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d ? date : null;
+  };
+  const fromIso = (text) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text || "");
+    return m ? make(Number(m[1]), Number(m[2]), Number(m[3])) : null;
+  };
+  const today = () => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  };
+  // 17.12.2026, 17.12.26, 17.12. (dieses Jahr), 17/12/2026, 2026-12-17
+  function parseDate(text) {
+    const t = text.trim();
+    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(t)) {
+      const [y, m, d] = t.split("-").map(Number);
+      return make(y, m, d);
+    }
+    const m = /^(\d{1,2})[./\-\s](\d{1,2})(?:[./\-\s](\d{2}|\d{4}))?\.?$/.exec(t);
+    if (!m) return null;
+    const year = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : new Date().getFullYear();
+    return make(year, Number(m[2]), Number(m[1]));
+  }
+  // 7, 07, 7:30, 07.30, 730, 1930
+  function parseTime(text) {
+    const m = /^(\d{1,2})(?:[:.\s]?(\d{2}))?$/.exec(text.trim());
+    if (!m || Number(m[1]) > 23 || Number(m[2] || 0) > 59) return null;
+    return `${pad(Number(m[1]))}:${m[2] || "00"}`;
+  }
+
+  const state = new WeakMap(); // Textfeld -> { hidden, time }
+  const limits = (input) => ({ min: fromIso(input.dataset.min), max: fromIso(input.dataset.max) });
+
+  // Prüft die Eingabe und setzt den Wert für den Server. tidy: die Eingabe in die einheitliche Schreibweise bringen
+  function check(input, tidy) {
+    const { hidden, time } = state.get(input);
+    const text = input.value.trim();
+    let message = "";
+    let iso = "";
+    if (text) {
+      const date = parseDate(text);
+      const { min, max } = limits(input);
+      if (!date) message = kcText("Bitte ein Datum eingeben, z. B. 17.12.2026.");
+      else if (min && date < min) message = `${kcText("Frühestens")} ${show(min)}.`;
+      else if (max && date > max) message = `${kcText("Spätestens")} ${show(max)}.`;
+      else {
+        iso = toIso(date);
+        if (tidy) input.value = show(date);
+      }
+    } else if (tidy) input.value = "";
+    input.setCustomValidity(message);
+    if (!time) {
+      hidden.value = iso;
+      return;
+    }
+    const clock = time.value.trim() ? parseTime(time.value) : "";
+    time.required = Boolean(text) || input.required;
+    time.setCustomValidity(clock === null ? kcText("Bitte eine Uhrzeit eingeben, z. B. 07:30.") : "");
+    if (clock && tidy) time.value = clock;
+    hidden.value = iso && clock ? `${iso}T${clock}` : "";
+  }
+
+  // ---- Kalender: einer für alle Felder
+  const cal = document.createElement("div");
+  cal.id = "kc-kalender";
+  cal.className = "calendar";
+  cal.hidden = true;
+  cal.setAttribute("role", "dialog");
+  cal.setAttribute("aria-label", kcText("Datum wählen"));
+  const monthName = new Intl.DateTimeFormat(lang, { month: "long", year: "numeric" });
+  const weekName = new Intl.DateTimeFormat(lang, { weekday: "short" });
+  const fullName = new Intl.DateTimeFormat(lang, { dateStyle: "full" });
+  let field = null; // das Feld, zu dem der Kalender offen ist
+  let cursor = null; // der Tag, auf dem die Tastatur steht
+  let view = null; // erster Tag des gezeigten Monats
+
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    if (tag === "button") node.type = "button";
+    return node;
+  };
+  const allowed = (date) => {
+    const { min, max } = limits(field);
+    return !(min && date < min) && !(max && date > max);
+  };
+
+  function render(focus) {
+    const chosen = parseDate(field.value);
+    const now = today();
+    const first = new Date(view.getFullYear(), view.getMonth(), 1);
+    const offset = (first.getDay() + 6) % 7; // die Woche beginnt am Montag
+    const head = el("div", "cal-head");
+    const back = el("button", "cal-nav", "‹");
+    back.setAttribute("aria-label", kcText("Vorheriger Monat"));
+    back.dataset.step = "-1";
+    const next = el("button", "cal-nav", "›");
+    next.setAttribute("aria-label", kcText("Nächster Monat"));
+    next.dataset.step = "1";
+    const title = el("p", "cal-title", monthName.format(first));
+    title.setAttribute("aria-live", "polite");
+    head.append(back, title, next);
+    const grid = el("div", "cal-grid");
+    for (let i = 0; i < 7; i += 1) {
+      const name = el("span", "cal-week", weekName.format(new Date(2024, 0, 1 + i)).replace(".", "")); // 01.01.2024: Montag
+      name.setAttribute("aria-hidden", "true");
+      grid.append(name);
+    }
+    for (let i = 0; i < 42; i += 1) {
+      const date = new Date(first.getFullYear(), first.getMonth(), 1 - offset + i);
+      const day = el("button", "cal-day", String(date.getDate()));
+      day.dataset.iso = toIso(date);
+      day.setAttribute("aria-label", fullName.format(date));
+      if (date.getMonth() !== first.getMonth()) day.classList.add("cal-out");
+      if (date.getTime() === now.getTime()) day.classList.add("cal-today");
+      if (chosen && date.getTime() === chosen.getTime()) {
+        day.classList.add("cal-on");
+        day.setAttribute("aria-pressed", "true");
+      }
+      day.disabled = !allowed(date);
+      day.tabIndex = date.getTime() === cursor.getTime() ? 0 : -1;
+      grid.append(day);
+    }
+    const foot = el("div", "cal-foot");
+    const jump = el("button", "cal-link", kcText("Heute"));
+    jump.dataset.iso = toIso(now);
+    jump.disabled = !allowed(now);
+    foot.append(jump);
+    if (!field.required) {
+      const clear = el("button", "cal-link", kcText("Leeren"));
+      clear.dataset.clear = "1";
+      foot.append(clear);
+    }
+    cal.replaceChildren(head, grid, foot);
+    if (focus) cal.querySelector('.cal-day[tabindex="0"]')?.focus();
+  }
+
+  function place() {
+    if (!field) return;
+    if (!field.isConnected) return close();
+    const rect = field.getBoundingClientRect();
+    const width = cal.offsetWidth;
+    const height = cal.offsetHeight;
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    const up = below < height && above > below;
+    cal.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 8 - width)) + "px";
+    cal.style.top = up ? "" : rect.bottom + 4 + "px";
+    cal.style.bottom = up ? window.innerHeight - rect.top + 4 + "px" : "";
+    cal.toggleAttribute("data-up", up);
+  }
+
+  function open(input, focus) {
+    if (input.disabled || input.readOnly) return;
+    if (field === input && !focus) return;
+    field = input;
+    cursor = parseDate(input.value) || today();
+    view = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+    const host = input.closest("dialog") || document.body; // ein offener Dialog liegt über allem anderen
+    if (cal.parentNode !== host) host.append(cal);
+    render(false);
+    cal.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    place();
+    if (focus) cal.querySelector('.cal-day[tabindex="0"]')?.focus();
+  }
+
+  function close(back) {
+    if (!field) return;
+    const input = field;
+    field = null;
+    cal.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    if (back) input.focus();
+  }
+
+  function pick(text) {
+    const input = field;
+    input.value = text;
+    check(input, true);
+    close(true);
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  // den Zeiger der Tastatur setzen; liegt der Tag in einem anderen Monat, wechselt die Ansicht mit
+  function move(date) {
+    cursor = date;
+    view = new Date(date.getFullYear(), date.getMonth(), 1);
+    render(true);
+  }
+
+  cal.addEventListener("click", (event) => {
+    const target = event.target.closest("button");
+    if (!target || !field) return;
+    if (target.dataset.step) {
+      view = new Date(view.getFullYear(), view.getMonth() + Number(target.dataset.step), 1);
+      cursor = new Date(view);
+      render(false);
+      cal.querySelector(`.cal-nav[data-step="${target.dataset.step}"]`).focus();
+    } else if (target.dataset.clear) pick("");
+    else if (target.dataset.iso) pick(show(fromIso(target.dataset.iso)));
+  });
+  cal.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      return close(true);
+    }
+    if (!event.target.classList.contains("cal-day")) return;
+    const days = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+    const weekday = (cursor.getDay() + 6) % 7;
+    let to = null;
+    if (days) to = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + days);
+    else if (event.key === "Home") to = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - weekday);
+    else if (event.key === "End") to = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 6 - weekday);
+    else if (event.key === "PageUp" || event.key === "PageDown") {
+      const month = cursor.getMonth() + (event.key === "PageUp" ? -1 : 1);
+      const last = new Date(cursor.getFullYear(), month + 1, 0).getDate(); // der 31. bleibt im Zielmonat (30., 28.)
+      to = new Date(cursor.getFullYear(), month, Math.min(cursor.getDate(), last));
+    }
+    if (!to) return;
+    event.preventDefault();
+    move(to);
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (field && !cal.contains(event.target) && event.target !== field) close();
+  }, true);
+  document.addEventListener("focusin", (event) => {
+    if (field && !cal.contains(event.target) && event.target !== field) close();
+  });
+  window.addEventListener("resize", place);
+  window.addEventListener("scroll", (event) => { if (event.target !== cal) place(); }, true);
+
+  // ---- Felder umstellen
+  function enhance(input) {
+    const withTime = input.type === "datetime-local";
+    const start = input.getAttribute("value") || input.value || "";
+    const hidden = document.createElement("input");
+    hidden.type = "hidden";
+    hidden.name = input.name;
+    for (const edge of ["min", "max"]) {
+      if (input.getAttribute(edge)) input.dataset[edge] = input.getAttribute(edge);
+      input.removeAttribute(edge);
+    }
+    input.removeAttribute("name");
+    input.type = "text";
+    input.classList.add("date-input");
+    input.placeholder = kcText("TT.MM.JJJJ");
+    input.maxLength = 10;
+    input.size = 12;
+    input.autocomplete = "off";
+    input.setAttribute("inputmode", "numeric");
+    input.setAttribute("aria-haspopup", "dialog");
+    input.setAttribute("aria-expanded", "false");
+    const date = fromIso(start);
+    input.value = date ? show(date) : "";
+    let time = null;
+    if (withTime) {
+      time = el("input", "input time-input");
+      time.placeholder = kcText("HH:MM");
+      time.maxLength = 5;
+      time.autocomplete = "off";
+      time.setAttribute("inputmode", "numeric");
+      time.setAttribute("aria-label", kcText("Uhrzeit"));
+      time.value = (/T(\d{2}:\d{2})/.exec(start) || [])[1] || "";
+      const row = el("div", "date-row");
+      input.before(row);
+      row.append(input, time);
+      row.after(hidden);
+      time.addEventListener("input", () => check(input, false));
+      time.addEventListener("change", () => check(input, true));
+    } else input.after(hidden);
+    state.set(input, { hidden, time });
+    check(input, false);
+    input.addEventListener("input", () => {
+      check(input, false);
+      const typed = parseDate(input.value);
+      if (field === input && typed) {
+        cursor = typed;
+        view = new Date(typed.getFullYear(), typed.getMonth(), 1);
+        render(false);
+      }
+    });
+    input.addEventListener("change", () => check(input, true));
+    input.addEventListener("click", () => open(input, false));
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        open(input, true);
+      } else if (event.key === "Escape" && field === input) {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
+    });
+  }
+
+  function enhanceTime(input) {
+    input.type = "text";
+    input.classList.add("time-input");
+    input.placeholder = kcText("HH:MM");
+    input.maxLength = 5;
+    input.autocomplete = "off";
+    input.setAttribute("inputmode", "numeric");
+    const tidy = (write) => {
+      const clock = input.value.trim() ? parseTime(input.value) : "";
+      input.setCustomValidity(clock === null ? kcText("Bitte eine Uhrzeit eingeben, z. B. 07:30.") : "");
+      if (clock && write) input.value = clock;
+    };
+    input.addEventListener("input", () => tidy(false));
+    input.addEventListener("change", () => tidy(true));
+  }
+
+  function scan(root) {
+    const found = root.matches?.("input") ? [root] : [...root.querySelectorAll('input[type="date"], input[type="datetime-local"], input[type="time"]')];
+    for (const input of found) {
+      if (input.type === "time") enhanceTime(input);
+      else if (input.type === "date" || input.type === "datetime-local") enhance(input);
+    }
+  }
+  window.kcDatumsfelder = scan;
+  document.addEventListener("DOMContentLoaded", () => {
+    scan(document);
+    new MutationObserver((list) => {
+      for (const change of list) for (const node of change.addedNodes) if (node.nodeType === 1 && !cal.contains(node)) scan(node);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+})();
+
+// Haken nach dem Bestätigen (C-201). Ein Formular mit data-haken merkt beim Absenden vor, dass auf der nächsten
+// Seite der Haken einmal gezeichnet wird: jeder .tick der Seite, dazu einer vor der Erfolgsmeldung. Ohne den Vermerk
+// stehen die Haken still (was beim Laden schon dasteht, bewegt sich nicht).
+(() => {
+  const KEY = "kcHaken";
+  const FRESH_MS = 15000; // älter: die Bestätigung kam nie an, der Vermerk verfällt
+  const NS = "http://www.w3.org/2000/svg";
+  const tick = () => {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "tick");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", "M3 8.5l3.2 3.2L13 4.8");
+    path.setAttribute("pathLength", "1");
+    svg.append(path);
+    return svg;
+  };
+  document.addEventListener("submit", (event) => {
+    const marked = event.target.closest?.("[data-haken]") || event.submitter?.closest("[data-haken]");
+    if (!marked || event.defaultPrevented) return;
+    try {
+      sessionStorage.setItem(KEY, String(Date.now()));
+    } catch {
+      // ohne Speicher steht der Haken still
+    }
+  });
+  document.addEventListener("DOMContentLoaded", () => {
+    let noted = 0;
+    try {
+      noted = Number(sessionStorage.getItem(KEY)) || 0;
+      sessionStorage.removeItem(KEY);
+    } catch {
+      return;
+    }
+    if (Date.now() - noted > FRESH_MS) return;
+    const notice = document.querySelector(".notice-ok");
+    if (notice && !notice.querySelector(".tick")) notice.prepend(tick(), " ");
+    document.querySelectorAll(".tick:not(.tick-still)").forEach((el) => el.classList.add("tick-draw"));
   });
 })();
 
@@ -1628,6 +2010,26 @@ document.addEventListener("alpine:init", () => {
     const zones = ["oben", "haupt", "seite"];
     const items = {}; // Schlüssel -> Element; bewusst nicht reaktiv
     let last = null; // Zeiger beim letzten Umsetzen: erst nach etwas Weg wieder umsetzen (kein Hin-und-her-Springen)
+    const GLIDE_MS = 160; // so lange gleiten die Felder an ihren neuen Platz
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const gliding = new WeakMap(); // Element -> laufende Bewegung
+    let settled = 0; // bis dahin gleiten Felder: so lange wird beim Ziehen nicht neu gemessen
+    // Wo die sichtbaren Felder gerade stehen (mitten im Gleiten: wo man sie sieht)
+    const spots = () => new Map(Object.values(items).filter((el) => el.offsetParent).map((el) => [el, el.getBoundingClientRect()]));
+    // Nach dem Umhängen: jedes Feld gleitet von seinem alten Platz an den neuen, statt zu springen
+    const glide = (before) => {
+      for (const el of before.keys()) gliding.get(el)?.cancel();
+      if (still.matches) return;
+      for (const [el, from] of before) {
+        if (!el.offsetParent) continue; // liegt jetzt im Vorrat
+        const to = el.getBoundingClientRect();
+        const dx = from.left - to.left;
+        const dy = from.top - to.top;
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+        gliding.set(el, el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: GLIDE_MS, easing: "ease-out" }));
+        settled = performance.now() + GLIDE_MS;
+      }
+    };
     return {
       layout,
       widgets,
@@ -1656,9 +2058,11 @@ document.addEventListener("alpine:init", () => {
         const placed = zones.flatMap((z) => this.layout[z]);
         return Object.keys(this.widgets).filter((key) => items[key] && !placed.includes(key) && this.allowed(key, zone));
       },
-      // Elemente nach der Anordnung einhängen; die Zahl je Zone steuert das Raster (Kachelgrößen folgen von selbst)
-      place() {
+      // Elemente nach der Anordnung einhängen; die Zahl je Zone steuert das Raster (Kachelgrößen folgen von selbst).
+      // moved: ein Feld wurde umgesetzt, hinzugefügt oder entfernt, die übrigen gleiten an ihren neuen Platz
+      place(moved = false) {
         const root = this.$root;
+        const before = moved ? spots() : null;
         const placed = [];
         for (const [zone, name] of [["oben", "top"], ["haupt", "main"], ["seite", "side"]]) {
           const box = root.querySelector(`[data-zone="${zone}"]`);
@@ -1673,13 +2077,14 @@ document.addEventListener("alpine:init", () => {
           el.draggable = this.edit;
         }
         root.classList.toggle("start-editing", this.edit);
+        if (before) glide(before);
       },
       // index: Platz unter den sichtbaren Feldern der Zone (ohne das Feld selbst)
       moveTo(key, zone, index) {
         for (const z of zones) this.layout[z] = this.layout[z].filter((k) => k !== key);
         const before = this.shown(zone)[index];
         this.layout[zone].splice(before ? this.layout[zone].indexOf(before) : this.layout[zone].length, 0, key);
-        this.place();
+        this.place(true);
       },
       // wohin ein Schritt führt: innerhalb der Zone, sonst an den Rand der nächsten Zone, die das Feld aufnimmt
       target(key, dir) {
@@ -1708,13 +2113,13 @@ document.addEventListener("alpine:init", () => {
       },
       remove(key) {
         for (const z of zones) this.layout[z] = this.layout[z].filter((k) => k !== key);
-        this.place();
+        this.place(true);
       },
       add(zone, key) {
         if (!this.free(zone).includes(key)) return;
         this.layout[zone].push(key);
         this.menu = null;
-        this.place();
+        this.place(true);
       },
       dragStart(event) {
         const el = this.edit && event.target.closest ? event.target.closest(".start-item") : null;
@@ -1731,6 +2136,7 @@ document.addEventListener("alpine:init", () => {
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
         const { clientX: x, clientY: y } = event;
+        if (performance.now() < settled) return; // die Felder gleiten noch: ihre Plätze stimmen erst danach
         if (last && Math.hypot(x - last.x, y - last.y) < 12) return;
         const zone = box.dataset.zone;
         const keys = this.shown(zone).filter((key) => key !== this.dragging);
@@ -2435,7 +2841,8 @@ document.addEventListener("alpine:init", () => {
     },
     ownKinds: ["seite", "prozess", "nachricht", "kontakt", "organigramm", "formular", "eigentuemer", "it"],  // Angaben aus dem Produkt: Sie haben einen Titel, keinen Dateinamen
     badgeClass(ext) {
-      return { pdf: "badge-pdf", xlsx: "badge-sheet", docx: "badge-doc", pptx: "badge-slide", prozess: "badge-process", seite: "badge-process", nachricht: "badge-process", kontakt: "badge-process", organigramm: "badge-process", formular: "badge-process", eigentuemer: "badge-process", it: "badge-process" }[ext] || "";
+      const file = { pdf: "badge-pdf", xlsx: "badge-sheet", docx: "badge-doc", pptx: "badge-slide" };
+      return this.ownKinds.includes(ext) ? "badge-process" : `badge-ext ${file[ext] || ""}`.trim();  // Dateiendung: bleibt groß
     },
     badgeLabel(ext) {  // die Art steht ohne Umlaut in der Datenbank
       return { eigentuemer: "Eigentümer" }[ext] || ext;

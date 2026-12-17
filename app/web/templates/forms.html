@@ -21,7 +21,7 @@
 
 {% if view == "fuermich" %}
 {% if to_decide %}
-<h2 class="label-caps mt-8">Zu genehmigen</h2>
+<h2 class="label-quiet mt-8">Zu genehmigen</h2>
 <section class="card relative mt-2 overflow-x-auto" aria-label="Zu genehmigen">
   <ul class="divide-y divide-line">
     {% for r in to_decide %}
@@ -35,7 +35,7 @@
 </section>
 {% endif %}
 {% if applications %}
-<h2 class="label-caps mt-8">Anträge</h2>
+<h2 class="label-quiet mt-8">Anträge</h2>
 <section class="card relative mt-2 overflow-x-auto" aria-label="Anträge">
   <ul class="divide-y divide-line">
     {% for f in applications %}
@@ -48,7 +48,7 @@
 </section>
 {% endif %}
 {% if requests %}
-<h2 class="label-caps mt-8">Meine Anträge</h2>
+<h2 class="label-quiet mt-8">Meine Anträge</h2>
 <section class="card relative mt-2 overflow-x-auto" aria-label="Meine Anträge">
   <table class="data-table">
     <thead><tr><th>Antrag</th><th>Gestellt</th><th>Liegt bei</th><th>Stand</th></tr></thead>
@@ -66,7 +66,7 @@
 </section>
 {% endif %}
 {% if waiting or not (to_decide or applications or requests) %}
-{% if to_decide or applications or requests %}<h2 class="label-caps mt-8">Formulare</h2>{% endif %}
+{% if to_decide or applications or requests %}<h2 class="label-quiet mt-8">Formulare</h2>{% endif %}
 <section class="card relative mt-6 overflow-x-auto" aria-label="Offene Formulare">
   <ul class="divide-y divide-line">
     {% for f in waiting %}
@@ -77,14 +77,14 @@
       <a class="btn btn-quiet btn-small" href="/formulare/{{ f.id }}">Ausfüllen</a>
     </li>
     {% else %}
-    <li class="px-5 py-4 text-muted">Nichts offen.</li>
+    <li class="empty empty-done px-5 py-4">Nichts offen.</li>
     {% endfor %}
   </ul>
 </section>
 {% endif %}
 {% if answered %}
-<h2 class="label-caps mt-8">Beantwortet</h2>
-<ul class="mt-2 space-y-1 text-sm text-muted">{% for f in answered %}<li>✓ {{ f.title }}</li>{% endfor %}</ul>
+<h2 class="label-quiet mt-8">Beantwortet</h2>
+<ul class="mt-2 space-y-1 text-sm text-muted">{% for f in answered %}<li>{% with still=true %}{% include "_tick.html" %}{% endwith %} {{ f.title }}</li>{% endfor %}</ul>
 {% endif %}
 {% else %}
 <section class="card relative mt-6 overflow-x-auto" aria-label="{{ 'Vorlagen' if view == 'vorlagen' else 'Meine Formulare' }}">
@@ -106,7 +106,7 @@
         </td>
         {% else %}
         <td><span class="badge {{ 'badge-sheet' if f.status == 'laeuft' else 'badge-slide' if f.status == 'entwurf' else '' }}">{{ status_labels[f.status] | t }}</span></td>
-        <td class="whitespace-nowrap">{% if f.status == "entwurf" %}–{% else %}{{ f.done }} von {{ f.total }}{% endif %}</td>
+        <td class="whitespace-nowrap">{% if f.status == "entwurf" %}–{% else %}{% with done=f.done, total=f.total %}{% include "_meter.html" %}{% endwith %} {{ f.done }} von {{ f.total }}{% endif %}</td>
         <td class="whitespace-nowrap">{{ f.deadline.strftime("%d.%m.%Y") if f.deadline else "–" }}</td>
         <td class="text-right">{% if f.status != "entwurf" %}<a class="btn btn-quiet btn-small" href="/formulare/{{ f.id }}/antworten">Antworten</a>{% endif %}</td>
         {% endif %}

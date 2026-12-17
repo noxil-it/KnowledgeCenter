@@ -25,7 +25,7 @@
     <p class="mt-1 text-xs text-muted">Sicherheitsgruppen und Teams aus Microsoft 365.</p>
   </fieldset>
   {% elif f.kind == "bool" %}
-  <label class="flex items-center gap-2"><input type="checkbox" name="{{ f.key }}" id="{{ fid }}" {{ "checked" if st.value == "true" }}> {{ f.label | t }}</label>
+  <label class="flex items-center gap-2.5"><input class="switch" type="checkbox" name="{{ f.key }}" id="{{ fid }}" {{ "checked" if st.value == "true" }}> {{ f.label | t }}</label>
   {% else %}
   <label class="field-label" for="{{ fid }}">{{ (f.short if in_group else f.label) | t }}</label>
   {% if f.kind == "select" %}
@@ -222,7 +222,7 @@
         {% for group, fields in blocks %}
         {% if group %}
         <fieldset class="grid content-start gap-4">
-          <legend class="label-caps mb-3">{{ group }}</legend>
+          <legend class="label-quiet mb-3">{{ group }}</legend>
           {% for f in fields %}{{ field(f, true) }}{% endfor %}
         </fieldset>
         {% else %}
@@ -252,7 +252,7 @@
       {% if area.testable %}
       <ul class="mt-3 space-y-1 text-sm" aria-live="polite" x-show="checks.length" x-cloak>
         <template x-for="check in checks" :key="check.label">
-          <li><span class="font-medium" x-text="check.label + ': '"></span><span :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></span></li>
+          <li class="flex items-start gap-1.5">{% include "_check.html" %}<span><span class="font-medium" x-text="check.label + ': '"></span><span :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></span></span></li>
         </template>
       </ul>
       {% endif %}
@@ -320,7 +320,7 @@
                   <button type="button" class="btn btn-quiet btn-small" @click="run($el.form)" :disabled="busy" :class="{ 'btn-busy': busy }"><span x-text="busy ? 'Prüfe …' : 'Verbindung testen'">Verbindung testen</span></button>
                 </div>
                 <ul class="space-y-1 text-sm" aria-live="polite" x-show="checks.length" x-cloak>
-                  <template x-for="check in checks" :key="check.label"><li :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></li></template>
+                  <template x-for="check in checks" :key="check.label"><li class="flex items-start gap-1.5" :class="check.ok ? 'text-success' : 'text-danger'">{% include "_check.html" %}<span x-text="check.message"></span></li></template>
                 </ul>
               </form>
             </details>
@@ -344,7 +344,7 @@
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="hidden" name="min_role" value="leser">
               <span class="text-sm">{% if source.kind == "nachricht" %}nach Zielgruppe{% elif source.kind == "formular" %}nur Empfänger{% elif source.kind == "it" %}nur mit dem Recht zum Ansehen{% else %}alle Angemeldeten{% endif %}</span>
-              <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" name="enabled" {{ "checked" if source.enabled }}> eingeschaltet</label>
+              <label class="flex items-center gap-2 text-sm"><input class="switch" type="checkbox" name="enabled" {{ "checked" if source.enabled }}> eingeschaltet</label>
               <button type="submit" class="btn btn-quiet btn-small whitespace-nowrap">Speichern</button>
             </form>
             {% else %}
@@ -366,7 +366,7 @@
               </select>
               {% endif %}
               {% if source.kind == "share" %}
-              <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" name="enabled" {{ "checked" if source.enabled }}> eingeschaltet</label>
+              <label class="flex items-center gap-2 text-sm"><input class="switch" type="checkbox" name="enabled" {{ "checked" if source.enabled }}> eingeschaltet</label>
               {% endif %}
               <button type="submit" class="btn btn-quiet btn-small whitespace-nowrap">Speichern</button>
             </form>
@@ -392,7 +392,7 @@
               {% if source.kind == "share" %}
               <form method="post" action="/verwaltung/quellen/{{ source.id }}/entfernen" class="flex">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button type="submit" class="btn btn-danger btn-small flex-1 whitespace-nowrap" data-halten data-frage="Freigabe „{{ source.name }}“ entfernen? {{ source.documents }} Dokumente verschwinden aus Suche und Index. Die Dateien auf dem Server bleiben unberührt.">Entfernen</button>
+                <button type="submit" class="btn btn-remove btn-small flex-1 whitespace-nowrap" data-halten data-frage="Freigabe „{{ source.name }}“ entfernen? {{ source.documents }} Dokumente verschwinden aus Suche und Index. Die Dateien auf dem Server bleiben unberührt.">Entfernen</button>
               </form>
               {% elif source.kind == "m365" and source.enabled %}
               <span class="btn btn-small invisible whitespace-nowrap border max-sm:hidden" aria-hidden="true">Entfernen</span>
@@ -410,7 +410,7 @@
     <summary class="cursor-pointer font-semibold">Freigabe hinzufügen</summary>
     <form method="post" action="/verwaltung/smb" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3" autocomplete="off" x-data="kcSettingsTest('/verwaltung/smb/test')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <h3 class="label-caps col-span-full">Freigabe über SMB aufnehmen</h3>
+      <h3 class="label-quiet col-span-full">Freigabe über SMB aufnehmen</h3>
       <div><label class="field-label" for="smb-ort">Pfad</label><input class="input" id="smb-ort" name="location" placeholder="\\server\freigabe\ordner" spellcheck="false" required></div>
       <div><label class="field-label" for="smb-name">Name in der Anwendung (optional)</label><input class="input" id="smb-name" name="name" placeholder="wie die Freigabe"></div>
       <div><label class="field-label" for="smb-rolle">Sichtbar für</label>
@@ -426,7 +426,7 @@
         {% if not box_enabled %}<span class="text-sm text-danger">Zum Speichern von Kennwörtern fehlt SETTINGS_KEY in .env.</span>{% endif %}
       </div>
       <ul class="col-span-full space-y-1 text-sm" aria-live="polite" x-show="checks.length" x-cloak>
-        <template x-for="check in checks" :key="check.label"><li :class="check.ok ? 'text-success' : 'text-danger'" x-text="check.message"></li></template>
+        <template x-for="check in checks" :key="check.label"><li class="flex items-start gap-1.5" :class="check.ok ? 'text-success' : 'text-danger'">{% include "_check.html" %}<span x-text="check.message"></span></li></template>
       </ul>
     </form>
     {% if new_shares %}

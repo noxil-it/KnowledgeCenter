@@ -27,7 +27,7 @@
     <input class="input" id="s-ziel" name="check_target" type="text" value="{{ system.check_target if system }}" maxlength="500" spellcheck="false" autocapitalize="none" placeholder="https://anwendung.firma.local/ · server.firma.local:443">
     {% if system and system.check_kind and system.check_at %}<p class="mt-1 text-xs {{ 'text-danger' if system.check_error else 'text-muted' }}">Zuletzt geprüft {{ system.check_at | dt }}: {{ system.check_error or "erreichbar" }}</p>{% endif %}
   </div>
-  {% if system %}<label class="flex items-center gap-2 sm:col-span-2"><input type="checkbox" name="active" {{ "checked" if system.active }}> In Betrieb</label>{% endif %}
+  {% if system %}<label class="flex items-center gap-2.5 sm:col-span-2"><input class="switch" type="checkbox" name="active" {{ "checked" if system.active }}> In Betrieb</label>{% endif %}
   <div class="flex flex-wrap gap-2 sm:col-span-2">
     <button type="submit" class="btn btn-primary">Speichern</button>
     <a class="btn btn-quiet" href="/it-infrastruktur">Abbrechen</a>

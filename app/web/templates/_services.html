@@ -7,7 +7,7 @@
 <div class="mt-4 grid gap-5 md:grid-cols-2 2xl:grid-cols-3">
   {% for group, entries in service_groups %}
   <section class="card p-5" aria-labelledby="dienste-{{ loop.index }}">
-    <h3 id="dienste-{{ loop.index }}" class="label-caps">{{ group }}</h3>
+    <h3 id="dienste-{{ loop.index }}" class="label-quiet">{{ group }}</h3>
     <ul class="mt-3 divide-y divide-line">
       {% for service in entries %}
       <li class="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">

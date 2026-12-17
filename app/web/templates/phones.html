@@ -6,7 +6,7 @@
 <div x-data='kcPhones({{ selected.id if selected else "null" }}, {{ q | tojson }}, {{ live | tojson }})'>
 <script type="application/json" id="phone-data">{{ rows | tojson }}</script>
 <h1 class="page-title">Telefonliste</h1>
-<p id="phone-status" class="mt-3 text-[1.05rem] text-muted">{{ total }} {{ "Eintrag" if total == 1 else "Einträge" }}{% if synced_at %} · abgeglichen {{ synced_at | dt }}{% endif %}
+<p id="phone-status" class="mt-3 text-base text-muted">{{ total }} {{ "Eintrag" if total == 1 else "Einträge" }}{% if synced_at %} · abgeglichen {{ synced_at | dt }}{% endif %}
   {%- if sync_error and (can_edit or is_admin) %} · <span class="text-sm text-warning" {% if is_admin %}title="{{ sync_error }}"{% endif %}>letzter Versuch {{ sync_tried_at | dt }} fehlgeschlagen</span>{% endif %}
   <span class="text-sm" x-show="running" x-cloak role="status"> · Abgleich läuft …</span></p>
 
@@ -88,7 +88,7 @@
         {% endfor %}
       </tbody>
     </table>
-    <p class="p-6 text-muted" x-show="none" x-cloak>Kein Eintrag gefunden.</p>
+    <p class="empty empty-search p-6" x-show="none" x-cloak>Kein Eintrag gefunden.</p>
     {% else %}
     <p class="p-6 text-muted">Noch keine Einträge.{% if is_admin %} <a class="text-link underline" href="/verwaltung/telefonliste">Quellen einrichten</a>{% endif %}</p>
     {% endif %}
@@ -97,7 +97,7 @@
   {% if selected %}
   <aside class="card p-6 print:hidden xl:sticky xl:top-6" aria-label="Details">
     <div class="mb-4" x-show="cur.ext" {% if not selected.ext %}x-cloak{% endif %}>
-      <p class="label-caps">Durchwahl</p>
+      <p class="label-quiet">Durchwahl</p>
       <p class="mt-1 font-mono text-5xl font-bold text-link" x-text="cur.ext">{{ selected.ext }}</p>
     </div>
     <div class="flex items-center gap-3">
@@ -125,7 +125,7 @@
       </div>
     </dl>
     <div class="mt-5" x-show="cur.topics.length || cur.topics_edit" {% if not (selected.topics or selected.topics_edit) %}x-cloak{% endif %}>
-      <p class="label-caps">Tätigkeitsfelder</p>
+      <p class="label-quiet">Tätigkeitsfelder</p>
       <ul class="mt-2 flex flex-wrap gap-1.5"><template x-for="item in cur.topics" :key="item"><li class="topic" x-text="item"></li></template></ul>
       <a class="mt-2 inline-block text-sm text-link hover:underline" href="{{ selected.topics_edit }}" :href="cur.topics_edit" x-show="cur.topics_edit" {% if not selected.topics_edit %}x-cloak{% endif %}>Tätigkeitsfelder bearbeiten</a>
     </div>

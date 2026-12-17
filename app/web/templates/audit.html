@@ -48,7 +48,7 @@
       {% endfor %}
     </tbody>
   </table>
-  {% else %}<p class="p-4 text-muted">Keine Einträge{% if filtered %} für diese Auswahl{% endif %}.</p>{% endif %}
+  {% else %}<p class="empty {{ 'empty-search' if filtered }} p-4">Keine Einträge{% if filtered %} für diese Auswahl{% endif %}.</p>{% endif %}
 </div>
 <div class="mt-3 flex flex-wrap items-center gap-3">
   {% if more %}<a class="btn btn-quiet btn-small mr-auto" href="{{ more }}">Ältere Einträge</a>{% endif %}

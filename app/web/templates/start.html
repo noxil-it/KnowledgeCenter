@@ -4,7 +4,7 @@
 {% macro widget(key) %}
 {% if key == "formulare" %}
   <div class="card p-5">
-    <p class="label-caps flex items-center justify-between">Offene Formulare <span class="font-mono text-xl text-link">{{ open_forms_count }}</span></p>
+    <p class="label-quiet flex items-center justify-between">Offene Formulare <span class="font-mono text-xl text-link">{{ open_forms_count }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for f in open_forms %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/{{ f.id }}">{{ f.title }}</a>{% if f.deadline %} <span class="text-warning">· bis {{ f.deadline.strftime("%d.%m.") }}</span>{% endif %}</li>
       {% else %}<li class="text-muted">Nichts offen.</li>{% endfor %}
@@ -13,7 +13,7 @@
   </div>
 {% elif key == "ueberpruefungen" %}
   <div class="card p-5">
-    <p class="label-caps flex items-center justify-between">Überprüfungen <span class="font-mono text-xl text-link">{{ due_count }}</span></p>
+    <p class="label-quiet flex items-center justify-between">Überprüfungen <span class="font-mono text-xl text-link">{{ due_count }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for r in due %}<li class="[overflow-wrap:anywhere]">{{ r.filename }} <span class="text-warning">· bis {{ r.next_due.strftime("%d.%m.") }}</span></li>
       {% else %}<li class="text-muted">Nichts fällig.</li>{% endfor %}
@@ -22,7 +22,7 @@
   </div>
 {% elif key == "systemstatus" %}
   <div class="card p-5">
-    <p class="label-caps">Systemstatus</p>
+    <p class="label-quiet">Systemstatus</p>
     <p class="mt-2 flex items-center gap-2 text-sm font-medium"><span class="h-2.5 w-2.5 shrink-0 rounded-full {{ 'bg-success' if status.ok else 'bg-danger' }}" aria-hidden="true"></span>{{ "Alle Systeme verfügbar" if status.ok else "Störung" }}</p>
     <ul class="mt-1 space-y-1 text-sm">
       {% for i in status.running %}<li class="[overflow-wrap:anywhere]">{{ i.system }}: {{ i.title }} <span class="text-muted">· seit {{ i.started_at.astimezone().strftime("%d.%m. %H:%M") }}</span></li>{% endfor %}
@@ -32,7 +32,7 @@
   </div>
 {% elif key == "bereiche" %}
   <div class="card p-5">
-    <p class="label-caps">Neu in Ihren Bereichen</p>
+    <p class="label-quiet">Neu in Ihren Bereichen</p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for p in recent_pages %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/bereiche/seite/{{ p.id }}">{{ p.title }}</a> <span class="text-muted">· {{ p.space }}</span></li>
       {% else %}<li class="text-muted">Nichts Neues.</li>{% endfor %}
@@ -41,7 +41,7 @@
   </div>
 {% elif key == "aufgaben" %}
   <div class="card p-5">
-    <p class="label-caps flex items-center justify-between">Meine Aufgaben <span class="font-mono text-xl text-link">{{ tasks | length }}</span></p>
+    <p class="label-quiet flex items-center justify-between">Meine Aufgaben <span class="font-mono text-xl text-link">{{ tasks | length }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for t in tasks %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/bereiche/seite/{{ t.page_id }}#aufgaben">{{ t.text }}</a>{% if t.due %} <span class="text-warning">· bis {{ t.due.strftime("%d.%m.") }}</span>{% endif %}</li>
       {% else %}<li class="text-muted">Nichts offen.</li>{% endfor %}
@@ -50,7 +50,7 @@
   </div>
 {% elif key == "mitteilungen" %}
   <div class="card p-5">
-    <p class="label-caps flex items-center justify-between">Mitteilungen <span class="font-mono text-xl text-link">{{ unread }}</span></p>
+    <p class="label-quiet flex items-center justify-between">Mitteilungen <span class="font-mono text-xl text-link">{{ unread }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for n in notes %}<li class="[overflow-wrap:anywhere]">{{ n.title }}</li>
       {% else %}<li class="text-muted">Nichts Ungelesenes.</li>{% endfor %}
@@ -81,7 +81,7 @@
         </a>
       </li>
       {% else %}
-      <li class="text-muted">Keine Nachrichten.</li>
+      <li class="empty">Keine Nachrichten.</li>
       {% endfor %}
     </ul>
     <a class="mt-4 inline-block text-sm text-link hover:underline" href="/nachrichten">Alle Nachrichten{% if news_more > 0 %} · {{ news_more }} weitere{% endif %} →</a>
@@ -118,7 +118,7 @@
         </a></li>
         {% endif %}
         {% else %}
-        <li class="col-span-full px-2 text-sm text-muted">Noch keine Kacheln.</li>
+        <li class="empty col-span-full px-2 text-sm">Noch keine Kacheln.</li>
         {% endfor %}
       </ul>
     </section>
@@ -133,7 +133,7 @@
         <input class="input" id="start-tel" name="q" type="search" placeholder="Name oder Durchwahl" autocomplete="off">
       </form>
       {% if favorites %}
-      <p class="label-caps mt-4 text-xs">Favoriten</p>
+      <p class="label-quiet mt-4 text-xs">Favoriten</p>
       <ul class="mt-1 divide-y divide-line">
         {% for f in favorites %}
         <li><a class="flex items-center gap-4 py-2 text-sm hover:text-link" href="{{ f.tel or '/telefonliste?eintrag=' ~ f.id }}">
@@ -203,7 +203,7 @@
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
     <h1 class="page-title">{{ greeting | t }}</h1>
-    <p class="mt-2 text-[1.05rem] text-muted">{{ today }}{% if profile.department %} · {{ profile.department }}{% endif %}{% if profile.location %} · {{ profile.location }}{% endif %}</p>
+    <p class="mt-2 text-base text-muted">{{ today }}{% if profile.department %} · {{ profile.department }}{% endif %}{% if profile.location %} · {{ profile.location }}{% endif %}</p>
   </div>
   {% if can_search or can_edit %}
   <div class="flex items-center gap-2 {{ 'w-full max-w-xl' if can_search }}">

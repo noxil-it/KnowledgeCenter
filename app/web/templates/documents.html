@@ -117,7 +117,7 @@
           </div>
           {% endfor %}
           <div class="mt-3" x-show="!edit">
-            {% if documents %}{{ file_grid(documents) }}{% else %}<p class="text-sm text-muted">Keine Dokumente in diesem Ordner.</p>{% endif %}
+            {% if documents %}{{ file_grid(documents) }}{% else %}<p class="empty text-sm">Keine Dokumente in diesem Ordner.</p>{% endif %}
           </div>
           {% if can_edit or can_review or (can_restrict and not is_root) %}
           <div class="mt-3 space-y-4" x-show="edit" x-cloak>
@@ -129,7 +129,7 @@
       {% endif %}
     </div>
     {% else %}
-    <p class="card p-6 text-muted">Noch keine Ordner.</p>
+    <p class="card empty p-6">Noch keine Ordner.</p>
     {% endfor %}
   </div>
 </section>
@@ -163,7 +163,7 @@
           </div>
           {% endif %}
           <div class="mt-3">
-            {% if entries %}{{ file_grid(entries) }}{% else %}<p class="text-sm text-muted">Keine Dokumente direkt in diesem Ordner.</p>{% endif %}
+            {% if entries %}{{ file_grid(entries) }}{% else %}<p class="empty text-sm">Keine Dokumente direkt in diesem Ordner.</p>{% endif %}
             {% if total > entries | length %}<p class="mt-3 text-sm text-muted">Die ersten {{ entries | length }} von {{ total | thousands }} Dokumenten; die Suche findet alle.</p>{% endif %}
           </div>
         </section>

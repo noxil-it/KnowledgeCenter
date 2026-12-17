@@ -162,7 +162,7 @@
                   <form method="post" action="/ablage/dokument/{{ doc.id }}/loeschen" data-halten data-frage="„{{ doc.filename }}“ mit allen Versionen löschen?">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="folder_id" value="{{ current.id }}">
-                    <button type="submit" class="btn btn-danger btn-small">Löschen</button>
+                    <button type="submit" class="btn btn-remove btn-small">Löschen</button>
                   </form>
                   {% endif %}
                 </div>

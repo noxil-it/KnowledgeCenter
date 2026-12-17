@@ -11,15 +11,15 @@
     <li id="kategorie-{{ a.id }}" class="flex scroll-mt-6 flex-wrap items-end gap-2">
       <form method="post" action="/prozesse/verwaltung/bereiche/{{ a.id }}" class="flex min-w-0 flex-1 flex-wrap items-end gap-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div><label class="field-label" for="ber-{{ a.id }}-farbe">Farbe</label><input class="h-10 w-12 cursor-pointer rounded-lg border border-line bg-surface" id="ber-{{ a.id }}-farbe" name="color" type="color" value="{{ a.color }}"></div>
-        <div class="min-w-0 flex-1"><label class="field-label" for="ber-{{ a.id }}-name">Name</label><input class="input" id="ber-{{ a.id }}-name" name="name" value="{{ a.name }}" maxlength="60" required></div>
-        <div class="min-w-0 flex-1"><label class="field-label" for="ber-{{ a.id }}-unter">Untertitel</label><input class="input" id="ber-{{ a.id }}-unter" name="subtitle" value="{{ a.subtitle }}" maxlength="60"></div>
-        <div class="w-20"><label class="field-label" for="ber-{{ a.id }}-pos">Position</label><input class="input" id="ber-{{ a.id }}-pos" name="position" type="number" min="0" max="999" value="{{ a.position }}"></div>
+        <div class="w-[3.75rem]"><label class="field-label{{ ' md:sr-only' if not loop.first }}" for="ber-{{ a.id }}-farbe">Farbe</label><input class="h-10 w-12 cursor-pointer rounded-lg border border-line bg-surface" id="ber-{{ a.id }}-farbe" name="color" type="color" value="{{ a.color }}"></div>
+        <div class="min-w-0 flex-1"><label class="field-label{{ ' md:sr-only' if not loop.first }}" for="ber-{{ a.id }}-name">Name</label><input class="input" id="ber-{{ a.id }}-name" name="name" value="{{ a.name }}" maxlength="60" required></div>
+        <div class="min-w-0 flex-1"><label class="field-label{{ ' md:sr-only' if not loop.first }}" for="ber-{{ a.id }}-unter">Untertitel</label><input class="input" id="ber-{{ a.id }}-unter" name="subtitle" value="{{ a.subtitle }}" maxlength="60"></div>
+        <div class="w-24"><label class="field-label{{ ' md:sr-only' if not loop.first }}" for="ber-{{ a.id }}-pos">Position</label><input class="input" id="ber-{{ a.id }}-pos" name="position" type="number" min="0" max="999" value="{{ a.position }}"></div>
         <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
       </form>
-      <span class="pb-2 text-xs text-muted">{{ area_usage.get(a.key, 0) }} {{ "Prozess" if area_usage.get(a.key, 0) == 1 else "Prozesse" }}</span>
+      <span class="w-20 pb-2 text-xs text-muted">{{ area_usage.get(a.key, 0) }} {{ "Prozess" if area_usage.get(a.key, 0) == 1 else "Prozesse" }}</span>
       <form method="post" action="/prozesse/verwaltung/bereiche/{{ a.id }}/loeschen" data-frage="Kategorie „{{ a.name }}“ löschen?">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-remove btn-small">Löschen</button>
       </form>
     </li>
     {% endfor %}
@@ -40,14 +40,14 @@
     <li class="flex flex-wrap items-end gap-2">
       <form method="post" action="/prozesse/verwaltung/systeme/{{ s.id }}" class="flex min-w-0 flex-1 flex-wrap items-end gap-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div><label class="field-label" for="sys-{{ s.id }}-farbe">Farbe</label><input class="h-10 w-12 cursor-pointer rounded-lg border border-line bg-surface" id="sys-{{ s.id }}-farbe" name="color" type="color" value="{{ s.color }}"></div>
-        <div class="min-w-0 flex-1"><label class="field-label" for="sys-{{ s.id }}-name">Name</label><input class="input" id="sys-{{ s.id }}-name" name="name" value="{{ s.name }}" maxlength="60" required></div>
-        <div class="w-20"><label class="field-label" for="sys-{{ s.id }}-pos">Position</label><input class="input" id="sys-{{ s.id }}-pos" name="position" type="number" min="0" max="999" value="{{ s.position }}"></div>
+        <div class="w-[3.75rem]"><label class="field-label{{ ' md:sr-only' if not loop.first }}" for="sys-{{ s.id }}-farbe">Farbe</label><input class="h-10 w-12 cursor-pointer rounded-lg border border-line bg-surface" id="sys-{{ s.id }}-farbe" name="color" type="color" value="{{ s.color }}"></div>
+        <div class="min-w-0 flex-1"><label class="field-label{{ ' md:sr-only' if not loop.first }}" for="sys-{{ s.id }}-name">Name</label><input class="input" id="sys-{{ s.id }}-name" name="name" value="{{ s.name }}" maxlength="60" required></div>
+        <div class="w-24"><label class="field-label{{ ' md:sr-only' if not loop.first }}" for="sys-{{ s.id }}-pos">Position</label><input class="input" id="sys-{{ s.id }}-pos" name="position" type="number" min="0" max="999" value="{{ s.position }}"></div>
         <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
       </form>
-      <span class="pb-2 text-xs text-muted">{{ usage.get(s.key, 0) }} {{ "Prozess" if usage.get(s.key, 0) == 1 else "Prozesse" }}</span>
+      <span class="w-20 pb-2 text-xs text-muted">{{ usage.get(s.key, 0) }} {{ "Prozess" if usage.get(s.key, 0) == 1 else "Prozesse" }}</span>
       <form method="post" action="/prozesse/verwaltung/systeme/{{ s.id }}/loeschen" data-frage="Managementsystem „{{ s.name }}“ löschen? Die Zuordnung verschwindet bei allen Prozessen.">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-remove btn-small">Löschen</button>
       </form>
     </li>
     {% else %}<li class="text-sm text-muted">Keine Managementsysteme.</li>{% endfor %}
@@ -67,15 +67,15 @@
     <li class="flex flex-wrap items-end gap-2" style="padding-left: {{ g.depth * 1.25 }}rem">
       <form method="post" action="/prozesse/verwaltung/gruppen/{{ g.id }}" class="flex min-w-0 flex-1 flex-wrap items-end gap-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div class="min-w-0 flex-1"><label class="field-label" for="gr-{{ g.id }}-name">Name</label><input class="input" id="gr-{{ g.id }}-name" name="name" value="{{ g.name }}" maxlength="80" required></div>
-        <div class="min-w-0 flex-1"><label class="field-label" for="gr-{{ g.id }}-unter">Unter</label>
+        <div class="min-w-0 flex-1"><label class="field-label{{ ' md:sr-only' if not loop.first }}" for="gr-{{ g.id }}-name">Name</label><input class="input" id="gr-{{ g.id }}-name" name="name" value="{{ g.name }}" maxlength="80" required></div>
+        <div class="min-w-0 flex-1"><label class="field-label{{ ' md:sr-only' if not loop.first }}" for="gr-{{ g.id }}-unter">Unter</label>
           <select class="input" id="gr-{{ g.id }}-unter" name="placement">{% for value, label in placements if value != "g:" ~ g.id %}<option value="{{ value }}" {{ "selected" if value == ("g:" ~ g.parent_id if g.parent_id and g.parent_id in by_id and by_id[g.parent_id].category == g.category else g.category) }}>{{ label | t }}</option>{% endfor %}</select></div>
-        <div class="w-20"><label class="field-label" for="gr-{{ g.id }}-pos">Position</label><input class="input" id="gr-{{ g.id }}-pos" name="position" type="number" min="0" max="999" value="{{ g.position }}"></div>
+        <div class="w-24"><label class="field-label{{ ' md:sr-only' if not loop.first }}" for="gr-{{ g.id }}-pos">Position</label><input class="input" id="gr-{{ g.id }}-pos" name="position" type="number" min="0" max="999" value="{{ g.position }}"></div>
         <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
       </form>
-      <span class="pb-2 text-xs text-muted">{{ counts.get(g.id, 0) }} {{ "Prozess" if counts.get(g.id, 0) == 1 else "Prozesse" }}</span>
+      <span class="w-20 pb-2 text-xs text-muted">{{ counts.get(g.id, 0) }} {{ "Prozess" if counts.get(g.id, 0) == 1 else "Prozesse" }}</span>
       <form method="post" action="/prozesse/verwaltung/gruppen/{{ g.id }}/loeschen" data-frage="Gruppe „{{ g.name }}“ löschen? Ihre Prozesse und Untergruppen rücken eine Ebene nach oben.">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger btn-small">Löschen</button>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-remove btn-small">Löschen</button>
       </form>
     </li>
     {% else %}<li class="text-sm text-muted">Noch keine Gruppen.</li>{% endfor %}

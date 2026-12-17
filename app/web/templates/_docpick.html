@@ -18,7 +18,7 @@
       <li role="option" :id="'{{ uid }}-' + index" :aria-selected="(index === active).toString()"
           class="flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-sm"
           :class="{ 'bg-accent-surface': index === active }" @mousemove="active = index" @mousedown.prevent="choose(item)">
-        <span class="badge mt-0.5" :class="{ pdf: 'badge-pdf', xlsx: 'badge-sheet', docx: 'badge-doc', pptx: 'badge-slide' }[item.ext] || ''" x-text="item.ext"></span>
+        <span class="badge badge-ext mt-0.5" :class="{ pdf: 'badge-pdf', xlsx: 'badge-sheet', docx: 'badge-doc', pptx: 'badge-slide' }[item.ext] || ''" x-text="item.ext"></span>
         <span class="min-w-0 flex-1"><span class="block font-medium [overflow-wrap:anywhere]" x-text="item.filename"></span><span class="block text-xs text-muted [overflow-wrap:anywhere]" x-text="item.where"></span></span>
       </li>
     </template>
