@@ -62,7 +62,7 @@ async def _documents(request: Request, user: User, *, folder_id: int | None = No
     async with request.app.state.engine.connect() as conn:
         rows = (await conn.execute(text(
             "SELECT d.id, d.folder_id, d.filename, d.ext, d.size_bytes, d.mtime, d.version, d.status, d.error, "
-            "u.display_name AS uploaded_by, r.interval_months, r.next_due, r.responsible_id FROM documents d "
+            "u.display_name AS uploaded_by, r.interval_months, r.next_due, d.responsible_id FROM documents d "
             "LEFT JOIN users u ON u.id = d.uploaded_by LEFT JOIN reviews r ON r.document_id = d.id "
             "WHERE d.folder_id = ANY(:open) AND (CAST(:f AS bigint) IS NULL OR d.folder_id = :f) "
             "AND (CAST(:d AS bigint) IS NULL OR d.id = :d) AND (:q = '' OR d.filename ILIKE :p) "
@@ -70,7 +70,7 @@ async def _documents(request: Request, user: User, *, folder_id: int | None = No
             {"f": folder_id, "d": document_id, "q": q, "p": f"%{q}%", "open": list(by_id)})).mappings().all()
     return [{
         **{key: r[key] for key in ("id", "folder_id", "filename", "ext", "size_bytes", "mtime", "version", "status",
-                                   "error", "uploaded_by")},
+                                   "error", "uploaded_by", "responsible_id")},
         "folder": " / ".join(f.name for f in files.breadcrumb(by_id, r["folder_id"])),
         "review": {"interval_months": r["interval_months"], "next_due": r["next_due"],
                    "responsible_id": r["responsible_id"]} if r["next_due"] else None,

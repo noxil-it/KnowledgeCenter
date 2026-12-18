@@ -1,0 +1,19 @@
+{# Prüfende wählen (Personen und Gruppen): gewählte als Marken mit ×, darunter ein Feld mit Vorschlagsliste.
+   Muss in einem Formular stehen; gesendet wird je Wahl ein Feld pruefende (u<Nummer> oder g<Nummer>), gelesen von
+   review_pages.chosen_reviewers. reviewer_choices(choices) einmal je Seite; uid: eindeutig auf der Seite;
+   picked: [{k, name}] #}
+{% macro reviewer_choices(choices) %}
+<datalist id="pruefende-liste">{% for c in choices %}<option value="{{ c.name }}" label="{{ c.sub }}" data-id="{{ c.k }}"></option>{% endfor %}</datalist>
+{% endmacro %}
+{% macro reviewer_pick(uid, picked) %}
+<div x-data='{ list: {{ picked | tojson }}, add() { const el = this.$refs.neu, id = this.$refs.wahl; let k = id.value, name = el.value.trim(); if (!k && name) { const hit = [...document.getElementById("pruefende-liste").options].filter((o) => o.value.toLowerCase().includes(name.toLowerCase())); if (hit.length === 1) { k = hit[0].dataset.id; name = hit[0].value; } } if (!k) return; if (!this.list.some((p) => p.k === k)) this.list.push({ k, name }); el.value = ""; id.value = ""; } }'>
+  <div class="flex flex-wrap items-center gap-2" x-show="list.length" {{ "x-cloak" if not picked }}>
+    <template x-for="(p, i) in list" :key="p.k">
+      <span class="badge flex items-center gap-1.5"><span x-text="p.name"></span><input type="hidden" name="pruefende" :value="p.k">
+        <button type="button" class="-mr-1 px-1 text-muted hover:text-danger" @click="list.splice(i, 1)" aria-label="Entfernen" title="Entfernen">×</button></span>
+    </template>
+  </div>
+  <input class="input" :class="{ 'mt-2': list.length }" id="{{ uid }}" x-ref="neu" data-suggest="pruefende-liste" data-suggest-id="pruef_wahl" maxlength="200" autocomplete="off" placeholder="Person oder Gruppe" @change="setTimeout(() => add(), 0)" @keydown.enter.prevent="add()">
+  <input type="hidden" name="pruef_wahl" x-ref="wahl">
+</div>
+{% endmacro %}

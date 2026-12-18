@@ -53,11 +53,13 @@ wonach gesucht wird. Ein Klick auf eine Anfrage stellt sie selbst.
   Ordner auf Abteilungen ein; wer nicht dazugehört, sieht ihn nicht ([QUELLEN.md](QUELLEN.md), Sichtbarkeit).
 - **Fassungen, Entwurf und Verantwortlicher.** Jedes Ersetzen legt eine neue Fassung an; die früheren bleiben
   erhalten. Unter „Bearbeiten“ stehen sie am Dokument unter „Fassungen“ zum Herunterladen (für alle, die Dokumente
-  bearbeiten oder Überprüfungen einrichten dürfen, und für den Verantwortlichen). Ein Dokument kann einen
-  Verantwortlichen haben („Ändern“ › „Verantwortlich für das Dokument“). Beim Ersetzen lässt sich die neue Fassung
+  bearbeiten oder Überprüfungen einrichten dürfen, und für den Verantwortlichen; wer an der Überprüfung beteiligt
+  ist, lädt geltende Fassung und Entwurf auf der Seite der Überprüfung herunter). Ein Dokument kann eine
+  verantwortliche Person haben („Ändern“ › „Verantwortlich“); sie gibt Entwürfe frei und ist auch für die
+  Überprüfung des Dokuments verantwortlich – es gibt je Dokument nur eine. Beim Ersetzen lässt sich die neue Fassung
   „als Entwurf, bis zur Freigabe“ ablegen: Suche, KI und „Öffnen“ zeigen weiter die bisherige Fassung, der
   Verantwortliche bekommt eine Mitteilung und gibt den Entwurf im Ordner frei oder verwirft ihn (auch
-  Administratoren dürfen das). Solange ein Entwurf wartet, lässt sich das Dokument nicht an ihm vorbei ersetzen. So
+  Administratoren dürfen das; zu Entwürfen der Prüfenden siehe „Überprüfungen und Mitteilungen“). Solange ein Entwurf wartet, lässt sich das Dokument nicht an ihm vorbei ersetzen. So
   entstehen auch die Entwürfe von Dateien, die aus einer Freigabe übernommen sind ([QUELLEN.md](QUELLEN.md),
   „Dateien einer Freigabe in die Ablage übernehmen“).
 - **Freigaben und Microsoft 365** darunter, je Quelle eine Karte mit Ordnerbaum; ein Klick auf den Kopf einer
@@ -373,8 +375,10 @@ Prozessen.
 
 ## Überprüfungen und Mitteilungen
 
-Für jedes Dokument der Ablage lässt sich eine turnusmäßige Überprüfung einrichten: Turnus in Monaten,
-verantwortliche Person, nächster Termin. Einrichten darf, wer das Recht „Überprüfungen einrichten und
+Für jedes Dokument der Ablage lässt sich eine turnusmäßige Überprüfung einrichten: Turnus in Monaten, Prüfende,
+nächster Termin. Verantwortlich ist die verantwortliche Person des Dokuments (Feld „Verantwortlich“ unter „Ändern“);
+ist noch keine eingetragen, verlangt das Einrichten eine. Wer sie dort ändert, ändert sie auch für die Überprüfung;
+die neue Person bekommt eine Mitteilung. Einrichten darf, wer das Recht „Überprüfungen einrichten und
 Verantwortliche ändern“ hat (Vorgabe: Redakteure). Die Seite „Überprüfungen“ zeigt jedem seine eigenen, wer das
 Recht hat, sieht alle, nach Termin geordnet.
 
@@ -385,12 +389,32 @@ Recht hat, sieht alle, nach Termin geordnet.
   nächste Termin ist das Datum der Überprüfung plus Turnus. Jede Überprüfung steht im Protokoll.
 - Gibt es die verantwortliche Person nicht mehr oder ist sie gesperrt, gehen die Mitteilungen an alle
   Administratoren.
-- **Prüfer**: Die verantwortliche Person (oder wer Überprüfungen einrichten darf) trägt in der Liste unter
-  „Prüfer festlegen“ weitere Personen oder Gruppen ein, die das Dokument prüfen sollen. Prüfer bekommen eine Mitteilung, wenn sie eingetragen
-  werden, sehen das Dokument unter ihren Überprüfungen und werden bei anstehender und überfälliger Überprüfung
-  wie die verantwortliche Person benachrichtigt, solange sie noch nicht geprüft haben. Mit „Als geprüft melden“
-  vermerkt ein Prüfer seine Prüfung samt Bemerkung; die verantwortliche Person erfährt es und trägt am Ende
-  „Überprüft“ ein. Damit beginnt der nächste Turnus, und die Vermerke der Prüfer sind wieder offen.
+- **Prüfende**: Wer Überprüfungen einrichten darf, trägt sie in der Ablage unter „Ändern“ am Dokument gleich mit
+  ein (Feld „Prüfende“: Personen und Gruppen); die verantwortliche Person kann sie auch auf der Seite der
+  Überprüfung ändern. Prüfende selbst ändern weder die Prüfenden noch die verantwortliche Person. Sie bekommen
+  eine Mitteilung, wenn sie eingetragen werden, sehen das Dokument unter ihren Überprüfungen und werden bei
+  anstehender und überfälliger Überprüfung wie die verantwortliche Person benachrichtigt, solange ihre
+  Rückmeldung fehlt.
+- **Für einen ganzen Ordner**: „Bearbeiten“ am Ordner › „Überprüfung für alle Dokumente dieses Ordners“ richtet
+  Turnus, verantwortliche Person, Termin und Prüfende für alle Dokumente des Ordners ein, auf Wunsch samt
+  Unterordnern. Dokumente, die schon eine Überprüfung haben, bleiben unverändert, solange „Bestehende
+  Überprüfungen ändern“ nicht gewählt ist. Verantwortliche und Prüfende bekommen eine Mitteilung für den Ordner,
+  nicht eine je Dokument. Das gilt für die Dokumente, die in dem Augenblick dort liegen; später Hochgeladenes
+  bekommt die Überprüfung nicht von selbst.
+- **Seite der Überprüfung** (aus der Liste mit „Öffnen“ oder „Rückmeldung geben“): Termin, Arbeitsstand und
+  Rückmeldungen. Prüfende melden „Keine Änderungen“ oder einen „Änderungsvorschlag“ (Text) oder laden einen
+  **Entwurf** hoch; die eigene Rückmeldung lässt sich ändern, bis die Überprüfung abgeschlossen ist. Die
+  verantwortliche Person erfährt jede Rückmeldung.
+- **Ein Entwurf für alle**: Je Dokument gibt es höchstens einen Entwurf. Solange keiner wartet, ist die geltende
+  Fassung der Arbeitsstand; lädt jemand einen Entwurf hoch, ist er es für alle Beteiligten (sie bekommen eine
+  Mitteilung und laden ihn auf der Seite herunter). Ein weiterer Upload ersetzt den wartenden Entwurf – aber nur,
+  wenn er auf ihm aufbaut: Hat inzwischen jemand anderes hochgeladen, wird nichts überschrieben und die Seite
+  sagt es. Das Dokument behält seinen Namen, wie die hochgeladene Datei auch heißt. Veröffentlicht (Suche, KI,
+  „Öffnen“) bleibt die bisherige Fassung, bis die verantwortliche Person den Entwurf auf der Seite freigibt oder
+  verwirft; freigeben dürfen außerdem Administratoren. So ersetzt die
+  verantwortliche Person das Dokument auch selbst: Entwurf hochladen, freigeben.
+- „Als überprüft eintragen“ schließt ab: Der nächste Turnus beginnt, die Rückmeldungen sind wieder offen. Ein
+  wartender Entwurf bleibt dabei liegen.
 - Mitteilungen erscheinen immer in der Anwendung. Ist ein Mailserver eingetragen (Verwaltung › Anbindungen ›
   Allgemein oder `SMTP_HOST`/`SMTP_FROM` in `.env`) und hat der Benutzer eine E-Mail-Adresse, gehen sie
   zusätzlich per E-Mail hinaus, gesammelt alle `NOTIFY_INTERVAL_MINUTES` Minuten (Standard 15). Die Adresse

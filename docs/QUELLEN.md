@@ -33,7 +33,7 @@ verknüpftes Dokument an einem Prozess und nicht über die Schnittstelle. Admini
   Abteilung des Unterordners gehören.
 - Die Ablage selbst (oberste Ebene, „Ohne Ordner“) lässt sich nicht einschränken.
 - Überprüfungen: In der Liste aller Überprüfungen fehlen Dokumente aus Ordnern, die man nicht sehen darf. Wer dort
-  verantwortlich oder Prüfer ist, ohne zur Abteilung zu gehören, sieht den Termin weiter, kann die Datei aber nicht
+  verantwortlich oder zur Prüfung eingetragen ist, ohne zur Abteilung zu gehören, sieht den Termin weiter, kann die Datei aber nicht
   öffnen.
 - Grenze: Ist ein Dokument an einem Prozess verknüpft, steht sein Dateiname im freigegebenen Text des Prozesses
   und ist darüber in der Suche zu finden; die Datei selbst bleibt geschlossen.

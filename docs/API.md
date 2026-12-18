@@ -287,15 +287,18 @@ Gibt es im Ordner schon ein Dokument dieses Namens, lehnt die Ablage ab (400); e
 
 | | Adresse | Verlangt | |
 |---|---|---|---|
-| GET | `/reviews` | – | `scope=mine` (Vorgabe): wofür das Konto verantwortlich oder Prüfer ist; `scope=all` zeigt alle nur mit dem Recht unten. `status`: `planned`, `due`, `overdue` |
+| GET | `/reviews` | – | `scope=mine` (Vorgabe): wofür das Konto verantwortlich oder zur Prüfung eingetragen ist; `scope=all` zeigt alle nur mit dem Recht unten. `status`: `planned`, `due`, `overdue` |
 | GET | `/reviews/{dokument}` | wie die Liste | mit Verlauf (`log`) |
-| PUT | `/reviews/{dokument}` | Überprüfungen einrichten und Verantwortliche ändern | `interval_months`, `responsible_id`, `next_due` |
+| PUT | `/reviews/{dokument}` | Überprüfungen einrichten und Verantwortliche ändern | `interval_months`, `next_due`, wahlweise `responsible_id`: die verantwortliche Person des Dokuments (ohne Angabe bleibt sie; ist keine eingetragen, Pflicht) |
 | DELETE | `/reviews/{dokument}` | wie oben | der Verlauf bleibt |
 | PUT | `/reviews/{dokument}/reviewers` | verantwortlich oder das Recht oben | `users`, `groups` (Nummern) |
 | POST | `/reviews/{dokument}/complete` | verantwortlich oder das Recht oben | als überprüft eintragen, wahlweise `note` |
-| POST | `/reviews/{dokument}/checked` | als Prüfer eingetragen | „geprüft“ melden, wahlweise `note` |
+| POST | `/reviews/{dokument}/checked` | zur Prüfung eingetragen | Rückmeldung geben: `result` `ohne` (keine Änderungen, Vorgabe) oder `vorschlag` (dann `note` Pflicht); ersetzt die eigene frühere |
 
 Überprüfungen gibt es für Dokumente der Ablage; `{dokument}` ist die Nummer des Dokuments.
+Je Eintrag in `reviewers` und `review_groups` steht die Rückmeldung in `checked`, `result` (`ohne`, `vorschlag`,
+`entwurf`; leer bei einem Vermerk aus einer früheren Version), `note` und `at`. Einen Entwurf lädt man an der
+Oberfläche hoch.
 
 ### Organigramm
 

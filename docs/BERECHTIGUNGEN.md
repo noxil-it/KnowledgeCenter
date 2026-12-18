@@ -41,7 +41,7 @@ was es selbst betrifft:
   entscheiden, die bei ihr zur Genehmigung liegen; Nachrichten und Seiten mit
   Lesebestätigung bestätigen; eine an sie gerichtete Kenntnisnahme bestätigen; den Stand
   einer Maßnahme melden, für die sie verantwortlich ist; als eingetragener Dateneigentümer die Zugriffe auf den
-  eigenen Ort bestätigen; der IT eine Störung melden (sofern nicht abgeschaltet); die eigene Überprüfung erledigen und als eingetragener Prüfer „geprüft“ melden;
+  eigenen Ort bestätigen; der IT eine Störung melden (sofern nicht abgeschaltet); die eigene Überprüfung erledigen, ihre Prüfenden festlegen und einen Entwurf freigeben; als Prüfende eine Rückmeldung geben und einen Entwurf hochladen;
   eine zugewiesene Aufgabe abhaken.
 - **in Bereichen, die sie lesen darf**: Seiten beobachten, kommentieren und eigene Kommentare löschen. Seiten
   anlegen, ändern und löschen nur dort, wo der Bereich ihr „Bearbeiten“ gibt; eine Nachricht zur Seite legt auch
@@ -180,13 +180,23 @@ aber nur mit einem Schlüssel, der als Administrator handelt. API-Schlüssel sel
 ## Überprüfungen
 
 Den Reiter „Überprüfungen“ und die Karte auf der Startseite sieht nur, wer damit zu tun hat: wer für ein Dokument
-verantwortlich ist, wer als Prüfer eingetragen ist, wer einer prüfenden Gruppe angehört, und wer Überprüfungen
+verantwortlich ist, wer zur Prüfung eingetragen ist, wer einer prüfenden Gruppe angehört, und wer Überprüfungen
 einrichten darf (er sieht alle).
 
 Als Prüfende lassen sich einzelne Personen und **Gruppen** eintragen. Alle Mitglieder einer prüfenden Gruppe
 werden benachrichtigt, wenn die Gruppe eingetragen wird und wenn die Überprüfung ansteht oder überfällig ist. Es
-genügt, dass ein Mitglied „Als geprüft melden“ wählt: Der Vermerk gilt für die ganze Gruppe und nennt, wer
-geprüft hat. Mit „Überprüft“ beginnt der nächste Turnus, und die Vermerke sind wieder offen.
+genügt, dass ein Mitglied seine Rückmeldung gibt: Sie gilt für die ganze Gruppe und nennt, wer sie gegeben hat
+(nur diese Person kann sie noch ändern). Mit „Überprüft“ beginnt der nächste Turnus, und die Rückmeldungen sind
+wieder offen.
+
+| Wer | darf an der Überprüfung |
+|---|---|
+| Recht „Überprüfungen einrichten und Verantwortliche ändern“ | einrichten, ändern, entfernen (am Dokument und für einen ganzen Ordner), verantwortliche Person und Prüfende festlegen, abschließen |
+| verantwortliche Person des Dokuments (es gibt je Dokument eine, für Freigabe und Überprüfung) | Prüfende festlegen, Entwurf hochladen, freigeben oder verwerfen, abschließen |
+| Prüfende (Person oder Mitglied einer Gruppe) | Rückmeldung geben (keine Änderungen, Änderungsvorschlag), Entwurf hochladen, geltende Fassung und Entwurf herunterladen – nicht: Prüfende oder Verantwortliche ändern, freigeben, abschließen |
+
+Liegt das Dokument in einem Ordner, den die Person nicht sehen darf, bleibt es dabei: Termin ja, Datei und
+Entwurf nein.
 
 ## Protokoll
 

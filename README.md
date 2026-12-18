@@ -27,7 +27,7 @@ einem eigenen Server und kommt ohne KI aus; eine KI lässt sich zuschalten, loka
 | Dokumente | Ablage mit Ordnern und Versionen; Freigaben und Microsoft 365 zum Durchblättern |
 | Organigramm | Gesellschaften, Abteilungen, Stellen und Personen; aus dem Verzeichnis abgeglichen und von Hand ergänzt |
 | Prozesse | Prozesslandkarte, Steckbrief mit Schritten und Ablaufdiagramm, Freigabe mit Versionen, Risikoregister |
-| Überprüfungen | Dokumente im Turnus prüfen, mit verantwortlicher Person, Prüfern und Erinnerung |
+| Überprüfungen | Dokumente im Turnus prüfen, mit verantwortlicher Person, Prüfenden (Rückmeldung, gemeinsamer Entwurf) und Erinnerung |
 
 **Verwaltung in der Oberfläche**, ohne Neustart: Benutzer, Gruppen, Rechte und Module; Anbindungen (Freigaben,
 Microsoft 365, Active Directory, E-Mail, Teams-Kanäle, KI, Virenprüfung) mit Verbindungstest; Design; Sicherung und

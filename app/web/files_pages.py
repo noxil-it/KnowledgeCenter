@@ -1,9 +1,10 @@
 """Reiter Dokumente: Ablage (Ordner der Anwendung, hochladen und ordnen für Redakteure) und alle anderen Quellen
 zum Durchblättern.
 
-Ein Dokument der Ablage kann einen Verantwortlichen haben. Eine neue Fassung kann als Entwurf warten (aus einer
-Freigabe übernommen, app/intake.py, oder beim Ersetzen so abgelegt): Veröffentlicht bleibt die bisherige Fassung, bis
-der Verantwortliche oder ein Administrator den Entwurf freigibt oder verwirft.
+Ein Dokument der Ablage kann eine verantwortliche Person haben (documents.responsible_id); sie ist es auch für seine
+Überprüfung (app/reviews.py). Eine neue Fassung kann als Entwurf warten (aus einer Freigabe übernommen,
+app/intake.py, beim Ersetzen so abgelegt oder zur Überprüfung hochgeladen, app/web/review_pages.py): Veröffentlicht
+bleibt die bisherige Fassung, bis die verantwortliche Person oder ein Administrator den Entwurf freigibt oder verwirft.
 
 Ordner der Ablage lassen sich auf Abteilungen einschränken (files.closed_folders). Einen geschlossenen Ordner und
 seine Dokumente gibt es für die Person nicht: Jede Route prüft das mit _visible() und antwortet sonst mit 404."""
@@ -60,9 +61,14 @@ async def limit_body(request: Request) -> None:
 UPLOAD_GUARDS = [Depends(limit_body), Depends(csrf_protect)]
 
 
-def _may_release(user: User, owner_id: int | None) -> bool:
-    """Einen Entwurf gibt der Verantwortliche des Dokuments frei oder ein Administrator."""
-    return user.has("admin") or (owner_id is not None and owner_id == user.id)
+def may_release(user: User, responsible_id: int | None) -> bool:
+    """Einen Entwurf gibt die verantwortliche Person des Dokuments frei oder ein Administrator."""
+    return user.has("admin") or (responsible_id is not None and responsible_id == user.id)
+
+
+def _after(von: str, document_id: int, folder_id: int) -> str:
+    """Zurück zur Seite der Überprüfung, wenn das Formular von dort kam, sonst in den Ordner."""
+    return reviews.detail_link(document_id) if von == "ueberpruefung" else _folder_url(folder_id)
 
 
 def _folder_url(folder_id: int) -> str:
@@ -91,16 +97,16 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
         root, by_id = await files.folder_tree(conn, await files.closed_folders(conn, user))
         current = by_id.get(ordner) if ordner is not None else None
         departments = (await audience.choices(conn))["abteilung"] if user.has("admin") else []
-        documents, versions = [], {}
+        documents, versions, picked, choices = [], {}, {}, []
         if current is not None:
             documents = (
                 await conn.execute(
                     text("SELECT d.id, d.filename, d.ext, d.size_bytes, d.mtime, d.version, d.status, d.error, "
-                         "u.display_name AS uploaded_by, r.interval_months, r.next_due, r.responsible_id, "
-                         "ru.display_name AS review_responsible, d.responsible_id AS owner_id, ou.display_name AS owner, "
+                         "u.display_name AS uploaded_by, r.interval_months, r.next_due, "
+                         "d.responsible_id AS owner_id, ou.display_name AS owner, "
                          "os.name AS origin FROM documents d "
                          "LEFT JOIN users u ON u.id = d.uploaded_by LEFT JOIN reviews r ON r.document_id = d.id "
-                         "LEFT JOIN users ru ON ru.id = r.responsible_id LEFT JOIN users ou ON ou.id = d.responsible_id "
+                         "LEFT JOIN users ou ON ou.id = d.responsible_id "
                          "LEFT JOIN document_origins og ON og.document_id = d.id LEFT JOIN documents od ON od.id = og.origin_id "
                          "LEFT JOIN sources os ON os.id = od.source_id "
                          "WHERE d.folder_id = :f ORDER BY lower(d.filename)"),
@@ -112,6 +118,16 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
                          "u.display_name AS uploaded_by FROM document_versions v LEFT JOIN users u ON u.id = v.uploaded_by "
                          "WHERE v.document_id = ANY(CAST(:ids AS bigint[])) ORDER BY v.version DESC"), {"ids": [d["id"] for d in documents]}):
                 versions.setdefault(row.document_id, []).append(row)
+            if user.can("docs.responsible"):
+                for row in await conn.execute(text(
+                        "SELECT x.document_id, 'u' || x.user_id AS k, u.display_name AS name, 1 AS rank, "
+                        "lower(u.plain_name) AS sort FROM review_reviewers x JOIN users u ON u.id = x.user_id "
+                        "WHERE x.document_id = ANY(CAST(:ids AS bigint[])) UNION ALL "
+                        "SELECT rg.document_id, 'g' || rg.group_id, 'Gruppe ' || g.name, 0, lower(g.name) "
+                        "FROM review_groups rg JOIN user_groups g ON g.id = rg.group_id "
+                        "WHERE rg.document_id = ANY(CAST(:ids AS bigint[])) ORDER BY rank, sort"),
+                        {"ids": [d["id"] for d in documents]}):
+                    picked.setdefault(row.document_id, []).append({"k": row.k, "name": row.name})
         root_documents = (await conn.execute(
             text("SELECT id, filename, ext FROM documents WHERE folder_id = :f ORDER BY lower(filename)"),
             {"f": root.id})).mappings().all()
@@ -119,6 +135,8 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
         if user.can("docs.responsible"):
             people = (await conn.execute(
                 text("SELECT id, display_name FROM users WHERE active ORDER BY lower(plain_name)"))).mappings().all()
+            if current is not None:
+                choices = await reviews.pick_choices(conn)
         sources = await browse.visible_sources(conn, scope)
         chosen = next((s for s in sources if s.id == quelle), None)
         tree, entries, total = [], [], 0
@@ -131,7 +149,8 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
         {**doc, "review_status": reviews.status_of(doc["next_due"], today, notice_days) if doc["next_due"] else None,
          "versions": versions.get(doc["id"], []),
          "draft": next((v for v in versions.get(doc["id"], []) if v.state == "entwurf"), None),
-         "may_release": _may_release(user, doc["owner_id"])}
+         "picked": picked.get(doc["id"], []),
+         "may_release": may_release(user, doc["owner_id"])}
         for doc in documents
     ]
     see_versions = user.can("docs.edit") or user.can("docs.responsible")
@@ -148,7 +167,7 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
          "top": trail[1] if len(trail) > 1 else None, "documents": documents, "root_documents": root_documents,
          "all_folders": sorted(((files.breadcrumb(by_id, f.id), f) for f in by_id.values()),
                                key=lambda item: [x.name.lower() for x in item[0]]),
-         "can_edit": user.can("docs.edit"), "can_review": user.can("docs.responsible"), "people": people,
+         "can_edit": user.can("docs.edit"), "can_review": user.can("docs.responsible"), "people": people, "choices": choices,
          "see_versions": see_versions,
          "can_restrict": user.has("admin"), "departments": departments, "limits": limits, "me": user.id, "today": today.isoformat(),
          "max_mb": settings.upload_max_mb, "allowed_exts": sorted(settings.allowed_exts),
@@ -283,15 +302,18 @@ async def replace(request: Request, document_id: int, folder_id: int = Form(...)
 
 @router.get("/ablage/dokument/{document_id}/fassung/{version}")
 async def open_version(request: Request, document_id: int, version: int, user: User = Depends(require("leser"))):
-    """Eine bestimmte Fassung herunterladen: frühere Fassungen und der Entwurf. Für Redakteure, Prüfende und den
-    Verantwortlichen des Dokuments; alle anderen bekommen über „Öffnen“ die geltende Fassung."""
+    """Eine bestimmte Fassung herunterladen: frühere Fassungen und der Entwurf. Für Redakteure, den
+    Verantwortlichen des Dokuments und alle, die an seiner Überprüfung beteiligt sind (verantwortlich oder
+    prüfend: Der Entwurf ist ihr gemeinsamer Arbeitsstand); alle anderen bekommen über „Öffnen“ die geltende Fassung."""
     async with request.app.state.engine.connect() as conn:
         await _visible(request, user, document_id=document_id, conn=conn)
         row = (await conn.execute(
             text("SELECT v.path, v.filename, d.responsible_id FROM document_versions v JOIN documents d ON d.id = v.document_id "
                  "WHERE v.document_id = :d AND v.version = :v AND d.folder_id IS NOT NULL"),
             {"d": document_id, "v": version})).one_or_none()
-    if row is None or not (user.can("docs.edit") or user.can("docs.responsible") or _may_release(user, row.responsible_id)):
+        mine = await reviews.part(conn, document_id, user) if row is not None else None
+    if row is None or not (user.can("docs.edit") or user.can("docs.responsible") or may_release(user, row.responsible_id)
+                           or (mine is not None and mine.involved)):
         raise HTTPException(404, "Dokument nicht gefunden")
     try:
         path = storage.resolve(Path(request.app.state.settings.upload_dir), row.path)
@@ -311,51 +333,63 @@ async def _release_check(request: Request, conn, user: User, document_id: int):
                                    "WHERE id = :d AND folder_id IS NOT NULL"), {"d": document_id})).one_or_none()
     if doc is None:
         raise HTTPException(404, "Dokument nicht gefunden")
-    if not _may_release(user, doc.responsible_id):
+    if not may_release(user, doc.responsible_id):
         raise HTTPException(403, "Den Entwurf gibt der Verantwortliche des Dokuments frei.")
     return doc
 
 
 @router.post("/ablage/dokument/{document_id}/entwurf/freigeben", dependencies=[Depends(csrf_protect)])
-async def release_draft(request: Request, document_id: int, user: User = Depends(require("leser"))):
+async def release_draft(request: Request, document_id: int, von: str = Form(""), user: User = Depends(require("leser"))):
     async with request.app.state.engine.begin() as conn:
         doc = await _release_check(request, conn, user, document_id)
+        back = _after(von, document_id, doc.folder_id)
         try:
             version = await files.release_draft(conn, document_id, user.id)
         except files.FilesError as exc:
-            return redirect(_folder_url(doc.folder_id), error=str(exc))
+            return redirect(back, error=str(exc))
         await audit.record(conn, "dokument.entwurf_freigegeben", user, doc.filename, fassung=version)
-    return redirect(_folder_url(doc.folder_id), ok=f"Fassung {version} ist freigegeben. Die Indexierung läuft im Hintergrund.")
+    return redirect(back, ok=f"Fassung {version} ist freigegeben. Die Indexierung läuft im Hintergrund.")
 
 
 @router.post("/ablage/dokument/{document_id}/entwurf/verwerfen", dependencies=[Depends(csrf_protect)])
-async def discard_draft(request: Request, document_id: int, user: User = Depends(require("leser"))):
+async def discard_draft(request: Request, document_id: int, von: str = Form(""), user: User = Depends(require("leser"))):
     async with request.app.state.engine.begin() as conn:
         doc = await _release_check(request, conn, user, document_id)
+        back = _after(von, document_id, doc.folder_id)
         try:
             key = await files.discard_draft(conn, document_id)
         except files.FilesError as exc:
-            return redirect(_folder_url(doc.folder_id), error=str(exc))
+            return redirect(back, error=str(exc))
         await audit.record(conn, "dokument.entwurf_verworfen", user, doc.filename)
     storage.remove(Path(request.app.state.settings.upload_dir), key)  # erst nach dem Commit
-    return redirect(_folder_url(doc.folder_id), ok="Entwurf verworfen. Es gilt weiter die bisherige Fassung.")
+    return redirect(back, ok="Entwurf verworfen. Es gilt weiter die bisherige Fassung.")
 
 
 @router.post("/ablage/dokument/{document_id}/verantwortlich", dependencies=[Depends(csrf_protect)])
 async def set_responsible(request: Request, document_id: int, folder_id: int = Form(...), responsible_id: int = Form(0),
                           user: User = Depends(require("docs.responsible"))):
-    """Verantwortlichen des Dokuments setzen: Er gibt Entwürfe neuer Fassungen frei."""
+    """Die verantwortliche Person des Dokuments setzen: Sie gibt Entwürfe neuer Fassungen frei und ist für seine
+    Überprüfung verantwortlich (Termin, Prüfende, Abschluss). Gibt es eine Überprüfung, erfährt sie es."""
     async with request.app.state.engine.begin() as conn:
         await _visible(request, user, document_id=document_id, conn=conn)
         name = (await conn.execute(text("SELECT display_name FROM users WHERE id = :id AND active"),
                                    {"id": responsible_id})).scalar_one_or_none()
         if name is None:
             return redirect(_folder_url(folder_id), error="Bitte einen Verantwortlichen wählen.")
-        filename = (await conn.execute(
-            text("UPDATE documents SET responsible_id = :r WHERE id = :d AND folder_id IS NOT NULL RETURNING filename"),
-            {"r": responsible_id, "d": document_id})).scalar_one_or_none()
-        if filename is None:
+        before = (await conn.execute(
+            text("SELECT d.filename, d.responsible_id, r.next_due, r.interval_months FROM documents d "
+                 "LEFT JOIN reviews r ON r.document_id = d.id WHERE d.id = :d AND d.folder_id IS NOT NULL FOR UPDATE OF d"),
+            {"d": document_id})).one_or_none()
+        if before is None:
             raise HTTPException(404, "Dokument nicht gefunden")
+        filename = before.filename
+        await conn.execute(text("UPDATE documents SET responsible_id = :r WHERE id = :d"),
+                           {"r": responsible_id, "d": document_id})
+        if before.next_due is not None and before.responsible_id != responsible_id and responsible_id != user.id:
+            await add_notification(
+                conn, responsible_id, "review_assigned", f"Sie sind verantwortlich für die Überprüfung von „{filename}“",
+                f"Nächster Termin: {reviews.german_date(before.next_due)}, danach alle {before.interval_months} Monate. "
+                f"Eingetragen von {user.display_name}.", reviews.detail_link(document_id))
         await audit.record(conn, "dokument.verantwortlich", user, filename, verantwortlich=name)
     return redirect(_folder_url(folder_id), ok="Verantwortlicher gespeichert.")
 

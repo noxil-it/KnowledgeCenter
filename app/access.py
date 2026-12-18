@@ -124,7 +124,7 @@ RIGHTS_SQL = (
     f"OR (r.kind = 'gruppe' AND EXISTS (SELECT 1 FROM user_groups g WHERE CAST(g.id AS text) = r.value AND {MEMBER})))")
 # Hat der Benutzer mit Überprüfungen zu tun: verantwortlich, als Prüfer eingetragen oder in einer prüfenden Gruppe
 HAS_REVIEWS_SQL = (
-    "(EXISTS (SELECT 1 FROM reviews rv WHERE rv.responsible_id = u.id) "
+    "(EXISTS (SELECT 1 FROM reviews rv JOIN documents rd ON rd.id = rv.document_id WHERE rd.responsible_id = u.id) "
     "OR EXISTS (SELECT 1 FROM review_reviewers rr WHERE rr.user_id = u.id) "
     f"OR EXISTS (SELECT 1 FROM review_groups rg JOIN user_groups g ON g.id = rg.group_id WHERE {MEMBER}))")
 # Namen der Gruppen eines Benutzers, klein geschrieben (für Zielgruppen neben den Gruppen aus dem Verzeichnis)

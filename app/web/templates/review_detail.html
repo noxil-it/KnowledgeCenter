@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% from "_reviewer_pick.html" import reviewer_choices, reviewer_pick %}
+{% block title %}Überprüfung{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/ueberpruefungen">← Überprüfungen</a></p>
+<h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ item.filename }}</h1>
+
+<section class="card mt-6 p-6" aria-label="Überprüfung">
+  <dl class="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+    <dt class="text-muted">Termin</dt>
+    <dd>{{ item.next_due.strftime("%d.%m.%Y") }}
+      <span class="{{ 'font-semibold text-danger' if item.status == 'overdue' else ('font-semibold text-link' if item.status == 'due' else 'text-muted') }}">·
+        {% if item.status == "overdue" %}überfällig seit {{ -item.days }} {{ "Tag" if item.days == -1 else "Tagen" }}
+        {% elif item.days == 0 %}heute fällig
+        {% else %}in {{ item.days }} {{ "Tag" if item.days == 1 else "Tagen" }}{% endif %}</span>
+      <span class="text-muted">· alle {{ item.interval_months }} {{ "Monat" if item.interval_months == 1 else "Monate" }}</span></dd>
+    <dt class="text-muted">Verantwortlich</dt>
+    <dd>{{ item.responsible or "–" }}{% if item.responsible and not item.responsible_active %} <span class="text-danger">gesperrt</span>{% endif %}</dd>
+    <dt class="text-muted">Zuletzt überprüft</dt>
+    <dd>{% if log %}{{ log[0].reviewed_at | date }} · {{ log[0].reviewed_by or "–" }}{% if log[0].note %}<span class="block text-muted [overflow-wrap:anywhere]">{{ log[0].note }}</span>{% endif %}{% else %}<span class="text-muted">noch nie</span>{% endif %}</dd>
+  </dl>
+</section>
+
+{# Arbeitsstand: der Entwurf, wenn einer wartet, sonst die geltende Fassung. Alle Beteiligten arbeiten an diesem einen #}
+{% if not closed %}
+<section class="card mt-6 space-y-4 p-6" aria-labelledby="stand-titel">
+  <h2 id="stand-titel" class="text-lg font-semibold">Arbeitsstand</h2>
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+    {% if draft %}
+    <span class="badge">Entwurf</span>
+    <span class="min-w-[11rem] flex-1 [overflow-wrap:anywhere]"><span class="font-medium">{{ draft.filename }}</span> · Fassung {{ draft.version }} · {{ draft.uploaded_at | dt }}{% if draft.uploaded_by %} · {{ draft.uploaded_by }}{% endif %}</span>
+    <a class="btn btn-quiet btn-small" href="/ablage/dokument/{{ item.document_id }}/fassung/{{ draft.version }}">Herunterladen</a>
+    {% if may_release %}
+    <form method="post" action="/ablage/dokument/{{ item.document_id }}/entwurf/freigeben">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="von" value="ueberpruefung">
+      <button type="submit" class="btn btn-primary btn-small">Fassung freigeben</button>
+    </form>
+    <form method="post" action="/ablage/dokument/{{ item.document_id }}/entwurf/verwerfen">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="von" value="ueberpruefung">
+      <button type="submit" class="btn btn-quiet btn-small" data-frage="Den Entwurf verwerfen? Es gilt weiter die bisherige Fassung.">Verwerfen</button>
+    </form>
+    {% endif %}
+    {% else %}
+    <span class="badge badge-off">Gilt</span>
+    <span class="min-w-[11rem] flex-1 [overflow-wrap:anywhere]"><span class="font-medium">{{ item.filename }}</span> · Fassung {{ item.version }}</span>
+    <a class="btn btn-quiet btn-small" target="_blank" rel="noopener" href="/dokumente/{{ item.document_id }}/ansehen">Öffnen</a>
+    <a class="btn btn-quiet btn-small" href="/ablage/dokument/{{ item.document_id }}/fassung/{{ item.version }}">Herunterladen</a>
+    {% endif %}
+  </div>
+  {% if draft %}<p class="text-sm text-muted">Veröffentlicht bleibt Fassung {{ item.version }}: <a class="text-link hover:underline" target="_blank" rel="noopener" href="/dokumente/{{ item.document_id }}/ansehen">öffnen</a></p>{% endif %}
+  {% if may_draft %}
+  <form method="post" action="/ueberpruefungen/dokument/{{ item.document_id }}/entwurf" enctype="multipart/form-data" class="space-y-2 border-t border-line pt-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="basis" value="{{ draft.sha256 if draft }}">
+    <label class="field-label" for="entwurf-datei">{{ "Überarbeiteten Entwurf hochladen" if draft else "Entwurf hochladen" }}</label>
+    <input class="file-input" id="entwurf-datei" name="datei" type="file" required
+           accept="{% for ext in allowed_exts %}.{{ ext }}{{ ',' if not loop.last }}{% endfor %}">
+    <label class="field-label" for="entwurf-notiz">Was ist geändert (optional)</label>
+    <input class="input" id="entwurf-notiz" name="note" maxlength="500">
+    <button type="submit" class="btn btn-quiet btn-small" {% if draft %}data-frage="Den wartenden Entwurf ersetzen? Ihre Datei tritt an seine Stelle."{% endif %}>Hochladen</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card mt-6 p-6" aria-labelledby="rueck-titel">
+  <h2 id="rueck-titel" class="text-lg font-semibold">Rückmeldungen</h2>
+  {% if item.reviewers or item.review_groups %}
+  <ul class="mt-3 divide-y divide-line text-sm">
+    {% for r in item.review_groups + item.reviewers %}
+    {% set group = r.member is defined %}
+    <li class="grid gap-x-4 gap-y-1 py-3 sm:grid-cols-[14rem_minmax(0,1fr)]">
+      <span class="font-medium [overflow-wrap:anywhere]">{% if group %}Gruppe {% endif %}{{ r.name }}</span>
+      <span>
+        {% if r.checked %}
+        <span class="{{ 'text-success' if r.result != 'vorschlag' else 'font-medium' }}">{% if r.result != "vorschlag" %}{% with still=true %}{% include "_tick.html" %}{% endwith %} {% endif %}{{ (results[r.result] if r.result else "Geprüft") | t }}</span>
+        <span class="text-muted">· {% if group and r.by %}{{ r.by }} · {% endif %}{{ r.at | dt }}</span>
+        {% if r.note %}<span class="mt-1 block whitespace-pre-line [overflow-wrap:anywhere]">{{ r.note }}</span>{% endif %}
+        {% else %}<span class="text-muted">Offen</span>{% endif %}
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty mt-3 text-sm">Keine Prüfenden eingetragen.</p>
+  {% endif %}
+
+  {% if item.can_check %}
+  <form method="post" action="/ueberpruefungen/dokument/{{ item.document_id }}/geprueft" class="mt-4 space-y-3 border-t border-line pt-4"
+        x-data="{ ergebnis: '{{ 'vorschlag' if item.mine and item.mine.result == 'vorschlag' else 'ohne' }}' }">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="ansicht" value="dokument">
+    <fieldset>
+      <legend class="field-label">{{ "Ihre Rückmeldung ändern" if item.mine and item.mine.checked else "Ihre Rückmeldung" }}</legend>
+      <div class="mt-1 flex flex-wrap gap-2">
+        {% for value, label in (("ohne", "Keine Änderungen"), ("vorschlag", "Änderungsvorschlag")) %}
+        <label class="chip" :class="{ 'chip-on': ergebnis === '{{ value }}' }">
+          <input class="sr-only" type="radio" name="ergebnis" value="{{ value }}" x-model="ergebnis"> {{ label }}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div>
+      <label class="field-label" for="rueck-text" x-text="ergebnis === 'vorschlag' ? 'Was soll sich ändern' : 'Bemerkung (optional)'">Bemerkung (optional)</label>
+      <textarea class="input" id="rueck-text" name="note" rows="4" maxlength="2000" :required="ergebnis === 'vorschlag'">{{ item.mine.note if item.mine and item.mine.result != "entwurf" }}</textarea>
+    </div>
+    <button type="submit" class="btn btn-primary">Rückmeldung senden</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if item.may_complete %}
+<div class="mt-6 grid gap-6 xl:grid-cols-2">
+  <form method="post" action="/ueberpruefungen/dokument/{{ item.document_id }}/pruefer" class="card space-y-3 p-6" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="ansicht" value="dokument">
+    {{ reviewer_choices(choices) }}
+    <label class="field-label text-lg font-semibold" for="pruefende">Prüfende</label>
+    {{ reviewer_pick("pruefende", picked) }}
+    <button type="submit" class="btn btn-quiet">Speichern</button>
+  </form>
+  <form method="post" action="/ueberpruefungen/dokument/{{ item.document_id }}/erledigt" class="card space-y-3 p-6">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="ansicht" value="dokument">
+    <label class="field-label text-lg font-semibold" for="bemerkung">Überprüfung abschließen</label>
+    <input class="input" id="bemerkung" name="note" maxlength="500" placeholder="Bemerkung">
+    <button type="submit" class="btn btn-primary" {% if draft %}data-frage="Überprüfung abschließen? Der Entwurf wartet weiter auf die Freigabe."{% endif %}>Als überprüft eintragen</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

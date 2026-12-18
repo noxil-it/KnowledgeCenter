@@ -747,7 +747,7 @@ Beides hält Wissen fest, aber auf verschiedene Art. Derselbe Inhalt gehört nur
 | Wofür | verbindliche Dokumente, Formblätter, Verträge, alles mit festem Stand | Anleitungen, Regeln, Ansprechpartner, laufend gepflegter Text |
 | Sichtbar für | alle Angemeldeten; ein Ordner lässt sich auf Abteilungen einschränken | wer im Bereich Leserecht hat |
 | Stand | Ersetzen mit Versionsstand | Version bei jeder Änderung |
-| Pflege | Überprüfung im Turnus mit verantwortlicher Person und Prüfern | Lesebestätigung, Aufgaben, Kommentare |
+| Pflege | Überprüfung im Turnus mit verantwortlicher Person und Prüfenden | Lesebestätigung, Aufgaben, Kommentare |
 
 Eine Seite **verknüpft** Dateien aus der Ablage, den Freigaben oder Microsoft 365 unter „Dateien“, statt ihren
 Inhalt zu wiederholen: Die Seite erklärt und ordnet ein, die Datei bleibt an ihrem Ort und ist immer aktuell.

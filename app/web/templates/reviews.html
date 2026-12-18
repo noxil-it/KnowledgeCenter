@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Überprüfungen{% endblock %}
+{# Stand der Rückmeldung eines Prüfenden, kurz: der Text steht auf der Seite der Überprüfung #}
+{% macro state(r) %}{% if r.result == "vorschlag" %}<span class="font-medium text-link">Änderungsvorschlag</span>{% else %}<span class="text-success">{% with still=true %}{% include "_tick.html" %}{% endwith %} {{ "Entwurf" if r.result == "entwurf" else ("keine Änderungen" if r.result == "ohne" else "geprüft") }}</span>{% endif %}{% endmacro %}
 {% block content %}
 <h1 class="page-title">Überprüfungen</h1>
 <p class="mt-3 max-w-4xl text-base text-muted">
@@ -16,7 +18,7 @@
 <div class="card relative mt-6 overflow-x-auto">
   {% if items %}
   <table class="data-table">
-    <thead><tr><th>Dokument</th><th>Termin</th><th>Verantwortlich</th><th>Prüfer</th><th>Zuletzt überprüft</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+    <thead><tr><th>Dokument</th><th>Termin</th><th>Verantwortlich</th><th>Prüfende</th><th>Zuletzt überprüft</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
     <tbody>
       {% for item in items %}
       <tr>
@@ -40,53 +42,21 @@
           {% set view = 'alle' if show_all else 'meine' %}
           <ul class="space-y-0.5">
             {% for r in item.reviewers %}
-            <li>{{ r.name }}{% if r.checked %} <span class="text-success" title="{{ r.note }}">{% with still=true %}{% include "_tick.html" %}{% endwith %} geprüft</span>{% if r.note %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ r.note }}</span>{% endif %}{% endif %}</li>
+            <li>{{ r.name }}{% if r.checked %} {{ state(r) }}{% endif %}</li>
             {% endfor %}
             {% for g in item.review_groups %}
-            <li>Gruppe {{ g.name }}{% if g.checked %} <span class="text-success">{% with still=true %}{% include "_tick.html" %}{% endwith %} geprüft</span><span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ [g.by, g.note] | select | join(" · ") }}</span>{% endif %}</li>
+            <li>Gruppe {{ g.name }}{% if g.checked %} {{ state(g) }}{% endif %}</li>
             {% endfor %}
             {% if not item.reviewers and not item.review_groups %}<li class="text-muted">–</li>{% endif %}
           </ul>
-          {% if item.may_complete %}
-          <details class="mt-1">
-            <summary class="cursor-pointer text-sm text-link">Prüfer festlegen</summary>
-            <form method="post" action="/ueberpruefungen/dokument/{{ item.document_id }}/pruefer" class="mt-2 space-y-2">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <input type="hidden" name="ansicht" value="{{ view }}">
-              <fieldset class="max-h-44 overflow-y-auto rounded-lg border border-line p-2">
-                <legend class="sr-only">Prüfer für {{ item.filename }}</legend>
-                {% set chosen_groups = item.review_groups | map(attribute="id") | list %}
-                {% for g in groups %}
-                <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="groups" value="{{ g.id }}" {{ "checked" if g.id in chosen_groups }}> Gruppe {{ g.name }}</label>
-                {% endfor %}
-                {% set chosen = item.reviewers | map(attribute="id") | list %}
-                {% for p in people if p.id != item.responsible_id %}
-                <label class="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" name="reviewers" value="{{ p.id }}" {{ "checked" if p.id in chosen }}> {{ p.display_name }}</label>
-                {% endfor %}
-              </fieldset>
-              <button type="submit" class="btn btn-quiet btn-small">Speichern</button>
-            </form>
-          </details>
-          {% endif %}
         </td>
         <td>
           {% if item.last_reviewed_at %}{{ item.last_reviewed_at | date }}<p class="text-xs text-muted">{{ item.last_reviewed_by or "–" }}{% if item.last_note %} · {{ item.last_note[:120] }}{% endif %}</p>{% else %}<span class="text-muted">noch nie</span>{% endif %}
         </td>
         <td class="min-w-[13rem]">
-          {% if item.can_check %}
-          <details class="mb-2">
-            <summary class="cursor-pointer text-link">Geprüft</summary>
-            <form method="post" action="/ueberpruefungen/dokument/{{ item.document_id }}/geprueft" class="mt-2 space-y-2">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <input type="hidden" name="ansicht" value="{{ 'alle' if show_all else 'meine' }}">
-              <label class="field-label" for="pruefnotiz-{{ item.document_id }}">Bemerkung (optional)</label>
-              <input class="input" id="pruefnotiz-{{ item.document_id }}" name="note" maxlength="500">
-              <button type="submit" class="btn btn-primary btn-small">Als geprüft melden</button>
-            </form>
-          </details>
-          {% endif %}
+          <a class="{{ 'btn btn-primary btn-small' if item.open else 'text-link hover:underline' }}" href="/ueberpruefungen/dokument/{{ item.document_id }}">{{ "Rückmeldung geben" if item.open else "Öffnen" }}</a>
           {% if item.may_complete %}
-          <details>
+          <details class="mt-2">
             <summary class="cursor-pointer text-link">Überprüft</summary>
             <form method="post" action="/ueberpruefungen/dokument/{{ item.document_id }}/erledigt" class="mt-2 space-y-2">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
