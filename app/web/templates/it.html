@@ -10,7 +10,7 @@
     <a class="btn btn-primary" href="/it-infrastruktur/stoerung">+ Störung oder Wartung</a>
     <a class="btn btn-quiet" href="/it-infrastruktur/system">+ System</a>
     {% endif %}
-    <a class="btn btn-quiet" href="/it-infrastruktur/melden">Störung melden</a>
+    {% if can_report %}<a class="btn btn-quiet" href="/it-infrastruktur/melden">Störung melden</a>{% endif %}
   </div>
 </div>
 {% if reports %}

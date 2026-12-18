@@ -140,6 +140,7 @@ Alles Weitere wird in der Oberfläche unter **Verwaltung** eingerichtet:
 | KI-Suche | Anbindungen › KI | [INSTALLATION.md](docs/INSTALLATION.md), [KI.md](docs/KI.md) |
 | Organigramm und Telefonliste aus dem Verzeichnis | Anbindungen › Organigramm, Telefonliste | [WISSEN.md](docs/WISSEN.md), [INTRANET.md](docs/INTRANET.md) |
 | Dateneigentümer aus Microsoft 365 | Anbindungen › Dateneigentümer | [INTRANET.md](docs/INTRANET.md) |
+| „Störung melden“ für Anwender abschalten | Anbindungen › IT-Infrastruktur | [INTRANET.md](docs/INTRANET.md) |
 | automatische Sicherung | Wartung | [PRODUKTION.md](docs/PRODUKTION.md) |
 
 Die Übersicht der Verwaltung zeigt den Stand aller verbundenen Dienste.

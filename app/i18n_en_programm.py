@@ -107,6 +107,7 @@ TEXTS = {
     'Das ist die Adresse eines alten Office-365-Connectors; Microsoft hat sie abgekündigt. Bitte in Teams unter Workflows einen Webhook zum Posten in den Kanal anlegen.': 'This is the address of an old Office 365 connector; Microsoft has retired them. Please create a webhook for posting to the channel under Workflows in Teams.',
     'Das ist keine gültige E-Mail-Adresse.': 'This is not a valid e-mail address.',
     'Das ist keine verschlüsselte Sicherung.': 'This is not an encrypted backup.',
+    'Das Melden von Störungen ist ausgeschaltet.': 'Reporting incidents is switched off.',
     'Das Kennwort der Sicherung stimmt nicht, oder die Datei ist beschädigt.': 'The password of the backup is wrong, or the file is damaged.',
     'Das lässt sich hier nicht anlegen.': 'This cannot be created here.',
     'Das neue Kennwort muss sich vom bisherigen unterscheiden.': 'The new password must differ from the current one.',

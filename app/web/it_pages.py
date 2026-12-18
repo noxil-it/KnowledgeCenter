@@ -68,6 +68,7 @@ async def it_page(request: Request, von: str = "", bis: str = "", system: OptInt
     return render(request, "it.html", {
         "stats": stats, "total": total, "history": history, "chosen": chosen, "current": now_state,
         "von": first.isoformat(), "bis": last.isoformat(), "presets": presets, "is_admin": user.can("it.manage"), "reports": reports,
+        "can_report": request.app.state.settings.it_reports,
     }, session=session, active="it")
 
 
@@ -122,7 +123,14 @@ async def check_now(request: Request, system_id: int, user: User = ADMIN):
 
 # --- Störung melden (alle Angemeldeten) ---------------------------------------------------------------
 
-@router.get(PAGE + "/melden")
+def reports_open(request: Request, session: Session = Depends(current_session)) -> None:
+    """„Störung melden“ lässt sich abschalten (C-211): Dann gibt die IT Störungen nur bekannt. Meldungen, die schon
+    da sind, bearbeitet sie weiter. Die Sitzung steht davor: Ohne Anmeldung geht es wie überall zur Anmeldung."""
+    if not request.app.state.settings.it_reports:
+        raise HTTPException(404, "Das Melden von Störungen ist ausgeschaltet.")
+
+
+@router.get(PAGE + "/melden", dependencies=[Depends(reports_open)])
 async def report_form(request: Request, user: User = Depends(require("leser")),
                       session: Session = Depends(current_session)):
     async with request.app.state.engine.connect() as conn:
@@ -134,7 +142,7 @@ async def report_form(request: Request, user: User = Depends(require("leser")),
                   session=session, active="it" if user.can("it.view") else "start")
 
 
-@router.post(PAGE + "/melden", dependencies=[Depends(csrf_protect)])
+@router.post(PAGE + "/melden", dependencies=[Depends(csrf_protect), Depends(reports_open)])
 async def send_report(request: Request, system_id: str = Form(""), title: str = Form(""), description: str = Form(""),
                       user: User = Depends(require("leser"))):
     async with request.app.state.engine.begin() as conn:

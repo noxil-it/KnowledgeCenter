@@ -68,7 +68,7 @@ async def start_page(request: Request, bearbeiten: str = "", user: User = READER
         "recent_pages": recent_pages, "open_forms": open_forms[:3], "open_forms_count": len(open_forms),
         "favorites": phones.sort_rows(favorites, "durchwahl", False)[:6],
         "can_write": user.can("news.write"), "is_admin": user.has("admin"), "layout": layout, "tasks": tasks,
-        "notes": notes, "can_search": user.sees("suche"), "can_it": user.can("it.view"), "can_apps": user.can("apps.edit"),
+        "notes": notes, "can_search": user.sees("suche"), "can_it": user.can("it.view"), "can_report": settings.it_reports, "can_apps": user.can("apps.edit"),
         "can_edit": can_edit, "editing": can_edit and bearbeiten == "1", "stored_layout": stored,
         "counts": {zone: len(keys) for zone, keys in layout.items()},
         "spare": [key for key in visible if key not in placed] if can_edit else [],

@@ -144,6 +144,7 @@ TEXTS = {
     'Antwort-KI: Schlüssel': 'Answer AI: key',
     'Antwort-KI: zusätzliche Felder (JSON)': 'Answer AI: additional fields (JSON)',
     'Antworten': 'Answers',
+    'Anwender können Störungen melden': 'Users can report incidents',
     'Anwendungen': 'Applications',
     'Anwendungen der Startseite bearbeiten (Kacheln für alle oder eine Abteilung)': 'Edit the applications of the start page (tiles for everyone or one department)',
     'Anzeigen': 'Show',

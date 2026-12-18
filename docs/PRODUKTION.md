@@ -238,7 +238,8 @@ Alles Weitere wird in der Oberfläche eingerichtet. Die **Verwaltung** in der Se
 - **Anbindungen** in Reitern, jeweils mit „Verbindung testen“: Allgemein (Adresse der Anwendung, E-Mail-Versand,
   Virenprüfung), Quellen (Freigaben über SMB, Dateien aus Microsoft 365; [QUELLEN.md](QUELLEN.md)), Anmeldung
   (Microsoft 365, Active Directory, Kerberos, Zwei-Faktor-Anmeldung; [ANMELDUNG.md](ANMELDUNG.md)), Organigramm,
-  Telefonliste, Dateneigentümer, Mitteilungen (für die Einrichtung abschaltbar, E-Mail-Vorlagen, Teams-Kanäle;
+  Telefonliste, Dateneigentümer, Berechtigungsanträge, IT-Infrastruktur („Störung melden“ abschaltbar;
+  [INTRANET.md](INTRANET.md)), Mitteilungen (für die Einrichtung abschaltbar, E-Mail-Vorlagen, Teams-Kanäle;
   [WISSEN.md](WISSEN.md)), KI ([KI.md](KI.md)). Was dort gespeichert ist, gilt sofort und statt der Werte in `.env`;
   „Werte aus .env“ nimmt es zurück.
 - **Design**: Farben und Schriften.

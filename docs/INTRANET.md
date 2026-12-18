@@ -895,6 +895,13 @@ Meldungen. Wer Systeme und Störungen pflegt, bekommt eine Mitteilung und findet
 Störung übernehmen“ legt einen Ausfall ab dem Zeitpunkt der Meldung an (Art, Beginn und Text lassen sich danach
 ändern), „Schließen“ erledigt sie ohne Störung. Die meldende Person erfährt beides.
 
+Soll die IT über diesen Weg keine Meldungen bekommen, sondern Störungen nur bekannt geben: **Verwaltung ›
+Anbindungen › IT-Infrastruktur**, Schalter „Anwender können Störungen melden“ aus (Vorgabe: an). Dann fehlt der
+Verweis „Störung melden“ auf der Startseite und im Reiter, und die Seite dahinter gibt es nicht mehr. Die Karte
+„Systemstatus“, die Übersicht, das Eintragen von Störungen und Wartungen, die Benachrichtigungen und die
+automatische Prüfung bleiben. Meldungen, die schon da sind, stehen weiter oben im Reiter und lassen sich
+übernehmen oder schließen.
+
 **Automatische Prüfung**: Für Umgebungen ohne eigenes Monitoring lässt sich je System eine Prüfung eintragen:
 „Adresse abrufen (HTTP)“ mit einer Adresse oder „Port prüfen (TCP)“ mit `server:port`. Die Anwendung fragt sie im
 Takt der Mitteilungen ab (`NOTIFY_INTERVAL_MINUTES`). Antwortet ein System zweimal in Folge nicht, legt sie einen

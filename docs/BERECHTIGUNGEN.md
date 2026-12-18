@@ -41,7 +41,7 @@ was es selbst betrifft:
   entscheiden, die bei ihr zur Genehmigung liegen; Nachrichten und Seiten mit
   Lesebestätigung bestätigen; eine an sie gerichtete Kenntnisnahme bestätigen; den Stand
   einer Maßnahme melden, für die sie verantwortlich ist; als eingetragener Dateneigentümer die Zugriffe auf den
-  eigenen Ort bestätigen; der IT eine Störung melden; die eigene Überprüfung erledigen und als eingetragener Prüfer „geprüft“ melden;
+  eigenen Ort bestätigen; der IT eine Störung melden (sofern nicht abgeschaltet); die eigene Überprüfung erledigen und als eingetragener Prüfer „geprüft“ melden;
   eine zugewiesene Aufgabe abhaken.
 - **in Bereichen, die sie lesen darf**: Seiten beobachten, kommentieren und eigene Kommentare löschen. Seiten
   anlegen, ändern und löschen nur dort, wo der Bereich ihr „Bearbeiten“ gibt; eine Nachricht zur Seite legt auch
