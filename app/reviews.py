@@ -249,6 +249,118 @@ async def set_folder(conn: AsyncConnection, *, folder_ids: list[int], folder_nam
     return done, skipped
 
 
+async def set_folder_rule(conn: AsyncConnection, *, folder_id: int, interval_months: int, responsible_id: int,
+                          subfolders: bool, user_ids: list[int], group_ids: list[int], user: User) -> None:
+    """Regel am Ordner: Ein Dokument, das neu in den Ordner kommt, bekommt diese Überprüfung (apply_folder_rule).
+    subfolders: auch in den Ordnern darunter, soweit dort keine eigene Regel steht."""
+    if not 1 <= interval_months <= 120:
+        raise ReviewError("Der Turnus muss zwischen 1 und 120 Monaten liegen.")
+    if (await conn.execute(text("SELECT 1 FROM users WHERE id = :id AND active"), {"id": responsible_id})).first() is None:
+        raise ReviewError("Die verantwortliche Person gibt es nicht oder sie ist gesperrt.")
+    await conn.execute(text(
+        "INSERT INTO folder_reviews (folder_id, interval_months, responsible_id, subfolders, created_by) "
+        "VALUES (:f, :m, :r, :s, :u) ON CONFLICT (folder_id) DO UPDATE SET interval_months = EXCLUDED.interval_months, "
+        "responsible_id = EXCLUDED.responsible_id, subfolders = EXCLUDED.subfolders"),
+        {"f": folder_id, "m": interval_months, "r": responsible_id, "s": subfolders, "u": user.id})
+    await conn.execute(text("DELETE FROM folder_review_users WHERE folder_id = :f"), {"f": folder_id})
+    await conn.execute(text("DELETE FROM folder_review_groups WHERE folder_id = :f"), {"f": folder_id})
+    await conn.execute(text(
+        "INSERT INTO folder_review_users (folder_id, user_id) SELECT :f, id FROM users "
+        "WHERE id = ANY(:ids) AND active AND id <> :r"), {"f": folder_id, "ids": user_ids, "r": responsible_id})
+    await conn.execute(text("INSERT INTO folder_review_groups (folder_id, group_id) SELECT :f, id FROM user_groups "
+                            "WHERE id = ANY(:ids)"), {"f": folder_id, "ids": group_ids})
+
+
+async def remove_folder_rule(conn: AsyncConnection, folder_id: int) -> bool:
+    """Die Regel des Ordners entfernen. Überprüfungen, die Dokumente schon haben, bleiben."""
+    return bool((await conn.execute(text("DELETE FROM folder_reviews WHERE folder_id = :f"), {"f": folder_id})).rowcount)
+
+
+async def folder_rule(conn: AsyncConnection, folder_id: int) -> dict | None:
+    """Die Regel, die für neue Dokumente dieses Ordners gilt: seine eigene, sonst die nächste darüber, die Unterordner
+    einschließt. own: Sie steht an diesem Ordner. picked: Prüfende wie in pick_choices (u<Nr>, g<Nr>)."""
+    row = (await conn.execute(text(
+        "WITH RECURSIVE up AS (SELECT id, parent_id, 0 AS depth FROM folders WHERE id = :f "
+        "UNION ALL SELECT p.id, p.parent_id, up.depth + 1 FROM folders p JOIN up ON p.id = up.parent_id) "
+        "SELECT fr.folder_id, fr.interval_months, fr.responsible_id, fr.subfolders, fr.created_by, f.name, "
+        "up.depth = 0 AS own, u.display_name AS responsible, COALESCE(u.active, false) AS responsible_active "
+        "FROM up JOIN folder_reviews fr ON fr.folder_id = up.id JOIN folders f ON f.id = fr.folder_id "
+        "LEFT JOIN users u ON u.id = fr.responsible_id WHERE up.depth = 0 OR fr.subfolders ORDER BY up.depth LIMIT 1"),
+        {"f": folder_id})).mappings().one_or_none()
+    if row is None:
+        return None
+    picked = (await conn.execute(text(
+        "SELECT 'u' || x.user_id AS k, u.display_name AS name, 1 AS rank, lower(u.plain_name) AS sort "
+        "FROM folder_review_users x JOIN users u ON u.id = x.user_id AND u.active WHERE x.folder_id = :f UNION ALL "
+        "SELECT 'g' || x.group_id, 'Gruppe ' || g.name, 0, lower(g.name) FROM folder_review_groups x "
+        "JOIN user_groups g ON g.id = x.group_id WHERE x.folder_id = :f ORDER BY rank, sort"),
+        {"f": row["folder_id"]})).mappings().all()
+    return {**row, "picked": [{"k": p["k"], "name": p["name"]} for p in picked]}
+
+
+async def apply_folder_rule(conn: AsyncConnection, *, document_ids: list[int], today: date,
+                            actor_id: int | None = None) -> int:
+    """Dokumente, die neu in einen Ordner gekommen sind (hochgeladen, übernommen, verschoben): Hat ihr Ordner eine
+    Regel und das Dokument noch keine Überprüfung, bekommt es sie – Termin heute plus Turnus. Eine verantwortliche
+    Person, die das Dokument schon hat, bleibt; fehlt sie und die der Regel ist gesperrt oder gelöscht, entsteht die
+    Überprüfung ohne (zum Termin erfahren es die Administratoren). Je Person geht eine Mitteilung für alle
+    Dokumente hinaus, nicht an actor_id (wer hochlädt, sieht es im Ordner). Liefert die Zahl der Dokumente."""
+    rows = (await conn.execute(text(
+        "SELECT d.id, d.filename, d.folder_id, d.responsible_id FROM documents d "
+        "WHERE d.id = ANY(:ids) AND d.folder_id IS NOT NULL "
+        "AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.document_id = d.id) ORDER BY d.id FOR UPDATE OF d"),
+        {"ids": document_ids})).all()
+    rules: dict[int, dict | None] = {}
+    lead: dict[tuple[int, int], list] = {}  # (Regel, Person) -> Dokumente, für die sie verantwortlich wird
+    checking: dict[tuple[int, int], list] = {}  # (Regel, Person) -> Dokumente, die sie mitprüft
+    done = 0
+    for row in rows:
+        if row.folder_id not in rules:
+            rules[row.folder_id] = await folder_rule(conn, row.folder_id)
+        rule = rules[row.folder_id]
+        if rule is None:
+            continue
+        responsible = row.responsible_id or (rule["responsible_id"] if rule["responsible_active"] else None)
+        due = await _add_months(conn, today, rule["interval_months"])
+        await conn.execute(text("INSERT INTO reviews (document_id, interval_months, next_due, created_by) "
+                                "VALUES (:d, :m, :due, :u)"),
+                           {"d": row.id, "m": rule["interval_months"], "due": due, "u": rule["created_by"]})
+        if responsible is not None and row.responsible_id is None:
+            await conn.execute(text("UPDATE documents SET responsible_id = :r WHERE id = :d"), {"r": responsible, "d": row.id})
+        users = set((await conn.execute(text(
+            "INSERT INTO review_reviewers (document_id, user_id) SELECT :d, x.user_id FROM folder_review_users x "
+            "JOIN users u ON u.id = x.user_id AND u.active WHERE x.folder_id = :f AND x.user_id IS DISTINCT FROM :r "
+            "RETURNING user_id"), {"d": row.id, "f": rule["folder_id"], "r": responsible})).scalars())
+        for group_id in (await conn.execute(text(
+                "INSERT INTO review_groups (document_id, group_id) SELECT :d, group_id FROM folder_review_groups "
+                "WHERE folder_id = :f RETURNING group_id"), {"d": row.id, "f": rule["folder_id"]})).scalars():
+            users.update(await member_ids(conn, group_id))
+        if responsible is not None:
+            lead.setdefault((rule["folder_id"], responsible), []).append((row, due))
+        for user_id in users - {responsible}:
+            checking.setdefault((rule["folder_id"], user_id), []).append((row, due))
+        done += 1
+    names = {rule["folder_id"]: (rule["name"], rule["interval_months"]) for rule in rules.values() if rule}
+    for found, leading in ((lead, True), (checking, False)):
+        for (rule_id, user_id), items in sorted(found.items()):
+            if user_id == actor_id:
+                continue
+            folder_name, months = names[rule_id]
+            body = f"Turnus: alle {months} Monate. Regel des Ordners „{folder_name}“."
+            row, due = items[0]
+            count = f"{len(items)} Dokumente"
+            if len(items) > 1:
+                title = (f"Sie sind verantwortlich für die Überprüfung im Ordner „{folder_name}“ ({count})" if leading
+                         else f"Sie prüfen im Ordner „{folder_name}“ mit ({count})")
+                await add_notification(conn, user_id, "review_assigned", title, body, LINK)
+            else:
+                title = (f"Sie sind verantwortlich für die Überprüfung von „{row.filename}“" if leading
+                         else f"Sie prüfen „{row.filename}“ mit")
+                await add_notification(conn, user_id, "review_assigned", title,
+                                       f"Nächster Termin: {german_date(due)}. {body}", detail_link(row.id))
+    return done
+
+
 @dataclass(frozen=True)
 class Part:
     """Was eine Person mit der Überprüfung eines Dokuments zu tun hat."""

@@ -399,8 +399,18 @@ Recht hat, sieht alle, nach Termin geordnet.
   Turnus, verantwortliche Person, Termin und Prüfende für alle Dokumente des Ordners ein, auf Wunsch samt
   Unterordnern. Dokumente, die schon eine Überprüfung haben, bleiben unverändert, solange „Bestehende
   Überprüfungen ändern“ nicht gewählt ist. Verantwortliche und Prüfende bekommen eine Mitteilung für den Ordner,
-  nicht eine je Dokument. Das gilt für die Dokumente, die in dem Augenblick dort liegen; später Hochgeladenes
-  bekommt die Überprüfung nicht von selbst.
+  nicht eine je Dokument.
+- **Regel am Ordner**: Die Einrichtung für einen ganzen Ordner bleibt als Regel stehen (Marke „Regel“ an der Karte;
+  sie lässt sich auch an einem leeren Ordner anlegen). Jedes Dokument, das später in den Ordner kommt –
+  hochgeladen, über die Schnittstelle, aus einer Freigabe übernommen oder hineinverschoben – und noch keine
+  Überprüfung hat, bekommt Turnus und Prüfende der Regel; der Termin ist der Tag plus Turnus. Verantwortlich wird
+  die Person der Regel, es sei denn, das Dokument hat schon eine (dann bleibt sie). Ist die Person der Regel
+  gesperrt oder gelöscht, entsteht die Überprüfung ohne verantwortliche Person; zum Termin erfahren es die
+  Administratoren. Verantwortliche und Prüfende bekommen eine Mitteilung, bei mehreren Dateien auf einmal eine
+  für alle; wer selbst hochlädt, bekommt keine. Mit „Unterordner einschließen“ gilt die Regel auch in den Ordnern
+  darunter, soweit dort keine eigene steht (die nähere gewinnt); dort zeigt die Karte „Regel aus …“. „Regel
+  entfernen“ beendet sie für Neues; Überprüfungen, die Dokumente schon haben, bleiben. Eine Überprüfung, die am
+  einzelnen Dokument entfernt wird, kommt nicht von selbst wieder. Wer die Regel erneut speichert, ersetzt sie.
 - **Seite der Überprüfung** (aus der Liste mit „Öffnen“ oder „Rückmeldung geben“): Termin, Arbeitsstand und
   Rückmeldungen. Prüfende melden „Keine Änderungen“ oder einen „Änderungsvorschlag“ (Text) oder laden einen
   **Entwurf** hoch; die eigene Rückmeldung lässt sich ändern, bis die Überprüfung abgeschlossen ist. Die

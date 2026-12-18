@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 
 from sqlalchemy import text
 
-from app import files, licensing, storage, virus
+from app import files, licensing, reviews, storage, virus
 from app.notify import add_notification
 from shared import smb
 from shared.depth import AI, FOLDER, TITLE, Matcher, Rule
@@ -96,6 +96,8 @@ async def _take(app, rule, doc) -> str:
                 await conn.execute(
                     text("INSERT INTO document_origins (document_id, origin_id, rule_id, size_bytes, mtime, sha256) "
                          "VALUES (:d, :origin, :rule, :size, :mtime, :sha)"), {**seen, "d": document_id})
+                # die Regel des Zielordners: Überprüfung für alles, was neu hineinkommt
+                await reviews.apply_folder_rule(conn, document_ids=[document_id], today=datetime.now(UTC).date())
                 outcome = "neu"
             else:
                 await conn.execute(text("UPDATE document_origins SET size_bytes = :size, mtime = :mtime, sha256 = :sha, "

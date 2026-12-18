@@ -152,8 +152,9 @@ async def set_review(request: Request, document_id: int, interval_months: int = 
 async def set_folder_review(request: Request, folder_id: int, interval_months: int = Form(...),
                             responsible_id: int = Form(...), next_due: str = Form(""), unterordner: str = Form(""),
                             bestehende: str = Form(""), user: User = EDITOR):
-    """Überprüfung, verantwortliche Person und Prüfende für alle Dokumente eines Ordners der Ablage einrichten. unterordner: auch die
-    Dokumente der Ordner darunter; bestehende: auch Dokumente ändern, die schon eine Überprüfung haben."""
+    """Überprüfung, verantwortliche Person und Prüfende für alle Dokumente eines Ordners der Ablage einrichten und
+    als Regel am Ordner festhalten: Was später in den Ordner kommt, bekommt sie auch (reviews.apply_folder_rule).
+    unterordner: auch die Ordner darunter; bestehende: auch Dokumente ändern, die schon eine Überprüfung haben."""
     back = _back(str(folder_id))
     try:
         due = date.fromisoformat(next_due) if next_due else None
@@ -172,6 +173,9 @@ async def set_folder_review(request: Request, folder_id: int, interval_months: i
                 ids.append(current.id)
                 if unterordner:
                     queue.extend(current.children)
+            await reviews.set_folder_rule(
+                conn, folder_id=folder_id, interval_months=interval_months, responsible_id=responsible_id,
+                subfolders=bool(unterordner), user_ids=users, group_ids=groups, user=user)
             done, skipped = await reviews.set_folder(
                 conn, folder_ids=ids, folder_name=folder.name, interval_months=interval_months,
                 responsible_id=responsible_id, next_due=due, user_ids=users, group_ids=groups,
@@ -180,11 +184,23 @@ async def set_folder_review(request: Request, folder_id: int, interval_months: i
         return redirect(back, error=str(exc))
     log.info("Überprüfung je Ordner eingerichtet", extra={"by": user.id, "folder_id": folder_id, "dokumente": done})
     if not done and not skipped:
-        return redirect(back, error="In diesem Ordner liegen keine Dokumente.")
+        return redirect(back, ok="Regel gespeichert. Sie gilt für neue Dokumente.")
     text_ = f"Überprüfung für {'ein Dokument' if done == 1 else f'{done} Dokumente'} eingerichtet."
     if skipped:
         text_ += f" {skipped} mit bestehender Überprüfung unverändert."
-    return redirect(back, ok=text_)
+    return redirect(back, ok=text_ + " Sie gilt auch für neue Dokumente.")
+
+
+@router.post("/ueberpruefungen/ordner/{folder_id}/entfernen", dependencies=[Depends(csrf_protect)])
+async def remove_folder_rule(request: Request, folder_id: int, user: User = EDITOR):
+    """Die Regel des Ordners entfernen: Neue Dokumente bekommen keine Überprüfung mehr; bestehende bleiben."""
+    async with request.app.state.engine.begin() as conn:
+        _root, by_id = await files.folder_tree(conn, await files.closed_folders(conn, user))
+        if folder_id not in by_id:
+            raise HTTPException(404, "Diesen Ordner gibt es nicht.")
+        removed = await reviews.remove_folder_rule(conn, folder_id)
+    log.info("Regel des Ordners entfernt", extra={"by": user.id, "folder_id": folder_id})
+    return redirect(_back(str(folder_id)), ok="Regel entfernt. Bestehende Überprüfungen bleiben." if removed else None)
 
 
 @router.post("/ueberpruefungen/dokument/{document_id}/entfernen", dependencies=[Depends(csrf_protect)])

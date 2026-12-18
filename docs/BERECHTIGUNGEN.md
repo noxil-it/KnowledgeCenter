@@ -191,7 +191,7 @@ wieder offen.
 
 | Wer | darf an der Überprüfung |
 |---|---|
-| Recht „Überprüfungen einrichten und Verantwortliche ändern“ | einrichten, ändern, entfernen (am Dokument und für einen ganzen Ordner), verantwortliche Person und Prüfende festlegen, abschließen |
+| Recht „Überprüfungen einrichten und Verantwortliche ändern“ | einrichten, ändern, entfernen (am Dokument und für einen ganzen Ordner, dort auch als Regel für später Hochgeladenes), verantwortliche Person und Prüfende festlegen, abschließen |
 | verantwortliche Person des Dokuments (es gibt je Dokument eine, für Freigabe und Überprüfung) | Prüfende festlegen, Entwurf hochladen, freigeben oder verwerfen, abschließen |
 | Prüfende (Person oder Mitglied einer Gruppe) | Rückmeldung geben (keine Änderungen, Änderungsvorschlag), Entwurf hochladen, geltende Fassung und Entwurf herunterladen – nicht: Prüfende oder Verantwortliche ändern, freigeben, abschließen |
 

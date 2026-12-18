@@ -68,20 +68,37 @@
       </div>
     </form>
     {% endif %}
-    {# Überprüfung für alle Dokumente des Ordners: dieselben Angaben wie am einzelnen Dokument #}
-    {% if can_review and (documents or current.children) %}
+    {# Überprüfung für alle Dokumente des Ordners: dieselben Angaben wie am einzelnen Dokument. Sie bleibt als Regel
+       am Ordner stehen (rule): Was später hineinkommt, bekommt sie auch. own: die Regel steht an diesem Ordner #}
+    {% if can_review %}
+    {% set own = rule if rule and rule.own else none %}
     <details class="card p-6" id="ordner-pruefung">
-      <summary class="cursor-pointer font-semibold">Überprüfung für alle Dokumente dieses Ordners</summary>
+      <summary class="cursor-pointer font-semibold">Überprüfung für alle Dokumente dieses Ordners{% if rule %} <span class="badge ml-2 align-middle font-normal">Regel</span>{% endif %}</summary>
+      {% if rule %}
+      <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm" id="ordner-regel">
+        <p class="text-muted [overflow-wrap:anywhere]">
+          {% if own %}Regel für neue Dokumente:{% else %}Regel aus <a class="text-link hover:underline" href="/dokumente?ordner={{ rule.folder_id }}">{{ rule.name }}</a>:{% endif %}
+          alle {{ rule.interval_months }} {{ "Monat" if rule.interval_months == 1 else "Monate" }}{% if rule.responsible %} · {{ rule.responsible }}{% endif %}{% if rule.picked %} · Prüfende: {{ rule.picked | map(attribute="name") | join(", ") }}{% endif %}{% if own and rule.subfolders %} · mit Unterordnern{% endif %}
+        </p>
+        {% if own %}
+        <form method="post" action="/ueberpruefungen/ordner/{{ current.id }}/entfernen">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-quiet btn-small" data-frage="Regel entfernen? Neue Dokumente bekommen dann keine Überprüfung mehr; bestehende bleiben.">Regel entfernen</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endif %}
       <form method="post" action="/ueberpruefungen/ordner/{{ current.id }}" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" autocomplete="off">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div>
           <label class="field-label" for="o-turnus">Turnus in Monaten</label>
-          <input class="input" id="o-turnus" name="interval_months" type="number" min="1" max="120" value="12" required>
+          <input class="input" id="o-turnus" name="interval_months" type="number" min="1" max="120" value="{{ own.interval_months if own else 12 }}" required>
         </div>
         <div>
           <label class="field-label" for="o-verantwortlich">Verantwortlich</label>
           <select class="input" id="o-verantwortlich" name="responsible_id">
-            {% for person in people %}<option value="{{ person.id }}" {{ "selected" if person.id == me }}>{{ person.display_name }}</option>{% endfor %}
+            {% set lead = own.responsible_id if own and own.responsible_active else me %}
+            {% for person in people %}<option value="{{ person.id }}" {{ "selected" if person.id == lead }}>{{ person.display_name }}</option>{% endfor %}
           </select>
         </div>
         <div>
@@ -90,12 +107,12 @@
         </div>
         <div>
           <label class="field-label" for="o-pruefende">Prüfende</label>
-          {{ reviewer_pick("o-pruefende", []) }}
+          {{ reviewer_pick("o-pruefende", own.picked if own else []) }}
         </div>
         <div class="flex flex-wrap items-center gap-x-6 gap-y-2 sm:col-span-2 xl:col-span-4">
-          {% if current.children %}<label class="flex items-center gap-2 text-sm"><input type="checkbox" name="unterordner" value="1"><span>Unterordner einschließen</span></label>{% endif %}
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="unterordner" value="1" {{ "checked" if own and own.subfolders }}><span>Unterordner einschließen</span></label>
           <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="bestehende" value="1"><span>Bestehende Überprüfungen ändern</span></label>
-          <button type="submit" class="btn btn-primary" data-frage="Überprüfung für alle Dokumente dieses Ordners einrichten? Verantwortliche und Prüfende bekommen eine Mitteilung.">Für alle einrichten</button>
+          <button type="submit" class="btn btn-primary" data-frage="Überprüfung für alle Dokumente dieses Ordners einrichten? Sie gilt auch für später hochgeladene. Verantwortliche und Prüfende bekommen eine Mitteilung.">Für alle einrichten</button>
         </div>
       </form>
     </details>

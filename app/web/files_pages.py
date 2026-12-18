@@ -97,7 +97,7 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
         root, by_id = await files.folder_tree(conn, await files.closed_folders(conn, user))
         current = by_id.get(ordner) if ordner is not None else None
         departments = (await audience.choices(conn))["abteilung"] if user.has("admin") else []
-        documents, versions, picked, choices = [], {}, {}, []
+        documents, versions, picked, choices, rule = [], {}, {}, [], None
         if current is not None:
             documents = (
                 await conn.execute(
@@ -137,6 +137,7 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
                 text("SELECT id, display_name FROM users WHERE active ORDER BY lower(plain_name)"))).mappings().all()
             if current is not None:
                 choices = await reviews.pick_choices(conn)
+                rule = await reviews.folder_rule(conn, current.id)
         sources = await browse.visible_sources(conn, scope)
         chosen = next((s for s in sources if s.id == quelle), None)
         tree, entries, total = [], [], 0
@@ -167,7 +168,7 @@ async def documents_page(request: Request, ordner: OptInt = None, quelle: OptInt
          "top": trail[1] if len(trail) > 1 else None, "documents": documents, "root_documents": root_documents,
          "all_folders": sorted(((files.breadcrumb(by_id, f.id), f) for f in by_id.values()),
                                key=lambda item: [x.name.lower() for x in item[0]]),
-         "can_edit": user.can("docs.edit"), "can_review": user.can("docs.responsible"), "people": people, "choices": choices,
+         "can_edit": user.can("docs.edit"), "can_review": user.can("docs.responsible"), "people": people, "choices": choices, "rule": rule,
          "see_versions": see_versions,
          "can_restrict": user.has("admin"), "departments": departments, "limits": limits, "me": user.id, "today": today.isoformat(),
          "max_mb": settings.upload_max_mb, "allowed_exts": sorted(settings.allowed_exts),
@@ -232,7 +233,7 @@ async def upload(request: Request, folder_id: int = Form(...), dateien: list[Upl
     await _visible(request, user, folders=(folder_id,))
     settings = request.app.state.settings
     base = Path(settings.upload_dir)
-    done, problems, last_id = 0, [], None
+    done, problems, last_id, new_ids = 0, [], None, []
     for item in dateien or []:
         if not item.filename:
             continue
@@ -244,11 +245,15 @@ async def upload(request: Request, folder_id: int = Form(...), dateien: list[Upl
             async with request.app.state.engine.begin() as conn:
                 last_id = await files.add_document(conn, folder_id=folder_id, key=key, filename=filename, size=size,
                                                    sha256=sha256, user_id=user.id)
+            new_ids.append(last_id)
             done += 1
         except (storage.UploadError, files.FilesError) as exc:
             if key:
                 storage.remove(base, key)
             problems.append(str(exc))
+    if new_ids:  # die Regel des Ordners: eine Überprüfung für alles, was neu hineinkommt
+        async with request.app.state.engine.begin() as conn:
+            await reviews.apply_folder_rule(conn, document_ids=new_ids, today=date.today(), actor_id=user.id)
     if not done and not problems:
         problems.append("Es wurde keine Datei ausgewählt.")
     log.info("Upload", extra={"user_id": user.id, "folder_id": folder_id, "angenommen": done, "abgelehnt": len(problems)})
@@ -401,6 +406,8 @@ async def move(request: Request, document_id: int, folder_id: int = Form(...), z
         async with request.app.state.engine.begin() as conn:
             await _visible(request, user, folders=(ziel,), document_id=document_id, conn=conn)
             await files.move_document(conn, document_id, ziel)
+            # hat das Dokument noch keine Überprüfung, gilt die Regel des Zielordners
+            await reviews.apply_folder_rule(conn, document_ids=[document_id], today=date.today(), actor_id=user.id)
             row = (await conn.execute(text(
                 "SELECT d.filename, f.name FROM documents d JOIN folders f ON f.id = d.folder_id WHERE d.id = :d"),
                 {"d": document_id})).one()
