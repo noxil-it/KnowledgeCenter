@@ -11,24 +11,24 @@
 </p>
 {% if r.decision_note %}<p class="notice mt-4 border-line" role="status">{{ r.decision_note }}</p>{% endif %}
 
-<dl class="card mt-6 max-w-3xl divide-y divide-line">
+<dl class="card mt-6 divide-y divide-line">
   {% for q in questions if q.kind != "abschnitt" %}
   {% set value = answers.get(q.id) %}
-  <div class="px-6 py-4">
-    <dt class="text-sm text-muted">{{ q.label | t }}</dt>
+  <div class="grid gap-x-6 gap-y-1 px-6 py-4 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+    <dt class="text-sm text-muted md:pt-0.5">{{ q.label | t }}</dt>
     {% if q.kind == "kenntnis" %}
-    <dd class="mt-1">{% if value == "ja" %}{% with still=true %}{% include "_tick.html" %}{% endwith %} Gelesen und zur Kenntnis genommen{% else %}–{% endif %}
+    <dd>{% if value == "ja" %}{% with still=true %}{% include "_tick.html" %}{% endwith %} Gelesen und zur Kenntnis genommen{% else %}–{% endif %}
       <details class="mt-2 text-sm"><summary class="cursor-pointer text-link hover:underline">Text anzeigen</summary>
         <div class="mt-2 rounded-lg border border-line bg-bg px-4 py-3 whitespace-pre-line [overflow-wrap:anywhere]">{{ q.body }}</div></details></dd>
     {% else %}
-    <dd class="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{% if value is none or value == "" or value == [] %}–{% elif value is sameas true %}Ja{% elif value is sameas false %}Nein{% elif value is iterable and value is not string %}{{ value | join(", ") }}{% else %}{{ value }}{% endif %}</dd>
+    <dd class="whitespace-pre-line [overflow-wrap:anywhere]">{% if value is none or value == "" or value == [] %}–{% elif value is sameas true %}Ja{% elif value is sameas false %}Nein{% elif value is iterable and value is not string %}{{ value | join(", ") }}{% else %}{{ value }}{% endif %}</dd>
     {% endif %}
   </div>
   {% endfor %}
 </dl>
 
 {% if may_decide %}
-<form method="post" action="/formulare/antrag/{{ r.id }}" class="card mt-6 max-w-3xl space-y-4 p-6">
+<form method="post" action="/formulare/antrag/{{ r.id }}" class="card mt-6 space-y-4 p-6">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div><label class="field-label" for="a-notiz">Bemerkung (optional)</label><input class="input" id="a-notiz" name="note" maxlength="500"></div>
   <div class="flex flex-wrap gap-2">

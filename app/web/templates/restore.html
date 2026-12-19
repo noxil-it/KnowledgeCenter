@@ -10,7 +10,7 @@
 {% endif %}
 
 {# Ohne Skript gilt, was angekreuzt ist; mit Skript sind die Teile nur wählbar, solange „Einzelne Teile“ gewählt ist #}
-<form method="post" action="/verwaltung/wartung/sicherung/{{ backup.name }}/wiederherstellen" class="mt-6 max-w-4xl space-y-5"
+<form method="post" action="/verwaltung/wartung/sicherung/{{ backup.name }}/wiederherstellen" class="mt-6 space-y-5"
       x-data='{ umfang: "teile", gewaehlt: [] }'>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <section class="card p-6" aria-labelledby="r-teile">
@@ -18,7 +18,7 @@
       <input type="radio" name="umfang" value="teile" x-model="umfang" checked> Einzelne Teile
     </label>
     <p class="mt-1 text-sm text-muted">Alles andere bleibt, wie es ist.</p>
-    <div class="mt-4 grid gap-3 sm:grid-cols-2">
+    <div class="mt-4 grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
       {% for part in backup.parts %}
       <label class="flex items-start gap-3 rounded-lg border border-line p-3 {{ 'opacity-60' if not part.included }}">
         <input class="mt-1" type="checkbox" name="teil" value="{{ part.key }}" x-model="gewaehlt" {% if part.included %}:disabled='umfang !== "teile"'{% else %}disabled{% endif %}>

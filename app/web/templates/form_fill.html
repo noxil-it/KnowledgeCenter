@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ form.title }}{% endblock %}
-{% from "_survey.html" import survey_bars %}
+{% from "_survey.html" import survey_bars, card_span %}
 {% block content %}
 <p class="text-sm"><a class="text-link hover:underline" href="{{ home }}">← {{ "Anträge" if form.approval else "Umfragen" }}</a></p>
 <h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ form.title }}</h1>
@@ -16,25 +16,27 @@
 {% elif not may_answer %}<p class="notice mt-6 border-line text-muted" role="status">{{ "Vorschau" if owns and not is_recipient or form.status == "entwurf" else ("Dieses Antragsformular ist geschlossen." if form.approval else "Diese Umfrage ist beendet.") }}{% if owns %} · <a class="text-link underline" href="/formulare/{{ form.id }}/bearbeiten">Bearbeiten</a>{% endif %}</p>{% endif %}
 
 {% if result %}
-<section class="card mt-6 max-w-3xl p-6" aria-labelledby="ergebnis-titel">
+<section class="card mt-6 p-6" aria-labelledby="ergebnis-titel">
   <h2 id="ergebnis-titel" class="heading text-lg">Ergebnis</h2>
   <div class="mt-4">{{ survey_bars(result, minimum) }}</div>
 </section>
 {% endif %}
 
 {% if not done and not (result and not may_answer) %}
-<form method="post" action="/formulare/{{ form.id }}" class="mt-6 max-w-3xl space-y-4">
+<form method="post" action="/formulare/{{ form.id }}" class="mt-6 space-y-4">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <fieldset class="space-y-4" {{ "disabled" if not may_answer }}>
+  <fieldset {{ "disabled" if not may_answer }}>
+  {# ab breiten Fenstern kurze Fragen nebeneinander (C-249, forms.card_widths) #}
+  <div class="grid gap-5 xl:grid-cols-6">
   {% set ns = namespace(n=0) %}
   {% for q in questions %}
   {% if q.kind == "abschnitt" %}
-  <h2 class="heading pt-4 text-xl">{{ q.label | t }}</h2>
+  <h2 class="heading pt-4 text-xl xl:col-span-6">{{ q.label | t }}</h2>
   {% else %}
   {% set ns.n = ns.n + 1 %}
   {% set name = "q" ~ q.id %}
-  <section class="card p-6">
-    {% set label_text %}<span class="mr-2 font-mono text-sm text-link" aria-hidden="true">{{ "%02d" | format(ns.n) }}</span>{{ q.label | t }}{% if q.required %} <span class="text-danger" title="Pflichtfrage">*</span>{% endif %}{% endset %}
+  <section class="card p-6 {{ card_span[widths[loop.index0]] }}">
+    {% set label_text %}<span class="mr-2 font-mono text-sm text-link" aria-hidden="true">{{ "%02d" | format(ns.n) }}</span>{{ q.label | t }}{% if q.required %}&nbsp;<span class="text-danger" title="Pflichtfrage">*</span>{% endif %}{% endset %}
     {% if q.kind == "kenntnis" %}
     <h2 class="font-semibold">{{ label_text }}</h2>
     <div class="mt-3 max-h-96 overflow-y-auto rounded-lg border border-line bg-bg px-4 py-3 text-sm whitespace-pre-line [overflow-wrap:anywhere]" tabindex="0">{{ q.body }}</div>
@@ -66,6 +68,7 @@
   </section>
   {% endif %}
   {% endfor %}
+  </div>
   </fieldset>
   {% if may_answer %}<button type="submit" class="btn btn-primary">{{ "Antrag stellen" if form.approval else "Absenden" }}</button>{% endif %}
 </form>

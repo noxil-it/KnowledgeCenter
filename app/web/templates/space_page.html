@@ -8,7 +8,9 @@
 </form>
 {% endmacro %}
 {% block content %}
-<div class="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] 2xl:grid-cols-[15rem_minmax(0,1fr)_20rem]">
+{# die dritte Spalte nur, wenn die Seitenspalte auch da ist (C-249): nicht auf der Startseite des Bereichs und nicht
+   bei einer älteren Version #}
+<div class="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] {{ '2xl:grid-cols-[15rem_minmax(0,1fr)_20rem]' if page and not shown }}">
 
   <nav class="card p-3 print:hidden lg:sticky lg:top-6" aria-label="Bereiche und Seiten">
     <ul class="space-y-0.5">

@@ -33,6 +33,7 @@ RUNNING = "f.status = 'laeuft' AND NOT f.is_template AND (f.deadline IS NULL OR 
 OTHER = "Sonstiges"
 PAGE, SURVEYS, REQUESTS = "/formulare", "/umfragen", "/antraege"
 BAR_KINDS = ("auswahl", "mehrfach", "janein", "bewertung")
+LONG_KINDS = ("abschnitt", "text", "kenntnis")  # brauchen auf der Seite die ganze Breite
 COURSE_DAYS = 180  # so viele Tage zeigt der Verlauf des Rücklaufs höchstens
 QUICK_KINDS = ("auswahl", "mehrfach", "janein")  # was sich auf der Startseite mit einem Klick beantworten lässt
 # Wer ein Formular (Alias f) kennt: Administratoren, wer es angelegt hat, und seine Empfänger. Die Parameter liefert
@@ -290,6 +291,35 @@ async def responses_of(conn: AsyncConnection, form_id: int) -> list[dict]:
 
 def _is_other(value: str) -> bool:
     return value.startswith(f"{OTHER}: ")
+
+
+def card_widths(items: list) -> list[str]:
+    """Je Frage, wie breit ihre Karte auf breiten Fenstern ist (die Vorlage macht daraus die Spalten).
+
+    Kurze Fragen stehen zu zweit nebeneinander. Damit keine allein in ihrer Zeile bleibt, stehen bei einer
+    ungeraden Zahl hintereinander die letzten drei zu dritt („drittel“, die letzte „drittel-ende“: wo der Platz
+    für drei nicht reicht, nimmt sie die ganze Zeile). Abschnitt, Text, Kenntnisnahme und eine kurze Frage ohne
+    Nachbarin gehen über die ganze Breite.
+    """
+    widths: list[str] = []
+    run = 0
+
+    def close() -> None:
+        if run == 1:
+            widths[-1] = "ganz"
+        elif run % 2:
+            widths[-3:] = ["drittel", "drittel", "drittel-ende"]
+
+    for item in items:
+        if item["kind"] in LONG_KINDS:
+            close()
+            run = 0
+            widths.append("ganz")
+        else:
+            run += 1
+            widths.append("halb")
+    close()
+    return widths
 
 
 def summarize(questions: list[dict], responses: list[dict]) -> list[dict]:

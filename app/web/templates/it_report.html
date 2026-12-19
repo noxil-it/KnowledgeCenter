@@ -2,7 +2,7 @@
 {% block title %}Störung melden{% endblock %}
 {% block content %}
 <h1 class="page-title">Störung melden</h1>
-<form method="post" action="/it-infrastruktur/melden" class="card mt-6 grid max-w-3xl gap-4 p-6" autocomplete="off">
+<form method="post" action="/it-infrastruktur/melden" class="card mt-6 grid gap-4 p-6" autocomplete="off">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div>
     <label class="field-label" for="m-titel">Was geht nicht?</label>
@@ -22,7 +22,7 @@
 </form>
 {% if own %}
 <h2 class="label-quiet mt-8">Meine Meldungen</h2>
-<div class="card relative mt-2 max-w-3xl overflow-x-auto">
+<div class="card relative mt-2 overflow-x-auto">
   <table class="data-table">
     <thead><tr><th>Meldung</th><th>System</th><th>Wann</th><th>Stand</th></tr></thead>
     <tbody>{% for r in own %}<tr><td class="[overflow-wrap:anywhere]">{{ r.title }}</td><td>{{ r.system or "–" }}</td><td class="whitespace-nowrap">{{ r.created_at | dt }}</td><td><span class="badge">{{ states[r.status] | t }}</span></td></tr>{% endfor %}</tbody>

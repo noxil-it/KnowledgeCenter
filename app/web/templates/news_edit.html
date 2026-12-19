@@ -7,8 +7,8 @@
 <h1 class="page-title mt-2">{{ "Vorlage bearbeiten" if is_template else "Nachricht bearbeiten" if item else "Neue Nachricht" }}</h1>
 
 {% if not item and templates %}
-<form method="get" action="/nachrichten/neu" class="mt-5 flex max-w-3xl flex-wrap items-end gap-2">
-  <div class="min-w-0 flex-1 basis-64">
+<form method="get" action="/nachrichten/neu" class="mt-5 flex flex-wrap items-end gap-2">
+  <div class="min-w-0 max-w-3xl flex-1 basis-64">
     <label class="field-label" for="n-vorlage">Vorlage</label>
     <select class="input" id="n-vorlage" name="vorlage" onchange="this.form.submit()">
       <option value="">ohne Vorlage</option>
@@ -19,7 +19,7 @@
 </form>
 {% endif %}
 
-<form method="post" enctype="multipart/form-data" action="/nachrichten/{{ item.id ~ '/bearbeiten' if item else 'neu' }}" class="mt-5 grid max-w-5xl items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]" autocomplete="off" x-data='{ aud: {{ aud | tojson }} }'>
+<form method="post" enctype="multipart/form-data" action="/nachrichten/{{ item.id ~ '/bearbeiten' if item else 'neu' }}" class="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]" autocomplete="off" x-data='{ aud: {{ aud | tojson }} }'>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <section class="card space-y-4 p-6">
     <div>

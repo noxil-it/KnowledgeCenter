@@ -29,7 +29,7 @@
     </template>
   </div>
 
-  <div class="mt-8 grid items-start gap-8 {{ 'lg:grid-cols-[minmax(0,1fr)_minmax(20rem,36%)]' if ai.llm else 'max-w-5xl' }}">
+  <div class="mt-8 grid items-start gap-8 {{ 'lg:grid-cols-[minmax(0,1fr)_minmax(20rem,36%)]' if ai.llm }}">
 
     {% if ai.llm %}
     {# --- KI-Antwort ------------------------------------------------------------ #}

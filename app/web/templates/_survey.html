@@ -6,6 +6,11 @@
    ring: ein Anteil als Bogen mit der Zahl in der Mitte. Die Zahl steht als Text da, der Bogen zeigt sie nur.
    yes_no: Ja / Nein als Ring mit beiden Werten daneben; counts zeigt zusätzlich die Anzahl.
    rating: Bewertung 1–5 als fünf Säulen mit dem Durchschnitt als gestrichelter Linie. #}
+{# Breite der Karte einer Frage im Raster aus sechs Spalten (forms.card_widths, C-249): zwei nebeneinander; drei,
+   wo sonst eine allein bliebe – erst ab sehr breiten Fenstern, darunter nimmt die dritte die ganze Zeile. #}
+{% set card_span = {"ganz": "xl:col-span-6", "halb": "xl:col-span-3", "drittel": "xl:col-span-3 2xl:col-span-2",
+                    "drittel-ende": "xl:col-span-6 2xl:col-span-2"} %}
+
 {% macro ring(share, caption="") %}
 <span class="share" role="img" aria-label="{{ share }} %{{ (" " ~ caption) if caption }}">
   <svg viewBox="0 0 36 36" aria-hidden="true">

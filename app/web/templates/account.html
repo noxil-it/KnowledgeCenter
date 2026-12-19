@@ -2,19 +2,20 @@
 {% from "_topics.html" import topic_editor with context %}
 {% block title %}Mein Konto{% endblock %}
 {% block content %}
-<div class="max-w-xl">
-  <h1 class="page-title">Mein Konto</h1>
-  {% if user.must_change_password %}
-  <p class="notice notice-error mt-6">Bitte vergeben Sie zuerst ein eigenes Kennwort. Bis dahin sind die anderen Seiten gesperrt.</p>
-  {% endif %}
-  {% if user.totp_due and not user.must_change_password %}
-  <p class="notice notice-error mt-6">Bitte richten Sie zuerst die Zwei-Faktor-Anmeldung ein. Bis dahin sind die anderen Seiten gesperrt.</p>
-  {% endif %}
-  {% if error is defined and error %}<p role="alert" class="notice notice-error mt-6">{{ error | t }}</p>{% endif %}
+<h1 class="page-title">Mein Konto</h1>
+{% if user.must_change_password %}
+<p class="notice notice-error mt-6">Bitte vergeben Sie zuerst ein eigenes Kennwort. Bis dahin sind die anderen Seiten gesperrt.</p>
+{% endif %}
+{% if user.totp_due and not user.must_change_password %}
+<p class="notice notice-error mt-6">Bitte richten Sie zuerst die Zwei-Faktor-Anmeldung ein. Bis dahin sind die anderen Seiten gesperrt.</p>
+{% endif %}
+{% if error is defined and error %}<p role="alert" class="notice notice-error mt-6">{{ error | t }}</p>{% endif %}
+{# Karten nebeneinander, so viele die Breite hergibt; die letzte Zeile füllt sich (C-249) #}
+<div class="mt-6 flex flex-wrap gap-5 *:min-w-0 *:flex-[1_1_min(28rem,100%)]">
   {% if not is_local %}
-  <p class="notice mt-6 border-line text-muted">Sie sind über den Anmeldedienst Ihres Unternehmens angemeldet. Name, Gruppe und Kennwort werden dort verwaltet.</p>
+  <p class="notice basis-full! border-line text-muted">Sie sind über den Anmeldedienst Ihres Unternehmens angemeldet. Name, Gruppe und Kennwort werden dort verwaltet.</p>
   {% else %}
-  <form method="post" action="/konto/kennwort" class="card mt-6 space-y-5 p-6">
+  <form method="post" action="/konto/kennwort" class="card space-y-5 p-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div>
       <label class="field-label" for="current">Bisheriges Kennwort</label>
@@ -34,7 +35,7 @@
   {% endif %}
 
   {% if is_local and not user.must_change_password %}
-  <section id="zweifaktor" class="card mt-6 space-y-5 p-6" aria-labelledby="zf-titel">
+  <section id="zweifaktor" class="card space-y-5 p-6" aria-labelledby="zf-titel">
     <h2 id="zf-titel" class="heading text-lg">Zwei-Faktor-Anmeldung</h2>
     {% if two_factor.codes %}
     <div class="notice notice-ok" role="status">
@@ -147,7 +148,7 @@
   </section>
   {% endif %}
 
-  <form method="post" action="/konto/sprache" class="card mt-6 flex flex-wrap items-end gap-3 p-6">
+  <form method="post" action="/konto/sprache" class="card flex flex-wrap content-start items-end gap-3 p-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div>
       <label class="field-label" for="sprache">Sprache</label>
@@ -161,13 +162,13 @@
 
   {% if not user.must_change_password %}
   {% if user.auth_provider != "local" %}
-  <div class="card mt-6 p-6">
+  <div class="card p-6">
     <p class="field-label">E-Mail-Adresse für Mitteilungen</p>
     <p class="mt-1">{{ email or "–" }}</p>
     <p class="mt-1 text-sm text-muted">{% if user.auth_provider == "oidc" %}Kommt aus Microsoft 365 und wird dort geändert.{% else %}Kommt aus dem Active Directory und wird dort geändert.{% endif %}</p>
   </div>
   {% else %}
-  <form method="post" action="/konto/email" class="card mt-6 space-y-4 p-6">
+  <form method="post" action="/konto/email" class="card space-y-4 p-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div>
       <label class="field-label" for="email">E-Mail-Adresse für Mitteilungen</label>
@@ -182,14 +183,14 @@
   </form>
   {% endif %}
   {% if may_hide_mobile %}
-  <form method="post" action="/konto/mobilnummer" class="card mt-6 space-y-4 p-6">
+  <form method="post" action="/konto/mobilnummer" class="card space-y-4 p-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label class="flex items-center gap-2"><input type="checkbox" name="hide" {{ "checked" if hide_mobile }}> Meine Mobilnummer in der Telefonliste ausblenden</label>
     <button type="submit" class="btn btn-quiet">Speichern</button>
   </form>
   {% endif %}
   {% if email and topics_on and not user.totp_due %}
-  <section id="taetigkeitsfelder" class="card mt-6 space-y-4 p-6" aria-labelledby="tf-titel">
+  <section id="taetigkeitsfelder" class="card basis-full! space-y-4 p-6" aria-labelledby="tf-titel">
     <h2 id="tf-titel" class="heading text-lg">Meine Tätigkeitsfelder</h2>
     {{ topic_editor(email, topics, "/konto#taetigkeitsfelder", max_topics, max_length) }}
   </section>

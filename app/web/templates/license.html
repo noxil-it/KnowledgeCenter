@@ -23,7 +23,7 @@
   <div class="card p-5"><dt class="label-quiet">Gültig bis</dt><dd class="heading mt-2 text-xl">{{ license.expires.strftime("%d.%m.%Y") if license.expires else "unbefristet" }}</dd></div>
 </dl>
 
-<section aria-labelledby="neu-titel" class="mt-10 max-w-2xl">
+<section aria-labelledby="neu-titel" class="mt-10">
   <h2 id="neu-titel" class="heading text-2xl">Neuer Lizenzschlüssel</h2>
   <form method="post" action="/lizenz" class="card mt-4 space-y-5 p-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

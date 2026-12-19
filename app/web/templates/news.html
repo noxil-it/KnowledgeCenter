@@ -37,7 +37,7 @@
   </ul>
 </section>
 {% else %}
-<ul class="mt-6 max-w-5xl space-y-3" aria-label="Nachrichten">
+<ul class="mt-6 space-y-3" aria-label="Nachrichten">
   {% for n in items %}
   <li>
     <a class="news-row {{ 'news-row-new' if not n.seen }} {{ 'news-row-seen' if n.seen and not (n.must_confirm and not n.confirmed_at) }} {{ 'news-row-important' if n.important }}" href="/nachrichten/{{ n.id }}">

@@ -362,7 +362,8 @@ async def fill_page(request: Request, form_id: int, user: User = READER, session
         result = await forms.shared_result(conn, form) if form["show_results"] and not form["approval"] \
             and state["is_recipient"] and not state["may_answer"] and form["status"] != "entwurf" else None
     return render(request, "form_fill.html", {
-        "form": form, "questions": questions, "owns": _owns(form, user), "other": forms.OTHER, "result": result,
+        "form": form, "questions": questions, "widths": forms.card_widths(questions), "owns": _owns(form, user),
+        "other": forms.OTHER, "result": result,
         "home": forms.home(form), "minimum": forms.ANONYMOUS_MIN, **state}, session=session, active=_tab(form))
 
 
@@ -407,8 +408,9 @@ async def results_page(request: Request, form_id: int, user: User = EDITOR,
                        session: Session = Depends(current_session)):
     async with request.app.state.engine.connect() as conn:
         result = await _results(conn, form_id, user)
+    summary = forms.summarize(result["questions"], result["responses"])
     return render(request, "form_results.html", {
-        **result, "summary": forms.summarize(result["questions"], result["responses"]),
+        **result, "summary": summary, "widths": forms.card_widths(summary),
         "course": forms.course(result["form"], result["responses"], result["total"], date.today()),
         "minimum": forms.ANONYMOUS_MIN, "status_labels": forms.STATUS_LABELS},
         session=session, active=_tab(result["form"]))

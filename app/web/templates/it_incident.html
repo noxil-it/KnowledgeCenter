@@ -6,7 +6,7 @@
 {% if not systems %}
 <p class="notice mt-6 border-line text-muted">Zuerst ein <a class="text-link underline" href="/it-infrastruktur/system">System anlegen</a>.</p>
 {% else %}
-<form method="post" action="/it-infrastruktur/stoerung{{ '/' ~ incident.id if incident }}" class="card mt-6 grid max-w-3xl gap-4 p-6 sm:grid-cols-2" autocomplete="off" x-data="{ notify: '' }">
+<form method="post" action="/it-infrastruktur/stoerung{{ '/' ~ incident.id if incident }}" class="card mt-6 grid gap-4 p-6 sm:grid-cols-2" autocomplete="off" x-data="{ notify: '' }">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div>
     <label class="field-label" for="i-system">System</label>
