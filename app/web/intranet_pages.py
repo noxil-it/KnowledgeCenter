@@ -51,7 +51,7 @@ async def start_page(request: Request, bearbeiten: str = "", user: User = READER
                    and (key != "ueberpruefungen" or reviewing)]
         stored = intranet.clean_layout(settings.start_layout)
         layout = {zone: [key for key in keys if key in visible] for zone, keys in stored.items()}
-        poll = await forms.quick_for(conn, user.id) if user.sees("formulare") else None
+        poll = await forms.quick_for(conn, user.id) if user.sees("umfragen") else None
         if poll is None and not (can_edit and bearbeiten == "1"):
             # ohne laufende Umfrage zeigt das Feld nichts (wie „Neu im Team“ ohne Neuzugänge)
             layout = {zone: [key for key in keys if key != "umfrage"] for zone, keys in layout.items()}

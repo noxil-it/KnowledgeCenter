@@ -17,24 +17,41 @@ router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.forms")
 PAGE = "/formulare"
 READER = Depends(require("leser"))
-EDITOR = Depends(require("forms.create"))
+# Umfragen und Anträge sind zwei Module mit je einem Recht zum Erstellen (C-248). Ein einzelnes Formular liegt für
+# beide unter /formulare/<Nummer>: Zu welchem Modul es gehört und welches Recht es verlangt, steht an ihm (approval).
+SURVEY_RIGHT, REQUEST_RIGHT = "forms.create", "requests.create"
+SURVEY_EDITOR, REQUEST_EDITOR = Depends(require(SURVEY_RIGHT)), Depends(require(REQUEST_RIGHT))
+EDITOR = Depends(require(f"{SURVEY_RIGHT}|{REQUEST_RIGHT}"))  # ein einzelnes Formular: welches Recht gilt, prüft _owned
 
 
-async def _form(conn, form_id: int):
+def _module(form) -> str:
+    return "antraege" if form["approval"] else "umfragen"
+
+
+def _right(form) -> str:
+    return REQUEST_RIGHT if form["approval"] else SURVEY_RIGHT
+
+
+async def _form(conn, form_id: int, user: User):
+    """Das Formular; 404 auch dann, wenn sein Modul (Umfragen oder Anträge) für die Person zu ist."""
     row = (await conn.execute(text(
         "SELECT f.*, u.display_name AS owner FROM forms f LEFT JOIN users u ON u.id = f.owner_id WHERE f.id = :f"),
         {"f": form_id})).mappings().one_or_none()
     if row is None:
         raise HTTPException(404, "Dieses Formular gibt es nicht.")
+    if not user.sees(_module(row)):
+        raise HTTPException(404, "Diese Seite gibt es nicht.")
     return row
 
 
 def _owns(form, user: User) -> bool:
-    return user.has("admin") or (user.can("forms.create") and form["owner_id"] == user.id)
+    return user.has("admin") or (user.can(_right(form)) and form["owner_id"] == user.id)
 
 
 async def _owned(conn, form_id: int, user: User):
-    form = await _form(conn, form_id)
+    form = await _form(conn, form_id, user)
+    if not user.can(_right(form)):  # das Recht hängt an der Art: Umfragen oder Antragsformulare erstellen
+        raise Forbidden
     if not _owns(form, user):
         raise Forbidden("Dieses Formular gehört jemand anderem.")
     return form
@@ -62,13 +79,13 @@ async def _own_forms(conn, user: User, *, requests: bool, templates: bool) -> li
 async def old_list(request: Request, user: User = READER):
     """Die frühere Liste „Formulare“: Umfragen und Anträge haben je ihren eigenen Reiter."""
     query = f"?{request.url.query}" if request.url.query else ""
-    return redirect(f"{forms.SURVEYS}{query}")
+    return redirect(f"{forms.SURVEYS if user.sees('umfragen') else forms.REQUESTS}{query}")
 
 
 @router.get(forms.SURVEYS)
 async def forms_page(request: Request, ansicht: str = "", user: User = READER,
                      session: Session = Depends(current_session)):
-    can_write = user.can("forms.create")
+    can_write = user.can(SURVEY_RIGHT)
     async with request.app.state.engine.connect() as conn:
         waiting = await forms.open_for(conn, user.id)
         view = ansicht if ansicht in ("meine", "vorlagen") and can_write else "fuermich"
@@ -85,7 +102,7 @@ async def forms_page(request: Request, ansicht: str = "", user: User = READER,
 @router.get(forms.REQUESTS)
 async def requests_page(request: Request, ansicht: str = "", user: User = READER,
                         session: Session = Depends(current_session)):
-    can_write = user.can("forms.create")
+    can_write = user.can(REQUEST_RIGHT)
     async with request.app.state.engine.connect() as conn:
         view = ansicht if ansicht in ("formulare", "vorlagen") and can_write else "antraege"
         applications = await forms.applications_for(conn, user.id)
@@ -100,7 +117,7 @@ async def requests_page(request: Request, ansicht: str = "", user: User = READER
 async def _create(request: Request, vorlage: str, user: User, *, requests: bool):
     async with request.app.state.engine.begin() as conn:
         if vorlage.isdigit():
-            template = await _form(conn, int(vorlage))
+            template = await _form(conn, int(vorlage), user)
             if not template["is_template"] or template["approval"] != requests:
                 raise HTTPException(404, "Diese Vorlage gibt es nicht.")
             form_id = await forms.copy_form(conn, template["id"], user.id, template=False)
@@ -113,12 +130,12 @@ async def _create(request: Request, vorlage: str, user: User, *, requests: bool)
 
 
 @router.post(forms.SURVEYS, dependencies=[Depends(csrf_protect)])
-async def create_form(request: Request, vorlage: str = Form(""), user: User = EDITOR):
+async def create_form(request: Request, vorlage: str = Form(""), user: User = SURVEY_EDITOR):
     return await _create(request, vorlage, user, requests=False)
 
 
 @router.post(forms.REQUESTS, dependencies=[Depends(csrf_protect)])
-async def create_request_form(request: Request, vorlage: str = Form(""), user: User = EDITOR):
+async def create_request_form(request: Request, vorlage: str = Form(""), user: User = REQUEST_EDITOR):
     """Ein Antragsformular: Was damit gestellt wird, geht zur Genehmigung an die vorgesetzte Person."""
     return await _create(request, vorlage, user, requests=True)
 
@@ -240,11 +257,11 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
         if not problem and form["approval"]:
             chosen = (await conn.execute(text("SELECT count(*) FROM form_approvers WHERE form_id = :f"),
                                          {"f": form_id})).scalar_one()
-            problem = _approval_problem(await _form(conn, form_id), chosen)
+            problem = _approval_problem(await _form(conn, form_id, user), chosen)
         if problem:
             return redirect(back, error=f"Gespeichert, aber nicht gesendet: {problem}")
         await conn.execute(text("UPDATE forms SET status = 'laeuft', sent_at = now() WHERE id = :f"), {"f": form_id})
-        form = await _form(conn, form_id)
+        form = await _form(conn, form_id, user)
         count = await forms.notify_recipients(conn, form, reminder=False)
         if form["as_news"] and user.can("news.write"):
             for kind, value in targets:
@@ -336,7 +353,7 @@ async def _fill_state(conn, form, user: User) -> dict:
 @router.get(PAGE + "/{form_id}")
 async def fill_page(request: Request, form_id: int, user: User = READER, session: Session = Depends(current_session)):
     async with request.app.state.engine.connect() as conn:
-        form = await _form(conn, form_id)
+        form = await _form(conn, form_id, user)
         state = await _fill_state(conn, form, user)
         if not (_owns(form, user) or (state["is_recipient"] and form["status"] != "entwurf" and not form["is_template"])):
             raise HTTPException(404, "Dieses Formular gibt es nicht.")
@@ -353,7 +370,7 @@ async def fill_page(request: Request, form_id: int, user: User = READER, session
 async def submit_form(request: Request, form_id: int, user: User = READER):
     data = await request.form()
     async with request.app.state.engine.begin() as conn:
-        form = await _form(conn, form_id)
+        form = await _form(conn, form_id, user)
         state = await _fill_state(conn, form, user)
         if not state["is_recipient"] or form["status"] == "entwurf":
             raise HTTPException(404, "Dieses Formular gibt es nicht.")

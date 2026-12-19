@@ -103,8 +103,8 @@ templates.env.globals["admin_nav"] = (
 NAV = (
     ("Intranet", (("start", "/", "Start", None), ("news", "/nachrichten", "Nachrichten", "nachrichten"),
                   ("board", "/brett", "Schwarzes Brett", "brett"),
-                  ("spaces", "/bereiche", "Bereiche", "bereiche"), ("forms", "/umfragen", "Umfragen", "formulare"),
-                  ("requests", "/antraege", "Anträge", "formulare"),
+                  ("spaces", "/bereiche", "Bereiche", "bereiche"), ("forms", "/umfragen", "Umfragen", "umfragen"),
+                  ("requests", "/antraege", "Anträge", "antraege"),
                   ("phones", "/telefonliste", "Telefonliste", "telefonliste"),
                   ("owners", "/dateneigentuemer", "Dateneigentümer", "dateneigentuemer"),
                   ("permreq", "/berechtigungsantraege", "Berechtigungsanträge", "berechtigungsantraege"),

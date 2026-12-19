@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict
 from pydantic.fields import FieldInfo
 from starlette.datastructures import FormData
 
-from app.auth.deps import Forbidden
+from app.auth.deps import Forbidden, allowed
 from app.auth.service import User
 
 PREFIX = "/api/v1"
@@ -97,7 +97,7 @@ class Done:
 
 
 def may(user: User, need: str) -> bool:
-    return user.can(need) if "." in need else user.has(need)
+    return allowed(user, need)
 
 
 async def call_page(handler, request: Request, user: User, values: dict | None = None, **path) -> Done:

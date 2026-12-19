@@ -115,7 +115,7 @@ Dokumente dazu, je Art die ersten fünf, deren Name alle eingegebenen Wörter en
 Gefunden wird nur, was die Person auch sonst sieht: Zielgruppen von Nachrichten, Rechte an Quellen
 und Dateien, abgeschaltete Module gelten wie in der Suche. Wer „Fragen & Suchen“ nicht sieht, findet im
 Schnellzugriff Personen und Anzeigen, aber nichts aus dem Suchindex (Dokumente, Seiten, Prozesse,
-Umfragen und Anträge, Nachrichten). Der Schnellzugriff sucht in Namen und Titeln, nicht im Inhalt; dafür ist „Fragen & Suchen“ da.
+Umfragen, Anträge, Nachrichten). Der Schnellzugriff sucht in Namen und Titeln, nicht im Inhalt; dafür ist „Fragen & Suchen“ da.
 
 ## Nachrichten
 
@@ -894,8 +894,11 @@ die danach gestellt werden.
   ab. Am Antrag steht die Bestätigung samt Text, wie er beim Absenden galt; die Fragen und damit der Text stehen fest,
   sobald das Formular gesendet ist. Die Frageart gibt es auch in Umfragen.
 
-Umfragen und Anträge sind ein Modul („Umfragen und Anträge“ unter Benutzer und Rechte › Module) mit einem Recht
-(„Umfragen und Antragsformulare erstellen und veröffentlichen“). Der Reiter „Berechtigungsanträge“ ist etwas
+„Umfragen“ und „Anträge“ sind zwei Module (Benutzer und Rechte › Module): Jedes lässt sich für sich ein- und
+ausschalten oder im Testbetrieb führen, und jedes hat sein Recht zum Erstellen („Umfragen erstellen und
+veröffentlichen“, „Antragsformulare erstellen und veröffentlichen“). Ist eines aus, fehlen sein Reiter, seine
+Formulare (auch über einen alten Verweis), seine Treffer in der Suche und bei den Umfragen die Felder der Startseite;
+Formulare und Antworten bleiben gespeichert. Der Reiter „Berechtigungsanträge“ ist etwas
 anderes: Dort geht es um Mitgliedschaften in Gruppen des Verzeichnisses.
 
 Nicht enthalten: Datei-Upload als Fragetyp, Ablage der Antworten auf einem Laufwerk (die Freigaben sind nur

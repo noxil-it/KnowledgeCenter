@@ -13,7 +13,7 @@ from pathlib import PurePosixPath
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.access import SOURCE_MODULES, SOURCE_RIGHTS
+from app.access import FORM_MODULES, SOURCE_MODULES, SOURCE_RIGHTS
 from app.audience import PROFILES, matches
 from app.auth.service import User
 from app.files import CLOSED_FOLDERS
@@ -41,13 +41,16 @@ class AccessScope:
     user_id: int = 0  # für Seiten der Bereiche: Leserecht je Bereich; 0: keine Seiten
     off: tuple[str, ...] = ()  # Quellenarten, deren Modul für die Person zu ist oder deren Recht ihr fehlt
     sids: tuple[str, ...] = ()  # Windows-Kennungen (SID) für Freigaben mit Rechten je Datei; leer: dort nichts
+    forms: str = ""  # "umfragen" oder "antraege": nur diese Art von Formularen (das andere Modul ist zu); leer: beide
 
     @classmethod
     def of(cls, user: User) -> "AccessScope":
-        off = {kind for kind, module in SOURCE_MODULES.items() if not user.sees(module)}
+        off = {kind for kind, modules in SOURCE_MODULES.items() if not any(user.sees(module) for module in modules)}
         off |= {kind for kind, right in SOURCE_RIGHTS.items() if not user.can(right)}
         off = tuple(sorted(off))
-        return cls(user.roles, user.groups, user.m365_principals, user.id, off, user.sids)
+        open_forms = [module for module in FORM_MODULES if user.sees(module)]
+        return cls(user.roles, user.groups, user.m365_principals, user.id, off, user.sids,
+                   forms=open_forms[0] if len(open_forms) == 1 else "")
 
 
 def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[str, dict]:
@@ -96,6 +99,10 @@ def scope_sql(scope: AccessScope, source_ids: list[int] | None = None) -> tuple[
     if scope.off:
         clauses.append("NOT (s.kind = ANY(CAST(:scope_off AS text[])))")
         params["scope_off"] = list(scope.off)
+    if scope.forms:  # nur Umfragen oder nur Anträge: das Modul der anderen Art ist für die Person zu
+        clauses.append("(s.kind <> 'formular' OR EXISTS (SELECT 1 FROM forms f WHERE CAST(f.id AS text) = d.path "
+                       "AND f.approval = :scope_requests))")
+        params["scope_requests"] = scope.forms == "antraege"
     if source_ids:
         clauses.append("s.id = ANY(CAST(:scope_sources AS bigint[]))")
         params["scope_sources"] = source_ids

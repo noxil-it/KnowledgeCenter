@@ -103,14 +103,20 @@ async def current_session(request: Request) -> Session:
     return session
 
 
+def allowed(user, need: str) -> bool:
+    """Erfüllt der Benutzer `need`: eine Rolle, ein Recht (Schlüssel mit Punkt) oder eines von mehreren („a|b“)."""
+    return any(user.can(one) if "." in one else user.has(one) for one in need.split("|"))
+
+
 def require(need: str):
     """Abhängigkeit: Benutzer mit mindestens dieser Rolle (leser, redakteur, admin) oder mit diesem Recht
-    (Schlüssel mit Punkt, siehe app.access.RIGHTS), dessen Kennwort nicht mehr geändert werden muss."""
+    (Schlüssel mit Punkt, siehe app.access.RIGHTS), dessen Kennwort nicht mehr geändert werden muss. Mehrere mit
+    „|“ getrennt: Eines davon genügt (die Seite prüft dann selbst, welches zu ihrem Gegenstand gehört)."""
 
     async def dependency(session: Session = Depends(current_session)) -> User:
         if session.user.must_change_password or session.user.totp_due:
             raise PasswordChangeRequired
-        if not (session.user.can(need) if "." in need else session.user.has(need)):
+        if not allowed(session.user, need):
             raise Forbidden
         return session.user
 

@@ -105,7 +105,8 @@ Abteilung dem Abgleich. Die Gruppe Administratoren lässt sich über eine Abteil
 | Nachrichten | Nachrichten erstellen, veröffentlichen und bearbeiten (auch die anderer), Vorlagen pflegen | Redakteure |
 | Schwarzes Brett | Schwarzes Brett verwalten (Seiten, Inhalte, Anzeige ohne Anmeldung) | Redakteure |
 | Bereiche | Bereiche anlegen und verwalten (Name, Lesen/Bearbeiten, Löschen), und zwar die Bereiche, die man bearbeiten darf; wer anlegt, darf seinen Bereich bearbeiten | nur Administratoren |
-| Umfragen und Anträge | Umfragen und Antragsformulare erstellen und veröffentlichen; Antworten sieht nur, wem sie gehören | Redakteure |
+| Umfragen | Umfragen erstellen und veröffentlichen; Antworten sieht nur, wem sie gehören | Redakteure |
+| Anträge | Antragsformulare erstellen und veröffentlichen; Antworten sieht nur, wem sie gehören | Redakteure |
 | Telefonliste | Telefonliste bearbeiten (Einträge von Hand) | Redakteure |
 | Telefonliste | Telefonliste drucken und exportieren (Drucken / PDF, vCard) | Leser (alle) |
 | Dateneigentümer | Dateneigentümer eintragen und bearbeiten (Orte von Hand, weitere Eigentümer, Ausblenden) | nur Administratoren |
@@ -143,7 +144,7 @@ Jedes Modul ist **an**, **aus** oder im **Testbetrieb**:
 | Testbetrieb | die eingetragenen Tester (Gruppen, Benutzer) und alle Administratoren |
 | aus | niemand, auch kein Administrator; einschalten lässt es sich jederzeit wieder |
 
-Module: Nachrichten, Schwarzes Brett, Bereiche, Umfragen und Anträge, Telefonliste, Dateneigentümer, Berechtigungsanträge, IT-Infrastruktur,
+Module: Nachrichten, Schwarzes Brett, Bereiche, Umfragen, Anträge, Telefonliste, Dateneigentümer, Berechtigungsanträge, IT-Infrastruktur,
 Fragen & Suchen, Dokumente, Organigramm, Tätigkeitsfelder, Prozesse, Überprüfungen, Kenntnisnahme, Maßnahmen. Start,
 Mitteilungen und die Verwaltung sind immer an. Kenntnisnahme, Berechtigungsanträge und das Schwarze Brett sind zuschaltbar und nach der
 Installation aus.

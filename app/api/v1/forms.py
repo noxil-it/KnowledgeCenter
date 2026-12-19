@@ -16,7 +16,7 @@ from app.auth.service import User
 from app.web import form_pages as pages
 
 router = APIRouter(prefix=f"{PREFIX}/forms", tags=["Formulare"])
-EDITOR = Depends(require("forms.create"))
+EDITOR = Depends(require(pages.SURVEY_RIGHT))
 FIELDS = ("title", "description", "deadline", "remind_days", "anonymous", "as_news", "show_results")
 
 
@@ -82,14 +82,16 @@ def _save_values(values: dict, *, send: bool = False) -> dict:
 
 @router.get("", summary="Formulare auflisten")
 async def list_forms(request: Request, templates: bool = False, user: User = EDITOR):
-    """Die eigenen Formulare (Administratoren: alle), mit `templates=true` die Vorlagen."""
+    """Die eigenen Formulare (Administratoren: alle), mit `templates=true` die Vorlagen. Antragsformulare nur für
+    Konten, die auch Antragsformulare erstellen dürfen und für die das Modul „Anträge“ offen ist."""
     async with request.app.state.engine.connect() as conn:
         rows = (await conn.execute(text(
             "SELECT f.id, f.title, f.status, f.deadline, f.anonymous, f.is_template, f.created_at, f.sent_at, "
             "u.display_name AS owner, (SELECT count(*) FROM form_done d WHERE d.form_id = f.id) AS answered "
             "FROM forms f LEFT JOIN users u ON u.id = f.owner_id WHERE f.is_template = :t "
-            "AND (:t OR :admin OR f.owner_id = :u) ORDER BY f.id DESC"),
-            {"t": templates, "admin": user.has("admin"), "u": user.id})).mappings().all()
+            "AND (:t OR :admin OR f.owner_id = :u) AND (:requests OR NOT f.approval) ORDER BY f.id DESC"),
+            {"t": templates, "admin": user.has("admin"), "u": user.id,
+             "requests": user.sees("antraege") and user.can(pages.REQUEST_RIGHT)})).mappings().all()
     return items([dict(r) for r in rows])
 
 

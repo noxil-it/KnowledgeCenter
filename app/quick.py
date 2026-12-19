@@ -14,7 +14,7 @@ WORDS = 6
 # Art der Quelle → Überschrift der Gruppe, in dieser Reihenfolge; Dateien aus Ablage, Freigaben und Microsoft 365
 # stehen zusammen unter „Dokumente“
 GROUPS = (("kontakt", "Personen"), ("nachricht", "Nachrichten"), ("seite", "Bereiche"),
-          ("formular", "Umfragen und Anträge"), ("prozess", "Prozesse"), ("organigramm", "Organigramm"),
+          ("formular", "Umfragen"), ("antrag", "Anträge"), ("prozess", "Prozesse"), ("organigramm", "Organigramm"),
           ("it", "IT-Infrastruktur"), ("eigentuemer", "Dateneigentümer"), ("dokument", "Dokumente"))
 FILES = ("upload", "share", "m365")
 
@@ -56,7 +56,10 @@ async def find(conn: AsyncConnection, user: User, query: str) -> list[dict]:
         "SELECT * FROM (SELECT d.id, d.filename, s.name AS source, s.kind AS source_kind, hit.kind, "
         f"CASE WHEN s.kind = ANY(:files) THEN {PLACE} ELSE '' END AS place, row_number() OVER (PARTITION BY hit.kind "
         "ORDER BY lower(d.filename) NOT LIKE :first ESCAPE '!', length(d.filename), lower(d.filename), d.id) AS rank "
-        f"FROM {FROM_DOCUMENTS}, LATERAL (SELECT CASE WHEN s.kind = ANY(:files) THEN 'dokument' ELSE s.kind END AS kind) hit "
+        f"FROM {FROM_DOCUMENTS}, LATERAL (SELECT CASE WHEN s.kind = ANY(:files) THEN 'dokument' "
+        # Formulare stehen je nach Art unter „Umfragen“ oder „Anträge“
+        "WHEN s.kind = 'formular' AND EXISTS (SELECT 1 FROM forms f WHERE CAST(f.id AS text) = d.path AND f.approval) "
+        "THEN 'antrag' ELSE s.kind END AS kind) hit "
         f"WHERE s.kind <> 'kontakt' AND {where} AND {NOT_TAKEN} AND {_all('lower(d.filename)', len(patterns))}) ranked "
         "WHERE rank <= :n ORDER BY kind, rank"),
         {**params, **like, "first": first, "files": list(FILES), "n": PER_GROUP})).all()

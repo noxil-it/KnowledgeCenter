@@ -26,7 +26,8 @@ RIGHTS = (
     ("news.write", "nachrichten", "Nachrichten erstellen, veröffentlichen und bearbeiten"),
     ("board.edit", "brett", "Schwarzes Brett verwalten (Seiten, Inhalte, Anzeige ohne Anmeldung)"),
     ("spaces.manage", "bereiche", "Bereiche anlegen und verwalten (Name, Rechte, Löschen)"),
-    ("forms.create", "formulare", "Umfragen und Antragsformulare erstellen und veröffentlichen"),
+    ("forms.create", "umfragen", "Umfragen erstellen und veröffentlichen"),
+    ("requests.create", "antraege", "Antragsformulare erstellen und veröffentlichen"),
     ("phones.edit", "telefonliste", "Telefonliste bearbeiten"),
     ("phones.export", "telefonliste", "Telefonliste drucken und exportieren"),
     ("owners.edit", "dateneigentuemer", "Dateneigentümer eintragen und bearbeiten"),
@@ -45,7 +46,7 @@ RIGHTS = (
 )
 RIGHT_KEYS = {key for key, _module, _label in RIGHTS}
 MODULES = (("nachrichten", "Nachrichten"), ("brett", "Schwarzes Brett"),
-           ("bereiche", "Bereiche"), ("formulare", "Umfragen und Anträge"),
+           ("bereiche", "Bereiche"), ("umfragen", "Umfragen"), ("antraege", "Anträge"),
            ("telefonliste", "Telefonliste"), ("dateneigentuemer", "Dateneigentümer"),
            ("berechtigungsantraege", "Berechtigungsanträge"), ("it", "IT-Infrastruktur"),
            ("suche", "Fragen & Suchen"), ("dokumente", "Dokumente"), ("organigramm", "Organigramm"),
@@ -66,7 +67,10 @@ SERVICE_PROVIDER = "api"
 HUMAN = f"auth_provider <> '{SERVICE_PROVIDER}'"
 # Welcher Pfad zu welchem Modul gehört. Einzelne Dokumente (/dokumente/<Nummer>/…) bleiben erreichbar, auch wenn
 # der Reiter Dokumente aus ist: Suche, Bereiche und Prozesse verweisen darauf.
-MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/brett", "brett"), ("/bereiche", "bereiche"), ("/formulare", "formulare"), ("/umfragen", "formulare"), ("/antraege", "formulare"),
+MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/brett", "brett"), ("/bereiche", "bereiche"),
+                   # ein einzelnes Formular (/formulare/<Nummer>) gehört je nach Art zu Umfragen oder Anträgen: Das
+                   # prüft die Seite, sobald sie es geladen hat (form_pages._form)
+                   ("/umfragen", "umfragen"), ("/antraege", "antraege"), ("/formulare/antrag", "antraege"),
                    ("/telefonliste", "telefonliste"), ("/dateneigentuemer", "dateneigentuemer"),
                    ("/berechtigungsantraege", "berechtigungsantraege"),
                    ("/it-infrastruktur", "it"), ("/suchen", "suche"),
@@ -76,14 +80,17 @@ MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/brett", "brett"), ("/bere
                    ("/massnahmen", "massnahmen"), ("/taetigkeitsfelder", "taetigkeitsfelder"),
                    # Schnittstelle für andere Programme (app/api/v1): dieselben Module
                    ("/api/v1/news", "nachrichten"), ("/api/v1/spaces", "bereiche"), ("/api/v1/pages", "bereiche"),
-                   ("/api/v1/forms", "formulare"), ("/api/v1/phones", "telefonliste"),
+                   ("/api/v1/forms", "umfragen"), ("/api/v1/phones", "telefonliste"),
                    ("/api/v1/owners", "dateneigentuemer"), ("/api/v1/it", "it"), ("/api/v1/search", "suche"),
                    ("/api/v1/org", "organigramm"), ("/api/v1/processes", "prozesse"),
                    ("/api/v1/documents", "dokumente"), ("/api/v1/reviews", "ueberpruefungen"))
-# Quellenarten der Suche, die zu einem Modul gehören: Ist es zu, erscheinen ihre Treffer nicht
-SOURCE_MODULES = {"seite": "bereiche", "prozess": "prozesse", "nachricht": "nachrichten",
-                  "kontakt": "telefonliste",
-                  "organigramm": "organigramm", "formular": "formulare", "eigentuemer": "dateneigentuemer", "it": "it"}
+# Quellenarten der Suche, die zu einem Modul gehören: Ist es zu, erscheinen ihre Treffer nicht. Formulare gehören
+# je nach Art zu Umfragen oder Anträgen (FORM_MODULES): Die Quellenart fällt erst weg, wenn beide zu sind; ist nur
+# eines zu, blendet die Suche dessen Formulare aus (AccessScope.forms).
+FORM_MODULES = ("umfragen", "antraege")
+SOURCE_MODULES = {"seite": ("bereiche",), "prozess": ("prozesse",), "nachricht": ("nachrichten",),
+                  "kontakt": ("telefonliste",), "organigramm": ("organigramm",), "formular": FORM_MODULES,
+                  "eigentuemer": ("dateneigentuemer",), "it": ("it",)}
 # Quellenarten, die zusätzlich ein Recht brauchen: Die IT-Infrastruktur sieht nur, wer sie ansehen darf
 SOURCE_RIGHTS = {"it": "it.view"}
 

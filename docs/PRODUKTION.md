@@ -262,10 +262,15 @@ ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
 (zuletzt den Dienst `clamav`). Vor einem Update lohnt eine Sicherung (Verwaltung › Wartung).
 
+Von 0.146.x oder früher kommend: Aus dem Modul „Umfragen und Anträge“ sind zwei geworden, **Umfragen** und
+**Anträge**, mit je einem Recht zum Erstellen. Beide übernehmen den bisherigen Stand (an, Testbetrieb, aus) und die
+Tester; wer bisher Umfragen und Antragsformulare erstellen durfte, darf weiter beides. Zu tun ist nichts. Wer die
+Schnittstelle nutzt: Das Modul `formulare` heißt dort jetzt `umfragen` und `antraege`, das Recht für
+Antragsformulare `requests.create` (`forms.create` gilt nur noch für Umfragen).
+
 Von 0.126.x oder früher kommend: Aus dem Reiter „Formulare“ sind zwei geworden, **Umfragen** und **Anträge**
 (Formulare mit Genehmigung). Vorhandene Formulare, Antworten und Vorlagen bleiben und stehen im passenden Reiter;
-alte Verweise auf `/formulare` führen weiter. Modul und Recht heißen jetzt „Umfragen und Anträge“ und „Umfragen und
-Antragsformulare erstellen und veröffentlichen“, ihre Einstellungen bleiben. Neu ist das **Schwarze Brett** (in der
+alte Verweise auf `/formulare` führen weiter. Neu ist das **Schwarze Brett** (in der
 Vorgabe aus; einschalten unter Benutzer und Rechte › Module, betreuen dürfen in der Vorgabe die Redakteure). Unter
 Nachrichten gibt es „Gefällt mir“ und Kommentare (abschaltbar unter Anbindungen › Intranet). Die Startseite zeigt
 in der Vorgabe zusätzlich das Feld „Umfrage“; eine von Hand gespeicherte Anordnung bleibt, das Feld lässt sich dort
