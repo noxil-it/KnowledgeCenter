@@ -476,7 +476,7 @@ Recht hat, sieht alle, nach Termin geordnet.
     | `{mitteilung}`, `{text}` | Titel und Text der Mitteilung, wie sie in der Anwendung stehen | allen |
     | `{link}` | Adresse in der Anwendung (mit der Adresse aus Anbindungen › Allgemein, sonst nur der Weg) | allen |
     | `{empfaenger}` | Name der Person, die die E-Mail bekommt | allen |
-    | `{system}`, `{kategorie}`, `{art}`, `{titel}`, `{beschreibung}`, `{beginn}`, `{ende}`, `{dauer}` | System, seine Kategorie, Ausfall/Beeinträchtigung/Wartung, Titel, Hinweis für die Benutzer, Zeiten | Störung: Ausfall, Störung: Beeinträchtigung, Wartung angekündigt, Störung behoben, Wartung beendet |
+    | `{system}`, `{kategorie}`, `{art}`, `{titel}`, `{beschreibung}`, `{beginn}`, `{ende}`, `{dauer}` | System, seine Kategorie, Ausfall/Störung/Wartung, Titel, Hinweis für die Benutzer, Zeiten | Störung: Ausfall, Störung: Beeinträchtigung, Wartung angekündigt, Störung behoben, Wartung beendet |
     | `{titel}`, `{autor}` | Titel der Nachricht, wer sie veröffentlicht hat | Neue Nachricht |
     | `{dokument}`, `{faellig}` | Name des Dokuments, Termin | Überprüfung fällig, Überprüfung überfällig |
     | `{formular}`, `{beschreibung}`, `{frist}` | Titel, Beschreibung, Frist | Neue Umfrage, neues Antragsformular; Erinnerung an eine Umfrage |

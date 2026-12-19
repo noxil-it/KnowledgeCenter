@@ -1022,19 +1022,19 @@ zählt aber nicht mehr in die Gesamtverfügbarkeit.
 | Art | Bedeutung | zählt als Ausfallzeit |
 |---|---|---|
 | Ausfall | das System steht | ja |
-| Beeinträchtigung | das System läuft eingeschränkt | nein |
+| Störung | das System läuft eingeschränkt | nein |
 | Wartung | geplante Arbeiten, auch im Voraus eingetragen | nein, wird getrennt ausgewiesen |
 
 **Verfügbarkeit im Zeitraum**: Über dem Zeitstrahl und auf derselben Zeitachse zeigt ein Diagramm, wie sich die
 Verfügbarkeit entwickelt hat. Jeder Punkt ist ein Tag (Mittelwert der Systeme in Betrieb), die Linie der Trend
 (gewichtetes Mittel über sieben Tage um den Tag herum), das Band die Spanne zwischen dem System mit dem
-niedrigsten und dem mit dem höchsten Trend. Darunter stehen als Balken die Stunden mit Störung je Tag (Ausfall und
-Beeinträchtigung, über die Systeme summiert; die Beeinträchtigung mindert die Verfügbarkeit nicht). Der Zeiger
+niedrigsten und dem mit dem höchsten Trend. Darunter stehen als Balken die Stunden mit Ausfall oder Störung je Tag (über die
+Systeme summiert; die Störung mindert die Verfügbarkeit nicht). Der Zeiger
 oder die Pfeiltasten nennen die Werte eines Tages. Ab gut vier Monaten fasst das Diagramm je Woche zusammen, ab
 gut zwei Jahren je vier Wochen. Ist ein System gewählt, zeigt es nur dieses, ohne Band.
 
 **Zeitstrahl**: Über der Tabelle steht je System eine Zeile über den gewählten Zeitraum, darauf Ausfälle (rot),
-Beeinträchtigungen (gelb) und Wartungen (blau, schraffiert) an ihrer Stelle und in ihrer Länge. Beim Überfahren
+Störungen (gelb) und Wartungen (blau, schraffiert) an ihrer Stelle und in ihrer Länge. Beim Überfahren
 und mit der Tabulatortaste nennt jede Marke, was war, wie lange und wann; ein Klick öffnet die Störung. Laufendes
 reicht bis jetzt. Ist ein System gewählt, zeigt der Zeitstrahl nur dieses.
 
@@ -1052,14 +1052,16 @@ Störungen, Ausfallzeit, Wartung und Verfügbarkeit samt Summe; ist ein System g
 „Verlauf“ enthält die Störungen und Wartungen des Zeitraums mit Beginn, Ende, Dauer, System, Art, Titel und
 Beschreibung. Zeitpunkte, Dauern (Stunden:Minuten) und die Verfügbarkeit (Prozent) sind Zahlen, mit denen Excel
 rechnen und filtern kann; Zeitpunkte in der Ortszeit des Servers. Die Beschriftungen folgen der Sprache der
-Oberfläche. „Drucken / PDF“ druckt die Seite: ohne den aktuellen Stand und, ist ein System gewählt, nur mit
-diesem System in der Tabelle.
+Oberfläche. „Drucken / PDF“ druckt die Seite als Bericht: oben Zeitraum, System, Zeitpunkt und die vier Kennzahlen
+(Verfügbarkeit, Störungen, Ausfallzeit, Wartung), darunter Diagramm, Systeme und Verlauf; ohne den aktuellen
+Stand und, ist ein System gewählt, nur mit diesem. Die Schrift ist kleiner als am Bildschirm, damit die Tabellen
+auf ein Hochformat passen; keine Zeile reißt am Seitenende.
 
 **Benachrichtigen**: Beim Speichern einer Störung oder Wartung und bei „Behoben“ lassen sich alle Benutzer, eine
 Abteilung oder ein Standort benachrichtigen. Sie bekommen eine Mitteilung in der Anwendung; ist der
 E-Mail-Versand eingerichtet und im Konto eine Adresse hinterlegt, geht sie auch per E-Mail. An Adressen mit den
 reservierten Endungen `.invalid`, `.example`, `.test` und `.localhost` verschickt die Anwendung nie etwas.
-Betreff und Text dieser E-Mails lassen sich je Ereignis (Ausfall, Beeinträchtigung, Wartung angekündigt, behoben,
+Betreff und Text dieser E-Mails lassen sich je Ereignis (Ausfall, Störung, Wartung angekündigt, behoben,
 Wartung beendet) anpassen, mit Platzhaltern wie `{system}`, `{beginn}` und `{ende}`
 ([WISSEN.md](WISSEN.md), „E-Mail-Vorlagen“).
 „Öffnen“ an der Mitteilung zeigt die Störung mit System, Beginn, Ende und Hinweis. Diese Ansicht sieht, wer die

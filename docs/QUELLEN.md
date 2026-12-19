@@ -163,7 +163,7 @@ Dateneigentümer oder zum System der IT-Infrastruktur.
 - **Dateneigentümer**: je Ort (Verzeichnis, SharePoint-Seite, Team, Microsoft-365-Gruppe) Name, Pfad, Hinweis und
   die Eigentümer mit E-Mail und Telefon, wie die Liste sie zeigt. Ausgeblendete Orte fehlen, ebenso eine
   Mobilnummer, die die Person ausgeblendet hat.
-- **IT-Infrastruktur**: je System Kategorie, Beschreibung, Stand (in Betrieb, Ausfall, beeinträchtigt, in Wartung),
+- **IT-Infrastruktur**: je System Kategorie, Beschreibung, Stand (in Betrieb, Ausfall, gestört, in Wartung),
   laufende Störungen, geplante Wartungen und der Verlauf der letzten 90 Tage. Stillgelegte Systeme fehlen, ebenso
   die Adresse der automatischen Prüfung. Zu finden nur mit dem Recht „IT-Infrastruktur ansehen“.
 

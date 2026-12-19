@@ -280,7 +280,7 @@ async def _it(conn: AsyncConnection, settings: Settings) -> list[Item]:
     found: dict[int, list[dict]] = {}
     for i in await it.incidents(conn, now - timedelta(days=IT_PAST_DAYS), now + timedelta(days=365)):
         found.setdefault(i["system_id"], []).append(i)
-    states = {"ok": "in Betrieb", "ausfall": "Ausfall", "beeintraechtigung": "beeinträchtigt", "wartung": "in Wartung"}
+    states = {"ok": "in Betrieb", "ausfall": "Ausfall", "beeintraechtigung": "gestört", "wartung": "in Wartung"}
     items = []
     for s in await conn.execute(text(
             "SELECT id, name, category, description FROM it_systems WHERE active ORDER BY id")):

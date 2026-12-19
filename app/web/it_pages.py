@@ -70,6 +70,7 @@ async def it_page(request: Request, von: str = "", bis: str = "", system: OptInt
     presets.append((str(today.year), date(today.year, 1, 1).isoformat(), today.isoformat()))
     return render(request, "it.html", {
         "stats": stats, "total": total, "history": history, "chosen": chosen, "current": now_state, "timeline": line, "uptime": curve,
+        "printed": now,
         "von": first.isoformat(), "bis": last.isoformat(), "presets": presets, "is_admin": user.can("it.manage"), "reports": reports,
         "can_report": request.app.state.settings.it_reports,
     }, session=session, active="it")

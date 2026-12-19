@@ -524,6 +524,15 @@
   .data-table td {
     @apply border-b border-line px-3 py-2.5 align-top;
   }
+  /* auf Papier reißt keine Zeile am Seitenende, der Kopf steht auf jeder Seite */
+  @media print {
+    .data-table tr {
+      break-inside: avoid;
+    }
+    .data-table thead {
+      display: table-header-group;
+    }
+  }
   .news-row {
     @apply flex items-start gap-4 rounded-xl border border-line bg-surface p-4 hover:border-link;
   }
@@ -921,7 +930,7 @@
     background-color: color-mix(in srgb, var(--nkc-muted) 42%, transparent);
   }
   /* Zeitstrahl der IT-Infrastruktur (C-242): je System eine Spur über den Zeitraum, darauf die Störungen an ihrer
-     Stelle. Farbe nennt die Art (rot Ausfall, gelb Beeinträchtigung, blau Wartung); die Wartung ist zusätzlich
+     Stelle. Farbe nennt die Art (rot Ausfall, gelb Störung, blau Wartung); die Wartung ist zusätzlich
      schraffiert und flacher, damit die Art nicht an der Farbe allein hängt. Auf schmalen Schirmen steht der Name
      über der Spur. */
   .tl {
@@ -1015,6 +1024,60 @@
   }
   .tl-legend > li {
     @apply flex items-center gap-2;
+  }
+  /* Bericht der IT-Infrastruktur auf Papier (Drucken / PDF, C-247): kleinere Schrift, damit die Tabellen in die
+     Breite eines Hochformats passen; oben die vier Kennzahlen; Tabellen ohne Rahmen und Rollbereich, die Spalte
+     „Was“ behält ihre Breite; das Diagramm bleibt auf einer Seite, eine Überschrift bei ihrer Tabelle. */
+  .it-figures {
+    @apply mt-4 hidden grid-cols-4 gap-3;
+  }
+  .it-figures > div {
+    @apply rounded-lg border border-line px-3 py-2;
+  }
+  .it-figures dt {
+    @apply text-xs text-muted;
+  }
+  .it-figures dd {
+    @apply font-heading text-xl font-semibold whitespace-nowrap;
+  }
+  @media print {
+    html:has(.it-print) {
+      font-size: 12px;
+    }
+    main:has(.it-print) {
+      @apply p-0!;
+    }
+    main:has(.it-print) > div {
+      @apply max-w-none!;
+    }
+    .it-figures {
+      @apply grid;
+    }
+    .it-chart {
+      break-inside: avoid;
+    }
+    .it-head {
+      @apply mt-6;
+      break-after: avoid;
+    }
+    .it-sheet {
+      @apply overflow-visible rounded-none border-0 bg-transparent shadow-none;
+    }
+    .it-sheet .data-table th,
+    .it-sheet .data-table td {
+      @apply px-2 py-1.5;
+    }
+    .it-sheet .data-table th:first-child,
+    .it-sheet .data-table td:first-child {
+      @apply pl-0;
+    }
+    .it-sheet .data-table th:last-child,
+    .it-sheet .data-table td:last-child {
+      @apply pr-0;
+    }
+    .it-what {
+      min-width: 14rem;
+    }
   }
   .tl-key {
     @apply block h-2.5 w-4 rounded-sm;
@@ -2394,6 +2457,12 @@
   box-shadow: 0 0 0 2px var(--color-sidebar);
 }
 @media (width >= 48rem) {
+  .top-bar {
+    display: none;
+  }
+}
+/* auf Papier nie: Die Regel oben steht außerhalb der Ebenen und schlüge sonst „print:hidden“ */
+@media print {
   .top-bar {
     display: none;
   }

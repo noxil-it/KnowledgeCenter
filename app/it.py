@@ -1,7 +1,8 @@
 """IT-Infrastruktur: Systeme, ihre Störungen und Wartungen, Ausfallzeiten.
 
-Eine Störung ist ein Ausfall (das System steht; zählt als Ausfallzeit) oder eine Beeinträchtigung (läuft
-eingeschränkt; zählt nicht). Wartungen sind geplant und werden getrennt ausgewiesen. Solange das Ende fehlt,
+Es gibt drei Arten: Ausfall (das System steht; zählt als Ausfallzeit), Störung (läuft eingeschränkt; zählt nicht;
+im Programm und in der Datenbank „beeintraechtigung“, so hieß die Art bis 0.145.1) und Wartung (geplant, wird
+getrennt ausgewiesen). „Störung“ ist zugleich der Oberbegriff für Ausfall und Störung. Solange das Ende fehlt,
 läuft die Störung noch. Die Verfügbarkeit eines Systems im Zeitraum ist der Anteil der Zeit ohne Ausfall;
 überlappende Ausfälle desselben Systems zählen einmal.
 """
@@ -16,9 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app import i18n
 from app.charts import curve
 
-KINDS = (("ausfall", "Ausfall"), ("beeintraechtigung", "Beeinträchtigung"), ("wartung", "Wartung"))
+KINDS = (("ausfall", "Ausfall"), ("beeintraechtigung", "Störung"), ("wartung", "Wartung"))
 KIND_LABELS = dict(KINDS)
-STATE_LABELS = {"ok": "verfügbar", "ausfall": "Ausfall", "beeintraechtigung": "beeinträchtigt", "wartung": "Wartung"}
+STATE_LABELS = {"ok": "verfügbar", "ausfall": "Ausfall", "beeintraechtigung": "gestört", "wartung": "Wartung"}
 
 
 def duration_text(seconds: float) -> str:
@@ -121,7 +122,7 @@ def summary(stats: list[SystemStats]) -> dict:
 
 
 def timeline(stats: list[SystemStats], history: list[dict], start: datetime, end: datetime, now: datetime) -> dict | None:
-    """Zeitstrahl (C-242): je System eine Zeile über den Zeitraum, darauf Ausfälle, Beeinträchtigungen und Wartungen
+    """Zeitstrahl (C-242): je System eine Zeile über den Zeitraum, darauf Ausfälle, Störungen und Wartungen
     an ihrer Stelle. left und width sind Prozent des Zeitraums. Laufendes reicht bis jetzt, Geplantes ohne Ende bis
     zum Ende des Zeitraums. Systeme außer Betrieb stehen nur da, wenn im Zeitraum etwas war."""
     span = (end - start).total_seconds()
@@ -172,8 +173,8 @@ def uptime(stats: list[SystemStats], history: list[dict], start: datetime, end: 
     """Verfügbarkeit über den Zeitraum als Diagramm (C-243): je Abschnitt (Tag, ab gut vier Monaten Woche, ab gut
     zwei Jahren vier Wochen) der Mittelwert der Systeme in Betrieb als Punkt, darüber der Trend (gewichtetes Mittel
     über sieben Punkte um den Punkt herum) als glatte Linie und die Spanne zwischen dem System mit dem niedrigsten
-    und dem mit dem höchsten Trend als Band; dazu je Abschnitt Zahl und Dauer der Störungen (Ausfall,
-    Beeinträchtigung, über die Systeme summiert) für die Balken.
+    und dem mit dem höchsten Trend als Band; dazu je Abschnitt Zahl und Dauer von Ausfall und Störung
+    (über die Systeme summiert) für die Balken.
     x ist Prozent des Zeitraums wie im Zeitstrahl, y Prozent der Zeichenfläche von oben."""
     until = min(end, now)
     systems = [s for s in stats if s.active] or list(stats)
