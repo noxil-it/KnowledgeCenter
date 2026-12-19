@@ -2,6 +2,7 @@
 {% macro icon(name) -%}
 <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   {%- if name == "menu" %}<path d="M4 7h16M4 12h16M4 17h16"/>
+  {%- elif name == "panel" %}<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>
   {%- elif name == "close" %}<path d="m6 6 12 12M18 6 6 18"/>
   {%- elif name == "search" %}<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
   {%- elif name == "processes" %}<rect x="3" y="4" width="7" height="6" rx="1"/><rect x="14" y="14" width="7" height="6" rx="1"/><path d="M6.5 10v4a2 2 0 0 0 2 2H14"/>
@@ -46,6 +47,8 @@
   <meta name="theme-color" content="{{ theme_color }}">
   {# Farbmodus vor dem ersten Zeichnen setzen: Wahl aus dem Benutzerprofil, sonst die im Browser gemerkte, sonst das System #}
   <script>(function(){var p={{ theme_pref | tojson }},d=document.documentElement;try{if(p)localStorage.setItem("kc-theme",p);else p=localStorage.getItem("kc-theme");localStorage.removeItem("nkc-theme")}catch(e){}if(p!=="light"&&p!=="dark")p="system";d.dataset.themePref=p;d.dataset.theme=p==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):p})()</script>
+  {# Seitenleiste eingeklappt? Der Browser merkt es sich; gesetzt vor dem ersten Zeichnen, damit sie nicht erst breit aufblitzt #}
+  {% if user %}<script>try{if(localStorage.getItem("kc-side")==="schmal")document.documentElement.dataset.side="schmal"}catch(e){}</script>{% endif %}
   <script src="/static/js/theme.js?v={{ v }}"></script>
   <link rel="stylesheet" href="/static/css/app.css?v={{ v }}">
   {% if design_css %}<style>{{ design_css }}</style>{% endif %}
@@ -77,23 +80,27 @@
 
     {# Seitenleiste: in beiden Farbmodi dunkel; auf Handybreite öffnet sie sich als Menü unter der Leiste oben #}
     <aside class="side {{ 'side-drawer' if user }} flex flex-col gap-4 bg-sidebar p-4 print:hidden text-[#F1F5F9] md:sticky md:top-0 md:h-screen md:w-64 md:shrink-0 md:gap-5 md:px-4 md:py-6" id="seitenleiste" {% if user %}:class="{ 'side-open': menu }"{% endif %}>
-      <a href="/" class="{{ 'hidden md:flex' if user else 'flex' }} items-center gap-3 rounded px-2" aria-label="NOXIL KnowledgeCenter, Startseite">
-        <img src="/static/img/logo-96.png" alt="" width="36" height="36" class="h-9 w-9 shrink-0">
-        <span class="flex flex-col font-brand text-xl leading-[1.05]">
-          <span class="font-bold text-[#F1F5F9]">Knowledge</span>
-          <span class="font-normal text-sidebar-soft">Center</span>
-        </span>
-      </a>
+      <div class="side-head {{ 'hidden md:flex' if user else 'flex' }} items-center gap-1">
+        <a href="/" class="flex min-w-0 flex-1 items-center gap-3 rounded px-2" aria-label="NOXIL KnowledgeCenter, Startseite">
+          <img src="/static/img/logo-96.png" alt="" width="36" height="36" class="h-9 w-9 shrink-0">
+          <span class="side-wide flex flex-col font-brand text-xl leading-[1.05]">
+            <span class="font-bold text-[#F1F5F9]">Knowledge</span>
+            <span class="font-normal text-sidebar-soft">Center</span>
+          </span>
+        </a>
+        {# Einklappen auf die Symbole (C-239): mehr Platz für breite Seiten; app.js schaltet um und merkt sich die Wahl #}
+        {% if user %}<button type="button" data-side-toggle aria-controls="seitenleiste" aria-expanded="true" title="Seitenleiste ein- oder ausklappen" aria-label="Seitenleiste ein- oder ausklappen" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-white/10 hover:text-white">{{ icon("panel") }}</button>{% endif %}
+      </div>
 
       {% if user %}
       <button type="button" data-quick-open class="quick-open hidden md:flex" title="Schnellzugriff (Strg+K)">
-        {{ icon("search") }}<span class="flex-1 text-left">Schnellzugriff</span><kbd>Strg K</kbd>
+        {{ icon("search") }}<span class="side-wide flex-1 text-left">Schnellzugriff</span><kbd class="side-wide">Strg K</kbd>
       </button>
       <nav aria-label="Hauptnavigation" data-hauptnavigation class="flex flex-col gap-1 md:overflow-y-auto">
         {% if nav_groups %}
         {% for group, items in nav_groups %}
         <div class="flex flex-col gap-1">
-          <p class="px-3.5 pt-2.5 text-xs font-medium text-[#94A3B8]">{{ group }}</p>
+          <p class="side-group px-3.5 pt-2.5 text-xs font-medium text-[#94A3B8]">{{ group }}</p>
           {% for key, href, label in items %}
           {% if key == "org" and active == "org" %}
           {# Organigramm: unter dem Reiter klappt der Baum der Organisation auf (Inhalt aus org.html); der Browser merkt
@@ -101,9 +108,9 @@
              aufblitzt; gemerkt wird erst danach (data-ready): Beim Laden meldet der Browser das Attribut open als
              Aufklappen, und käme das vor dem Skript an, überschriebe es die Wahl. #}
           <details class="group shrink-0" open ontoggle="if(this.dataset.ready)try{localStorage.setItem('kc-nav-org',this.open?'1':'0')}catch(e){}">
-            <summary aria-current="page" title="Organisation ein- oder ausklappen" class="nav-on flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl border px-3.5 text-base font-semibold text-white [&::-webkit-details-marker]:hidden md:min-h-10">
-              {{ icon(key) }}<span>{{ label | t }}</span>
-              <svg class="ml-auto hidden h-4 w-4 shrink-0 transition-transform group-open:rotate-180 md:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            <summary aria-current="page" title="Organisation ein- oder ausklappen" class="side-item nav-on flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl border px-3.5 text-base font-semibold text-white [&::-webkit-details-marker]:hidden md:min-h-10">
+              <span class="nav-pill" aria-hidden="true"></span>{{ icon(key) }}<span class="side-label">{{ label | t }}</span>
+              <svg class="side-wide ml-auto hidden h-4 w-4 shrink-0 transition-transform group-open:rotate-180 md:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </summary>
             <script>(function(d){try{if(localStorage.getItem("kc-nav-org")==="0")d.open=false}catch(e){}d.dataset.ready="1"})(document.currentScript.parentElement)</script>
             <div class="nav-tree mt-1 hidden md:block" role="group" aria-label="Organisation">{% block nav_org %}{% endblock %}</div>
@@ -113,18 +120,18 @@
              weiter zur Landkarte, der Pfeil klappt den Baum ein und aus; der Browser merkt sich, ob er zu ist #}
           <details class="group shrink-0" open ontoggle="if(this.dataset.ready)try{localStorage.setItem('kc-nav-processes',this.open?'1':'0')}catch(e){}">
             <summary title="Prozessbaum ein- oder ausklappen" class="nav-on flex min-h-11 cursor-pointer list-none items-stretch rounded-xl border text-base font-semibold text-white [&::-webkit-details-marker]:hidden md:min-h-10">
-              <a href="{{ href }}" aria-current="page" title="Prozesslandkarte" class="flex min-w-0 flex-1 items-center gap-3 px-3.5 md:pr-1">{{ icon(key) }}<span>{{ label | t }}</span></a>
-              <span class="hidden items-center pl-2 pr-3.5 md:flex"><svg class="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+              <span class="nav-pill" aria-hidden="true"></span><a href="{{ href }}" aria-current="page" title="Prozesslandkarte" class="side-item flex min-w-0 flex-1 items-center gap-3 px-3.5 md:pr-1">{{ icon(key) }}<span class="side-label">{{ label | t }}</span></a>
+              <span class="side-wide hidden items-center pl-2 pr-3.5 md:flex"><svg class="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
             </summary>
             <script>(function(d){try{if(localStorage.getItem("kc-nav-processes")==="0")d.open=false}catch(e){}d.dataset.ready="1"})(document.currentScript.parentElement)</script>
             <div class="nav-tree mt-1 hidden md:block" role="group" aria-label="Prozessbaum" x-data x-init="$nextTick(() => { const on = $el.querySelector('.tree-link-on'); if (on) on.scrollIntoView({ block: 'nearest' }) })">{{ process_tree(nav_tree) }}</div>
           </details>
           {% else %}
           <a href="{{ href }}" {% if active == key %}aria-current="page"{% endif %}
-             class="flex min-h-11 shrink-0 items-center gap-3 rounded-xl border px-3.5 text-base md:min-h-10 {{ 'nav-on font-semibold text-white' if active == key else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">
-            {{ icon(key) }}<span>{{ label | t }}</span>
-            {% if key == "news" and news_unread %}<span class="ml-auto rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-on-accent" aria-label="{{ news_unread }} neu">{{ news_unread }}</span>{% endif %}
-            {% if key == "notifications" and unread %}<span class="ml-auto rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-on-accent" aria-label="{{ unread }} ungelesen">{{ unread }}</span>{% endif %}
+             class="side-item flex min-h-11 shrink-0 items-center gap-3 rounded-xl border px-3.5 text-base md:min-h-10 {{ 'nav-on font-semibold text-white' if active == key else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">
+            {% if active == key %}<span class="nav-pill" aria-hidden="true"></span>{% endif %}{{ icon(key) }}<span class="side-label">{{ label | t }}</span>
+            {% if key == "news" and news_unread %}<span class="side-badge ml-auto rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-on-accent" aria-label="{{ news_unread }} neu">{{ news_unread }}</span>{% endif %}
+            {% if key == "notifications" and unread %}<span class="side-badge ml-auto rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-on-accent" aria-label="{{ unread }} ungelesen">{{ unread }}</span>{% endif %}
           </a>
           {% endif %}
           {% endfor %}
@@ -133,14 +140,14 @@
         {% endif %}
         {% if user.has("admin") %}
         {% set admin_active = active.startswith("admin") %}
-        <p class="px-3.5 pt-2.5 text-xs font-medium text-[#94A3B8]">System</p>
+        <p class="side-group px-3.5 pt-2.5 text-xs font-medium text-[#94A3B8]">System</p>
         <details class="group shrink-0" {{ "open" if admin_active }}>
-          <summary class="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl border px-3.5 text-base [&::-webkit-details-marker]:hidden {{ 'nav-on font-semibold text-white' if admin_active else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">
-            {{ icon("admin") }}<span>Verwaltung</span>
-            <svg class="ml-auto h-4 w-4 shrink-0 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          <summary class="side-item flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl border px-3.5 text-base [&::-webkit-details-marker]:hidden {{ 'nav-on font-semibold text-white' if admin_active else 'border-transparent text-[#CBD5E1] hover:bg-white/5 hover:text-white' }}">
+            {% if admin_active %}<span class="nav-pill" aria-hidden="true"></span>{% endif %}{{ icon("admin") }}<span class="side-label">Verwaltung</span>
+            <svg class="side-wide ml-auto h-4 w-4 shrink-0 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </summary>
           {# Die Unterpunkte stehen am Ende der Leiste: auf niedrigen Bildschirmen den gewählten in Sicht rollen #}
-          <div class="mt-1 ml-5 flex flex-col gap-1 border-l border-white/10 pl-3"
+          <div class="side-wide mt-1 ml-5 flex flex-col gap-1 border-l border-white/10 pl-3"
                {% if admin_active %}x-data x-init="$nextTick(() => { const on = $el.querySelector('[aria-current]'); if (on) on.scrollIntoView({ block: 'nearest' }) })"{% endif %}>
             {% for key, href, label, also in admin_nav %}
             {% set on = active == key or active in also %}
@@ -155,8 +162,8 @@
 
       {# Benutzerbereich: Farbmodus und Version, darunter ganz unten Name (führt zu Mein Konto) und Abmelden #}
       <div class="flex flex-col gap-2 md:mt-auto">
-        <div class="flex items-center justify-between gap-2">
-          <div x-data="kcTheme" role="radiogroup" aria-label="Farbmodus" class="flex rounded-lg border border-white/10 p-0.5">
+        <div class="side-foot flex items-center justify-between gap-2">
+          <div x-data="kcTheme" role="radiogroup" aria-label="Farbmodus" class="side-theme flex rounded-lg border border-white/10 p-0.5">
             {% for key, label in (("system", "wie das System"), ("light", "Hell"), ("dark", "Dunkel")) %}
             <button type="button" role="radio" :aria-checked="(pref === '{{ key }}').toString()" @click="choose('{{ key }}')"
                     title="Farbmodus: {{ label }}" aria-label="Farbmodus: {{ label }}"
@@ -164,18 +171,18 @@
                     :class="{ 'bg-white/15 text-white': pref === '{{ key }}' }">{{ icon("theme-" ~ key) }}</button>
             {% endfor %}
           </div>
-          {% if version %}<p class="pr-2 text-xs text-[#64748B]" title="Version {{ version }}"><span class="sr-only">Version </span>v{{ version }}</p>{% endif %}
+          {% if version %}<p class="side-wide pr-2 text-xs text-[#64748B]" title="Version {{ version }}"><span class="sr-only">Version </span>v{{ version }}</p>{% endif %}
         </div>
         {% if user %}
         {# Name der Standardgruppe; heißt die Person selbst so (Konto „Administrator“), steht er nicht noch einmal da #}
         {% set role = role_labels[user.role] %}
         {% set show_role = not (role | lower).startswith(user.display_name | lower) %}
-        <div class="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1">
+        <div class="side-user flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1">
           <a href="/konto" title="Mein Konto: {{ user.display_name }}{% if show_role %} · {{ role }}{% endif %}"
              {% if active == "account" %}aria-current="page"{% endif %}
-             class="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 pr-1.5 pl-1.5 hover:bg-white/10 {{ 'bg-white/10' if active == 'account' }}">
+             class="side-account flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 pr-1.5 pl-1.5 hover:bg-white/10 {{ 'bg-white/10' if active == 'account' }}">
             <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold" aria-hidden="true">{{ user.display_name | initials }}</span>
-            <span class="min-w-0 flex-1 leading-tight">
+            <span class="side-wide min-w-0 flex-1 leading-tight">
               <span class="block truncate text-sm font-medium"><span class="sr-only">Mein Konto, angemeldet als </span>{{ user.display_name }}</span>
               {% if show_role %}<span class="block truncate text-xs text-[#94A3B8]">{{ role }}</span>{% endif %}
             </span>

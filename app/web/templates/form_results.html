@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_survey.html" import ring, yes_no, rating %}
 {% block title %}Antworten – {{ form.title }}{% endblock %}
 {% block content %}
 <p class="text-sm"><a class="text-link hover:underline" href="/formulare/{{ form.id }}/bearbeiten">← {{ form.title }}</a></p>
@@ -6,7 +7,56 @@
   <h1 class="page-title mr-auto">Antworten</h1>
   {% if not hidden and count %}<a class="btn btn-quiet print:hidden" href="/formulare/{{ form.id }}/antworten.csv">Als Excel-Tabelle (CSV)</a>{% endif %}
 </div>
+{% if form.approval %}
 <p class="mt-2 text-muted">{% with done=count, total=total %}{% include "_meter.html" %}{% endwith %} {{ count }} von {{ total }} beantwortet · {{ status_labels[form.status] }}{% if form.anonymous %} · anonym{% endif %}</p>
+{% else %}
+{# Rücklauf (C-240): Anteil als Ring, daneben der Verlauf über die Tage (nicht bei anonymen Umfragen) #}
+<section class="card mt-6 max-w-4xl p-6" aria-labelledby="ruecklauf-titel">
+  <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+    {{ ring(((100 * count / total) | round | int) if total else 0) }}
+    <div class="min-w-0">
+      <h2 id="ruecklauf-titel" class="heading text-lg">Rücklauf</h2>
+      <p class="mt-1 text-sm text-muted">{{ count }} von {{ total }} beantwortet · {{ status_labels[form.status] }}{% if form.anonymous %} · anonym{% endif %}</p>
+    </div>
+  </div>
+  {% if course %}
+  <div class="course" x-data='kcCourse({{ course.days | tojson }})'>
+    <div class="course-plot" x-ref="plot" tabindex="0" role="group" aria-label="Rücklauf über die Tage"
+         @pointermove="move($event)" @pointerleave="at = null" @blur="at = null"
+         @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)" @keydown.escape="at = null">
+      {% for share in (100, 75, 50, 25, 0) %}<span class="course-grid {{ 'course-grid-base' if not share }}" style="top: {{ 100 - share }}%" aria-hidden="true">{% if share in (100, 50) %}<span>{{ share }} %</span>{% endif %}</span>{% endfor %}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id="course-fade" x1="0" y1="0" x2="0" y2="1"><stop class="chart-fade-from" offset="0"/><stop class="chart-fade-to" offset="1"/></linearGradient></defs>
+        <path class="course-area" fill="url(#course-fade)" d="{{ course.area }}"/>
+        <path class="course-line" d="{{ course.line }}" vector-effect="non-scaling-stroke"/>
+      </svg>
+      {% if course.deadline %}<span class="course-ref" style="left: {{ course.deadline.x }}%" aria-hidden="true"><span>Frist {{ course.deadline.date }}</span></span>{% endif %}
+      {% set last = course.days[-1] %}
+      <span class="course-dot" style="left: {{ last.x }}%; top: {{ last.y }}%" aria-hidden="true"></span>
+      <span class="course-cross" x-show="at !== null" x-cloak :style="`left: ${day.x}%`" aria-hidden="true"></span>
+      <span class="course-dot course-dot-on" x-show="at !== null" x-cloak :style="`left: ${day.x}%; top: ${day.y}%`" aria-hidden="true"></span>
+      <div class="chart-tip chart-tip-list" x-show="at !== null" x-cloak :class="day.x > 60 ? 'chart-tip-left' : ''" :style="`--x: ${day.x}; --top: clamp(0rem, calc(${day.y}% - 4rem), calc(100% - 8.75rem))`" aria-hidden="true">
+        <p class="chart-tip-head" x-text="day.date"></p>
+        <dl class="chart-tip-rows">
+          <dt><span class="share-key"></span>Antworten</dt><dd><span x-text="day.sum"></span> von {{ course.top }}</dd>
+          <dt>Anteil</dt><dd><span x-text="day.share"></span> %</dd>
+          <dt>an diesem Tag</dt><dd x-text="'+' + day.new"></dd>
+        </dl>
+      </div>
+    </div>
+    <div class="course-axis" aria-hidden="true">
+      <span>{{ course.start }}</span><span>{{ course.end }}</span>
+      <span class="chart-pill" x-show="at !== null" x-cloak :style="`left: ${day.x}%; translate: -${day.x}% -50%`" x-text="day.date"></span>
+    </div>
+    <div class="sr-only"><table>
+      <caption>Rücklauf über die Tage</caption>
+      <thead><tr><th scope="col">Tag</th><th scope="col">Neue Antworten</th><th scope="col">Gesamt</th></tr></thead>
+      <tbody>{% for d in course.days %}{% if d.new or loop.last %}<tr><th scope="row">{{ d.date }}</th><td>{{ d.new }}</td><td>{{ d.sum }}</td></tr>{% endif %}{% endfor %}</tbody>
+    </table></div>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
 
 {% if hidden %}
 <p class="notice mt-6 border-line text-muted" role="status">Ergebnisse erscheinen ab {{ minimum }} Antworten.</p>
@@ -22,11 +72,15 @@
       <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ s.label | t }}</span>
       <span class="text-sm font-normal text-muted">{% if s.average is not none %}Ø {{ ("%.1f" | format(s.average)) | replace(".", ",") }} · {% endif %}{{ s.count }} {{ "Antwort" if s.count == 1 else "Antworten" }}</span>
     </h2>
-    {% if s.bars %}
-    <dl class="mt-3 grid grid-cols-[minmax(4rem,14rem)_minmax(0,1fr)_2.5rem] items-center gap-x-3 gap-y-2 text-sm">
+    {% if s.kind == "janein" and s.count %}
+    <div class="mt-4">{{ yes_no(s.bars, true) }}</div>
+    {% elif s.kind == "bewertung" and s.count %}
+    <div class="mt-4">{{ rating(s, true) }}</div>
+    {% elif s.bars %}
+    <dl class="mt-3 grid grid-cols-[minmax(4rem,min(14rem,40%))_minmax(0,1fr)_2.5rem] items-center gap-x-3 gap-y-2 text-sm">
       {% for b in s.bars %}
       <dt class="[overflow-wrap:anywhere]">{{ b.label | t }}</dt>
-      <dd class="h-3 rounded-full bg-bg" aria-hidden="true"><span class="block h-3 rounded-full bg-accent" style="width: {{ b.width }}%"></span></dd>
+      <dd class="bar-track" aria-hidden="true"><span class="bar-fill" style="width: {{ b.width }}%"></span></dd>
       <dd class="text-right font-mono">{{ b.count }}</dd>
       {% endfor %}
     </dl>

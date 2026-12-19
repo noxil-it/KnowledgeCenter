@@ -5,6 +5,12 @@ Dateneigentümer, IT-Infrastruktur, Mitteilungen), **Wissen** (Fragen & Suchen, 
 Überprüfungen; beschrieben in [WISSEN.md](WISSEN.md)) und **System** (Verwaltung, nur für Administratoren). Die
 Suche liegt unter `/suchen`, die Startseite unter `/`.
 
+Der Knopf neben dem Schriftzug klappt die Seitenleiste auf ihre Symbole zusammen; so bleibt mehr Platz für breite
+Seiten (Organigramm, Tabellen, der Editor des Schwarzen Bretts). Eingeklappt nennt jeder Punkt seinen Namen, wenn
+der Zeiger darüber steht, die Zähler für neue Nachrichten und Mitteilungen sitzen am Symbol. Ein Punkt mit
+Unterpunkten (Verwaltung, Organisation) klappt die Leiste wieder auf. Der Browser merkt sich die Wahl; auf dem
+Telefon ist die Seitenleiste ein Menü und nicht einklappbar.
+
 Wo dieses Dokument „Redakteure“ nennt, ist die Vorgabe gemeint: Die Rechte dahinter lassen sich einzeln an
 Gruppen und Benutzer vergeben, und jedes Modul lässt sich ausschalten ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md)).
 
@@ -828,12 +834,16 @@ antwortet einmal; eine abgesendete Antwort lässt sich nicht ändern.
 Ja / Nein, ohne „Sonstiges“), zeigt das Feld „Umfrage“ der Startseite sie zum Abstimmen mit einem Klick.
 
 **Ergebnis für Teilnehmende**: Mit „Ergebnis nach dem Antworten zeigen“ sieht, wer geantwortet hat, je
-Auswahlfrage (Auswahl, Bewertung, Ja / Nein) Balken mit Anteilen und die Zahl der Antworten, nach dem Ende alle
-Empfänger. Texte, Datumsangaben, „Sonstiges“ und Namen zeigt das Ergebnis nie; bei anonymen Umfragen erscheint es
+Auswahlfrage die Anteile und die Zahl der Antworten, nach dem Ende alle Empfänger: Auswahl als Balken, Ja / Nein
+als Ring, Bewertung als fünf Säulen mit dem Durchschnitt. Texte, Datumsangaben, „Sonstiges“ und Namen zeigt das Ergebnis nie; bei anonymen Umfragen erscheint es
 erst ab 5 Antworten. Ohne die Einstellung sieht nur, wem die Umfrage gehört, die Auswertung.
 
 **Auswertung**: Unter „Antworten“ sehen die Person, der die Umfrage gehört, und Administratoren den Rücklauf
-(„41 von 74“), je Frage Balken mit Anzahl (Bewertung mit Durchschnitt) und die Texte. „Als Excel-Tabelle (CSV)“
+(„41 von 74“, als Ring), je Frage die Anzahl der Antworten und die Texte: Auswahl als Balken, Ja / Nein als Ring,
+Bewertung als fünf Säulen mit dem Durchschnitt als gestrichelter Linie. Unter dem Rücklauf zeigt eine Linie, wie
+er über die Tage gewachsen ist, bis zur Frist, wenn sie noch kommt; beim Überfahren und mit den Pfeiltasten nennt
+sie je Tag den Stand und die neuen Antworten (höchstens die letzten 180 Tage). Bei anonymen Umfragen gibt es
+diesen Verlauf nicht: Zusammen mit der Reihenfolge der Texte ließe der Tag auf die Person schließen. „Als Excel-Tabelle (CSV)“
 lädt eine Zeile je Antwort herunter (Semikolon-getrennt, öffnet in Excel).
 
 **Anonym**: An der Antwort steht kein Benutzer und nur der Tag, nicht die Uhrzeit. Wer geantwortet hat, wird
@@ -1014,6 +1024,19 @@ zählt aber nicht mehr in die Gesamtverfügbarkeit.
 | Ausfall | das System steht | ja |
 | Beeinträchtigung | das System läuft eingeschränkt | nein |
 | Wartung | geplante Arbeiten, auch im Voraus eingetragen | nein, wird getrennt ausgewiesen |
+
+**Verfügbarkeit im Zeitraum**: Über dem Zeitstrahl und auf derselben Zeitachse zeigt ein Diagramm, wie sich die
+Verfügbarkeit entwickelt hat. Jeder Punkt ist ein Tag (Mittelwert der Systeme in Betrieb), die Linie der Trend
+(gewichtetes Mittel über sieben Tage um den Tag herum), das Band die Spanne zwischen dem System mit dem
+niedrigsten und dem mit dem höchsten Trend. Darunter stehen als Balken die Stunden mit Störung je Tag (Ausfall und
+Beeinträchtigung, über die Systeme summiert; die Beeinträchtigung mindert die Verfügbarkeit nicht). Der Zeiger
+oder die Pfeiltasten nennen die Werte eines Tages. Ab gut vier Monaten fasst das Diagramm je Woche zusammen, ab
+gut zwei Jahren je vier Wochen. Ist ein System gewählt, zeigt es nur dieses, ohne Band.
+
+**Zeitstrahl**: Über der Tabelle steht je System eine Zeile über den gewählten Zeitraum, darauf Ausfälle (rot),
+Beeinträchtigungen (gelb) und Wartungen (blau, schraffiert) an ihrer Stelle und in ihrer Länge. Beim Überfahren
+und mit der Tabulatortaste nennt jede Marke, was war, wie lange und wann; ein Klick öffnet die Störung. Laufendes
+reicht bis jetzt. Ist ein System gewählt, zeigt der Zeitstrahl nur dieses.
 
 **Ausfallzeiten**: Für einen frei wählbaren Zeitraum (Vorgabe: die letzten 30 Tage) zeigt die Tabelle je System
 die Zahl der Störungen, die Ausfallzeit, die Wartungszeit und die Verfügbarkeit, darunter die Summe. Die

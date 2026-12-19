@@ -13,12 +13,12 @@ import csv
 import io
 import json
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import audience, csvsafe
+from app import audience, charts, csvsafe
 from app.notify import add_notification
 
 KINDS = (("auswahl", "Auswahl (einfach)"), ("mehrfach", "Auswahl (mehrfach)"), ("text", "Text"),
@@ -33,6 +33,7 @@ RUNNING = "f.status = 'laeuft' AND NOT f.is_template AND (f.deadline IS NULL OR 
 OTHER = "Sonstiges"
 PAGE, SURVEYS, REQUESTS = "/formulare", "/umfragen", "/antraege"
 BAR_KINDS = ("auswahl", "mehrfach", "janein", "bewertung")
+COURSE_DAYS = 180  # so viele Tage zeigt der Verlauf des Rücklaufs höchstens
 QUICK_KINDS = ("auswahl", "mehrfach", "janein")  # was sich auf der Startseite mit einem Klick beantworten lässt
 # Wer ein Formular (Alias f) kennt: Administratoren, wer es angelegt hat, und seine Empfänger. Die Parameter liefert
 # visible_for(); so nennen auch andere Seiten (Verknüpfungen der Bereiche) nur Formulare, die die Person sieht.
@@ -309,6 +310,8 @@ def summarize(questions: list[dict], responses: list[dict]) -> list[dict]:
             if q["kind"] == "bewertung":
                 keys = ["5", "4", "3", "2", "1"]
                 entry["average"] = round(sum(int(v) for v in flat) / len(flat), 1) if flat else None
+                # wo der Durchschnitt über den fünf Säulen steht (Mitte der Säule 1 = 10 %, der Säule 5 = 90 %)
+                entry["mark"] = round((entry["average"] - 0.5) * 20, 1) if flat else None
             elif q["kind"] == "janein":
                 keys = ["ja", "nein"]
             else:
@@ -326,6 +329,42 @@ def summarize(questions: list[dict], responses: list[dict]) -> list[dict]:
             entry["texts"] = values
         result.append(entry)
     return result
+
+
+def course(form, responses: list[dict], total: int, today: date) -> dict | None:
+    """Rücklauf über die Tage (C-240): je Tag die neuen Antworten und ihre Summe, als Anteil der Empfänger. Die
+    Werte x und y sind Prozent der Zeichenfläche (y von oben), line und area fertige SVG-Pfade. Die Achse reicht bis
+    zur Frist, wenn sie noch kommt.
+
+    Nicht für anonyme Umfragen: Dort nennt auch die Tabelle keinen Zeitpunkt, und zusammen mit der Reihenfolge der
+    Texte ließe der Tag auf die Person schließen. Nicht für Anträge (jede Person kann mehrere stellen)."""
+    if form["anonymous"] or form["approval"] or not responses:
+        return None
+    per_day = Counter(r["created_at"].astimezone().date() for r in responses)
+    first, last = min(per_day), max(per_day)
+    start = min(first, form["sent_at"].astimezone().date()) if form["sent_at"] else first
+    deadline = form["deadline"]
+    running = form["status"] == "laeuft" and (deadline is None or deadline >= today)
+    end = max(last, today if running else min(deadline, today) if deadline else last)
+    limit = deadline if deadline and deadline > end else end
+    start = max(start, limit - timedelta(days=COURSE_DAYS))
+    span = (limit - start).days
+    if span < 1:
+        return None
+    top = max(total, len(responses))
+    done = sum(count for day, count in per_day.items() if day < start)
+    days = []
+    for offset in range((end - start).days + 1):
+        day = start + timedelta(days=offset)
+        done += per_day[day]
+        days.append({"date": f"{day:%d.%m.%Y}", "new": per_day[day], "sum": done, "share": round(done / top * 100),
+                     "x": round(offset / span * 100, 2), "y": round(100 - done / top * 100, 2)})
+    dots = [(d["x"], d["y"]) for d in days]
+    line = f"M{dots[0][0]:.2f},{dots[0][1]:.2f} {charts.curve(dots)}".strip()  # glatt, steigt aber nie über einen Wert
+    return {"days": days, "line": line, "area": f"{line} L{dots[-1][0]:.2f},100 L{dots[0][0]:.2f},100 Z",
+            "top": top, "start": f"{start:%d.%m.%Y}", "end": f"{limit:%d.%m.%Y}",
+            "deadline": {"x": round((deadline - start).days / span * 100, 2), "date": f"{deadline:%d.%m.%Y}"}
+            if deadline and start <= deadline <= limit else None}
 
 
 _cell = csvsafe.cell  # keine Formeln in der Tabellenkalkulation

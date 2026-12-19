@@ -63,10 +63,13 @@ async def it_page(request: Request, von: str = "", bis: str = "", system: OptInt
         history = await it.incidents(conn, start, end, chosen.id if chosen else None)
         now_state = await it.current(conn)
         reports = await itcheck.open_reports(conn) if user.can("it.manage") else []
+    now = datetime.now().astimezone()
+    line = it.timeline([chosen] if chosen else stats, history, start, end, now)
+    curve = it.uptime([chosen] if chosen else stats, history, start, end, now)
     presets = [(label, (today - timedelta(days=days - 1)).isoformat(), today.isoformat()) for _key, label, days in PRESETS]
     presets.append((str(today.year), date(today.year, 1, 1).isoformat(), today.isoformat()))
     return render(request, "it.html", {
-        "stats": stats, "total": total, "history": history, "chosen": chosen, "current": now_state,
+        "stats": stats, "total": total, "history": history, "chosen": chosen, "current": now_state, "timeline": line, "uptime": curve,
         "von": first.isoformat(), "bis": last.isoformat(), "presets": presets, "is_admin": user.can("it.manage"), "reports": reports,
         "can_report": request.app.state.settings.it_reports,
     }, session=session, active="it")

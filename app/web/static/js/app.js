@@ -6,6 +6,72 @@ window.addEventListener("pageshow", (event) => {
   if (event.persisted && document.querySelector('meta[name="kc-fresh"]')) location.reload();
 });
 
+// Seitenleiste einklappen (C-239): Der Knopf oben in der Leiste schaltet zwischen breit und nur Symbolen um; der
+// Browser merkt sich die Wahl, das Skript im <head> setzt sie beim nächsten Laden vor dem ersten Zeichnen.
+(() => {
+  const root = document.documentElement;
+  const desktop = window.matchMedia("(width >= 48rem)");
+  const narrow = () => root.dataset.side === "schmal";
+  let tip = null;
+  const hideTip = () => {
+    if (tip) tip.hidden = true;
+  };
+  const sync = () => {
+    for (const button of document.querySelectorAll("[data-side-toggle]")) button.setAttribute("aria-expanded", String(!narrow()));
+  };
+  const set = (on) => {
+    root.classList.add("side-moving"); // nur jetzt gleitet die Breite (input.css)
+    if (on) root.dataset.side = "schmal";
+    else delete root.dataset.side;
+    try {
+      localStorage.setItem("kc-side", on ? "schmal" : "breit");
+    } catch (error) {
+      /* privater Modus: Wahl gilt nur für diese Seite */
+    }
+    sync();
+    hideTip();
+    setTimeout(() => root.classList.remove("side-moving"), 220);
+  };
+  sync();
+  document.addEventListener("click", (event) => {
+    if (event.target.closest("[data-side-toggle]")) {
+      set(!narrow());
+      return;
+    }
+    // eingeklappt: Ein Punkt mit Unterpunkten (Verwaltung, Organisation) klappt die Leiste auf und zeigt sie
+    const summary = event.target.closest(".side summary");
+    if (summary && narrow() && desktop.matches && !event.target.closest("a")) {
+      event.preventDefault();
+      summary.parentElement.open = true;
+      set(false);
+    }
+  });
+  // eingeklappt steht der Name eines Punkts beim Überfahren und beim Erreichen mit der Tastatur daneben
+  const showTip = (item) => {
+    const label = item.querySelector(".side-label");
+    if (!label || !narrow() || !desktop.matches) return hideTip();
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "side-tip";
+      tip.setAttribute("aria-hidden", "true");
+      document.body.appendChild(tip);
+    }
+    const box = item.getBoundingClientRect();
+    tip.textContent = label.textContent.trim();
+    tip.style.left = `${box.right + 14}px`;
+    tip.style.top = `${box.top + box.height / 2}px`;
+    tip.hidden = false;
+  };
+  const over = (event) => {
+    const item = event.target instanceof Element ? event.target.closest(".side-item") : null;
+    if (item) showTip(item);
+    else hideTip();
+  };
+  document.addEventListener("mouseover", over);
+  document.addEventListener("focusin", over);
+  document.addEventListener("scroll", hideTip, true);
+})();
+
 /** Liest einen Ereignisstrom (SSE) aus fetch() und ruft onEvent(name, daten) je Ereignis auf. */
 async function readEventStream(response, onEvent) {
   const reader = response.body.getReader();
@@ -3108,6 +3174,29 @@ document.addEventListener("alpine:init", () => {
   }));
 
   // Farbmodus: System, Hell oder Dunkel (theme.js)
+  // Verlauf des Rücklaufs einer Umfrage (C-240): Der Zeiger sucht den Tag, ein Fadenkreuz und ein Schild nennen
+  // seine Zahlen; mit den Pfeiltasten geht es Tag für Tag. Alle Werte stehen auch in der Tabelle der Seite.
+  Alpine.data("kcCourse", (days) => ({
+    days,
+    at: null,
+    get day() {
+      return this.days[this.at ?? this.days.length - 1];
+    },
+    move(event) {
+      const box = this.$refs.plot.getBoundingClientRect();
+      const x = ((event.clientX - box.left) / box.width) * 100;
+      let best = 0;
+      for (let index = 1; index < this.days.length; index += 1) {
+        if (Math.abs(this.days[index].x - x) < Math.abs(this.days[best].x - x)) best = index;
+      }
+      this.at = best;
+    },
+    step(by) {
+      const from = this.at ?? (by > 0 ? -1 : this.days.length);
+      this.at = Math.min(this.days.length - 1, Math.max(0, from + by));
+    },
+  }));
+
   Alpine.data("kcTheme", () => ({
     pref: window.nkcTheme.pref(),
     choose(pref) {

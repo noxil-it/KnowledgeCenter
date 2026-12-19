@@ -392,6 +392,7 @@ async def results_page(request: Request, form_id: int, user: User = EDITOR,
         result = await _results(conn, form_id, user)
     return render(request, "form_results.html", {
         **result, "summary": forms.summarize(result["questions"], result["responses"]),
+        "course": forms.course(result["form"], result["responses"], result["total"], date.today()),
         "minimum": forms.ANONYMOUS_MIN, "status_labels": forms.STATUS_LABELS},
         session=session, active=_tab(result["form"]))
 

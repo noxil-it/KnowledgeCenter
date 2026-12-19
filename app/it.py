@@ -8,12 +8,13 @@ läuft die Störung noch. Die Verfügbarkeit eines Systems im Zeitraum ist der A
 
 import io
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app import i18n
+from app.charts import curve
 
 KINDS = (("ausfall", "Ausfall"), ("beeintraechtigung", "Beeinträchtigung"), ("wartung", "Wartung"))
 KIND_LABELS = dict(KINDS)
@@ -117,6 +118,136 @@ def summary(stats: list[SystemStats]) -> dict:
             "maintenance": duration_text(maintenance), "downtime_seconds": downtime, "maintenance_seconds": maintenance,
             "availability_value": availability,
             "availability": "–" if availability is None else f"{availability:.2f}".replace(".", ",") + " %"}
+
+
+def timeline(stats: list[SystemStats], history: list[dict], start: datetime, end: datetime, now: datetime) -> dict | None:
+    """Zeitstrahl (C-242): je System eine Zeile über den Zeitraum, darauf Ausfälle, Beeinträchtigungen und Wartungen
+    an ihrer Stelle. left und width sind Prozent des Zeitraums. Laufendes reicht bis jetzt, Geplantes ohne Ende bis
+    zum Ende des Zeitraums. Systeme außer Betrieb stehen nur da, wenn im Zeitraum etwas war."""
+    span = (end - start).total_seconds()
+    if span <= 0 or not stats:
+        return None
+    marks: dict[int, list[dict]] = {}
+    for i in sorted(history, key=lambda i: (i["started_at"], i["id"])):
+        a = max(i["started_at"], start)
+        b = min(i["ended_at"] or (end if i["planned"] else max(now, a)), end)
+        if b <= a and not (i["open"] and start <= a < end):
+            continue
+        marks.setdefault(i["system_id"], []).append({
+            **i, "left": round((a - start).total_seconds() / span * 100, 3),
+            "width": round(max((b - a).total_seconds(), 0) / span * 100, 3)})
+    rows = [{"id": s.id, "name": s.name, "active": s.active, "marks": marks.get(s.id, [])}
+            for s in stats if s.active or s.id in marks]
+    if not rows:
+        return None
+    # Striche der Achse: je Tag, je Woche, alle zwei Wochen oder je Monatsanfang, höchstens rund ein Dutzend
+    first, days = start.astimezone().date(), round(span / 86400)
+    step = 1 if days <= 10 else 7 if days <= 70 else 14 if days <= 150 else 0
+    ticks, day = [], first
+    while len(ticks) < 40:
+        moment = datetime.combine(day, time.min).astimezone()
+        if moment >= end:
+            break
+        if moment >= start:
+            ticks.append({"x": round((moment - start).total_seconds() / span * 100, 3), "label": f"{day:%d.%m.}"})
+        day = day + timedelta(days=step) if step else (day.replace(day=1) + timedelta(days=32)).replace(day=1)
+    if step == 0 and len(ticks) > 13:
+        ticks = ticks[::-(-len(ticks) // 13)]
+    if len(ticks) > 1 and ticks[1]["x"] - ticks[0]["x"] < 6:  # der erste Tag stünde im Datum des Monatsanfangs
+        ticks = ticks[1:]
+    seen = {m["kind"] for row in rows for m in row["marks"]}
+    return {"rows": rows, "ticks": ticks, "kinds": [(kind, label) for kind, label in KINDS if kind in seen],
+            "now": round((now - start).total_seconds() / span * 100, 3) if start < now and (end - now).total_seconds() > span * 0.03 else None}
+
+
+UPTIME_WEIGHTS = (1, 2, 3, 4, 3, 2, 1)  # der Trend mittelt über sieben Punkte, der Punkt selbst zählt am meisten
+UPTIME_FLOORS = (99.9, 99.5, 99, 98, 95, 90, 80, 50, 0)  # unteres Ende der Skala, das erste unter dem tiefsten Wert
+
+
+def _percent(value: float) -> str:
+    return f"{value:.2f}".replace(".", ",") + " %"
+
+
+def uptime(stats: list[SystemStats], history: list[dict], start: datetime, end: datetime, now: datetime) -> dict | None:
+    """Verfügbarkeit über den Zeitraum als Diagramm (C-243): je Abschnitt (Tag, ab gut vier Monaten Woche, ab gut
+    zwei Jahren vier Wochen) der Mittelwert der Systeme in Betrieb als Punkt, darüber der Trend (gewichtetes Mittel
+    über sieben Punkte um den Punkt herum) als glatte Linie und die Spanne zwischen dem System mit dem niedrigsten
+    und dem mit dem höchsten Trend als Band; dazu je Abschnitt Zahl und Dauer der Störungen (Ausfall,
+    Beeinträchtigung, über die Systeme summiert) für die Balken.
+    x ist Prozent des Zeitraums wie im Zeitstrahl, y Prozent der Zeichenfläche von oben."""
+    until = min(end, now)
+    systems = [s for s in stats if s.active] or list(stats)
+    span = (end - start).total_seconds()
+    if not systems or until <= start or span < 2 * 86400:
+        return None
+    days = span / 86400
+    size = 1 if days <= 124 else 7 if days <= 868 else 28
+    spans = {s.id: [(i["started_at"], i["ended_at"] or now) for i in history
+                    if i["system_id"] == s.id and i["kind"] == "ausfall" and i["started_at"] <= now] for s in systems}
+    faults = {s.id: [(i["started_at"], i["ended_at"] or now) for i in history
+                     if i["system_id"] == s.id and i["kind"] != "wartung" and i["started_at"] <= now] for s in systems}
+    buckets, begin = [], start
+    while begin < until:
+        stop = min(begin + timedelta(days=size), end)
+        buckets.append((begin, min(stop, until), stop))
+        begin = stop
+
+    def rolling(values: list[float]) -> list[float]:
+        """Gewichtetes Mittel um jeden Punkt; am Rand zählen die Nachbarn, die es gibt."""
+        half, found = len(UPTIME_WEIGHTS) // 2, []
+        for n in range(len(values)):
+            near = [(UPTIME_WEIGHTS[k - n + half], values[k]) for k in range(max(0, n - half), min(len(values), n + half + 1))]
+            found.append(sum(w * v for w, v in near) / sum(w for w, _v in near))
+        return found
+
+    per_system = [[100 * (1 - overlap_seconds(spans[s.id], a, b) / (b - a).total_seconds()) for a, b, _stop in buckets]
+                  for s in systems]
+    values = [sum(column) / len(column) for column in zip(*per_system, strict=True)]
+    trend = rolling(values)
+    trends = [rolling(series) for series in per_system]
+    low, high = ([min(column) for column in zip(*trends, strict=True)], [max(column) for column in zip(*trends, strict=True)])
+    banded = len(systems) > 1
+    deepest = min(values + (low if banded else []))
+    floor = next(f for f in UPTIME_FLOORS if f <= deepest - (100 - deepest) * 0.15)
+    counts = [sum(1 for own in faults.values() for a, b in own if a < until_ and b > begin_)
+              for begin_, until_, _stop in buckets]
+    lost = [sum(overlap_seconds(own, begin_, until_) for own in faults.values()) for begin_, until_, _stop in buckets]
+    top = max(lost)
+
+    def hours(seconds: float) -> str:
+        if seconds < 3600:
+            return f"{max(1, round(seconds / 60))} min" if seconds > 0 else ""
+        return f"{seconds / 3600:.1f}".replace(".0", "").replace(".", ",") + " h"
+
+    def y(value: float) -> float:
+        return round((100 - value) / (100 - floor) * 100, 2)
+
+    points = []
+    for n, (begin_, _until, stop) in enumerate(buckets):
+        first, last = begin_.astimezone().date(), (stop - timedelta(seconds=1)).astimezone().date()
+        points.append({
+            "x": round(((begin_ - start).total_seconds() + (stop - begin_).total_seconds() / 2) / span * 100, 3),
+            "y": y(values[n]), "ty": y(trend[n]), "value": _percent(values[n]), "trend": _percent(trend[n]),
+            "range": f"{_percent(low[n])} – {_percent(high[n])}" if banded else "", "count": counts[n],
+            "lost": hours(lost[n]), "h": max(6, round(lost[n] / top * 100)) if lost[n] else 0,
+            "label": f"{first:%d.%m.%Y}" if first == last else f"{first:%d.%m.}–{last:%d.%m.%Y}"})
+    path = [(p["x"], p["ty"]) for p in points]
+    line = band = ""
+    if len(points) > 1:
+        line = f"M{path[0][0]:.2f},{path[0][1]:.2f} " + curve(path)
+        if banded:
+            upper = [(p["x"], y(high[n])) for n, p in enumerate(points)]
+            lower = [(p["x"], y(low[n])) for n, p in enumerate(points)][::-1]
+            band = (f"M{upper[0][0]:.2f},{upper[0][1]:.2f} {curve(upper)} L{lower[0][0]:.2f},{lower[0][1]:.2f} "
+                    f"{curve(lower)} Z")
+
+    def tick(value: float) -> str:
+        return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",") + " %"
+
+    return {"points": points, "line": line, "band": band, "dots": len(points) <= 93, "top": bool(top),
+            "slot": round(size * 86400 / span * 100, 3), "unit": {1: "je Tag", 7: "je Woche", 28: "je 4 Wochen"}[size],
+            "ticks": [{"y": 0, "label": tick(100)}, {"y": 50, "label": tick((100 + floor) / 2)},
+                      {"y": 100, "label": tick(floor)}]}
 
 
 async def current(conn: AsyncConnection) -> dict:

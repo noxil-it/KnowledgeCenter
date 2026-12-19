@@ -75,8 +75,8 @@
   <div><label class="field-label" for="it-bis">Bis</label><input class="input w-auto" id="it-bis" name="bis" type="date" value="{{ bis }}" required></div>
   {# Auswahl des Systems sichtbar und abwählbar: Ein Klick auf den Namen in der Tabelle setzt dasselbe #}
   {% if stats %}
-  <div><label class="field-label" for="it-system">System</label>
-    <select class="input w-auto {{ 'border-accent' if chosen }}" id="it-system" name="system" onchange="this.form.submit()">
+  <div class="max-w-full min-w-0"><label class="field-label" for="it-system">System</label>
+    <select class="input w-auto max-w-full {{ 'border-accent' if chosen }}" id="it-system" name="system" onchange="this.form.submit()">
       <option value="">Alle Systeme</option>
       {% for s in stats %}<option value="{{ s.id }}" {{ "selected" if chosen and chosen.id == s.id }}>{{ s.name }}</option>{% endfor %}
     </select>
@@ -90,6 +90,89 @@
   </div>
 </form>
 <p class="mt-3 hidden text-sm text-muted print:block">{{ von | isodate }} bis {{ bis | isodate }}{% if chosen %} · {{ chosen.name }}{% endif %}</p>
+
+{# Zeitstrahl (C-242): je System eine Zeile über den Zeitraum; jede Marke führt zur Störung und nennt beim
+   Überfahren und mit der Tastatur, was war. Dieselben Angaben stehen unten in der Tabelle „Verlauf“.
+   Darüber die Verfügbarkeit (C-243) auf derselben Zeitachse: Punkte je Tag, Trend als Linie, Spanne der Systeme
+   als Band, Störungen als Balken. Zeiger und Pfeiltasten nennen die Werte (kcCourse), dazu eine Tabelle. #}
+{% if timeline %}
+<section class="card mt-4 p-5" aria-label="Zeitstrahl">
+  <div class="tl">
+    {% if uptime %}
+    <div class="up-head">
+      <div>
+        <p class="text-sm font-medium">Verfügbarkeit</p>
+        <p class="up-figure">{{ chosen.availability_text if chosen else total.availability }}</p>
+      </div>
+      <p class="text-sm font-medium max-sm:hidden">Störungszeit</p>
+    </div>
+    <div class="up" style="--slot: {{ uptime.slot }}%" x-data='kcCourse({{ uptime.points | tojson }})'>
+      <div class="up-area" x-ref="plot" tabindex="0" role="group" aria-label="Verfügbarkeit im Zeitraum"
+           @pointermove="move($event)" @pointerleave="at = null" @blur="at = null"
+           @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)" @keydown.escape="at = null">
+        <div class="up-plot">
+          {% for tick in uptime.ticks %}<span class="course-grid" style="top: {{ tick.y }}%" aria-hidden="true"><span>{{ tick.label }}</span></span>{% endfor %}
+          {% for y in (25, 75) %}<span class="course-grid" style="top: {{ y }}%" aria-hidden="true"></span>{% endfor %}
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            {% if uptime.band %}<path class="up-band" d="{{ uptime.band }}"/>{% endif %}
+            {% if uptime.line %}<path class="up-line" d="{{ uptime.line }}" vector-effect="non-scaling-stroke"/>{% endif %}
+          </svg>
+          {% if uptime.dots %}{% for p in uptime.points %}<span class="up-dot" style="left: {{ p.x }}%; top: {{ p.y }}%" aria-hidden="true"></span>{% endfor %}{% endif %}
+          <span class="up-dot up-dot-on" x-show="at !== null" x-cloak :style="`left: ${day.x}%; top: ${day.y}%`" aria-hidden="true"></span>
+          <span class="course-dot course-dot-on" x-show="at !== null" x-cloak :style="`left: ${day.x}%; top: ${day.ty}%`" aria-hidden="true"></span>
+        </div>
+        <div class="up-bars" aria-hidden="true">
+          {% for p in uptime.points %}{% if p.h %}<span class="up-bar" :class="at === {{ loop.index0 }} && 'up-bar-on'" style="left: {{ p.x }}%; height: {{ p.h }}%"></span>{% endif %}{% endfor %}
+        </div>
+        <span class="course-cross" x-show="at !== null" x-cloak :style="`left: ${day.x}%`" aria-hidden="true"></span>
+        <div class="chart-tip chart-tip-list" x-show="at !== null" x-cloak :class="day.x > 60 ? 'chart-tip-left' : ''" :style="`--x: ${day.x}; --top: 0.5rem`" aria-hidden="true">
+          <p class="chart-tip-head" x-text="day.label"></p>
+          <dl class="chart-tip-rows">
+            <dt><span class="up-key up-key-dot"></span>Verfügbarkeit</dt><dd x-text="day.value"></dd>
+            <dt><span class="up-key up-key-line"></span>Trend</dt><dd x-text="day.trend"></dd>
+            <dt x-show="day.range"><span class="up-key up-key-band"></span>Spanne der Systeme</dt><dd x-show="day.range" x-text="day.range"></dd>
+            <dt><span class="up-key up-key-bar"></span>Störungen</dt><dd><span x-text="day.count"></span><span x-show="day.lost"> · <span x-text="day.lost"></span></span></dd>
+          </dl>
+        </div>
+      </div>
+      <div class="sr-only"><table>
+        <caption>Verfügbarkeit im Zeitraum</caption>
+        <thead><tr><th scope="col">Zeitraum</th><th scope="col">Verfügbarkeit</th><th scope="col">Trend</th><th scope="col">Störungen</th><th scope="col">Störungszeit</th></tr></thead>
+        <tbody>{% for p in uptime.points %}<tr><th scope="row">{{ p.label }}</th><td>{{ p.value }}</td><td>{{ p.trend }}</td><td>{{ p.count }}</td><td>{{ p.lost }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </div>
+    {% endif %}
+    {% for r in timeline.rows %}
+    <p class="tl-name {{ 'text-muted' if not r.active }}" title="{{ r.name }}">{{ r.name }}</p>
+    <div class="tl-track">
+      {% if timeline.now is not none %}<span class="tl-now" style="left: {{ timeline.now }}%" aria-hidden="true"></span>{% endif %}
+      {% for m in r.marks %}
+      <a class="tl-mark tl-{{ m.kind }}" href="/it-infrastruktur/stoerung/{{ m.id }}/ansehen" style="left: {{ m.left }}%; width: {{ m.width }}%">
+        <span class="chart-tip {{ 'tl-tip-end' if m.left > 66 else 'tl-tip-mid' if m.left > 33 }}">
+          <span class="block font-semibold">{{ m.title }}</span>
+          <span class="block">{{ m.kind_label | t }} · <span class="font-mono">{{ m.duration | t }}</span></span>
+          <span class="block text-muted">{{ m.started_at | dt }} – {{ m.ended_at | dt if m.ended_at else ("läuft" if m.open else "offen") }}</span>
+        </span>
+      </a>
+      {% endfor %}
+    </div>
+    {% endfor %}
+    <span class="max-sm:hidden" aria-hidden="true"></span>
+    <div class="tl-axis" aria-hidden="true">{% for tick in timeline.ticks %}{% if tick.x > 95 %}<span class="tl-tick-end" style="right: {{ 100 - tick.x }}%">{{ tick.label }}</span>{% else %}<span style="left: {{ tick.x }}%">{{ tick.label }}</span>{% endif %}{% endfor %}</div>
+  </div>
+  {% if timeline.kinds or uptime %}
+  <ul class="tl-legend" aria-label="Legende">
+    {% if uptime %}
+    {% if uptime.dots %}<li><span class="up-key up-key-dot" aria-hidden="true"></span>Verfügbarkeit {{ uptime.unit | t }}</li>{% endif %}
+    <li><span class="up-key up-key-line" aria-hidden="true"></span>Trend</li>
+    {% if uptime.band %}<li><span class="up-key up-key-band" aria-hidden="true"></span>Spanne der Systeme</li>{% endif %}
+    {% if uptime.top %}<li><span class="up-key up-key-bar" aria-hidden="true"></span>Störungszeit {{ uptime.unit | t }}</li>{% endif %}
+    {% endif %}
+    {% for kind, label in timeline.kinds %}<li><span class="tl-key tl-{{ kind }}" aria-hidden="true"></span>{{ label | t }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
 
 <section class="card relative mt-4 overflow-x-auto" aria-label="Systeme">
   {% if stats %}

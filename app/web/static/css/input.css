@@ -363,9 +363,20 @@
   .page-title {
     @apply font-heading text-3xl font-semibold tracking-tight md:text-4xl md:leading-tight;
   }
+  /* Gewählter Punkt der Seitenleiste: Die Fläche ist ein eigenes Element hinter dem Text (.nav-pill), damit sie
+     beim Seitenwechsel für sich vom alten zum neuen Punkt wandern kann (C-238, am Ende dieser Datei). */
   .nav-on {
+    position: relative;
+    isolation: isolate;
+    border-color: transparent;
+  }
+  .nav-pill {
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    border: 1px solid var(--nkc-sidebar-line);
+    border-radius: inherit;
     background: var(--nkc-sidebar-active);
-    border-color: var(--nkc-sidebar-line);
   }
   /* Beschriftung über einem Block (C-208): normale Schreibweise, ruhig. Nicht in Großbuchstaben, nicht gesperrt. */
   .label-quiet {
@@ -572,8 +583,22 @@
     box-shadow: inset 0 0 0 2px var(--nkc-surface);
   }
   .poll-bar {
-    @apply mt-1 block h-2 overflow-hidden rounded-full;
-    background-color: color-mix(in srgb, var(--nkc-muted) 18%, transparent);
+    @apply mt-1.5 block h-2.5 overflow-hidden rounded-full;
+    background-color: color-mix(in srgb, var(--nkc-muted) 14%, transparent);
+  }
+  /* Balken der Auswertung: beim Überfahren treten die anderen Zeilen zurück */
+  .bar-track {
+    @apply h-3 overflow-hidden rounded-full;
+    background-color: color-mix(in srgb, var(--nkc-muted) 14%, transparent);
+  }
+  .bar-fill {
+    @apply block h-full rounded-full;
+    background-color: var(--nkc-accent);
+    transition: opacity 0.15s ease-out;
+    print-color-adjust: exact;
+  }
+  dl:has(> .bar-track):hover > dt:not(:hover) + .bar-track:not(:hover) > .bar-fill {
+    opacity: 0.45;
   }
   .poll-bar > span {
     @apply block h-full rounded-full;
@@ -581,6 +606,420 @@
   }
   .poll-bar-mine > span {
     background-color: var(--nkc-accent);
+  }
+  /* Diagramme der Umfragen (C-240). Eine Farbe (Akzent) für die Werte, alles andere tritt zurück; Zahlen und
+     Beschriftungen stehen in Textfarbe, nie in der Farbe der Marke. */
+  /* Ring: ein Anteil als Bogen, die Zahl in der Mitte */
+  .share {
+    @apply relative inline-flex h-24 w-24 flex-none flex-col items-center justify-center;
+  }
+  .share svg {
+    @apply absolute inset-0 h-full w-full;
+  }
+  .share-track,
+  .share-value {
+    fill: none;
+    stroke-width: 4;
+  }
+  .share-track {
+    stroke: color-mix(in srgb, var(--nkc-muted) 14%, transparent);
+  }
+  .share-value {
+    stroke: var(--nkc-accent);
+    stroke-linecap: round;
+  }
+  .share-figure {
+    @apply relative flex flex-col items-center font-heading text-xl leading-none font-semibold;
+  }
+  .share-figure > span:first-of-type {
+    display: contents;
+  }
+  .share-unit {
+    @apply text-sm font-medium text-muted;
+  }
+  .share-caption {
+    @apply mt-1 font-sans text-xs font-normal text-muted;
+  }
+  .share-key {
+    @apply block h-2.5 w-2.5 rounded-full;
+    background-color: var(--nkc-accent);
+  }
+  .share-key-rest {
+    background-color: color-mix(in srgb, var(--nkc-muted) 30%, transparent);
+  }
+  /* Bewertung 1–5: fünf Säulen von einer Grundlinie, der Durchschnitt als gestrichelte Linie mit Namen und Zahl */
+  .rate {
+    @apply w-full max-w-sm;
+  }
+  .rate-plot {
+    @apply relative isolate grid h-44 grid-cols-5 border-b border-line pt-12;
+  }
+  /* zwei gestrichelte Linien auf halber und voller Höhe der höchsten Säule, hinter den Säulen */
+  .rate-plot::before,
+  .rate-plot::after {
+    content: "";
+    @apply pointer-events-none absolute inset-x-0 -z-10 h-px;
+    top: 3rem;
+    background-image: linear-gradient(to right, var(--nkc-line) 60%, transparent 0);
+    background-size: 6px 1px;
+  }
+  .rate-plot::after {
+    top: calc(3rem + (100% - 3rem) / 2);
+  }
+  .rate-col {
+    @apply relative flex h-full items-end justify-center;
+  }
+  .rate-bar {
+    @apply relative block w-3/5 max-w-10 rounded-t-md;
+    height: var(--h);
+    background-color: var(--nkc-accent);
+    transition: opacity 0.15s ease-out;
+    print-color-adjust: exact;
+  }
+  /* beim Überfahren treten die anderen Säulen zurück, die Zahl der gewählten wird kräftig */
+  .rate-plot:hover .rate-col:not(:hover) .rate-bar {
+    opacity: 0.4;
+  }
+  .rate-col:hover .rate-n {
+    @apply font-semibold;
+  }
+  .rate-n {
+    @apply absolute left-1/2 z-10 -translate-x-1/2 px-0.5 font-mono text-xs whitespace-nowrap;
+    bottom: calc(var(--h) + 0.25rem);
+    background-color: var(--nkc-surface); /* die Linie des Durchschnitts läuft nicht durch die Zahl */
+  }
+  /* hinter den Säulen: über ihnen bleibt der Strich zur Zahl, durch eine Säule läuft er nicht */
+  .rate-mark {
+    @apply pointer-events-none absolute top-5 bottom-0 -z-10;
+    border-left: 1.5px dashed var(--nkc-muted);
+  }
+  .rate-mark > span {
+    @apply absolute bottom-full left-0 -translate-x-1/2 pb-0.5 text-xs font-medium whitespace-nowrap text-muted;
+  }
+  .rate-axis {
+    @apply grid grid-cols-5 pt-1.5 text-center text-xs text-muted;
+  }
+  /* Rücklauf über die Tage: Linie mit zarter Fläche, Gitter und Frist treten zurück; Fadenkreuz und Schild beim
+     Überfahren und mit den Pfeiltasten (kcCourse in app.js) */
+  .course-plot {
+    @apply relative mt-9 h-44 cursor-crosshair touch-pan-y rounded-sm outline-offset-4;
+  }
+  .course-plot svg {
+    @apply absolute inset-0 h-full w-full overflow-visible;
+  }
+  /* die Fläche läuft nach unten aus (Verlauf im SVG, Farbe von hier) */
+  .course-area {
+    print-color-adjust: exact;
+  }
+  .chart-fade-from {
+    stop-color: var(--nkc-accent);
+    stop-opacity: 0.34;
+  }
+  .chart-fade-to {
+    stop-color: var(--nkc-accent);
+    stop-opacity: 0;
+  }
+  .course-line {
+    fill: none;
+    stroke: var(--nkc-accent);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  /* Gitter: gestrichelt, an den Rändern ausgeblendet; nur die Grundlinie ist durchgezogen */
+  .course-grid {
+    @apply pointer-events-none absolute right-0 left-0 h-0;
+  }
+  .course-grid::before {
+    content: "";
+    @apply absolute inset-x-0 top-0 h-px;
+    background-image: linear-gradient(to right, var(--nkc-line) 60%, transparent 0);
+    background-size: 6px 1px;
+    mask-image: linear-gradient(to right, transparent, #000 3%, #000 97%, transparent);
+  }
+  .course-grid-base::before {
+    background: var(--nkc-line);
+    mask-image: none;
+  }
+  .course-grid > span {
+    @apply absolute bottom-1 left-0 text-xs text-muted;
+  }
+  .course-ref {
+    @apply pointer-events-none absolute top-0 bottom-0;
+    border-left: 1.5px dashed var(--nkc-muted);
+  }
+  .course-ref > span {
+    @apply absolute top-0 right-1.5 text-xs whitespace-nowrap text-muted;
+  }
+  /* Fadenkreuz: läuft oben und unten aus */
+  .course-cross {
+    @apply pointer-events-none absolute top-0 bottom-0 w-px;
+    background-image: linear-gradient(to bottom, transparent, var(--nkc-muted) 16%, var(--nkc-muted));
+  }
+  .course-dot {
+    @apply pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full;
+    background-color: var(--nkc-accent);
+    box-shadow: 0 0 0 2px var(--nkc-surface);
+    print-color-adjust: exact;
+  }
+  /* der Punkt unter dem Zeiger bekommt einen Hof */
+  .course-dot-on {
+    box-shadow: 0 0 0 2px var(--nkc-surface), 0 0 0 7px color-mix(in srgb, var(--nkc-accent) 28%, transparent);
+  }
+  .course-axis {
+    @apply relative flex justify-between pt-2 text-xs text-muted;
+  }
+  /* Schild am Zeiger: oben, worum es geht (der Tag), darunter je Größe eine Zeile mit ihrem Zeichen */
+  .chart-tip {
+    @apply pointer-events-none absolute z-10 ml-4 rounded-xl border border-line bg-surface px-3 py-2 text-sm whitespace-nowrap shadow-lg;
+  }
+  .chart-tip-left {
+    @apply -ml-4 -translate-x-full;
+  }
+  .chart-tip-list {
+    @apply p-0;
+    top: var(--top);
+    left: calc(var(--x) * 1%);
+  }
+  /* auf schmalen Schirmen steht das Schild über dem Feld und wandert mit, ohne über den Rand zu ragen */
+  @media (width < 40rem) {
+    .chart-tip-list,
+    .chart-tip-list.chart-tip-left {
+      @apply ml-0 max-w-full;
+      top: auto;
+      bottom: calc(100% + 0.5rem);
+      translate: calc(var(--x) * -1%) 0;
+    }
+    .chart-tip-list .chart-tip-rows {
+      @apply gap-x-4;
+    }
+    .chart-tip-list dt {
+      @apply whitespace-normal;
+    }
+  }
+  .chart-tip-head {
+    @apply border-b border-line px-3.5 py-2 font-medium;
+  }
+  .chart-tip-rows {
+    @apply grid grid-cols-[auto_auto] items-center gap-x-6 gap-y-1.5 px-3.5 py-2.5;
+  }
+  .chart-tip-rows > dt {
+    @apply flex items-center gap-2 text-muted;
+  }
+  .chart-tip-rows > dd {
+    @apply text-right font-mono font-medium;
+  }
+  /* der Tag unter dem Zeiger als Marke auf der Zeitachse; an den Rändern bleibt sie im Feld */
+  .chart-pill {
+    @apply pointer-events-none absolute top-1/2 z-10 rounded-full px-2.5 py-1 text-xs leading-none font-medium whitespace-nowrap;
+    background-color: var(--nkc-fg);
+    color: var(--nkc-surface);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .course-cross,
+    .course-dot-on,
+    .up-dot-on,
+    .chart-pill,
+    .chart-tip-list {
+      transition:
+        left 0.1s ease-out,
+        top 0.1s ease-out,
+        translate 0.16s ease-out;
+    }
+  }
+  /* Verfügbarkeit über den Zeitraum (C-243), im Raster des Zeitstrahls und auf derselben Zeitachse: Punkte je Tag
+     (neutral), Trend als glatte Linie und Spanne der Systeme als Band (Akzent), darunter in eigenem Feld mit
+     eigener Höhe die Störungen als ruhige Balken. Zwei Felder übereinander, keine zweite Achse im selben Feld. */
+  .up-head {
+    @apply flex min-w-0 flex-col justify-between self-stretch;
+  }
+  .up-figure {
+    @apply font-heading text-2xl leading-tight font-semibold;
+  }
+  .up {
+    @apply min-w-0 sm:mb-2;
+  }
+  .up-area {
+    @apply relative cursor-crosshair touch-pan-y rounded-sm outline-offset-4;
+  }
+  .up-plot {
+    @apply relative mt-7 h-36 sm:mt-3;
+  }
+  /* auf schmalen Schirmen stehen die Werte der Skala im Feld, etwas höher, damit die Punkte sie nicht treffen */
+  .up-plot .course-grid > span {
+    @apply bottom-1.5;
+  }
+  .up-plot svg {
+    @apply absolute inset-0 h-full w-full overflow-visible;
+  }
+  /* ab 640 px stehen die Werte der Skala links neben dem Feld, in der Spalte der Namen */
+  @media (width >= 40rem) {
+    .up-plot .course-grid > span {
+      @apply right-full bottom-auto left-auto mr-3 -translate-y-1/2 whitespace-nowrap;
+    }
+  }
+  .up-band {
+    fill: color-mix(in srgb, var(--nkc-accent) 14%, transparent);
+    print-color-adjust: exact;
+  }
+  .up-line {
+    fill: none;
+    stroke: var(--nkc-accent);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .up-dot {
+    @apply pointer-events-none absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full;
+    background-color: var(--nkc-muted);
+    box-shadow: 0 0 0 1.5px var(--nkc-surface);
+    print-color-adjust: exact;
+  }
+  .up-dot-on {
+    @apply h-2.5 w-2.5;
+    background-color: var(--nkc-fg);
+    box-shadow: 0 0 0 2px var(--nkc-surface), 0 0 0 6px color-mix(in srgb, var(--nkc-muted) 30%, transparent);
+  }
+  .up-bars {
+    @apply relative mt-4 h-9 border-b border-line;
+  }
+  .up-bar {
+    @apply absolute bottom-0 -translate-x-1/2 rounded-t-sm;
+    width: min(1.25rem, calc(var(--slot) * 0.6));
+    min-width: 2px;
+    background-color: color-mix(in srgb, var(--nkc-muted) 42%, transparent);
+    print-color-adjust: exact;
+  }
+  .up-bar-on {
+    background-color: var(--nkc-fg);
+  }
+  /* Fadenkreuz der Verfügbarkeit: bleibt im Diagramm (Feld und Balken), läuft nicht durch die Spuren der Systeme */
+  .up-area > .course-cross {
+    @apply top-3;
+  }
+  .course-plot > .course-cross {
+    bottom: -0.75rem;
+  }
+  .up-key {
+    @apply block;
+    print-color-adjust: exact;
+  }
+  .up-key-dot {
+    @apply h-2 w-2 rounded-full;
+    background-color: var(--nkc-muted);
+  }
+  .up-key-line {
+    @apply h-0.5 w-4 rounded-full;
+    background-color: var(--nkc-accent);
+  }
+  .up-key-band {
+    @apply h-2.5 w-4 rounded-sm;
+    background-color: color-mix(in srgb, var(--nkc-accent) 22%, transparent);
+  }
+  .up-key-bar {
+    @apply h-2.5 w-1.5 rounded-t-sm;
+    background-color: color-mix(in srgb, var(--nkc-muted) 42%, transparent);
+  }
+  /* Zeitstrahl der IT-Infrastruktur (C-242): je System eine Spur über den Zeitraum, darauf die Störungen an ihrer
+     Stelle. Farbe nennt die Art (rot Ausfall, gelb Beeinträchtigung, blau Wartung); die Wartung ist zusätzlich
+     schraffiert und flacher, damit die Art nicht an der Farbe allein hängt. Auf schmalen Schirmen steht der Name
+     über der Spur. */
+  .tl {
+    --tl-ausfall: #d03b3b;
+    --tl-beeintraechtigung: #d98a00;
+    --tl-wartung: #3b76d0;
+    @apply grid items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(6rem,14rem)_minmax(0,1fr)] sm:gap-y-3;
+  }
+  :root[data-theme="dark"] .tl,
+  :root[data-theme="dark"] .tl-legend {
+    --tl-ausfall: #de4347;
+    --tl-beeintraechtigung: #c09518;
+    --tl-wartung: #5b93e6;
+  }
+  .tl-name {
+    @apply min-w-0 truncate text-sm font-medium max-sm:mt-2;
+  }
+  .tl-track {
+    @apply relative h-3 rounded-full;
+    background-color: color-mix(in srgb, var(--nkc-muted) 16%, transparent);
+    print-color-adjust: exact;
+  }
+  .tl-mark {
+    @apply absolute top-0 bottom-0 rounded-sm;
+    min-width: 0.375rem;
+    background-color: var(--tl-color);
+    box-shadow: 0 0 0 1.5px var(--nkc-surface);
+    print-color-adjust: exact;
+  }
+  /* die Fläche zum Treffen ist größer als die Marke */
+  .tl-mark::before {
+    content: "";
+    @apply absolute -inset-x-1 -inset-y-2.5;
+  }
+  .tl-mark:hover,
+  .tl-mark:focus-visible {
+    @apply z-20;
+    filter: brightness(1.15);
+    outline: 2px solid var(--nkc-fg);
+    outline-offset: 1px;
+  }
+  .tl-ausfall {
+    --tl-color: var(--tl-ausfall);
+    @apply z-[3];
+  }
+  .tl-beeintraechtigung {
+    --tl-color: var(--tl-beeintraechtigung);
+    @apply z-[2];
+  }
+  .tl-wartung {
+    --tl-color: var(--tl-wartung);
+    @apply z-[1];
+    background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--nkc-surface) 60%, transparent) 3px 5px);
+  }
+  .tl-mark.tl-wartung {
+    @apply top-0.5 bottom-0.5;
+  }
+  .tl-mark > .chart-tip {
+    @apply top-full left-0 mt-2 ml-0 hidden w-max max-w-[min(22rem,52vw)] font-normal whitespace-normal text-fg;
+    filter: none;
+  }
+  .tl-mark > .tl-tip-mid {
+    @apply left-1/2 -translate-x-1/2;
+  }
+  .tl-mark > .tl-tip-end {
+    @apply right-0 left-auto;
+  }
+  .tl-mark:hover > .chart-tip,
+  .tl-mark:focus-visible > .chart-tip {
+    @apply block print:hidden;
+  }
+  .tl-now {
+    @apply pointer-events-none absolute -top-1 -bottom-1;
+    border-left: 1.5px dashed var(--nkc-muted);
+  }
+  .tl-axis {
+    @apply relative h-5 text-xs text-muted;
+  }
+  .tl-axis > span {
+    @apply absolute top-0 border-l border-line pt-1 pl-1 whitespace-nowrap;
+  }
+  /* am rechten Rand steht das Datum links von seinem Strich, sonst ragte es über die Spur */
+  .tl-axis > .tl-tick-end {
+    @apply border-r border-l-0 pr-1 pl-0;
+  }
+  .tl-legend {
+    --tl-ausfall: #d03b3b;
+    --tl-beeintraechtigung: #d98a00;
+    --tl-wartung: #3b76d0;
+    @apply mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted;
+  }
+  .tl-legend > li {
+    @apply flex items-center gap-2;
+  }
+  .tl-key {
+    @apply block h-2.5 w-4 rounded-sm;
+    background-color: var(--tl-color);
+    print-color-adjust: exact;
   }
   /* Schwarzes Brett (C-234, C-235): Bühne der Anzeige. Eigene feste Farben – die Anzeige ohne Anmeldung kennt
      weder Farbmodus noch Design der Verwaltung; im Reiter steht sie wie ein Bildschirm in der Seite. */
@@ -1689,17 +2128,231 @@
   }
 }
 
-/* Seitenwechsel (C-203): Der Inhalt blendet in 0,12 s über, statt sich hart neu aufzubauen; die Seitenleiste nimmt
-   daran nicht teil und bleibt stehen. Browser ohne Unterstützung wechseln wie bisher. */
+/* Seitenwechsel (C-203, C-238, C-241): Die Seitenleiste bleibt stehen, die Markierung des gewählten Punkts wandert
+   vom alten zum neuen. Der alte Inhalt blendet aus, der neue ein (beide gehören zum Bild der ganzen Seite, deshalb
+   steht der alte auch nach dem Rollen an seiner Stelle). Browser ohne Unterstützung wechseln ohne dieses Überblenden. */
 @view-transition {
   navigation: auto;
 }
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 0.12s;
+  animation-duration: 0.16s;
 }
 .side {
   view-transition-name: kc-side;
+}
+/* Laden einer Seite (C-241): Die Blöcke des Inhalts kommen einmal nacheinander von oben nach unten herein, jeder
+   mit einem kleinen Schub von unten (besteht die Seite aus einem einzigen Block, dann dessen Teile); Diagramme und Balken zeichnen sich dabei einmal. Nur beim Wechsel auf eine
+   andere Seite: theme.js setzt dafür html[data-enter] und nimmt es nach einer Sekunde wieder weg. So kommt nichts
+   noch einmal herein, das später aufklappt, und Speichern oder Blättern auf derselben Seite bleibt ruhig. Braucht
+   keinen Seitenwechsel des Browsers und gilt deshalb überall. */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-enter] :is(#inhalt > div > :not(.start, :only-child), #inhalt > div > :only-child:not(.start) > *, .start:not(.start-editing) > *) {
+    animation: kc-rise 0.38s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  html[data-enter] :is(#inhalt > div, #inhalt > div > :only-child, .start) > :nth-child(2) {
+    animation-delay: 0.045s;
+  }
+  html[data-enter] :is(#inhalt > div, #inhalt > div > :only-child, .start) > :nth-child(3) {
+    animation-delay: 0.09s;
+  }
+  html[data-enter] :is(#inhalt > div, #inhalt > div > :only-child, .start) > :nth-child(4) {
+    animation-delay: 0.135s;
+  }
+  html[data-enter] :is(#inhalt > div, #inhalt > div > :only-child, .start) > :nth-child(5) {
+    animation-delay: 0.18s;
+  }
+  html[data-enter] :is(#inhalt > div, #inhalt > div > :only-child, .start) > :nth-child(6) {
+    animation-delay: 0.225s;
+  }
+  html[data-enter] :is(#inhalt > div, #inhalt > div > :only-child, .start) > :nth-child(7) {
+    animation-delay: 0.27s;
+  }
+  html[data-enter] :is(#inhalt > div, #inhalt > div > :only-child, .start) > :nth-child(n + 8) {
+    animation-delay: 0.315s;
+  }
+  html[data-enter] .share-value {
+    animation: kc-sweep 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s backwards;
+  }
+  html[data-enter] :is(.rate-bar, .up-bar) {
+    transform-origin: bottom;
+    animation: kc-grow-y 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s backwards;
+  }
+  html[data-enter] :is(.poll-bar > span, .bar-fill, .tl-mark) {
+    transform-origin: left;
+    animation: kc-grow-x 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s backwards;
+  }
+  html[data-enter] :is(.course-plot, .up-plot) svg {
+    animation: kc-wipe 0.8s cubic-bezier(0.3, 0.6, 0.3, 1) 0.2s backwards;
+  }
+  html[data-enter] :is(.rate-n, .rate-mark, .course-dot, .course-ref, .up-dot) {
+    animation: kc-fade 0.3s ease-out 0.6s backwards;
+  }
+}
+@keyframes kc-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+@keyframes kc-sweep {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+@keyframes kc-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes kc-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes kc-wipe {
+  from {
+    clip-path: inset(-10% 100% -10% -2%);
+  }
+  to {
+    clip-path: inset(-10% -2% -10% -2%);
+  }
+}
+/* Drei Lagen: Leiste, darüber die Markierung, darüber Symbole und Text. So wandert die Fläche hinter dem Text,
+   und der Text selbst steht still. */
+@media (width >= 48rem) {
+  .side nav {
+    view-transition-name: kc-nav;
+  }
+  .nav-pill {
+    view-transition-name: kc-nav-on;
+  }
+}
+::view-transition-group(kc-side) {
+  z-index: 1;
+}
+::view-transition-group(kc-nav-on) {
+  z-index: 2;
+  animation-duration: 0.22s;
+  animation-timing-function: cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+::view-transition-group(kc-nav) {
+  z-index: 3;
+}
+::view-transition-group(kc-nav),
+::view-transition-new(kc-nav) {
+  animation: none;
+}
+::view-transition-old(kc-nav) {
+  display: none;
+}
+
+/* Seitenleiste eingeklappt (C-239): nur die Symbole, mehr Platz für die Seite. html[data-side="schmal"] setzt das
+   Skript im <head> aus der gemerkten Wahl; der Knopf oben in der Leiste schaltet um (app.js). Auf Handybreite
+   gilt das nicht, dort ist die Leiste ein Menü. */
+.side-item {
+  position: relative;
+}
+.side-tip {
+  position: fixed;
+  z-index: 60;
+  transform: translateY(-50%);
+  pointer-events: none;
+  border: 1px solid var(--nkc-sidebar-line);
+  border-radius: 0.5rem;
+  padding: 0.3rem 0.65rem;
+  background: var(--nkc-sidebar);
+  color: #f1f5f9;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+}
+.side-tip[hidden] {
+  display: none;
+}
+@media (width >= 48rem) {
+  html[data-side="schmal"] .side {
+    width: 4.5rem;
+    padding-inline: 0.75rem;
+  }
+  html[data-side="schmal"] .side-wide,
+  html[data-side="schmal"] .side .nav-tree {
+    display: none;
+  }
+  /* Die Namen bleiben für Vorleseprogramme da; zu sehen sind sie beim Überfahren (.side-tip) */
+  html[data-side="schmal"] .side-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  html[data-side="schmal"] .side-head {
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  html[data-side="schmal"] .side-head a {
+    flex: none;
+    padding: 0;
+  }
+  html[data-side="schmal"] .side nav {
+    overflow-x: hidden;
+  }
+  html[data-side="schmal"] .side-item,
+  html[data-side="schmal"] .side .quick-open,
+  html[data-side="schmal"] .side-account {
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0;
+  }
+  /* statt der Überschrift einer Gruppe eine Linie */
+  html[data-side="schmal"] .side-group {
+    height: 1px;
+    margin: 0.5rem 0.5rem 0.25rem;
+    overflow: hidden;
+    padding: 0;
+    background: rgb(255 255 255 / 0.1);
+    color: transparent;
+  }
+  html[data-side="schmal"] .side-badge {
+    position: absolute;
+    top: 0.125rem;
+    right: 0.125rem;
+    min-width: 1.125rem;
+    margin: 0;
+    padding: 0 0.25rem;
+    text-align: center;
+    line-height: 1.125rem;
+    box-shadow: 0 0 0 2px var(--color-sidebar);
+  }
+  html[data-side="schmal"] .side-foot {
+    justify-content: center;
+  }
+  html[data-side="schmal"] .side-theme,
+  html[data-side="schmal"] .side-user {
+    flex-direction: column;
+  }
+  /* Umschalten: Die Breite gleitet, was dazukommt, blendet ein. Nur in diesem Augenblick, nicht bei jedem Laden. */
+  html.side-moving .side {
+    overflow: hidden;
+    transition:
+      width 0.18s ease,
+      padding 0.18s ease;
+  }
+  html.side-moving .side-label,
+  html.side-moving .side-wide {
+    animation: kc-fade 0.18s ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.side-moving .side {
+    transition: none;
+  }
+  html.side-moving .side-label,
+  html.side-moving .side-wide {
+    animation: none;
+  }
 }
 /* Handybreite (C-219): Leiste oben bleibt stehen, die Seitenleiste liegt als Menü darunter und füllt den Schirm */
 .top-bar {

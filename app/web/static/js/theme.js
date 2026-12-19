@@ -4,6 +4,24 @@
 (function () {
   var KEY = "kc-theme";
   var root = document.documentElement;
+  // Laden einer Seite (C-241): Beim Wechsel auf eine andere Seite kommt der Inhalt einmal Block für Block herein
+  // (html[data-enter] in input.css). Nicht beim Neuladen, bei „Zurück“ und wenn die Seite dieselbe bleibt
+  // (Speichern, Suchen, Blättern): Dort stünde die Bewegung nur im Weg. Nach einer Sekunde ist das Merkmal wieder
+  // weg, damit nichts noch einmal hereinkommt, das später aufklappt.
+  try {
+    var entry = performance.getEntriesByType("navigation")[0];
+    var from = document.referrer ? new URL(document.referrer).pathname : "";
+    if ((!entry || entry.type === "navigate") && from !== location.pathname) {
+      root.dataset.enter = "1";
+      document.addEventListener("DOMContentLoaded", function () {
+        setTimeout(function () {
+          delete root.dataset.enter;
+        }, 1000);
+      });
+    }
+  } catch (e) {
+    /* ohne diese Angaben steht die Seite sofort da */
+  }
   var system = window.matchMedia("(prefers-color-scheme: dark)");
   function apply(pref) {
     root.dataset.themePref = pref;
