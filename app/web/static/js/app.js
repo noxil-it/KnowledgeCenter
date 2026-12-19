@@ -3537,3 +3537,147 @@ document.addEventListener("alpine:init", () => {
     }
   });
 })();
+
+// Reiter und Filter (C-251): Wie in der Seitenleiste wandert die Fläche hinter dem gewählten Punkt vom alten zum
+// neuen, statt umzuspringen. Gilt für jede Leiste aus Chips (.chip / .chip-on) und für Umschalter (.view-switch),
+// ohne dass die Vorlage etwas dazu sagt: Eine Leiste ist das Element, in dem die Punkte nebeneinander stehen.
+// - Wechsel auf derselben Seite (Filter, Auswahl im Formular): Ein Punkt verliert die Markierung, ein anderer
+//   bekommt sie – die Fläche gleitet zwischen beiden.
+// - Wechsel mit Laden einer Seite (Reiter, Filter als Verweis): Beim Verlassen merkt sich die Seite je Leiste, wo
+//   der gewählte Punkt stand; die neue Seite lässt die Fläche von dort kommen. Leisten erkennen sich an ihren
+//   Beschriftungen wieder, auch wenn die Reiter auf verschiedenen Adressen liegen.
+// Sind mehrere Punkte gewählt (Mehrfachauswahl), bewegt sich nichts. Bei „Bewegung reduzieren“ ebenso.
+(() => {
+  const KEY = "kc-gleiten";
+  const ITEM = ".chip, .view-switch";
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const main = document.getElementById("inhalt");
+  if (!main || !Element.prototype.animate) return;
+  const chosen = new WeakMap(); // Leiste → zuletzt gewählter Punkt
+  const running = new WeakMap(); // Leiste → Aufräumen der laufenden Bewegung
+
+  const isItem = (el) => el.nodeType === 1 && el.matches(ITEM);
+  const isOn = (el) => el.classList.contains("chip-on") || el.classList.contains("view-switch-on");
+  const items = (bar) => Array.from(bar.children).filter(isItem);
+  // der eine gewählte Punkt der Leiste, sonst nichts (keiner oder mehrere)
+  function current(bar) {
+    const on = items(bar).filter(isOn);
+    return on.length === 1 ? on[0] : null;
+  }
+  function bars() {
+    const found = new Set();
+    main.querySelectorAll(ITEM).forEach((el) => found.add(el.parentElement));
+    return Array.from(found);
+  }
+  // Woran sich eine Leiste auf der nächsten Seite wiedererkennt: ihre Beschriftungen ohne Zähler
+  function signature(bar) {
+    return items(bar).map((el) => el.textContent.replace(/[\d·.,]+/g, "").replace(/\s+/g, " ").trim()).join("|");
+  }
+  // Platz eines Punkts innerhalb seiner Leiste
+  function place(bar, el) {
+    const outer = bar.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return { x: box.left - outer.left - bar.clientLeft + bar.scrollLeft, y: box.top - outer.top - bar.clientTop + bar.scrollTop,
+      w: box.width, h: box.height };
+  }
+  const frame = (p) => ({ left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px` });
+
+  function glide(bar, from, to) {
+    if (reduce.matches || !to.isConnected || !bar.offsetParent) return;
+    if (running.has(bar)) running.get(bar)();
+    const end = place(bar, to);
+    if (Math.abs(from.x - end.x) < 1 && Math.abs(from.y - end.y) < 1 && Math.abs(from.w - end.w) < 1) return;
+    const off = items(bar).find((el) => el !== to && !isOn(el));
+    if (!off) return;
+    const on = getComputedStyle(to);
+    const plain = getComputedStyle(off);
+    const pill = document.createElement("span");
+    pill.className = "glide-pill";
+    pill.setAttribute("aria-hidden", "true");
+    Object.assign(pill.style, frame(end), { borderRadius: on.borderRadius, borderWidth: on.borderTopWidth,
+      borderColor: on.borderTopColor, backgroundColor: on.backgroundColor });
+    const fixed = getComputedStyle(bar).position === "static";
+    if (fixed) bar.style.position = "relative";
+    // Bis die Fläche ankommt, sieht das Ziel aus wie die anderen Punkte; seine Schrift ist schon die gewählte
+    to.style.backgroundColor = plain.backgroundColor;
+    to.style.borderColor = plain.borderTopColor;
+    bar.append(pill);
+    let over = false;
+    const done = () => {
+      if (over) return;
+      over = true;
+      running.delete(bar);
+      pill.remove();
+      to.style.backgroundColor = "";
+      to.style.borderColor = "";
+      if (fixed) bar.style.position = "";
+      [to, bar].forEach((el) => { if (!el.getAttribute("style")) el.removeAttribute("style"); });
+    };
+    running.set(bar, done);
+    pill.animate([frame(from), frame(end)], { duration: 220, easing: "cubic-bezier(0.3, 0.7, 0.2, 1)" }).finished.then(done, done);
+  }
+
+  // Seite geladen: Stand der vorigen Seite holen (nur frisch, nur einmal) und die Fläche von dort kommen lassen
+  let before = {};
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(KEY) || "null");
+    sessionStorage.removeItem(KEY);
+    if (kept && Date.now() - kept.t < 5000) before = kept.bars || {};
+  } catch (e) { /* ohne Speicher springt die Markierung wie bisher */ }
+  bars().forEach((bar) => {
+    const on = current(bar);
+    chosen.set(bar, on);
+    const from = on && before[signature(bar)];
+    if (!from) return;
+    // Kommt der Inhalt der Seite gerade herein (html[data-enter]), bleibt die Leiste dabei stehen
+    for (let el = bar; el && el !== main; el = el.parentElement) {
+      if (getComputedStyle(el).animationName !== "none") {
+        el.style.animation = "none";
+        setTimeout(() => { el.style.animation = ""; }, 1100);
+      }
+    }
+    glide(bar, { x: from[0], y: from[1], w: from[2], h: from[3] }, on);
+  });
+  window.addEventListener("pagehide", () => {
+    const kept = {};
+    bars().forEach((bar) => {
+      const on = current(bar);
+      if (!on || !bar.offsetParent) return;
+      const p = place(bar, on);
+      kept[signature(bar)] = [p.x, p.y, p.w, p.h].map((n) => Math.round(n * 10) / 10);
+    });
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({ t: Date.now(), bars: kept }));
+    } catch (e) { /* siehe oben */ }
+  });
+
+  // Auf derselben Seite: Wechselt in einer Leiste der gewählte Punkt, gleitet die Fläche vom alten zum neuen
+  let waiting = new Set();
+  function settle() {
+    const changed = waiting;
+    waiting = new Set();
+    changed.forEach((bar) => {
+      if (!bar.isConnected) return;
+      const on = current(bar);
+      const was = chosen.get(bar);
+      chosen.set(bar, on);
+      if (on && was && was !== on && was.isConnected && was.parentElement === bar) glide(bar, place(bar, was), on);
+    });
+  }
+  new MutationObserver((records) => {
+    const first = !waiting.size;
+    records.forEach((record) => {
+      if (record.type === "attributes") {
+        if (isItem(record.target)) waiting.add(record.target.parentElement);
+      } else {
+        // neue Punkte (Leisten, die erst das Skript der Seite füllt): merken, was gewählt ist, ohne Bewegung
+        record.addedNodes.forEach((node) => {
+          if (node.nodeType !== 1 || node.classList.contains("glide-pill")) return;
+          const fresh = isItem(node) ? [node] : Array.from(node.querySelectorAll(ITEM));
+          fresh.forEach((el) => { if (!chosen.has(el.parentElement)) chosen.set(el.parentElement, current(el.parentElement)); });
+        });
+      }
+    });
+    if (first && waiting.size) requestAnimationFrame(settle);
+  }).observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+})();

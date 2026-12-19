@@ -2310,6 +2310,23 @@
   display: none;
 }
 
+/* Reiter und Filter (C-251, app.js): Die Fläche hinter dem gewählten Punkt wandert wie in der Seitenleiste vom alten
+   zum neuen. Sie liegt für die Dauer der Bewegung über der Leiste; „darken“ (dunkel: „lighten“) lässt dabei Schrift
+   und Ränder der Punkte stehen, über die sie zieht – als läge sie dahinter. Form und Farbe nimmt sie vom Ziel. */
+.glide-pill {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  border-style: solid;
+  pointer-events: none;
+  mix-blend-mode: darken;
+}
+@media screen {
+  :root[data-theme="dark"] .glide-pill {
+    mix-blend-mode: lighten;
+  }
+}
+
 /* Seitenleiste eingeklappt (C-239): nur die Symbole, mehr Platz für die Seite. html[data-side="schmal"] setzt das
    Skript im <head> aus der gemerkten Wahl; der Knopf oben in der Leiste schaltet um (app.js). Auf Handybreite
    gilt das nicht, dort ist die Leiste ein Menü. */

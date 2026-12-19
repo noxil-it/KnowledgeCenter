@@ -56,3 +56,48 @@
     },
   };
 })();
+
+// Seitenleiste, die rollt (niedriges Fenster, Verwaltung aufgeklappt; B-66): base.html ruft das gleich nach der
+// Leiste auf, also vor dem ersten Bild der Seite. Erst app.js wäre zu spät: Der Seitenwechsel misst die Markierung
+// beim ersten Bild; rollt die Leiste danach, fliegt die Markierung quer durch die Leiste und die Punkte rutschen
+// unter dem Zeiger weg.
+// - Die Leiste steht nach dem Wechsel dort, wo sie vorher stand; nur wenn der gewählte Punkt dann nicht in Sicht
+//   ist, rollt sie ihn herein.
+// - Liegt die Markierung nicht ganz im sichtbaren Teil der Leiste, nimmt sie am Seitenwechsel nicht teil. Sonst
+//   zeichnet der Browser sie für die Dauer des Wechsels ungekürzt über Logo oder Fußbereich.
+window.kcNavScroll = function (nav) {
+  if (!nav) return;
+  var KEY = "kc-nav-y";
+  try {
+    var y = sessionStorage.getItem(KEY);
+    if (y) nav.scrollTop = +y;
+  } catch (e) {
+    /* ohne Speicher beginnt die Leiste oben */
+  }
+  // gewählt: der Punkt im Baum (Prozesse), sonst der Reiter oder Unterpunkt
+  var on = nav.querySelector(".tree-link-on") || nav.querySelector("[aria-current]");
+  if (on) {
+    var item = on.getBoundingClientRect();
+    var box = nav.getBoundingClientRect();
+    if (item.height && item.top < box.top) nav.scrollTop -= box.top - item.top;
+    else if (item.height && item.bottom > box.bottom) nav.scrollTop += item.bottom - box.bottom;
+  }
+  function pill() {
+    var mark = nav.querySelector(".nav-pill");
+    if (!mark) return;
+    var m = mark.getBoundingClientRect();
+    var box = nav.getBoundingClientRect();
+    var inside = !m.height || box.height === nav.scrollHeight || (m.top >= box.top - 2 && m.bottom <= box.bottom + 2);
+    mark.style.viewTransitionName = inside ? "" : "none";
+  }
+  pill();
+  // die alte Seite: unmittelbar bevor der Browser ihr Bild für den Wechsel nimmt
+  window.addEventListener("pageswap", pill);
+  window.addEventListener("pagehide", function () {
+    try {
+      sessionStorage.setItem(KEY, nav.scrollTop);
+    } catch (e) {
+      /* siehe oben */
+    }
+  });
+};
