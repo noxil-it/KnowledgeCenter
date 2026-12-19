@@ -30,7 +30,7 @@ Abschnitte im Index):
 
 Platte:
 
-- Images: App 0,4 GB, Indexer 4,4 GB, Datenbank 0,7 GB, Virenprüfung 0,2 GB (dazu rund 0,2 GB Signaturen);
+- Images: App 0,4 GB, Indexer 4,6 GB (mit LibreOffice für das Schwarze Brett), Datenbank 0,7 GB, Virenprüfung 0,2 GB (dazu rund 0,2 GB Signaturen);
   mit lokaler KI zusätzlich 2,1 GB.
 - Modelle der lokalen KI: Embedding und Reranker 0,7 GB (Embedding in voller Genauigkeit 2,1 GB mehr),
   Antwort-KI 2,5 GB (klein) oder 18,6 GB (groß).
@@ -262,6 +262,15 @@ ein Neustart oder `docker compose pull` nicht unbemerkt eine neuere Version holt
 Immer `git pull` vor `docker compose pull`: Neue Versionen bringen gelegentlich Änderungen an `compose.yml` mit
 (zuletzt den Dienst `clamav`). Vor einem Update lohnt eine Sicherung (Verwaltung › Wartung).
 
+Von 0.126.x oder früher kommend: Aus dem Reiter „Formulare“ sind zwei geworden, **Umfragen** und **Anträge**
+(Formulare mit Genehmigung). Vorhandene Formulare, Antworten und Vorlagen bleiben und stehen im passenden Reiter;
+alte Verweise auf `/formulare` führen weiter. Modul und Recht heißen jetzt „Umfragen und Anträge“ und „Umfragen und
+Antragsformulare erstellen und veröffentlichen“, ihre Einstellungen bleiben. Neu ist das **Schwarze Brett** (in der
+Vorgabe aus; einschalten unter Benutzer und Rechte › Module, betreuen dürfen in der Vorgabe die Redakteure). Unter
+Nachrichten gibt es „Gefällt mir“ und Kommentare (abschaltbar unter Anbindungen › Intranet). Die Startseite zeigt
+in der Vorgabe zusätzlich das Feld „Umfrage“; eine von Hand gespeicherte Anordnung bleibt, das Feld lässt sich dort
+hinzufügen. Zu tun ist beim Update nichts; alles Weitere steht in [INTRANET.md](INTRANET.md).
+
 Von 0.66.2 oder früher kommend: `BACKUP_DIR` in `.env` nennt jetzt den Ordner des Servers, in dem die Sicherungen
 liegen sollen; `compose.yml` hängt ihn selbst ein. Bisher kam die Angabe im Container nicht an. Wer die Zeile nicht
 gesetzt hat, muss nichts tun (der leere Ordner `data/backups`, den Docker dabei anlegt, bleibt unbenutzt). In
@@ -453,7 +462,7 @@ Wiederherstellung gestartet hat (die Nummer eines Kontos kann in der Sicherung z
 | Prozesse | Prozesse mit Schritten, Ablauf und Fassungen, Kategorien, Gruppen, Managementsysteme |
 | Bereiche | Bereiche mit Seiten, Fassungen, Dateien, Kommentaren, Aufgaben, Verknüpfungen |
 | Nachrichten | Nachrichten mit Bildern und Vorlagen, Lesemarken |
-| Formulare | Formulare mit Fragen, Empfängern und Antworten |
+| Umfragen und Anträge | Umfragen und Antragsformulare mit Fragen, Empfängern und Antworten |
 | Telefonliste | Einträge und Favoriten |
 | Dateneigentümer | Orte und ihre Eigentümer |
 | Anwendungen | Kacheln der Startseite |

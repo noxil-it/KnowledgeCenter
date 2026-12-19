@@ -67,9 +67,26 @@
       </div>
       <label class="flex items-center gap-2"><input type="checkbox" name="important" {{ "checked" if source and source.important }}> Wichtig (steht oben)</label>
       <label class="flex items-center gap-2"><input type="checkbox" name="must_confirm" {{ "checked" if source and source.must_confirm }}> Lesebestätigung erforderlich</label>
+      {% if feedback_on %}<label class="flex items-center gap-2"><input type="checkbox" name="no_feedback" {{ "checked" if source and source.feedback_off }}> Ohne „Gefällt mir“ und Kommentare</label>{% endif %}
       {% if not is_template %}
-      <label class="flex items-center gap-2"><input type="checkbox" name="notify"> Benutzer benachrichtigen (auch per E-Mail)</label>
+      <label class="flex items-center gap-2"><input type="checkbox" name="notify" {{ "checked" if item and item.notify_on_publish }}> Benutzer benachrichtigen (auch per E-Mail)</label>
       {% if item and item.notified_at %}<p class="text-xs text-muted">zuletzt benachrichtigt {{ item.notified_at | dt }}</p>{% endif %}
+      {% if not item or item.publish_at %}
+      {# erscheint später: nur beim Anlegen und solange die Nachricht geplant ist #}
+      {% set at = item.publish_at.astimezone() if item and item.publish_at %}
+      <input type="hidden" name="planned" value="1">
+      <div class="grid grid-cols-[minmax(0,1fr)_7rem] items-end gap-2">
+        <div>
+          <label class="field-label" for="n-ab">Erscheint am</label>
+          <input class="input" id="n-ab" name="publish_on" type="date" value="{{ at.date().isoformat() if at }}">
+        </div>
+        <div>
+          <label class="field-label" for="n-ab-zeit">Uhrzeit</label>
+          <input class="input" id="n-ab-zeit" name="publish_time" type="time" value="{{ at.strftime('%H:%M') if at else '07:00' }}">
+        </div>
+        <p class="col-span-2 text-xs text-muted">Ohne Datum erscheint die Nachricht sofort.</p>
+      </div>
+      {% endif %}
       <div>
         <label class="field-label" for="n-bis">Anzeigen bis (optional)</label>
         <input class="input" id="n-bis" name="expires_on" type="date" value="{{ item.expires_on.isoformat() if item and item.expires_on }}">

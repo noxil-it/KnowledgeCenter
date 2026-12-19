@@ -182,7 +182,7 @@ async def visible(conn: AsyncConnection, user: User, source: str, item_id: int) 
                f"(SELECT 1 FROM space_access r WHERE r.space_id = pg.space_id AND {matches()})")
     elif source == "nachricht":
         sql = (f"SELECT 1 FROM news n, ({PROFILES}) prof WHERE n.id = :id AND prof.id = :u "
-               f"AND (n.author_id = :u OR {NEWS_VISIBLE})")
+               f"AND (n.author_id = :u OR (n.publish_at IS NULL AND {NEWS_VISIBLE}))")
     elif source == "dokument":
         ref_id = (await conn.execute(text("SELECT ref_id FROM ack_requests WHERE id = :id AND kind = 'dokument'"),
                                      values)).scalar_one_or_none()

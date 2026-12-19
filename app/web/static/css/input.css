@@ -536,6 +536,283 @@
   .news-row-seen img {
     @apply opacity-60 grayscale-50;
   }
+  /* Nachrichten (C-218): „Gefällt mir“, Zähler in den Listen, Kürzel vor einem Kommentar */
+  .like {
+    @apply inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-line bg-surface px-4 text-sm font-medium text-fg hover:border-link;
+  }
+  .like-on {
+    @apply border-accent bg-accent-surface text-link;
+  }
+  .news-count {
+    @apply ml-auto inline-flex items-center gap-3;
+  }
+  .news-count > span {
+    @apply inline-flex items-center gap-1;
+  }
+  /* Umfragen (C-222): Antwort zur Wahl als Zeile mit Marke, Ergebnis als Balken über die ganze Breite */
+  .poll-option {
+    @apply flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm hover:border-link;
+  }
+  .poll-option:has(:checked) {
+    @apply border-accent bg-accent-surface font-medium text-link;
+  }
+  .poll-option:has(:focus-visible) {
+    outline: 2px solid var(--nkc-link);
+    outline-offset: 2px;
+  }
+  .poll-mark {
+    @apply h-4 w-4 shrink-0 rounded-full border-2 border-line;
+  }
+  .poll-option:has([type="checkbox"]) .poll-mark {
+    @apply rounded;
+  }
+  .poll-option:has(:checked) .poll-mark {
+    border-color: var(--nkc-accent);
+    background: var(--nkc-accent);
+    box-shadow: inset 0 0 0 2px var(--nkc-surface);
+  }
+  .poll-bar {
+    @apply mt-1 block h-2 overflow-hidden rounded-full;
+    background-color: color-mix(in srgb, var(--nkc-muted) 18%, transparent);
+  }
+  .poll-bar > span {
+    @apply block h-full rounded-full;
+    background-color: color-mix(in srgb, var(--nkc-accent) 45%, transparent);
+  }
+  .poll-bar-mine > span {
+    background-color: var(--nkc-accent);
+  }
+  /* Schwarzes Brett (C-234, C-235): Bühne der Anzeige. Eigene feste Farben – die Anzeige ohne Anmeldung kennt
+     weder Farbmodus noch Design der Verwaltung; im Reiter steht sie wie ein Bildschirm in der Seite. */
+  .brett {
+    position: relative;
+    overflow: hidden;
+    background: #0d1017;
+    color: #f3f4f6;
+  }
+  .brett-box {
+    @apply aspect-video w-full rounded-xl border border-line;
+  }
+  .brett-full {
+    position: fixed;
+    inset: 0;
+    cursor: none;
+  }
+  .brett:fullscreen {
+    border: 0;
+    border-radius: 0;
+  }
+  .brett-stage,
+  .brett-slide {
+    position: absolute;
+    inset: 0;
+  }
+  .brett-slide {
+    background: #0d1017; /* deckend: Die neue Seite blendet über der alten ein */
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+  .brett-slide-on {
+    opacity: 1;
+  }
+  .brett-window {
+    position: absolute;
+    overflow: hidden;
+  }
+  .brett-page {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+  .brett-page-on {
+    opacity: 1;
+  }
+  .brett-frame {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #fff;
+  }
+  .brett-note {
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.5em;
+    overflow: hidden;
+    padding: 6%;
+    line-height: 1.25;
+  }
+  .brett-note h2 {
+    font-family: var(--nkc-font-heading, inherit);
+    font-size: 1em;
+    font-weight: 700;
+  }
+  .brett-note p {
+    font-size: 0.55em;
+    white-space: pre-line;
+    color: #d1d5db;
+  }
+  .brett-leer {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    text-align: center;
+    color: #9ca3af;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .brett-slide,
+    .brett-page {
+      transition: none;
+    }
+  }
+  /* Aufteilung einer Seite: Fläche im Verhältnis des Bildschirms, darin die Fenster zum Verschieben und Ziehen */
+  .brett-plan {
+    @apply relative aspect-video w-full touch-none overflow-hidden rounded-lg border border-line select-none;
+    background-color: var(--nkc-bg);
+    background-image: linear-gradient(to right, color-mix(in srgb, var(--nkc-line) 60%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--nkc-line) 60%, transparent) 1px, transparent 1px);
+    background-size: 10% 10%;
+  }
+  .brett-plan-window {
+    @apply absolute flex cursor-grab flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border border-line bg-surface p-1 text-center text-xs text-muted;
+  }
+  /* Vorschau der ersten Seite im Fenster; Nummer und Name stehen darüber auf einem Schild */
+  .brett-plan-thumb {
+    @apply pointer-events-none absolute inset-0 h-full w-full object-contain;
+    background: #0d1017;
+  }
+  .brett-plan-label {
+    @apply relative flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5;
+    background: color-mix(in srgb, var(--nkc-surface) 88%, transparent);
+  }
+  .brett-plan-over {
+    @apply border-accent;
+    box-shadow: 0 0 0 2px var(--nkc-accent);
+  }
+  .brett-plan-window:active {
+    @apply cursor-grabbing;
+  }
+  .brett-plan-window[aria-pressed="true"] {
+    @apply z-10 border-accent bg-accent-surface text-fg;
+    box-shadow: 0 0 0 1px var(--nkc-accent);
+  }
+  .brett-plan-number {
+    @apply font-heading text-base font-semibold text-fg;
+  }
+  .brett-plan-grip {
+    @apply absolute right-0 bottom-0 h-4 w-4 cursor-nwse-resize;
+    background: linear-gradient(135deg, transparent 50%, var(--nkc-accent) 50%);
+  }
+  /* Datei eines Fensters: Fläche zum Ablegen, Zeile mit Angaben, Vorschau der Seiten */
+  .brett-drop {
+    @apply flex flex-col items-center gap-2 rounded-lg border border-dashed border-line px-4 py-7 text-center;
+    background: var(--nkc-bg);
+  }
+  .brett-drop-over {
+    @apply border-accent bg-accent-surface;
+    outline: 2px solid var(--nkc-accent);
+    outline-offset: 2px;
+  }
+  .brett-file {
+    @apply flex flex-wrap items-center gap-3 rounded-lg border border-line p-3;
+  }
+  .brett-file-art {
+    @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-md font-heading text-xs font-semibold text-link;
+    background: var(--nkc-accent-surface);
+  }
+  .brett-meter {
+    width: 7rem;
+    margin-right: 0;
+  }
+  .brett-thumbs {
+    @apply flex gap-2 overflow-x-auto pb-1;
+  }
+  .brett-thumb {
+    @apply relative block h-24 shrink-0 overflow-hidden rounded-md border border-line hover:border-link;
+    background: #0d1017;
+  }
+  .brett-thumb img {
+    @apply block h-full w-auto max-w-56 object-contain;
+    min-width: 3rem;
+  }
+  .brett-thumb span {
+    @apply absolute right-1 bottom-1 rounded px-1 text-xs leading-4 text-white;
+    background: rgb(0 0 0 / 0.6);
+  }
+  .brett-thumb-wait {
+    @apply block h-24 w-40 shrink-0 rounded-md;
+  }
+  /* Bereich einer Excel-Tabelle mit der Maus markieren */
+  .brett-grid-box {
+    @apply space-y-3 rounded-lg border border-line p-3;
+  }
+  .brett-grid {
+    @apply max-h-80 touch-none overflow-auto rounded-md border border-line select-none;
+  }
+  .brett-grid:empty {
+    @apply hidden;
+  }
+  .brett-grid table {
+    @apply border-separate border-spacing-0 text-xs;
+  }
+  .brett-grid th {
+    @apply sticky z-10 px-2 py-1 text-center font-medium text-muted;
+    background: var(--nkc-bg);
+    border-right: 1px solid var(--nkc-line);
+    border-bottom: 1px solid var(--nkc-line);
+  }
+  .brett-grid thead th {
+    top: 0;
+  }
+  .brett-grid tbody th {
+    left: 0;
+  }
+  .brett-grid thead th:first-child {
+    left: 0;
+    z-index: 20;
+  }
+  .brett-grid td {
+    @apply max-w-40 cursor-cell truncate px-2 py-1 whitespace-nowrap;
+    min-width: 3.5rem;
+    height: 1.6rem;
+    border-right: 1px solid var(--nkc-line);
+    border-bottom: 1px solid var(--nkc-line);
+  }
+  .brett-grid td.on {
+    background: var(--nkc-accent-surface);
+    box-shadow: inset 0 0 0 1px var(--nkc-accent);
+  }
+  /* Aufteilungen zum Anklicken und die kleinen Bilder der Seiten in der Liste */
+  .brett-mini {
+    @apply relative aspect-video shrink-0 overflow-hidden rounded border border-line;
+    background: var(--nkc-bg);
+  }
+  .brett-mini > span {
+    @apply absolute rounded-[2px] border border-line bg-surface;
+  }
+  .brett-mini-full > span {
+    background-color: color-mix(in srgb, var(--nkc-accent) 30%, var(--nkc-surface));
+  }
+  .brett-layout {
+    @apply rounded-lg border border-line p-1.5 hover:border-link;
+  }
+  .brett-layout .brett-mini {
+    @apply w-16;
+  }
+  .chip-pick:has(:checked) {
+    @apply border-accent bg-accent-surface font-medium text-link;
+  }
+  .chip-pick:has(:focus-visible) {
+    outline: 2px solid var(--nkc-link);
+    outline-offset: 2px;
+  }
   /* Seitentext der Bereiche und Nachrichten (app/richtext.py) */
   .page-text {
     @apply max-w-3xl leading-relaxed [overflow-wrap:anywhere];
@@ -936,6 +1213,55 @@
   }
   .confirm-dialog::backdrop {
     background: rgb(0 0 0 / 0.45);
+  }
+  /* Schnellzugriff (C-220, app.js): Fenster mit Eingabe oben und den Treffern darunter; Knopf in der Seitenleiste */
+  .quick {
+    @apply mx-auto mt-[12vh] mb-auto w-[min(40rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-line bg-surface p-0 text-fg shadow-xl;
+    max-height: min(34rem, 76vh);
+  }
+  .quick[open] {
+    @apply flex;
+    animation: kc-pop-dialog 0.16s ease-out;
+  }
+  .quick::backdrop {
+    background: rgb(0 0 0 / 0.45);
+  }
+  .quick-head {
+    @apply flex shrink-0 items-center gap-3 border-b border-line px-4 text-muted;
+  }
+  .quick-input {
+    @apply h-14 min-w-0 flex-1 bg-transparent text-base text-fg outline-none placeholder:text-muted;
+  }
+  .quick-close {
+    @apply cursor-pointer rounded-md border border-line px-1.5 py-0.5 font-mono text-xs text-muted hover:text-fg;
+  }
+  .quick-list {
+    @apply min-h-0 flex-1 overflow-y-auto p-2;
+  }
+  .quick-group {
+    @apply px-3 pt-3 pb-1 text-xs font-medium text-muted;
+  }
+  .quick-item {
+    @apply flex min-h-11 items-center gap-3 rounded-lg px-3 py-1.5 text-sm;
+  }
+  .quick-item[aria-selected="true"] {
+    background: var(--nkc-accent-surface);
+    color: var(--nkc-link);
+  }
+  .quick-title {
+    @apply min-w-0 truncate font-medium;
+  }
+  .quick-sub {
+    @apply ml-auto max-w-[50%] min-w-0 shrink-0 truncate text-xs text-muted;
+  }
+  .quick-none {
+    @apply px-3 py-8 text-center text-sm text-muted;
+  }
+  .quick-open {
+    @apply min-h-10 cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-[#94A3B8] hover:bg-white/10 hover:text-white;
+  }
+  .quick-open kbd {
+    @apply rounded border border-white/15 px-1.5 py-0.5 font-mono text-xs;
   }
   .confirm-title {
     @apply font-heading text-lg font-semibold tracking-tight [overflow-wrap:anywhere];
@@ -1374,6 +1700,80 @@
 }
 .side {
   view-transition-name: kc-side;
+}
+/* Handybreite (C-219): Leiste oben bleibt stehen, die Seitenleiste liegt als Menü darunter und füllt den Schirm */
+.top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  height: 3.5rem;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.75rem;
+  background: var(--color-sidebar);
+  color: #f1f5f9;
+  view-transition-name: kc-top;
+}
+.top-btn {
+  position: relative;
+  display: flex;
+  height: 2.75rem;
+  width: 2.75rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.75rem;
+  color: #cbd5e1;
+}
+.top-btn:hover {
+  background: rgb(255 255 255 / 0.08);
+  color: #fff;
+}
+.top-dot {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  height: 0.5rem;
+  width: 0.5rem;
+  border-radius: 9999px;
+  background: var(--nkc-accent);
+  box-shadow: 0 0 0 2px var(--color-sidebar);
+}
+@media (width >= 48rem) {
+  .top-bar {
+    display: none;
+  }
+}
+::view-transition-group(kc-top),
+::view-transition-new(kc-top) {
+  animation: none;
+}
+::view-transition-old(kc-top) {
+  display: none;
+}
+@media (width < 48rem) {
+  .side-drawer {
+    display: none;
+    position: fixed;
+    inset: 3.5rem 0 0 0;
+    z-index: 40;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .side-drawer.side-open {
+    display: flex;
+    animation: kc-drawer 0.16s ease-out;
+  }
+  html.menu-open {
+    overflow: hidden;
+  }
+}
+@keyframes kc-drawer {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
 }
 ::view-transition-group(kc-side),
 ::view-transition-new(kc-side) {

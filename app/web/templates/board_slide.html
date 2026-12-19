@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+{% block title %}{{ slide.label }}{% endblock %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/brett/verwalten">← Schwarzes Brett verwalten</a></p>
+<div class="mt-2 flex flex-wrap items-center gap-3">
+  <h1 class="page-title mr-auto [overflow-wrap:anywhere]">{{ slide.label }}</h1>
+  {% if slide.status != "an" %}<span class="badge badge-off">{{ slide.status | t }}</span>{% endif %}
+  <a class="btn" href="/brett?seite={{ slide.id }}">Vorschau</a>
+</div>
+
+<form method="post" action="/brett/seite/{{ slide.id }}" class="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]" autocomplete="off" @submit="check($event)"
+      x-data='kcBoardSlide({{ {"windows": windows, "layouts": layouts, "seconds": slide.seconds, "limits": limits, "sheetExts": sheet_exts, "exts": exts, "maxMb": max_mb} | tojson }})'>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="windows" :value="windowsJson">
+
+  <div class="min-w-0 space-y-5">
+    <section class="card space-y-4 p-6" aria-labelledby="b-aufteilung">
+      <h2 id="b-aufteilung" class="heading text-lg">Aufteilung</h2>
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Aufteilung wählen">
+        {% for l in layouts %}
+        <button type="button" class="brett-layout" title="{{ l.label | t }}" aria-label="{{ l.label | t }}" @click="applyLayout({{ loop.index0 }})">
+          <span class="brett-mini block">{% for r in l.rects %}<span style="left:{{ r[0] }}%;top:{{ r[1] }}%;width:{{ r[2] }}%;height:{{ r[3] }}%"></span>{% endfor %}</span>
+        </button>
+        {% endfor %}
+      </div>
+      <p class="text-sm text-danger" x-show="hint" x-text="hint" role="alert" x-cloak></p>
+      <div class="brett-plan" x-ref="plan" @pointermove="drag($event)" @pointerup="drop($event)" @pointercancel="drop($event)">
+        <template x-for="(win, index) in windows" :key="win.key">
+          <div class="brett-plan-window" role="button" tabindex="0" :aria-pressed="selected === index" :aria-label="texts.window + ' ' + (index + 1)"
+               :style="`left:${win.x}%;top:${win.y}%;width:${win.w}%;height:${win.h}%`"
+               :class="win.over ? 'brett-plan-over' : ''"
+               @pointerdown="grab($event, index, 'move')" @keydown="nudge($event, index)" @focus="selected = index"
+               @dragover.prevent="win.over = true" @dragleave="win.over = false" @drop.prevent="dropped($event, win); selected = index">
+            <img class="brett-plan-thumb" x-show="win.kind === 'datei' && win.pages" :src="win.kind === 'datei' && win.pages ? image(win, 1, true) : ''" alt="" draggable="false">
+            <span class="brett-plan-label">
+              <span class="brett-plan-number" x-text="index + 1"></span>
+              <span class="min-w-0 truncate" x-text="summary(win)"></span>
+            </span>
+            <span class="brett-plan-grip" @pointerdown.stop="grab($event, index, 'size')" aria-hidden="true"></span>
+          </div>
+        </template>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" class="btn btn-small" @click="addWindow()" :disabled="windows.length >= limits.windows">+ Fenster</button>
+        <span class="text-sm text-muted">Fenster verschieben oder an der Ecke ziehen. Dateien lassen sich auf ein Fenster ziehen.</span>
+      </div>
+    </section>
+
+    <template x-for="(win, index) in windows" :key="win.key">
+      <section class="card space-y-4 p-6" :class="selected === index ? 'border-accent' : ''" @focusin="selected = index" :aria-label="texts.window + ' ' + (index + 1)">
+        <div class="flex flex-wrap items-center gap-3">
+          <h2 class="heading mr-auto text-lg"><span x-text="texts.window"></span> <span x-text="index + 1"></span></h2>
+          <button type="button" class="btn btn-remove btn-small" @click="removeWindow(index)" x-show="windows.length > 1">Fenster entfernen</button>
+        </div>
+        <div class="flex flex-wrap gap-2" role="group" :aria-label="texts.content">
+          {% for key, label in kinds %}
+          <button type="button" class="chip" :class="win.kind === '{{ key }}' ? 'chip-on' : ''" :aria-pressed="win.kind === '{{ key }}'" @click="win.kind = '{{ key }}'">{{ label | t }}</button>
+          {% endfor %}
+        </div>
+
+        <div class="space-y-4" x-show="win.kind === 'datei'">
+          <input class="sr-only" type="file" tabindex="-1" aria-hidden="true" :id="'b-datei-' + win.key" accept="{% for e in exts %}.{{ e }}{{ ',' if not loop.last }}{% endfor %}" @change="chosen($event, win)">
+
+          {# Noch keine Datei: Fläche zum Ablegen #}
+          <div class="brett-drop" :class="win.over ? 'brett-drop-over' : ''" x-show="!win.file_id && !win.sending"
+               @dragover.prevent="win.over = true" @dragleave="win.over = false" @drop.prevent="dropped($event, win)">
+            <svg class="h-8 w-8 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+            <p class="font-medium">Datei hierher ziehen</p>
+            <button type="button" class="btn btn-small" @click="pick(win)">Datei auswählen</button>
+            <p class="text-sm text-muted">PDF, Word, Excel, PowerPoint, Bild · bis {{ max_mb }} MB</p>
+          </div>
+
+          {# Unterwegs #}
+          <div class="brett-file" x-show="win.sending" role="status">
+            <span class="brett-file-art" x-text="win.sending ? '.' + win.sending.ext : ''"></span>
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-medium" x-text="win.sending ? win.sending.name : ''"></p>
+              <p class="mt-1 flex items-center gap-2 text-sm text-muted">
+                <span class="meter brett-meter" aria-hidden="true"><span :style="'width:' + (win.sending ? win.sending.percent : 0) + '%'"></span></span>
+                <span>wird hochgeladen</span> <span x-text="(win.sending ? win.sending.percent : 0) + ' %'"></span>
+              </p>
+            </div>
+            <button type="button" class="btn btn-small" @click="cancel(win)">Abbrechen</button>
+          </div>
+
+          {# Datei da: Angaben, Vorschau der Seiten, Aktionen #}
+          <div class="space-y-3" x-show="win.file_id && !win.sending"
+               :class="win.over ? 'brett-drop-over rounded-lg' : ''" @dragover.prevent="win.over = true" @dragleave="win.over = false" @drop.prevent="dropped($event, win)">
+            <div class="brett-file">
+              <span class="brett-file-art" x-text="'.' + win.ext"></span>
+              <div class="min-w-0 flex-1">
+                <p class="font-medium [overflow-wrap:anywhere]" x-text="win.name"></p>
+                <p class="text-sm text-muted">
+                  <span x-text="size(win)"></span>
+                  <span x-show="win.state === 'fertig'"> · <span x-text="win.pages"></span> <span x-show="win.pages === 1">Seite</span><span x-show="win.pages !== 1">Seiten</span></span>
+                  <span x-show="win.state === 'wartet' || win.state === 'laeuft'" role="status"> · wird umgewandelt …</span>
+                  <span x-show="pending(win)"> · noch nicht gespeichert</span>
+                </p>
+              </div>
+              <div class="flex flex-wrap justify-end gap-2">
+                <button type="button" class="btn btn-small" @click="pick(win)">Ersetzen</button>
+                <a class="btn btn-small" :href="'/brett/datei/' + win.file_id + '/original'" download>Herunterladen</a>
+                <button type="button" class="btn btn-small" @click="clearFile(win)">Entfernen</button>
+              </div>
+            </div>
+            <p class="notice notice-error" x-show="win.state === 'fehler'" x-text="win.error" role="alert"></p>
+            <div class="brett-thumbs" x-show="win.state === 'wartet' || win.state === 'laeuft'" aria-hidden="true">
+              <span class="skeleton brett-thumb-wait"></span>
+            </div>
+            <div class="brett-thumbs" x-show="win.state === 'fertig' && win.pages" role="group" aria-label="Vorschau der Seiten">
+              <template x-for="number in shownPages(win)" :key="win.file_id + '-' + win.revision + '-' + number">
+                <a class="brett-thumb" :href="image(win, number, false)" target="_blank" rel="noopener" :title="texts.page + ' ' + number">
+                  <img :src="image(win, number, true)" alt="" loading="lazy">
+                  <span x-text="number" x-show="win.pages > 1"></span>
+                </a>
+              </template>
+              <span class="self-center px-2 text-sm text-muted" x-show="win.pages > limits.thumbs">+ <span x-text="win.pages - limits.thumbs"></span> <span>weitere</span></span>
+            </div>
+          </div>
+          <p class="notice notice-error" x-show="win.problem" x-text="win.problem" role="alert"></p>
+
+          {# Excel: Blatt und Bereich #}
+          <div class="space-y-3" x-show="win.file_id && isSheet(win) && !win.sending">
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label class="field-label" :for="'b-blatt-' + win.key">Blatt</label>
+                <select class="input" :id="'b-blatt-' + win.key" x-model="win.sheet" @change="sheetPicked(win)" :disabled="!win.sheets.length">
+                  <option value="">Alle Blätter</option>
+                  <template x-for="name in win.sheets" :key="name"><option :value="name" x-text="name" :selected="name === win.sheet"></option></template>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" :for="'b-bereich-' + win.key">Bereich (optional)</label>
+                <div class="flex gap-2">
+                  <input class="input min-w-0 flex-1" type="text" :id="'b-bereich-' + win.key" x-model="win.cell_range" maxlength="20" placeholder="A1:F20" @change="part(win)" @keydown.enter.prevent="$event.target.blur()" :disabled="!win.sheets.length">
+                  <button type="button" class="btn shrink-0" @click="toggleGrid(win)" :aria-expanded="win.picking ? 'true' : 'false'" :disabled="!win.sheets.length">Markieren</button>
+                </div>
+              </div>
+            </div>
+            <div class="brett-grid-box" x-show="win.picking">
+              <div class="flex flex-wrap gap-2" role="group" aria-label="Blatt">
+                <template x-for="name in win.sheets" :key="name">
+                  <button type="button" class="chip" :class="win.gridSheet === name ? 'chip-on' : ''" :aria-pressed="win.gridSheet === name" @click="showGrid(win, name)" x-text="name"></button>
+                </template>
+              </div>
+              <div class="brett-grid" :id="'b-raster-' + win.key" tabindex="0" role="group" aria-label="Zellen des Blatts"></div>
+              <p class="text-sm text-muted" x-show="win.gridMore">Das Blatt ist größer, als hier steht. Einen Bereich dahinter von Hand eingeben.</p>
+              <p class="text-sm text-muted" x-show="win.gridEmpty">Dieses Blatt lässt sich hier nicht zeigen. Den Bereich von Hand eingeben.</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm">Markiert: <span class="font-mono font-medium" x-text="win.picked || '–'"></span></span>
+                <button type="button" class="btn btn-primary btn-small ml-auto" @click="applyGrid(win)" :disabled="!win.picked">Bereich übernehmen</button>
+                <button type="button" class="btn btn-small" @click="wholeSheet(win)">Ganzes Blatt</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="max-w-xs" x-show="win.file_id && !win.sending">
+            <label class="field-label" :for="'b-takt-' + win.key">Sekunden je Seite</label>
+            <input class="input" type="number" inputmode="numeric" :id="'b-takt-' + win.key" x-model.number="win.page_seconds" :min="limits.page[0]" :max="limits.page[1]" step="1" :required="win.kind === 'datei'">
+          </div>
+        </div>
+
+        <div x-show="win.kind === 'web'">
+          <label class="field-label" :for="'b-url-' + win.key">Adresse der Webseite</label>
+          <input class="input" type="text" inputmode="url" :id="'b-url-' + win.key" x-model="win.url" maxlength="2000" placeholder="https://" :required="win.kind === 'web'">
+        </div>
+
+        <div class="space-y-4" x-show="win.kind === 'text'">
+          <div>
+            <label class="field-label" :for="'b-titel-' + win.key">Überschrift</label>
+            <input class="input" type="text" :id="'b-titel-' + win.key" x-model="win.title" maxlength="200">
+          </div>
+          <div>
+            <label class="field-label" :for="'b-text-' + win.key">Text</label>
+            <textarea class="input min-h-28 py-2" :id="'b-text-' + win.key" x-model="win.body" maxlength="4000"></textarea>
+          </div>
+        </div>
+      </section>
+    </template>
+  </div>
+
+  <aside class="space-y-5">
+    <section class="card space-y-4 p-6">
+      <h2 class="heading text-lg">Seite</h2>
+      <div>
+        <label class="field-label" for="b-titel">Titel (optional)</label>
+        <input class="input" id="b-titel" name="title" type="text" value="{{ slide.title }}" maxlength="200">
+      </div>
+      <div>
+        <label class="field-label" for="b-dauer">Dauer in Sekunden</label>
+        <input class="input" id="b-dauer" name="seconds" type="number" inputmode="numeric" x-model.number="seconds" :min="Math.max(limits.seconds[0], need)" :max="limits.seconds[1]" step="1" required @blur="raise()">
+        <p class="mt-1 text-sm text-muted" x-show="need" x-cloak><span x-text="texts.atLeast"></span> <span x-text="need"></span> s: <span x-text="needText"></span></p>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="field-label" for="b-ab">Zeigen ab</label>
+          <input class="input" id="b-ab" name="show_from" type="date" value="{{ slide.show_from.isoformat() if slide.show_from }}">
+        </div>
+        <div>
+          <label class="field-label" for="b-bis">Zeigen bis</label>
+          <input class="input" id="b-bis" name="show_until" type="date" value="{{ slide.show_until.isoformat() if slide.show_until }}">
+        </div>
+      </div>
+      <label class="flex items-center gap-2.5"><input class="switch" type="checkbox" name="active" {{ "checked" if slide.active }}> Seite zeigen</label>
+    </section>
+    <p class="notice notice-error" x-show="blocked" x-text="blocked" role="alert" x-cloak></p>
+    <button type="submit" class="btn btn-primary">Speichern</button>
+    <div class="border-t border-line pt-4">
+      <button type="submit" class="btn btn-danger btn-small" formaction="/brett/seite/{{ slide.id }}/loeschen" formnovalidate data-halten data-frage="Seite mit ihren Inhalten löschen?">Seite löschen</button>
+    </div>
+  </aside>
+</form>
+{% endblock %}

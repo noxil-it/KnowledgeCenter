@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Schwarzes Brett</title>
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="stylesheet" href="/static/css/app.css?v={{ v }}">
+  <script defer src="/static/js/brett.js?v={{ v }}"></script>
+</head>
+<body style="margin:0;background:#0d1017">
+  <main class="brett brett-full" data-brett data-brett-wach data-src="{{ source }}" data-leer="{{ empty | t }}"></main>
+</body>
+</html>

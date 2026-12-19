@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Schwarzes Brett{% endblock %}
+{% block head %}<script defer src="/static/js/brett.js?v={{ v }}"></script>{% endblock %}
+{% block content %}
+{% if preview %}<a class="text-sm text-link hover:underline" href="/brett/seite/{{ preview.id }}">← Seite bearbeiten</a>{% endif %}
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <h1 class="page-title">{% if preview %}Vorschau{% else %}Schwarzes Brett{% endif %}</h1>
+  {% if can_edit and not preview %}<a class="btn" href="/brett/verwalten">Verwalten</a>{% endif %}
+</div>
+
+<div class="mt-6">
+  <div class="brett brett-box" data-brett data-src="{{ source }}" data-leer="{{ empty | t }}"></div>
+  <div class="mt-3 flex flex-wrap items-center gap-2">
+    <button type="button" class="btn btn-small" data-brett-zurueck aria-label="Vorherige Seite">‹</button>
+    <button type="button" class="btn btn-small" data-brett-pause aria-pressed="false">Anhalten</button>
+    <button type="button" class="btn btn-small" data-brett-weiter aria-label="Nächste Seite">›</button>
+    <span class="text-sm text-muted tabular-nums" data-brett-stand aria-live="off"></span>
+    <button type="button" class="btn btn-small ml-auto" data-brett-vollbild>Vollbild</button>
+  </div>
+</div>
+{% endblock %}

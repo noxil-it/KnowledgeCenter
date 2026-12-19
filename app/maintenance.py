@@ -26,7 +26,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app import audit, backup, licensing, offsite, permreq, processes, productindex, spaces
+from app import audit, backup, board, licensing, offsite, permreq, processes, productindex, spaces
 from app.access import HUMAN
 from app.config import Settings
 from app.notify import add_notification
@@ -77,6 +77,7 @@ async def optimize(engine: AsyncEngine, audit_days: int = 0, permreq_months: int
             "DELETE FROM index_runs WHERE finished_at < now() - interval '90 days'"))).rowcount
         logged = await audit.prune(conn, audit_days)
         requests = await permreq.purge(conn, permreq_months)
+        await board.purge(conn)  # Dateien des Schwarzen Bretts, die zu keinem Fenster mehr gehören
     async with engine.connect() as conn:
         conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
         await conn.execute(text("VACUUM (ANALYZE)"))
@@ -145,6 +146,7 @@ async def remove_orphans(engine: AsyncEngine, settings: Settings) -> dict:
             known = {d.path for d in uploads if d.id not in gone} | {v.path for v in versions if v.document_id not in gone}
             # Dateien, aus denen Seiten der Bereiche bestehen, liegen im selben Ordner (C-45)
             known |= set((await conn.execute(text("SELECT storage_key FROM page_files"))).scalars())
+            known |= set((await conn.execute(text("SELECT storage_key FROM board_files"))).scalars())
             stray = await asyncio.to_thread(_orphan_files, settings, known)
             for path in stray:
                 await asyncio.to_thread(path.unlink, True)

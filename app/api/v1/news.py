@@ -58,7 +58,8 @@ class Publish(Body):
 
 
 def _out(row, images: list[int] | None = None, *, full: bool = False) -> dict:
-    out = {key: row[key] for key in ("id", *FIELDS, "is_template", "created_at", "notified_at")}
+    out = {key: row[key] for key in ("id", *FIELDS, "is_template", "created_at", "notified_at", "publish_at",
+                                     "feedback_off")}
     out |= {"author": row.get("author"), "excerpt": richtext.plain(row["body"], 220), "url": f"/nachrichten/{row['id']}"}
     if "confirmed" in row:
         out["confirmed"] = row["confirmed"]  # so viele haben das Lesen bestätigt
@@ -77,6 +78,7 @@ def _form(values: dict, *, notify: bool, template: bool = False) -> dict:
             "must_confirm": on(values["must_confirm"]), "important": on(values["important"]),
             "link_url": values["link_url"], "link_label": values["link_label"],
             "expires_on": values["expires_on"].isoformat() if values["expires_on"] else "",
+            "no_feedback": on(values.get("feedback_off", False)),  # bleibt bei einer Änderung, wie es ist
             "notify": on(notify), "aktion": "vorlage" if template else "speichern"}
 
 
@@ -121,7 +123,7 @@ async def create_news(request: Request, body: NewsIn, user: User = WRITER):
 async def update_news(request: Request, news_id: int, body: NewsChange, user: User = WRITER):
     """Nur die angegebenen Felder ändern sich."""
     current = await _load(request, news_id, user)
-    values = {**{k: current[k] for k in FIELDS}, **changed(body, "notify")}
+    values = {**{k: current[k] for k in (*FIELDS, "feedback_off")}, **changed(body, "notify")}
     await call_page(pages.save_news, request, user, _form(values, notify=body.notify), news_id=news_id)
     return await _load(request, news_id, user)
 
@@ -133,7 +135,7 @@ async def publish_news(request: Request, news_id: int, body: Publish | None = No
     template = await _load(request, news_id, user)
     if not template["is_template"]:
         raise HTTPException(409, "Diese Nachricht ist schon veröffentlicht.")
-    values = {**{k: template[k] for k in FIELDS}, "expires_on": body.expires_on}
+    values = {**{k: template[k] for k in (*FIELDS, "feedback_off")}, "expires_on": body.expires_on}
     done = await call_page(pages.save_news, request, user, _form(values, notify=body.notify))
     return await _load(request, done.number(r"/nachrichten/(\d+)"), user)
 

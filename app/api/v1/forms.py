@@ -1,4 +1,4 @@
-"""Formulare und Umfragen: lesen, erstellen, senden und auswerten. Ein Formular gehört dem Konto, das es angelegt
+"""Umfragen: lesen, erstellen, senden und auswerten. Ein Formular gehört dem Konto, das es angelegt
 hat; nur dieses Konto und Administratoren ändern es und sehen die Antworten."""
 
 import json
@@ -17,15 +17,16 @@ from app.web import form_pages as pages
 
 router = APIRouter(prefix=f"{PREFIX}/forms", tags=["Formulare"])
 EDITOR = Depends(require("forms.create"))
-FIELDS = ("title", "description", "deadline", "remind_days", "anonymous", "as_news")
+FIELDS = ("title", "description", "deadline", "remind_days", "anonymous", "as_news", "show_results")
 
 
 class Question(Body):
-    kind: Literal["auswahl", "mehrfach", "text", "bewertung", "janein", "datum", "abschnitt"]
+    kind: Literal["auswahl", "mehrfach", "text", "bewertung", "janein", "datum", "abschnitt", "kenntnis"]
     label: str
     required: bool = False
     other: bool = False  # bei Auswahl: zusätzlich „Sonstiges“ mit freiem Text
     options: list[str] = []
+    body: str = ""  # bei „kenntnis“: der Text, den die Person vor dem Absenden bestätigt
 
 
 class FormIn(Body):
@@ -37,6 +38,7 @@ class FormIn(Body):
     remind_days: int = 0  # so viele Tage vor der Frist erinnern, 0: nicht
     anonymous: bool = False
     as_news: bool = False  # beim Senden zusätzlich als Nachricht (verlangt das Recht, Nachrichten zu schreiben)
+    show_results: bool = False  # wer geantwortet hat, sieht die Balken der Auswahlfragen
     template_id: int | None = None  # Fragen aus dieser Vorlage, wenn `questions` leer ist
     send: bool = False  # gleich an die Empfänger senden
 
@@ -50,6 +52,7 @@ class FormChange(Body):
     remind_days: int | None = None
     anonymous: bool | None = None
     as_news: bool | None = None
+    show_results: bool | None = None
 
 
 async def _load(request: Request, form_id: int, user: User) -> dict:
@@ -68,11 +71,12 @@ async def _load(request: Request, form_id: int, user: User) -> dict:
 
 def _save_values(values: dict, *, send: bool = False) -> dict:
     return {"title": values["title"], "description": values["description"],
-            "questions": json.dumps([{k: q[k] for k in ("kind", "label", "required", "other", "options")}
+            "questions": json.dumps([{k: q.get(k, "") for k in ("kind", "label", "required", "other", "options", "body")}
                                      for q in values["questions"]]),
             "recipients": json.dumps([{"kind": r["kind"], "value": r["value"]} for r in values["recipients"]]),
             "deadline": values["deadline"].isoformat() if values["deadline"] else "",
             "remind_days": values["remind_days"], "anonymous": on(values["anonymous"]), "as_news": on(values["as_news"]),
+            "show_results": on(values["show_results"]),
             "aktion": "senden" if send else "speichern"}
 
 
@@ -118,7 +122,7 @@ async def update_form(request: Request, form_id: int, body: FormChange, user: Us
     ändern, solange das Formular ein Entwurf ist."""
     current = await _load(request, form_id, user)
     changes = changed(body)
-    fixed = {"questions", "recipients", "anonymous", "as_news"} & set(changes)
+    fixed = {"questions", "recipients", "anonymous", "as_news", "show_results"} & set(changes)
     if fixed and current["status"] != "entwurf":
         raise HTTPException(409, "Das Formular ist schon gesendet: Fragen und Empfänger lassen sich nicht mehr ändern.")
     await call_page(pages.save_form, request, user, _save_values({**current, **changes}), form_id=form_id)

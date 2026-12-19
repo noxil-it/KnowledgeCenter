@@ -35,7 +35,7 @@ INTERVAL_S = 300  # so oft gleicht die Anwendung den Index an den Bestand an
 LOCK_KEY = 772_125  # nur ein Angleichen zur Zeit (pg_advisory_xact_lock)
 TEXT_MAX = 20000
 NEWS, CONTACT, ORG, FORM, OWNER, IT = "nachricht", "kontakt", "organigramm", "formular", "eigentuemer", "it"
-NAMES = {NEWS: "Nachrichten", CONTACT: "Telefonliste", ORG: "Organigramm", FORM: "Formulare", OWNER: "Dateneigentümer",
+NAMES = {NEWS: "Nachrichten", CONTACT: "Telefonliste", ORG: "Organigramm", FORM: "Umfragen und Anträge", OWNER: "Dateneigentümer",
          IT: "IT-Infrastruktur"}
 IT_PAST_DAYS = 90  # so lange nennt ein System seine beendeten Störungen und Wartungen
 KINDS = tuple(NAMES)
@@ -225,7 +225,7 @@ async def _org(conn: AsyncConnection, settings: Settings) -> list[Item]:
 
 
 async def _forms(conn: AsyncConnection, settings: Settings) -> list[Item]:
-    """Laufende Formulare und Anträge: Titel, Beschreibung, Frist und die Fragen. Antworten stehen nie im Index."""
+    """Laufende Umfragen und Antragsformulare: Titel, Beschreibung, Frist und die Fragen. Antworten stehen nie im Index."""
     questions: dict[int, list[str]] = {}
     for q in await conn.execute(text(
             f"SELECT q.form_id, q.kind, q.label FROM form_questions q JOIN forms f ON f.id = q.form_id WHERE {forms.RUNNING} "
@@ -234,13 +234,13 @@ async def _forms(conn: AsyncConnection, settings: Settings) -> list[Item]:
     items = []
     for f in await conn.execute(text(
             f"SELECT f.id, f.title, f.description, f.deadline, f.approval, f.anonymous FROM forms f WHERE {forms.RUNNING} ORDER BY f.id")):
-        what = "Antrag" if f.approval else "Formular"
+        what = "Antrag" if f.approval else "Umfrage"
         body = _lines(((what, f.title), ("Frist", f"{f.deadline:%d.%m.%Y}" if f.deadline else ""),
                        ("Antworten", "anonym" if f.anonymous else ""), ("Beschreibung", f.description.strip())))
         sections = [(f.title, body)]
         if questions.get(f.id):
-            sections.append(("Fragen", f"Fragen im {what} „{f.title}“:\n" + "\n".join(questions[f.id])))
-        items.append(Item(str(f.id), f.title, _place("Formulare", "Anträge" if f.approval else ""), sections))
+            sections.append(("Fragen", f"Fragen {'im Antrag' if f.approval else 'der Umfrage'} „{f.title}“:\n" + "\n".join(questions[f.id])))
+        items.append(Item(str(f.id), f.title, _place("Umfragen und Anträge", "Anträge" if f.approval else "Umfragen"), sections))
     return items
 
 

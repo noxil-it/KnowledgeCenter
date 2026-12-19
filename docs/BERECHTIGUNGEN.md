@@ -37,7 +37,7 @@ was es selbst betrifft:
   aus dem Verzeichnis oder von der Verwaltung (Benutzer und Rechte).
 - **eigene Ansicht**: Favoriten der Telefonliste, Mitteilungen und
   Nachrichten als gelesen vermerken, Rückmeldung zur eigenen Suchanfrage.
-- **was an sie gerichtet ist**: Formulare ausfüllen und Anträge stellen, deren Zielgruppe sie angehört; Anträge
+- **was an sie gerichtet ist**: das Schwarze Brett ansehen; Nachrichten, die sie sieht, mit „Gefällt mir“ versehen und kommentieren; Formulare ausfüllen und Anträge stellen, deren Zielgruppe sie angehört; Anträge
   entscheiden, die bei ihr zur Genehmigung liegen; Nachrichten und Seiten mit
   Lesebestätigung bestätigen; eine an sie gerichtete Kenntnisnahme bestätigen; den Stand
   einer Maßnahme melden, für die sie verantwortlich ist; als eingetragener Dateneigentümer die Zugriffe auf den
@@ -103,8 +103,9 @@ Abteilung dem Abgleich. Die Gruppe Administratoren lässt sich über eine Abteil
 |---|---|---|
 | Start | Anwendungen der Startseite bearbeiten (Kacheln und Gruppen für alle oder eine Abteilung: hinzufügen, ändern, ordnen, entfernen) | nur Administratoren |
 | Nachrichten | Nachrichten erstellen, veröffentlichen und bearbeiten (auch die anderer), Vorlagen pflegen | Redakteure |
+| Schwarzes Brett | Schwarzes Brett verwalten (Seiten, Inhalte, Anzeige ohne Anmeldung) | Redakteure |
 | Bereiche | Bereiche anlegen und verwalten (Name, Lesen/Bearbeiten, Löschen), und zwar die Bereiche, die man bearbeiten darf; wer anlegt, darf seinen Bereich bearbeiten | nur Administratoren |
-| Formulare | Formulare erstellen und veröffentlichen; Antworten sieht nur, wem das Formular gehört | Redakteure |
+| Umfragen und Anträge | Umfragen und Antragsformulare erstellen und veröffentlichen; Antworten sieht nur, wem sie gehören | Redakteure |
 | Telefonliste | Telefonliste bearbeiten (Einträge von Hand) | Redakteure |
 | Telefonliste | Telefonliste drucken und exportieren (Drucken / PDF, vCard) | Leser (alle) |
 | Dateneigentümer | Dateneigentümer eintragen und bearbeiten (Orte von Hand, weitere Eigentümer, Ausblenden) | nur Administratoren |
@@ -142,9 +143,9 @@ Jedes Modul ist **an**, **aus** oder im **Testbetrieb**:
 | Testbetrieb | die eingetragenen Tester (Gruppen, Benutzer) und alle Administratoren |
 | aus | niemand, auch kein Administrator; einschalten lässt es sich jederzeit wieder |
 
-Module: Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, Berechtigungsanträge, IT-Infrastruktur,
+Module: Nachrichten, Schwarzes Brett, Bereiche, Umfragen und Anträge, Telefonliste, Dateneigentümer, Berechtigungsanträge, IT-Infrastruktur,
 Fragen & Suchen, Dokumente, Organigramm, Tätigkeitsfelder, Prozesse, Überprüfungen, Kenntnisnahme, Maßnahmen. Start,
-Mitteilungen und die Verwaltung sind immer an. Kenntnisnahme und Berechtigungsanträge sind zuschaltbar und nach der
+Mitteilungen und die Verwaltung sind immer an. Kenntnisnahme, Berechtigungsanträge und das Schwarze Brett sind zuschaltbar und nach der
 Installation aus.
 
 **Tätigkeitsfelder** hat keinen eigenen Reiter: Das Modul schaltet Tätigkeitsfelder und Anlaufstellen in Mein Konto,

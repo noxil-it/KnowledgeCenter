@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Formulare{% endblock %}
+{% block title %}Umfragen{% endblock %}
 {% block content %}
 <div class="flex flex-wrap items-center justify-between gap-3">
-  <h1 class="page-title">Formulare</h1>
+  <h1 class="page-title">Umfragen</h1>
   {% if can_write %}
-  <form method="post" action="/formulare">
+  <form method="post" action="/umfragen">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit" class="btn btn-primary">+ Neues Formular</button>
+    <button type="submit" class="btn btn-primary">+ Neue Umfrage</button>
   </form>
   {% endif %}
 </div>
@@ -14,60 +14,13 @@
 {% if can_write %}
 <div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Ansicht">
   {% for key, label in (("fuermich", "Für mich · " ~ (waiting | length)), ("meine", "Meine"), ("vorlagen", "Vorlagen")) %}
-  <a class="chip {{ 'chip-on' if view == key }}" href="/formulare?ansicht={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label | t }}</a>
+  <a class="chip {{ 'chip-on' if view == key }}" href="/umfragen?ansicht={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label | t }}</a>
   {% endfor %}
 </div>
 {% endif %}
 
 {% if view == "fuermich" %}
-{% if to_decide %}
-<h2 class="label-quiet mt-8">Zu genehmigen</h2>
-<section class="card relative mt-2 overflow-x-auto" aria-label="Zu genehmigen">
-  <ul class="divide-y divide-line">
-    {% for r in to_decide %}
-    <li class="flex flex-wrap items-center gap-3 px-5 py-4">
-      <a class="min-w-0 flex-1 font-semibold hover:text-link [overflow-wrap:anywhere]" href="/formulare/antrag/{{ r.id }}">{{ r.title }}</a>
-      <span class="text-sm text-muted">{{ r.requester or "–" }} · {{ r.created_at | dt }}</span>
-      <a class="btn btn-primary btn-small" href="/formulare/antrag/{{ r.id }}">Entscheiden</a>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-{% if applications %}
-<h2 class="label-quiet mt-8">Anträge</h2>
-<section class="card relative mt-2 overflow-x-auto" aria-label="Anträge">
-  <ul class="divide-y divide-line">
-    {% for f in applications %}
-    <li class="flex flex-wrap items-center gap-3 px-5 py-4">
-      <a class="min-w-0 flex-1 font-semibold hover:text-link [overflow-wrap:anywhere]" href="/formulare/{{ f.id }}">{{ f.title }}</a>
-      <a class="btn btn-quiet btn-small" href="/formulare/{{ f.id }}">Antrag stellen</a>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-{% if requests %}
-<h2 class="label-quiet mt-8">Meine Anträge</h2>
-<section class="card relative mt-2 overflow-x-auto" aria-label="Meine Anträge">
-  <table class="data-table">
-    <thead><tr><th>Antrag</th><th>Gestellt</th><th>Liegt bei</th><th>Stand</th></tr></thead>
-    <tbody>
-      {% for r in requests %}
-      <tr>
-        <td class="font-semibold [overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/antrag/{{ r.id }}">{{ r.title }}</a></td>
-        <td class="whitespace-nowrap">{{ r.created_at | dt }}</td>
-        <td>{{ (r.decider if r.approval != "offen" else r.approver) or "–" }}</td>
-        <td><span class="badge {{ 'badge-sheet' if r.approval == 'genehmigt' else 'badge-pdf' if r.approval == 'abgelehnt' else 'badge-slide' }}">{{ r.approval }}</span></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% endif %}
-{% if waiting or not (to_decide or applications or requests) %}
-{% if to_decide or applications or requests %}<h2 class="label-quiet mt-8">Formulare</h2>{% endif %}
-<section class="card relative mt-6 overflow-x-auto" aria-label="Offene Formulare">
+<section class="card relative mt-6 overflow-x-auto" aria-label="Offene Umfragen">
   <ul class="divide-y divide-line">
     {% for f in waiting %}
     <li class="flex flex-wrap items-center gap-3 px-5 py-4">
@@ -81,16 +34,17 @@
     {% endfor %}
   </ul>
 </section>
-{% endif %}
 {% if answered %}
 <h2 class="label-quiet mt-8">Beantwortet</h2>
-<ul class="mt-2 space-y-1 text-sm text-muted">{% for f in answered %}<li>{% with still=true %}{% include "_tick.html" %}{% endwith %} {{ f.title }}</li>{% endfor %}</ul>
+<ul class="mt-2 space-y-1 text-sm text-muted">
+  {% for f in answered %}<li>{% with still=true %}{% include "_tick.html" %}{% endwith %} {{ f.title }}{% if f.show_results %} · <a class="text-link hover:underline" href="/formulare/{{ f.id }}">Ergebnis</a>{% endif %}</li>{% endfor %}
+</ul>
 {% endif %}
 {% else %}
-<section class="card relative mt-6 overflow-x-auto" aria-label="{{ 'Vorlagen' if view == 'vorlagen' else 'Meine Formulare' }}">
+<section class="card relative mt-6 overflow-x-auto" aria-label="{{ 'Vorlagen' if view == 'vorlagen' else 'Meine Umfragen' }}">
   {% if rows %}
   <table class="data-table">
-    <thead><tr><th>Formular</th><th>{{ "Von" if view == "vorlagen" else "Stand" }}</th>{% if view == "meine" %}<th>Rücklauf</th><th>Frist</th>{% endif %}<th><span class="sr-only">Aktionen</span></th></tr></thead>
+    <thead><tr><th>Umfrage</th><th>{{ "Von" if view == "vorlagen" else "Stand" }}</th>{% if view == "meine" %}<th>Rücklauf</th><th>Frist</th>{% endif %}<th><span class="sr-only">Aktionen</span></th></tr></thead>
     <tbody>
       {% for f in rows %}
       <tr>
@@ -98,7 +52,7 @@
         {% if view == "vorlagen" %}
         <td>{{ f.owner or "–" }}</td>
         <td class="text-right">
-          <form method="post" action="/formulare" class="inline">
+          <form method="post" action="/umfragen" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="vorlage" value="{{ f.id }}">
             <button type="submit" class="btn btn-quiet btn-small">Verwenden</button>
@@ -115,7 +69,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="p-6 text-muted">{{ "Noch keine Vorlagen." if view == "vorlagen" else "Noch keine Formulare." }}</p>
+  <p class="empty p-6">{{ "Noch keine Vorlagen." if view == "vorlagen" else "Noch keine Umfragen." }}</p>
   {% endif %}
 </section>
 {% endif %}

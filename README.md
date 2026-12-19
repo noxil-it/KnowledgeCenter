@@ -1,7 +1,7 @@
 # NOXIL KnowledgeCenter
 
-Intranet und Wissensportal für Unternehmen in einer Anwendung: Nachrichten, Bereiche, Formulare und Telefonliste
-auf der einen Seite, eine Suche über Ablage, Dateiserver und Microsoft 365, Organigramm und Prozesse auf der
+Intranet und Wissensportal für Unternehmen in einer Anwendung: Nachrichten, Bereiche, Umfragen, Anträge und
+Telefonliste auf der einen Seite, eine Suche über Ablage, Dateiserver und Microsoft 365, Organigramm und Prozesse auf der
 anderen. Alles liegt hinter einer Anmeldung mit Gruppen und Rechten. Die Anwendung läuft vollständig in Docker auf
 einem eigenen Server und kommt ohne KI aus; eine KI lässt sich zuschalten, lokal oder bei einem Anbieter.
 
@@ -11,10 +11,12 @@ einem eigenen Server und kommt ohne KI aus; eine KI lässt sich zuschalten, loka
 
 | Reiter | Kurz |
 |---|---|
-| Start | Startseite je Person: Nachrichten, Anwendungen (für alle oder je Abteilung), offene Formulare, fällige Überprüfungen, Systemstatus |
-| Nachrichten | an alle, eine Abteilung oder einen Standort; Lesebestätigung, Vorlagen, Bilder |
+| Start | Startseite je Person: Nachrichten, Umfrage, Anwendungen (für alle oder je Abteilung), offene Umfragen, fällige Überprüfungen, Systemstatus |
+| Nachrichten | an alle, eine Abteilung oder einen Standort; Lesebestätigung, Vorlagen, Bilder, „Gefällt mir“ und Kommentare, Erscheinen zu einem Zeitpunkt |
+| Schwarzes Brett | Anzeige für Bildschirme: Seiten mit frei aufgeteilten Fenstern für PDF, Word, Excel, PowerPoint, Webseiten und Text, je mit eigener Dauer; auf Wunsch als Seite ohne Anmeldung; in der Vorgabe aus |
 | Bereiche | Seiten je Abteilung oder Thema, als Text oder als Datei (PDF, Word, Excel), mit Versionen, Aufgaben und Kommentaren |
-| Formulare | Umfragen und Abfragen mit Baukasten, Frist, Erinnerung und anonymer Auswertung |
+| Umfragen | Befragungen mit Baukasten, Frist, Erinnerung, anonymer Auswertung und Ergebnis für Teilnehmende; kurze Umfragen zum Abstimmen auf der Startseite |
+| Anträge | Anträge mit Genehmigung durch Vorgesetzte (Urlaub, Beschaffung) |
 | Telefonliste | aus Microsoft 365 und Active Directory, ergänzt um Einträge von Hand |
 | Dateneigentümer | wer für ein Verzeichnis, eine SharePoint-Seite oder ein Team verantwortlich ist, mit E-Mail und Telefon; Teams und Gruppen aus Microsoft 365, Verzeichnisse von Hand |
 | IT-Infrastruktur | Systeme, Störungen, Wartungen und Verfügbarkeit |
@@ -169,7 +171,7 @@ Die Anleitungen liegen im Ordner [docs](docs).
 | [BERECHTIGUNGEN.md](docs/BERECHTIGUNGEN.md) | Gruppen, Rechte, Module, Protokoll; was ein Anwender ohne weiteres Recht darf |
 | [ANMELDUNG.md](docs/ANMELDUNG.md) | Anmeldung über Microsoft 365 und Active Directory, Anmeldung ohne Eingabe über Kerberos |
 | [QUELLEN.md](docs/QUELLEN.md) | Ablage, Freigaben, Dateien aus Microsoft 365, Indexer und wer welche Quelle sieht |
-| [INTRANET.md](docs/INTRANET.md) | Start, Nachrichten, Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur, Design, Teams-Kanäle |
+| [INTRANET.md](docs/INTRANET.md) | Start, Schnellzugriff, Nachrichten, Schwarzes Brett, Bereiche, Umfragen, Anträge, Telefonliste, Dateneigentümer, IT-Infrastruktur, Design, Teams-Kanäle |
 | [WISSEN.md](docs/WISSEN.md) | Suche, Dokumente, Organigramm, Prozesse, Überprüfungen |
 | [KI.md](docs/KI.md) | KI-Suche: lokal, auf einem eigenen Server oder bei einem Anbieter |
 | [API.md](docs/API.md) | Schnittstelle für andere Programme: API-Schlüssel, Endpunkte, Beispiele |
@@ -197,5 +199,6 @@ Bedingungen stehen in [LICENSE](LICENSE). Fehler und Wünsche als [Issue](.githu
 
 Eingebundene Schriften und Skripte samt Lizenzen: [app/web/static/vendor/README.md](app/web/static/vendor/README.md).
 Das Indexer-Image enthält die Modelle für Seitenaufbau und Tabellen von Docling, Tesseract mit den
-Sprachpaketen Deutsch und Englisch und den Tokenizer von BAAI/bge-m3 (MIT-Lizenz). Die Modelle der lokalen KI
+Sprachpaketen Deutsch und Englisch, den Tokenizer von BAAI/bge-m3 (MIT-Lizenz) und für das Schwarze Brett
+LibreOffice (MPL 2.0) mit den Schriften Liberation, DejaVu, Carlito und Caladea (SIL OFL, DejaVu eigene freie Lizenz). Die Modelle der lokalen KI
 lädt `scripts/fetch_models.py` von huggingface.co; ihre Lizenzen stehen auf den dort genannten Modellseiten.

@@ -1917,6 +1917,442 @@ document.addEventListener("alpine:init", () => {
   }));
 
   // Formulare: Fragen und Empfänger im Baukasten zusammenstellen; gespeichert wird beides als JSON
+  // Schwarzes Brett (C-234): eine Seite bearbeiten – Fenster anordnen (verschieben, an der Ecke ziehen, mit den
+  // Pfeiltasten; Umschalt ändert die Größe) und je Fenster den Inhalt festlegen. Alles geht mit einem Speichern ab:
+  // die Fenster als JSON im Feld „windows“, Dateien in eigenen Feldern (file_<Schlüssel>).
+  Alpine.data("kcBoardSlide", (config) => ({
+    windows: [],
+    layouts: config.layouts,
+    limits: config.limits,
+    seconds: config.seconds,
+    selected: 0,
+    serial: 0,
+    hint: "",
+    held: null,
+    poll: null,
+    blocked: "",
+    texts: {
+      window: kcText("Fenster"), content: kcText("Inhalt"), page: kcText("Seite"), pages: kcText("Seiten"),
+      file: kcText("Datei"), atLeast: kcText("mindestens"),
+    },
+    // Was der Editor je Fenster zusätzlich führt: saved = die Datei, die beim Laden im Fenster steckte
+    extra(win) {
+      return {
+        saved: win.file_id || null, sending: null, over: false, problem: "", picking: false, grid: null, gridSheet: "",
+        gridMore: false, gridEmpty: false, picked: "",
+      };
+    },
+    init() {
+      this.windows = config.windows.map((win) => ({ ...win, key: ++this.serial, ...this.extra(win) }));
+      // braucht ein Dokument länger, als die Seite steht, wächst ihre Dauer mit
+      this.$watch("need", () => this.raise());
+      this.watch();
+    },
+    blank(rect) {
+      const win = {
+        id: null, key: ++this.serial, kind: "leer", url: "", title: "", body: "", page_seconds: this.limits.page_default,
+        ...this.noFile(), ...rect,
+      };
+      return { ...win, ...this.extra(win) };
+    },
+    noFile() {
+      return { file_id: null, name: "", ext: "", size: 0, state: "", error: "", pages: 0, sheets: [], sheet: "", cell_range: "", revision: 0 };
+    },
+    filled(win) {
+      return win.kind !== "leer";
+    },
+    isSheet(win) {
+      return config.sheetExts.includes(win.ext);
+    },
+    summary(win) {
+      if (win.kind === "datei") return win.name || this.texts.file;
+      if (win.kind === "web") return win.url || kcText("Webseite");
+      if (win.kind === "text") return win.title || win.body || kcText("Text");
+      return "";
+    },
+    // Kanten rasten auf 5 % und auf Drittel
+    snap(value) {
+      const marks = [33.33, 66.67];
+      for (let mark = 0; mark <= 100; mark += 5) marks.push(mark);
+      return marks.reduce((best, mark) => (Math.abs(mark - value) < Math.abs(best - value) ? mark : best), 0);
+    },
+    applyLayout(number) {
+      const rects = this.layouts[number].rects;
+      const used = this.windows.filter((win) => this.filled(win)).length;
+      if (used > rects.length) {
+        this.hint = kcText("Diese Aufteilung hat weniger Fenster, als belegt sind.");
+        return;
+      }
+      this.hint = "";
+      const list = [...this.windows];
+      while (list.length > rects.length) {
+        // überzählige leere Fenster gehen, von hinten
+        const spare = list.map((win) => this.filled(win)).lastIndexOf(false);
+        list.splice(spare, 1);
+      }
+      rects.forEach(([x, y, w, h], index) => {
+        if (list[index]) Object.assign(list[index], { x, y, w, h });
+        else list.push(this.blank({ x, y, w, h }));
+      });
+      this.windows = list;
+      this.selected = Math.min(this.selected, list.length - 1);
+    },
+    addWindow() {
+      if (this.windows.length >= this.limits.windows) return;
+      this.windows.push(this.blank({ x: 30, y: 30, w: 40, h: 40 }));
+      this.selected = this.windows.length - 1;
+    },
+    removeWindow(index) {
+      if (this.windows.length < 2) return;
+      this.windows.splice(index, 1);
+      this.selected = Math.min(this.selected, this.windows.length - 1);
+    },
+    grab(event, index, mode) {
+      if (event.button) return;
+      const win = this.windows[index];
+      this.selected = index;
+      this.held = { index, mode, startX: event.clientX, startY: event.clientY, x: win.x, y: win.y, w: win.w, h: win.h };
+      this.$refs.plan.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    },
+    drag(event) {
+      const held = this.held;
+      if (!held) return;
+      const area = this.$refs.plan.getBoundingClientRect();
+      const dx = ((event.clientX - held.startX) / area.width) * 100;
+      const dy = ((event.clientY - held.startY) / area.height) * 100;
+      const win = this.windows[held.index];
+      const side = this.limits.side;
+      if (held.mode === "move") {
+        win.x = Math.min(Math.max(0, this.snap(held.x + dx)), 100 - win.w);
+        win.y = Math.min(Math.max(0, this.snap(held.y + dy)), 100 - win.h);
+      } else {
+        win.w = Math.max(side, Math.min(100, this.snap(held.x + held.w + dx)) - win.x);
+        win.h = Math.max(side, Math.min(100, this.snap(held.y + held.h + dy)) - win.y);
+      }
+      this.tidy(win);
+    },
+    drop(event) {
+      if (!this.held) return;
+      this.held = null;
+      if (this.$refs.plan.hasPointerCapture(event.pointerId)) this.$refs.plan.releasePointerCapture(event.pointerId);
+    },
+    nudge(event, index) {
+      const steps = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, -5], ArrowDown: [0, 5] };
+      const step = steps[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const win = this.windows[index];
+      const side = this.limits.side;
+      if (event.shiftKey) {
+        win.w = Math.max(side, Math.min(100 - win.x, win.w + step[0]));
+        win.h = Math.max(side, Math.min(100 - win.y, win.h + step[1]));
+      } else {
+        win.x = Math.max(0, Math.min(100 - win.w, win.x + step[0]));
+        win.y = Math.max(0, Math.min(100 - win.h, win.y + step[1]));
+      }
+      this.tidy(win);
+    },
+    tidy(win) {
+      for (const side of ["x", "y", "w", "h"]) win[side] = Math.round(win[side] * 100) / 100;
+    },
+    // --- Dateien: hochgeladen wird sofort; ins Fenster kommt die Datei mit dem Speichern der Seite ---
+    pending(win) {
+      return Boolean(win.file_id) && win.file_id !== win.saved;
+    },
+    image(win, page, small) {
+      return `/brett/bild/${win.file_id}/${win.revision}/${page}${small ? "?klein=1" : ""}`;
+    },
+    shownPages(win) {
+      return Math.min(win.pages || 0, this.limits.thumbs);
+    },
+    size(win) {
+      const bytes = win.size || 0;
+      const format = (value, digits) => new Intl.NumberFormat(document.documentElement.lang || "de", { maximumFractionDigits: digits }).format(value);
+      return bytes >= 1 << 20 ? `${format(bytes / (1 << 20), 1)} MB` : `${format(Math.max(1, Math.round(bytes / 1024)), 0)} KB`;
+    },
+    pick(win) {
+      document.getElementById("b-datei-" + win.key).click();
+    },
+    chosen(event, win) {
+      const file = event.target.files[0];
+      event.target.value = ""; // dieselbe Datei lässt sich danach noch einmal wählen
+      if (file) this.upload(win, file);
+    },
+    dropped(event, win) {
+      win.over = false;
+      const file = event.dataTransfer && event.dataTransfer.files[0];
+      if (!file) return;
+      win.kind = "datei";
+      this.upload(win, file);
+    },
+    upload(win, file) {
+      const ext = file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "";
+      win.problem = "";
+      if (!config.exts.includes(ext)) {
+        win.problem = kcText("Diese Art von Datei zeigt das Brett nicht.");
+        return;
+      }
+      if (file.size > config.maxMb * (1 << 20)) {
+        win.problem = kcText("Die Datei ist zu groß.");
+        return;
+      }
+      if (win.sending) win.sending.request.abort();
+      const request = new XMLHttpRequest();
+      const data = new FormData();
+      data.append("file", file);
+      if (this.pending(win)) data.append("ersetzt", win.file_id);
+      win.sending = { name: file.name, ext, percent: 0, request };
+      this.blocked = "";
+      request.upload.onprogress = (event) => {
+        if (win.sending && event.lengthComputable) win.sending.percent = Math.round((event.loaded / event.total) * 100);
+      };
+      request.onload = () => {
+        win.sending = null;
+        let answer = null;
+        try {
+          answer = JSON.parse(request.responseText);
+        } catch (error) {
+          answer = null;
+        }
+        if (request.status === 200 && answer && answer.file_id) this.setFile(win, answer);
+        else win.problem = (answer && answer.error) || kcText("Das Hochladen ist fehlgeschlagen.");
+      };
+      request.onerror = () => {
+        win.sending = null;
+        win.problem = kcText("Das Hochladen ist fehlgeschlagen.");
+      };
+      request.onabort = () => {
+        win.sending = null;
+      };
+      request.open("POST", "/brett/datei");
+      request.setRequestHeader("X-CSRF-Token", document.querySelector('meta[name="csrf-token"]').content);
+      request.setRequestHeader("Accept", "application/json");
+      request.send(data);
+    },
+    cancel(win) {
+      if (win.sending) win.sending.request.abort();
+    },
+    setFile(win, entry) {
+      Object.assign(win, entry, { problem: "", grid: null, picked: "" });
+      if (win.picking) this.showGrid(win, win.gridSheet);
+      this.watch();
+    },
+    clearFile(win) {
+      if (this.pending(win)) this.post(`/brett/datei/${win.file_id}/verwerfen`, {});
+      Object.assign(win, this.noFile(), { problem: "", picking: false, grid: null, picked: "" });
+    },
+    async post(url, fields) {
+      const body = new URLSearchParams(fields);
+      const response = await fetch(url, {
+        method: "POST", body,
+        headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content, Accept: "application/json" },
+      });
+      let answer = null;
+      try {
+        answer = await response.json();
+      } catch (error) {
+        answer = null;
+      }
+      return { ok: response.ok, answer };
+    },
+    // Anderes Blatt, anderer Bereich: Der Server legt dafür eine eigene Datei an und wandelt sie gleich um; die
+    // Vorschau zeigt das Ergebnis, am Brett ändert sich erst mit dem Speichern etwas.
+    async part(win) {
+      const range = win.cell_range.trim().toUpperCase().replace(/[$\s]/g, "");
+      win.problem = "";
+      if (range && !/^[A-Z]{1,3}[1-9][0-9]{0,6}:[A-Z]{1,3}[1-9][0-9]{0,6}$/.test(range)) {
+        win.problem = kcText("Der Bereich hat die Form A1:F20.");
+        return;
+      }
+      win.cell_range = range;
+      if (range && !win.sheet && win.sheets.length) win.sheet = win.sheets[0]; // ein Bereich gehört zu einem Blatt
+      const fields = { sheet: win.sheet, cell_range: range };
+      if (this.pending(win)) fields.ersetzt = win.file_id;
+      const asked = win.file_id;
+      try {
+        const { ok, answer } = await this.post(`/brett/datei/${win.file_id}/ausschnitt`, fields);
+        if (win.file_id !== asked) return; // inzwischen eine andere Datei
+        if (ok && answer && answer.file_id) this.setFile(win, answer);
+        else win.problem = (answer && answer.error) || kcText("Das Hochladen ist fehlgeschlagen.");
+      } catch (error) {
+        win.problem = kcText("Das Hochladen ist fehlgeschlagen.");
+      }
+    },
+    sheetPicked(win) {
+      win.cell_range = ""; // der Bereich galt für das bisherige Blatt
+      win.picked = "";
+      if (win.picking && win.sheet) this.showGrid(win, win.sheet);
+      this.part(win);
+    },
+    // --- Bereich mit der Maus markieren ---
+    column(number) {
+      let name = "";
+      for (let rest = number + 1; rest > 0; rest = Math.floor((rest - 1) / 26)) name = String.fromCharCode(65 + ((rest - 1) % 26)) + name;
+      return name;
+    },
+    columnNumber(name) {
+      return [...name].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0) - 1;
+    },
+    async toggleGrid(win) {
+      win.picking = !win.picking;
+      if (win.picking) await this.showGrid(win, win.sheet || win.sheets[0] || "");
+    },
+    async showGrid(win, name) {
+      win.gridSheet = name;
+      if (!win.grid) {
+        try {
+          const response = await fetch(`/brett/datei/${win.file_id}/zellen`, { headers: { Accept: "application/json" } });
+          win.grid = response.ok ? (await response.json()).sheets : [];
+        } catch (error) {
+          win.grid = [];
+        }
+      }
+      const sheet = win.grid.find((entry) => entry.name === name);
+      const box = document.getElementById("b-raster-" + win.key);
+      box.replaceChildren();
+      win.gridMore = Boolean(sheet && sheet.more);
+      win.gridEmpty = !sheet || !sheet.rows.length;
+      win.picked = name === win.sheet ? win.cell_range : "";
+      if (win.gridEmpty) return;
+      const width = Math.max(...sheet.rows.map((row) => row.length));
+      const table = document.createElement("table");
+      const head = table.createTHead().insertRow();
+      head.appendChild(document.createElement("th"));
+      for (let c = 0; c < width; c += 1) head.appendChild(Object.assign(document.createElement("th"), { textContent: this.column(c) }));
+      const body = table.createTBody();
+      sheet.rows.forEach((row, r) => {
+        const line = body.insertRow();
+        line.appendChild(Object.assign(document.createElement("th"), { textContent: String(r + 1) }));
+        for (let c = 0; c < width; c += 1) {
+          const cell = line.insertCell();
+          cell.textContent = row[c] || "";
+          cell.dataset.r = r;
+          cell.dataset.c = c;
+        }
+      });
+      box.appendChild(table);
+      let from = null;
+      const paint = (to) => {
+        const [r1, r2] = [Math.min(from.r, to.r), Math.max(from.r, to.r)];
+        const [c1, c2] = [Math.min(from.c, to.c), Math.max(from.c, to.c)];
+        for (const cell of body.querySelectorAll("td")) {
+          const on = cell.dataset.r >= r1 && cell.dataset.r <= r2 && cell.dataset.c >= c1 && cell.dataset.c <= c2;
+          cell.classList.toggle("on", on);
+        }
+        win.picked = `${this.column(c1)}${r1 + 1}:${this.column(c2)}${r2 + 1}`;
+      };
+      const at = (event) => {
+        const cell = document.elementFromPoint(event.clientX, event.clientY);
+        return cell && cell.tagName === "TD" && body.contains(cell) ? { r: Number(cell.dataset.r), c: Number(cell.dataset.c) } : null;
+      };
+      table.onpointerdown = (event) => {
+        const start = at(event);
+        if (!start || event.button) return;
+        event.preventDefault();
+        from = start;
+        table.setPointerCapture(event.pointerId);
+        paint(start);
+      };
+      table.onpointermove = (event) => {
+        const now = from && table.hasPointerCapture(event.pointerId) ? at(event) : null;
+        if (now) paint(now);
+      };
+      table.onpointerup = (event) => {
+        if (table.hasPointerCapture(event.pointerId)) table.releasePointerCapture(event.pointerId);
+      };
+      // der gespeicherte Bereich ist gleich markiert
+      const known = /^([A-Z]+)([0-9]+):([A-Z]+)([0-9]+)$/.exec(win.picked);
+      if (known) {
+        from = { r: Number(known[2]) - 1, c: this.columnNumber(known[1]) };
+        paint({ r: Number(known[4]) - 1, c: this.columnNumber(known[3]) });
+      }
+    },
+    applyGrid(win) {
+      win.sheet = win.gridSheet;
+      win.cell_range = win.picked;
+      win.picking = false;
+      this.part(win);
+    },
+    wholeSheet(win) {
+      win.sheet = win.gridSheet;
+      win.cell_range = "";
+      win.picking = false;
+      this.part(win);
+    },
+    // Speichern erst, wenn jede Datei oben ist und kein Fenster „Datei“ leer bleibt
+    check(event) {
+      if (event.submitter && event.submitter.hasAttribute("formaction")) return; // „Seite löschen“
+      const number = (win) => this.windows.indexOf(win) + 1;
+      const sending = this.windows.find((win) => win.kind === "datei" && win.sending);
+      const empty = this.windows.find((win) => win.kind === "datei" && !win.file_id && !win.sending);
+      this.blocked = "";
+      if (sending) this.blocked = `${this.texts.window} ${number(sending)}: ${kcText("Die Datei wird noch hochgeladen.")}`;
+      else if (empty) this.blocked = `${this.texts.window} ${number(empty)}: ${kcText("Bitte eine Datei wählen.")}`;
+      if (this.blocked) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        this.selected = number(sending || empty) - 1;
+      }
+    },
+    // So lange muss die Seite mindestens stehen: Sekunden je Seite mal Seiten des längsten Dokuments
+    get needWindow() {
+      let best = null;
+      for (const win of this.windows) {
+        if (win.kind !== "datei" || win.pages < 2) continue;
+        const total = (Number(win.page_seconds) || 0) * win.pages;
+        if (!best || total > best.total) best = { total, win };
+      }
+      return best;
+    },
+    get need() {
+      return this.needWindow ? this.needWindow.total : 0;
+    },
+    get needText() {
+      const found = this.needWindow;
+      return found ? `${found.win.pages} ${this.texts.pages} × ${found.win.page_seconds} s` : "";
+    },
+    raise() {
+      if (this.need && this.seconds < this.need) this.seconds = this.need;
+    },
+    get windowsJson() {
+      return JSON.stringify(
+        this.windows.map((win) => ({
+          id: win.id, x: win.x, y: win.y, w: win.w, h: win.h, kind: win.kind, url: win.url, title: win.title, body: win.body,
+          page_seconds: win.page_seconds, sheet: win.sheet, cell_range: win.cell_range, file: win.file_id,
+        })),
+      );
+    },
+    // Solange eine Datei umgewandelt wird, nach ihrem Stand fragen (Seitenzahl, Blätter, Fehler)
+    watch() {
+      const busy = () => this.windows.filter((win) => win.file_id && (win.state === "wartet" || win.state === "laeuft"));
+      if (this.poll || !busy().length) return;
+      this.poll = setInterval(async () => {
+        const ids = busy().map((win) => win.file_id);
+        if (!ids.length) {
+          clearInterval(this.poll);
+          this.poll = null;
+          return;
+        }
+        try {
+          const response = await fetch("/brett/datei/stand?ids=" + ids.join(","), { headers: { Accept: "application/json" } });
+          if (!response.ok) return;
+          for (const now of (await response.json()).files) {
+            for (const win of this.windows.filter((entry) => entry.file_id === now.file_id)) {
+              Object.assign(win, { state: now.state, error: now.error, pages: now.pages, sheets: now.sheets, revision: now.revision });
+              if (now.state === "fertig" && win.picking) {
+                win.grid = null;
+                this.showGrid(win, win.gridSheet || win.sheet || now.sheets[0] || "");
+              }
+            }
+          }
+        } catch (error) {
+          // nächster Versuch mit dem nächsten Takt
+        }
+      }, 1500);
+    },
+  }));
+
   Alpine.data("kcFormBuilder", (questions, recipients, choices, kindLabels) => ({
     questions: [],
     recipients,
@@ -1928,7 +2364,7 @@ document.addEventListener("alpine:init", () => {
       this.questions = questions.map((q) => this.prepared(q));
     },
     prepared(q) {
-      return { ...q, key: ++this.serial, options: q.options.map((text) => ({ text })) };
+      return { body: "", ...q, key: ++this.serial, options: q.options.map((text) => ({ text })) };
     },
     hasOptions(q) {
       return q.kind === "auswahl" || q.kind === "mehrfach";
@@ -1967,6 +2403,7 @@ document.addEventListener("alpine:init", () => {
           required: q.required,
           other: q.other,
           options: this.hasOptions(q) ? q.options.map((o) => o.text) : [],
+          body: q.kind === "kenntnis" ? q.body : "",
         })),
       );
     },
@@ -2849,3 +3286,165 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 });
+
+// Schnellzugriff (C-220): Strg+K (am Mac ⌘K) oder ein Element mit data-quick-open öffnet das Fenster #kc-quick
+// (base.html). Ohne Eingabe stehen dort die Reiter der Seitenleiste; beim Tippen kommen die Treffer von
+// /schnellzugriff dazu (Personen, Nachrichten, Termine, Bereiche, Formulare, Dokumente – nur was die Person sehen
+// darf). Pfeiltasten wählen, Enter öffnet, Escape schließt.
+(() => {
+  const dialog = document.getElementById("kc-quick");
+  if (!dialog) return;
+  const input = dialog.querySelector(".quick-input");
+  const list = dialog.querySelector(".quick-list");
+  const words = {};
+  dialog.querySelectorAll("[data-quick-text]").forEach((part) => { words[part.dataset.quickText] = part.textContent; });
+  let pages = null;
+  let groups = [];
+  let active = 0;
+  let timer = 0;
+  let serial = 0;
+
+  if (/Mac|iPhone|iPad/.test(navigator.platform || "")) {
+    document.querySelectorAll("[data-quick-open] kbd").forEach((kbd) => { kbd.textContent = "⌘K"; });
+  }
+
+  // Die Reiter stehen schon in der Seitenleiste: von dort lesen, statt sie ein zweites Mal auszuliefern
+  function navPages() {
+    if (pages) return pages;
+    pages = [];
+    const seen = new Set();
+    document.querySelectorAll("nav[data-hauptnavigation] a[href]").forEach((link) => {
+      if (link.closest(".nav-tree")) return;
+      const href = link.getAttribute("href");
+      const title = (link.querySelector("span") || link).textContent.trim();
+      if (!title || seen.has(href)) return;
+      seen.add(href);
+      const parent = link.closest("details");
+      const above = parent ? parent.querySelector("summary span").textContent.trim() : "";
+      pages.push({ title, href, sub: above !== title ? above : "" });
+    });
+    pages.push({ title: words.account, href: "/konto", sub: "" });
+    return pages;
+  }
+
+  function items() {
+    return Array.from(list.querySelectorAll(".quick-item"));
+  }
+
+  function select(index, scroll) {
+    const all = items();
+    if (!all.length) return;
+    active = (index + all.length) % all.length;
+    all.forEach((item, i) => item.setAttribute("aria-selected", (i === active).toString()));
+    input.setAttribute("aria-activedescendant", all[active].id);
+    if (scroll) all[active].scrollIntoView({ block: "nearest" });
+  }
+
+  function render() {
+    const typed = input.value.trim();
+    const parts = typed.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = navPages().filter((page) => parts.every((part) => page.title.toLowerCase().includes(part)));
+    const shown = [];
+    if (found.length) shown.push({ label: words.pages, items: typed ? found.slice(0, 6) : found });
+    if (typed.length >= 2) groups.forEach((group) => shown.push(group));
+    if (typed && dialog.dataset.search) {
+      shown.push({ label: "", items: [{ title: `${words.ask}: „${typed}“`, sub: "",
+                                         href: `${dialog.dataset.search}?frage=${encodeURIComponent(typed)}` }] });
+    }
+    list.textContent = "";
+    let number = 0;
+    shown.forEach((group) => {
+      if (group.label) {
+        const head = document.createElement("p");
+        head.className = "quick-group";
+        head.textContent = group.label;
+        list.appendChild(head);
+      }
+      group.items.forEach((item) => {
+        const link = document.createElement("a");
+        link.className = "quick-item";
+        link.id = `kc-quick-${number}`;
+        link.href = item.href;
+        link.setAttribute("role", "option");
+        const index = number;
+        link.addEventListener("mousemove", () => { if (active !== index) select(index, false); });
+        const title = document.createElement("span");
+        title.className = "quick-title";
+        title.textContent = item.title;
+        link.appendChild(title);
+        if (item.sub) {
+          const sub = document.createElement("span");
+          sub.className = "quick-sub";
+          sub.textContent = item.sub;
+          link.appendChild(sub);
+        }
+        list.appendChild(link);
+        number += 1;
+      });
+    });
+    if (!number) {
+      const none = document.createElement("p");
+      none.className = "quick-none";
+      none.textContent = words.none;
+      list.appendChild(none);
+      input.removeAttribute("aria-activedescendant");
+      return;
+    }
+    select(0, false);
+    list.scrollTop = 0;
+  }
+
+  function load() {
+    const typed = input.value.trim();
+    const mine = ++serial; // eine ältere Antwort überschreibt keine neuere
+    if (typed.length < 2) return;
+    fetch(`/schnellzugriff?q=${encodeURIComponent(typed)}`, { headers: { Accept: "application/json" } })
+      .then((response) => (response.ok ? response.json() : { groups: [] }))
+      .then((data) => {
+        if (mine !== serial || !dialog.open) return;
+        groups = data.groups || [];
+        render();
+      })
+      .catch(() => {});
+  }
+
+  function open() {
+    if (dialog.open) return;
+    input.value = "";
+    groups = [];
+    render();
+    dialog.showModal();
+    input.focus();
+  }
+
+  input.addEventListener("input", () => {
+    if (input.value.trim().length < 2) { groups = []; serial += 1; }
+    render();
+    clearTimeout(timer);
+    timer = setTimeout(load, 140);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      select(active + (event.key === "ArrowDown" ? 1 : -1), true);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const chosen = items()[active];
+      if (chosen) window.location.assign(chosen.href);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (dialog.open) dialog.close(); else open();
+    }
+  });
+  document.addEventListener("click", (event) => {
+    if (event.target.closest("[data-quick-open]")) {
+      event.preventDefault();
+      open();
+    } else if (event.target === dialog || event.target.closest("[data-quick-close]")) {
+      dialog.close();
+    }
+  });
+})();

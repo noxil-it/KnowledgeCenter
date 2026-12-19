@@ -11,6 +11,7 @@ from app import audience, forms, intranet, it, news, notify, phones, photos, rev
 from app.admin_settings import START_AREA, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.web.board_pages import frames as board_frames
 from app.web.common import OptInt, redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -50,6 +51,10 @@ async def start_page(request: Request, bearbeiten: str = "", user: User = READER
                    and (key != "ueberpruefungen" or reviewing)]
         stored = intranet.clean_layout(settings.start_layout)
         layout = {zone: [key for key in keys if key in visible] for zone, keys in stored.items()}
+        poll = await forms.quick_for(conn, user.id) if user.sees("formulare") else None
+        if poll is None and not (can_edit and bearbeiten == "1"):
+            # ohne laufende Umfrage zeigt das Feld nichts (wie „Neu im Team“ ohne Neuzugänge)
+            layout = {zone: [key for key in keys if key != "umfrage"] for zone, keys in layout.items()}
         if not colleagues and not (can_edit and bearbeiten == "1"):
             # ohne Neuzugänge zeigt das Feld nichts: es zählt nicht für das Raster (bleibt aber in der Anordnung)
             layout = {zone: [key for key in keys if key != "neu_im_team"] for zone, keys in layout.items()}
@@ -61,19 +66,24 @@ async def start_page(request: Request, bearbeiten: str = "", user: User = READER
     # oben, was nicht untergehen darf: Wichtiges, offene Bestätigungen und Neues; dann das Neueste
     urgent = [n for n in items if n["important"] or not n["seen"] or (n["must_confirm"] and not n["confirmed_at"])]
     shown = (urgent + [n for n in items if n not in urgent])[:5]
-    return render(request, "start.html", {
+    board_on = user.sees("brett") and ("brett" in placed or can_edit)  # beim Anordnen liegt das Feld bereit
+    response = render(request, "start.html", {
+        "board_on": board_on,
         "greeting": intranet.greeting(user.display_name, datetime.now().astimezone()),
         "today": intranet.long_date(today), "profile": profile, "news": shown, "news_more": len(items) - len(shown),
         "tiles": tiles, "status": status, "colleagues": colleagues, "photos_on": settings.directory_photos, "due": due[:3], "due_count": len(due),
         "recent_pages": recent_pages, "open_forms": open_forms[:3], "open_forms_count": len(open_forms),
         "favorites": phones.sort_rows(favorites, "durchwahl", False)[:6],
-        "can_write": user.can("news.write"), "is_admin": user.has("admin"), "layout": layout, "tasks": tasks,
+        "can_write": user.can("news.write"), "feedback_on": settings.news_feedback, "is_admin": user.has("admin"), "layout": layout, "tasks": tasks,
+        "poll": poll, "poll_minimum": forms.ANONYMOUS_MIN,
         "notes": notes, "can_search": user.sees("suche"), "can_it": user.can("it.view"), "can_report": settings.it_reports, "can_apps": user.can("apps.edit"),
         "can_edit": can_edit, "editing": can_edit and bearbeiten == "1", "stored_layout": stored,
         "counts": {zone: len(keys) for zone, keys in layout.items()},
         "spare": [key for key in visible if key not in placed] if can_edit else [],
         "widgets": {key: {"label": intranet.WIDGETS[key][0], "kind": intranet.WIDGETS[key][1]} for key in visible},
     }, session=session, active="start", fresh=True)
+    # das Feld „Schwarzes Brett“ spielt die Seiten ab, auch eingebettete Webseiten
+    return board_frames(request, response) if board_on else response
 
 
 async def _save_layout(request: Request, user: User, value: str) -> None:

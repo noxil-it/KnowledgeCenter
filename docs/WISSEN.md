@@ -1,14 +1,14 @@
 # Wissen: Suche, Dokumente, Organigramm, Prozesse, Überprüfungen, Kenntnisnahme, Maßnahmen
 
 Was die Reiter der Gruppe **Wissen** in der Seitenleiste tun. Die Reiter der Gruppe Intranet (Start, Nachrichten,
-Bereiche, Formulare, Telefonliste, Dateneigentümer, IT-Infrastruktur) beschreibt [INTRANET.md](INTRANET.md); wie
+Bereiche, Umfragen, Anträge, Telefonliste, Dateneigentümer, IT-Infrastruktur) beschreibt [INTRANET.md](INTRANET.md); wie
 Quellen angebunden werden, [QUELLEN.md](QUELLEN.md); wer was darf, [BERECHTIGUNGEN.md](BERECHTIGUNGEN.md).
 
 ## Fragen & Suchen
 
 Die Suche geht über Inhalt, Dateiname und Ordner aller Quellen, die die angemeldete Person sehen darf: Ablage,
 Freigaben, Microsoft 365, Seiten der Bereiche, freigegebene Prozesse, Nachrichten, Telefonliste, Organigramm,
-laufende Formulare, Dateneigentümer und IT-Infrastruktur ([QUELLEN.md](QUELLEN.md), „Angaben aus dem Produkt“). Jeder Treffer zeigt die Fundstelle. Ohne KI ist es
+laufende Umfragen und Antragsformulare, Dateneigentümer und IT-Infrastruktur ([QUELLEN.md](QUELLEN.md), „Angaben aus dem Produkt“). Jeder Treffer zeigt die Fundstelle. Ohne KI ist es
 eine Volltextsuche; mit zugeschalteter KI kommen Bedeutungssuche, Reranking und eine Antwort mit Quellenangabe
 dazu ([KI.md](KI.md)). Die Quellen lassen sich in der Suche an- und abwählen.
 
@@ -479,7 +479,7 @@ Recht hat, sieht alle, nach Termin geordnet.
     | `{system}`, `{kategorie}`, `{art}`, `{titel}`, `{beschreibung}`, `{beginn}`, `{ende}`, `{dauer}` | System, seine Kategorie, Ausfall/Beeinträchtigung/Wartung, Titel, Hinweis für die Benutzer, Zeiten | Störung: Ausfall, Störung: Beeinträchtigung, Wartung angekündigt, Störung behoben, Wartung beendet |
     | `{titel}`, `{autor}` | Titel der Nachricht, wer sie veröffentlicht hat | Neue Nachricht |
     | `{dokument}`, `{faellig}` | Name des Dokuments, Termin | Überprüfung fällig, Überprüfung überfällig |
-    | `{formular}`, `{beschreibung}`, `{frist}` | Titel, Beschreibung, Frist | Neues Formular, Erinnerung an ein Formular |
+    | `{formular}`, `{beschreibung}`, `{frist}` | Titel, Beschreibung, Frist | Neue Umfrage, neues Antragsformular; Erinnerung an eine Umfrage |
     | `{titel}`, `{frist}`, `{hinweis}` | Dokument oder Prozess, Frist, Hinweis (nicht in der Erinnerung) | Kenntnisnahme verlangt, Erinnerung an eine Kenntnisnahme |
     | `{person}`, `{antragsteller}` | Für wen beantragt wird, wer den Antrag gestellt hat | Berechtigungsanträge: Antrag zu entscheiden, umzusetzen, neuen Benutzer anlegen, abgelehnt, umgesetzt, zurückgezogen, Erinnerung |
 

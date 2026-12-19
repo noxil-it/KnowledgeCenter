@@ -23,6 +23,16 @@ ADD --checksum=sha256:21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba278
     https://huggingface.co/BAAI/bge-m3/resolve/5617a9f61b028005a4858fdac845db406aefb181/tokenizer.json /opt/tokenizer.json
 # Tesseract mit genau einem Rechen-Thread: Mit mehreren ist es auf belegten Kernen um ein Vielfaches langsamer, bei
 # gleicher Ausgabe. Der Indexer erkennt stattdessen mehrere Bildbereiche gleichzeitig (indexer/ocr.py).
+# Schwarzes Brett (C-236): LibreOffice wandelt Word-, Excel- und PowerPoint-Dateien in Seiten um. Eigene Schicht
+# hinter den Modellen, damit sich diese beim Bauen nicht erneut laden. Schriften mit den Maßen von Calibri, Cambria,
+# Arial und Times, damit der Umbruch dem Original nahekommt.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+       libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+       fonts-liberation2 fonts-dejavu-core fonts-crosextra-carlito fonts-crosextra-caladea \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN printf '#!/bin/sh\nOMP_THREAD_LIMIT=1 exec tesseract "$@"\n' > /usr/local/bin/tesseract-1 \
     && chmod 755 /usr/local/bin/tesseract-1
 ENV HF_HUB_OFFLINE=1

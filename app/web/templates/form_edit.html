@@ -2,12 +2,13 @@
 {% block title %}{{ form.title }}{% endblock %}
 {% set draft = form.status == "entwurf" %}
 {% block content %}
-<p class="text-sm"><a class="text-link hover:underline" href="/formulare?ansicht={{ 'vorlagen' if form.is_template else 'meine' }}">← Formulare</a></p>
+<p class="text-sm"><a class="text-link hover:underline" href="{{ home }}?ansicht={{ 'vorlagen' if form.is_template else 'formulare' if form.approval else 'meine' }}">← {{ "Anträge" if form.approval else "Umfragen" }}</a></p>
 <div class="mt-2 flex flex-wrap items-center gap-3">
   <h1 class="page-title mr-auto [overflow-wrap:anywhere]">{{ form.title }}</h1>
-  <span class="badge {{ 'badge-sheet' if form.status == 'laeuft' else 'badge-slide' if draft else '' }}">{{ "Vorlage" if form.is_template else status_labels[form.status] }}</span>
+  {% if form.approval %}<span class="badge" title="Was hiermit gestellt wird, geht zur Genehmigung an die vorgesetzte Person.">Antrag mit Genehmigung</span>{% endif %}
+  <span class="badge {{ 'badge-sheet' if form.status == 'laeuft' else 'badge-slide' if draft else '' }}">{{ ("Vorlage" if form.is_template else status_labels[form.status]) | t }}</span>
 </div>
-{% if not draft %}<p class="mt-2 text-muted">gesendet {{ form.sent_at | date }} · {{ done }} von {{ total }} beantwortet{% if form.anonymous %} · anonym{% endif %}</p>{% endif %}
+{% if not draft %}<p class="mt-2 text-muted">gesendet {{ form.sent_at | date }}{% if not form.approval %} · {{ done }} von {{ total }} beantwortet{% endif %}{% if form.anonymous %} · anonym{% endif %}</p>{% endif %}
 
 <form method="post" action="/formulare/{{ form.id }}/bearbeiten" class="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]" autocomplete="off"
       x-data='kcFormBuilder({{ questions | tojson }}, {{ recipients | tojson }}, {{ choices | tojson }}, {{ dict(audience_kinds) | tojson }})'>
@@ -34,7 +35,7 @@
           <span class="step-no static mt-1.5 shrink-0" aria-hidden="true" x-text="q.kind === 'abschnitt' ? '§' : String(number(index)).padStart(2, '0')"></span>
           <div class="min-w-0 flex-1 basis-64">
             <label class="sr-only" :for="'q-label-' + q.key" x-text="q.kind === 'abschnitt' ? 'Überschrift' : 'Frage'"></label>
-            <input class="input" type="text" data-frage :id="'q-label-' + q.key" x-model="q.label" maxlength="300" required :placeholder="q.kind === 'abschnitt' ? 'Überschrift des Abschnitts' : 'Frage'">
+            <input class="input" type="text" data-frage :id="'q-label-' + q.key" x-model="q.label" maxlength="300" required :placeholder="q.kind === 'abschnitt' ? 'Überschrift des Abschnitts' : q.kind === 'kenntnis' ? 'Überschrift, z. B. Nutzungsbedingungen' : 'Frage'">
           </div>
           <div class="w-full sm:w-52">
             <label class="sr-only" :for="'q-kind-' + q.key">Typ</label>
@@ -42,6 +43,10 @@
               {% for key, label in kinds %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
             </select>
           </div>
+        </div>
+        <div class="mt-3 sm:pl-12" x-show="q.kind === 'kenntnis'">
+          <label class="sr-only" :for="'q-body-' + q.key">Text zur Kenntnisnahme</label>
+          <textarea class="input min-h-40 py-2" :id="'q-body-' + q.key" x-model="q.body" maxlength="8000" :required="q.kind === 'kenntnis'" placeholder="Text, den die Person vor dem Absenden bestätigt"></textarea>
         </div>
         <div class="mt-3 space-y-2 sm:pl-12" x-show="hasOptions(q)">
           <template x-for="(o, i) in q.options" :key="i">
@@ -53,7 +58,7 @@
           <button type="button" class="text-sm text-link hover:underline" @click="q.options.push({ text: '' })">+ Option hinzufügen</button>
         </div>
         <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm sm:pl-12">
-          <label class="flex items-center gap-2" x-show="q.kind !== 'abschnitt'"><input type="checkbox" x-model="q.required"> Pflichtfrage</label>
+          <label class="flex items-center gap-2" x-show="q.kind !== 'abschnitt' && q.kind !== 'kenntnis'"><input type="checkbox" x-model="q.required"> Pflichtfrage</label>
           <label class="flex items-center gap-2" x-show="hasOptions(q)"><input type="checkbox" x-model="q.other"> „Sonstiges“ mit Textfeld</label>
           <span class="ml-auto flex gap-1">
             <button type="button" class="btn btn-quiet btn-small" aria-label="Nach oben" @click="move(index, -1)" :disabled="index === 0">↑</button>
@@ -70,7 +75,7 @@
     </section>
     {% else %}
     <section class="card p-6">
-      <p class="text-muted">Die Fragen stehen fest, seit das Formular gesendet ist.</p>
+      <p class="text-muted">Die Fragen stehen fest, seit {{ "das Antragsformular" if form.approval else "die Umfrage" }} gesendet ist.</p>
       <div class="mt-3 flex flex-wrap gap-2">
         <a class="btn btn-quiet" href="/formulare/{{ form.id }}">Vorschau</a>
         <a class="btn btn-quiet" href="/formulare/{{ form.id }}/antworten">Antworten · {{ done }}</a>
@@ -115,6 +120,36 @@
       {% endif %}
     </section>
 
+    {% if form.approval %}
+    <section class="card space-y-4 p-6" x-data="{ art: '{{ form.approver_kind }}' }">
+      <h2 class="heading text-lg">Genehmigung</h2>
+      <div>
+        <label class="field-label" for="f-genehmigt">Wer genehmigt</label>
+        <select class="input" id="f-genehmigt" name="approver_kind" x-model="art">
+          {% for key, label in approver_kinds %}<option value="{{ key }}" {{ "selected" if form.approver_kind == key }}>{{ label | t }}</option>{% endfor %}
+        </select>
+      </div>
+      <p class="text-sm text-muted" x-show="art === 'fuehrungskraft'">Die nächste vorgesetzte Person mit Genehmigungsrecht laut Organigramm.</p>
+      <div x-show="art === 'position'" x-cloak>
+        <label class="field-label" for="f-stelle">Stelle</label>
+        <input class="input" id="f-stelle" name="approver_position" type="text" value="{{ form.approver_position }}" maxlength="200" data-suggest="f-stellen" placeholder="z. B. Geschäftsführung">
+        <datalist id="f-stellen">{% for p in positions %}<option value="{{ p }}"></option>{% endfor %}</datalist>
+        <p class="mt-2 text-sm text-muted">Es genehmigt, wer diese Stelle in der Gesellschaft der antragstellenden Person hat.</p>
+      </div>
+      <div class="space-y-3" x-show="art === 'person'" x-cloak>
+        {% for c in companies + [{"id": 0, "name": "Alle übrigen" if companies else "Genehmigt von"}] %}
+        <div>
+          <label class="field-label" for="f-person-{{ c.id }}">{{ c.name if c.id else (c.name | t) }}</label>
+          <select class="input" id="f-person-{{ c.id }}" name="approver_c{{ c.id }}">
+            <option value="">–</option>
+            {% for u in choices.benutzer %}<option value="{{ u.id }}" {{ "selected" if approvers.get(c.id) | string == u.id }}>{{ u.name }}</option>{% endfor %}
+          </select>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
     <section class="card space-y-4 p-6">
       <h2 class="heading text-lg">Zustellung</h2>
       <div>
@@ -129,8 +164,10 @@
           {% endfor %}
         </select>
       </div>
+      {% if not form.approval %}
       <label class="flex items-center gap-2"><input type="checkbox" name="anonymous" {{ "checked" if form.anonymous }} {{ "disabled" if not draft }}> Anonym auswerten</label>
-      <label class="flex items-center gap-2" title="Antrag: geht an die vorgesetzte Person mit Genehmigungsrecht und lässt sich beliebig oft stellen."><input type="checkbox" name="approval" {{ "checked" if form.approval }} {{ "disabled" if not draft }}> Genehmigung durch Vorgesetzte</label>
+      <label class="flex items-center gap-2" title="Wer geantwortet hat, sieht die Balken der Auswahlfragen – keine Texte, keine Namen."><input type="checkbox" name="show_results" {{ "checked" if form.show_results }} {{ "disabled" if not draft }}> Ergebnis nach dem Antworten zeigen</label>
+      {% endif %}
       {% if can_news %}<label class="flex items-center gap-2"><input type="checkbox" name="as_news" {{ "checked" if form.as_news }} {{ "disabled" if not draft }}> Als Nachricht auf der Startseite</label>{% endif %}
     </section>
     {% endif %}
@@ -143,10 +180,10 @@
     <div class="flex flex-wrap gap-2 border-t border-line pt-4">
       {% if form.status == "laeuft" %}
       <button type="submit" class="btn btn-quiet btn-small" formaction="/formulare/{{ form.id }}/erinnern" formnovalidate>Erinnerung senden</button>
-      <button type="submit" class="btn btn-quiet btn-small" formaction="/formulare/{{ form.id }}/beenden" formnovalidate data-frage="Formular beenden? Danach sind keine Antworten mehr möglich.">Beenden</button>
+      <button type="submit" class="btn btn-quiet btn-small" formaction="/formulare/{{ form.id }}/beenden" formnovalidate data-frage="{{ 'Antragsformular schließen? Danach lässt sich damit kein Antrag mehr stellen.' if form.approval else 'Umfrage beenden? Danach sind keine Antworten mehr möglich.' }}">Beenden</button>
       {% endif %}
       {% if not form.is_template %}<button type="submit" class="btn btn-quiet btn-small" formaction="/formulare/{{ form.id }}/vorlage" formnovalidate>Als Vorlage speichern</button>{% endif %}
-      <button type="submit" class="btn btn-danger btn-small" formaction="/formulare/{{ form.id }}/loeschen" formnovalidate data-halten data-frage="Formular mit allen Antworten löschen?">Löschen</button>
+      <button type="submit" class="btn btn-danger btn-small" formaction="/formulare/{{ form.id }}/loeschen" formnovalidate data-halten data-frage="{{ 'Antragsformular mit allen gestellten Anträgen löschen?' if form.approval else 'Umfrage mit allen Antworten löschen?' }}">Löschen</button>
     </div>
   </aside>
 </form>

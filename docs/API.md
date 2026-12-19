@@ -193,26 +193,28 @@ Geschrieben werden nur Einträge von Hand. Was aus Microsoft 365 oder Active Dir
 | PATCH | `/pages/{id}` | Bearbeiten im Bereich | neue Version, wenn sich Titel oder Text ändern; `reset_reads` setzt Lesebestätigungen zurück |
 | DELETE | `/pages/{id}` | Bearbeiten im Bereich | mit Unterseiten |
 
-### Formulare
+### Umfragen
 
-Ein Formular gehört dem Konto, das es angelegt hat. Nur dieses Konto und Administratoren ändern es und sehen die
-Antworten.
+Eine Umfrage gehört dem Konto, das sie angelegt hat. Nur dieses Konto und Administratoren ändern sie und sehen die
+Antworten. Mit `show_results` sieht, wer geantwortet hat, die Balken der Auswahlfragen. Antragsformulare (Reiter
+„Anträge“) legt die Oberfläche an, nicht die Schnittstelle.
 
 | | Adresse | Verlangt | |
 |---|---|---|---|
-| GET | `/forms` | Formulare erstellen | eigene Formulare (Administratoren: alle); `templates=true`: Vorlagen |
-| GET | `/forms/{id}` | Formulare erstellen | mit Fragen, Empfängern und Zahl der Antworten |
-| POST | `/forms` | Formulare erstellen | `title`, `description`, `questions`, `recipients`, `deadline`, `remind_days`, `anonymous`, `as_news`, `template_id`, `send` |
-| PATCH | `/forms/{id}` | Formulare erstellen | Fragen und Empfänger nur, solange es ein Entwurf ist |
-| POST | `/forms/{id}/send` | Formulare erstellen | an die Empfänger senden |
-| POST | `/forms/{id}/remind` | Formulare erstellen | erinnern, wer noch nicht geantwortet hat |
-| POST | `/forms/{id}/close` | Formulare erstellen | beenden |
-| DELETE | `/forms/{id}` | Formulare erstellen | mit Antworten |
-| GET | `/forms/{id}/results` | Formulare erstellen | Auswertung je Frage (`summary`) und einzelne Antworten (`responses`) |
-| GET | `/forms/{id}/results.csv` | Formulare erstellen | Antworten als CSV für Excel |
+| GET | `/forms` | Umfragen erstellen | eigene Formulare (Administratoren: alle); `templates=true`: Vorlagen |
+| GET | `/forms/{id}` | Umfragen erstellen | mit Fragen, Empfängern und Zahl der Antworten |
+| POST | `/forms` | Umfragen erstellen | `title`, `description`, `questions`, `recipients`, `deadline`, `remind_days`, `anonymous`, `as_news`, `show_results`, `template_id`, `send` |
+| PATCH | `/forms/{id}` | Umfragen erstellen | Fragen und Empfänger nur, solange es ein Entwurf ist |
+| POST | `/forms/{id}/send` | Umfragen erstellen | an die Empfänger senden |
+| POST | `/forms/{id}/remind` | Umfragen erstellen | erinnern, wer noch nicht geantwortet hat |
+| POST | `/forms/{id}/close` | Umfragen erstellen | beenden |
+| DELETE | `/forms/{id}` | Umfragen erstellen | mit Antworten |
+| GET | `/forms/{id}/results` | Umfragen erstellen | Auswertung je Frage (`summary`) und einzelne Antworten (`responses`) |
+| GET | `/forms/{id}/results.csv` | Umfragen erstellen | Antworten als CSV für Excel |
 
 Eine Frage ist `{"kind": …, "label": …, "required": false, "other": false, "options": […]}` mit `kind` aus
-`auswahl`, `mehrfach`, `text`, `bewertung` (1 bis 5), `janein`, `datum`, `abschnitt` (Zwischenüberschrift).
+`auswahl`, `mehrfach`, `text`, `bewertung` (1 bis 5), `janein`, `datum`, `abschnitt` (Zwischenüberschrift),
+`kenntnis` (Kenntnisnahme: `body` ist der Text, den die Person vor dem Absenden bestätigt; immer Pflicht).
 Anonyme Formulare zeigen Ergebnisse erst ab fünf Antworten und nennen nie Namen.
 
 ### Dateneigentümer

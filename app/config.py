@@ -116,6 +116,8 @@ class Settings(BaseSettings):
     # Telefonliste (Verwaltung › Telefonliste): Quellen, Durchwahl, Sichtbarkeit
     # IT-Infrastruktur: „Störung melden“ für alle Angemeldeten; aus: Die IT gibt Störungen nur bekannt (C-211)
     it_reports: bool = True
+    # Intranet: „Gefällt mir“ und Kommentare an Nachrichten für alle Angemeldeten; aus: Nachrichten nur lesen (C-218)
+    news_feedback: bool = True
     owners_m365: bool = False  # Dateneigentümer: Teams, Gruppen und SharePoint-Seiten aus Microsoft 365 abgleichen
     owners_sync_time: str = "03:00"  # täglicher Abgleich um diese Uhrzeit (Ortszeit des Servers); leer: nur auf Knopfdruck
     # Berechtigungsanträge (app/permgroups.py, app/permreq.py): je Bereich ein Schalter

@@ -31,6 +31,7 @@ TABS: tuple[Tab, ...] = (
     Tab("anmeldung", "Anmeldung", ("oidc", "ldap", "kerberos", "konten", "zweifaktor"), ("m365einrichten",)),
     Tab("organigramm", "Organigramm", ("organigramm",)),
     Tab("telefonliste", "Telefonliste", href="/verwaltung/telefonliste"),
+    Tab("intranet", "Intranet", ("intranet",)),
     Tab("dateneigentuemer", "Dateneigentümer", ("dateneigentuemer",)),
     Tab("berechtigungsantraege", "Berechtigungsanträge", ("berechtigungsantraege",)),
     Tab("itinfrastruktur", "IT-Infrastruktur", ("itinfrastruktur",)),

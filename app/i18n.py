@@ -53,10 +53,17 @@ def pick(accept_language: str, chosen: str = "") -> str:
 
 
 def _piece(text: str, lookup: Lookup) -> str:
-    """Ein Stück festen Texts übersetzen; Leerraum und Satzzeichen am Rand bleiben stehen."""
+    """Ein Stück festen Texts übersetzen; Leerraum und Satzzeichen am Rand bleiben stehen. Steht das Stück samt
+    seinen Randzeichen im Katalog („+ Termin“), gilt dieser Eintrag: So lässt sich ein Wort, das allein etwas
+    anderes heißt, an einer Stelle anders übersetzen."""
     core = text.strip(_EDGE)
     if len(core) < 2 or not re.search(r"[A-Za-zÄÖÜäöüß]{2}", core):
         return text
+    whole = text.strip()
+    if whole != core:
+        found = lookup(" ".join(whole.split()))
+        if found is not None:
+            return text.replace(whole, found, 1)
     start = text.index(core)
     normal = " ".join(core.split())
     found = lookup(normal)

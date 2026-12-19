@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Schwarzes Brett verwalten{% endblock %}
+{% macro mini(windows) %}<span class="brett-mini brett-mini-full w-24" aria-hidden="true">{% for w in windows %}<span style="left:{{ w.x }}%;top:{{ w.y }}%;width:{{ w.w }}%;height:{{ w.h }}%"></span>{% endfor %}</span>{% endmacro %}
+{% block content %}
+<a class="text-sm text-link hover:underline" href="/brett">← Schwarzes Brett</a>
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <h1 class="page-title">Schwarzes Brett verwalten</h1>
+  <form method="post" action="/brett/seite">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn btn-primary">+ Neue Seite</button>
+  </form>
+</div>
+
+<section class="card relative mt-6 overflow-x-auto" aria-label="Seiten">
+  {% if items %}
+  <ul class="divide-y divide-line">
+    {% for s in items %}
+    <li class="flex flex-wrap items-center gap-4 px-5 py-4">
+      {{ mini(s.windows) }}
+      <div class="min-w-0 flex-1">
+        <a class="font-semibold hover:text-link [overflow-wrap:anywhere]" href="/brett/seite/{{ s.id }}">{{ s.title or ("Seite" | t) ~ " " ~ s.number }}</a>
+        {% if s.status == "aus" %}<span class="badge badge-off ml-2">aus</span>
+        {% elif s.status == "geplant" %}<span class="badge badge-off ml-2">{{ "ab" | t }} {{ s.show_from.strftime("%d.%m.%Y") }}</span>
+        {% elif s.status == "abgelaufen" %}<span class="badge badge-off ml-2">abgelaufen</span>{% endif %}
+        <p class="mt-1 text-sm text-muted [overflow-wrap:anywhere]">
+          {{ s.seconds }} s
+          {% for w in s.windows if w.kind != "leer" %} ·
+            {% if w.kind == "datei" %}{{ ext_labels.get(w.ext, "Datei") | t }}{% if w.state == "fertig" and w.pages > 1 %}, {{ w.pages }} {{ "Seiten" | t }}{% elif w.state == "fehler" %} ({{ "Fehler" | t }}){% elif w.state != "fertig" %} ({{ "wird umgewandelt" | t }}){% endif %}
+            {% elif w.kind == "web" %}Webseite{% else %}Text{% endif %}
+          {% endfor %}
+          {% if s.status == "an" and s.show_until %} · {{ "bis" | t }} {{ s.show_until.strftime("%d.%m.%Y") }}{% endif %}
+        </p>
+      </div>
+      <form method="post" class="flex shrink-0 items-center gap-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-small" formaction="/brett/seite/{{ s.id }}/hoch" aria-label="Nach oben" {{ "disabled" if loop.first }}>↑</button>
+        <button type="submit" class="btn btn-small" formaction="/brett/seite/{{ s.id }}/runter" aria-label="Nach unten" {{ "disabled" if loop.last }}>↓</button>
+        <a class="btn btn-small" href="/brett/seite/{{ s.id }}">Bearbeiten</a>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty p-6">Noch keine Seiten.</p>
+  {% endif %}
+</section>
+
+<section class="card mt-6 space-y-4 p-6" aria-labelledby="brett-anzeige">
+  <h2 id="brett-anzeige" class="heading text-lg">Anzeige ohne Anmeldung</h2>
+  {% if address %}
+  <div x-data="kcCopy">
+    <p class="field-label">Adresse für den Bildschirm</p>
+    <div class="flex min-w-0 flex-wrap items-center gap-2">
+      <code class="min-w-0 rounded border border-line bg-bg px-3 py-2 text-sm [overflow-wrap:anywhere]" x-ref="value">{{ address }}</code>
+      <button type="button" class="btn btn-small" @click="copy()" x-text="done ? 'Kopiert' : 'Kopieren'">Kopieren</button>
+      <a class="btn btn-small" href="{{ address }}" target="_blank" rel="noopener noreferrer">Öffnen</a>
+    </div>
+  </div>
+  {% if not open_to_all %}<p class="notice" role="status">Das Modul ist nicht für alle eingeschaltet: Die Anzeige bleibt leer.</p>{% endif %}
+  <form method="post" class="flex flex-wrap gap-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn btn-small" formaction="/brett/anzeige/erzeugen" data-frage="Neue Adresse erzeugen? Bildschirme mit der bisherigen zeigen dann nichts mehr.">Neue Adresse</button>
+    <button type="submit" class="btn btn-remove btn-small" formaction="/brett/anzeige/abschalten" data-frage="Anzeige ohne Anmeldung abschalten?">Abschalten</button>
+  </form>
+  {% else %}
+  <p class="text-sm text-muted">Wer die Adresse kennt, sieht das Brett ohne Anmeldung.</p>
+  <form method="post" action="/brett/anzeige/erzeugen">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn">Adresse erzeugen</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

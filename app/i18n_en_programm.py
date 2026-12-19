@@ -104,6 +104,12 @@ TEXTS = {
     'Das eigene Konto lässt sich nicht herabstufen oder sperren.': 'Your own account cannot be downgraded or locked.',
     'Das Ende liegt vor dem Beginn.': 'The end is before the start.',
     'Das Formular läuft nicht.': 'The form is not running.',
+    'Umfrage beendet.': 'Survey ended.',
+    'Umfrage gelöscht.': 'Survey deleted.',
+    'Antragsformular geschlossen.': 'Request form closed.',
+    'Antragsformular gelöscht.': 'Request form deleted.',
+    'Bitte die Stelle nennen, die genehmigt.': 'Please name the role that approves.',
+    'Bitte eintragen, wer genehmigt.': 'Please enter who approves.',
     'Das ist die Adresse eines alten Office-365-Connectors; Microsoft hat sie abgekündigt. Bitte in Teams unter Workflows einen Webhook zum Posten in den Kanal anlegen.': 'This is the address of an old Office 365 connector; Microsoft has retired them. Please create a webhook for posting to the channel under Workflows in Teams.',
     'Das ist keine gültige E-Mail-Adresse.': 'This is not a valid e-mail address.',
     'Das ist keine verschlüsselte Sicherung.': 'This is not an encrypted backup.',
@@ -292,8 +298,6 @@ TEXTS = {
     'Fachliche Zuständigkeit entfernt.': 'Functional responsibility removed.',
     'Filter für Benutzer: {username} fehlt.': 'User filter: {username} is missing.',
     'Fingerabdruck: Erwartet wird die Schreibweise SHA256:… (43 Zeichen).': 'Fingerprint: the expected form is SHA256:… (43 characters).',
-    'Formular beendet.': 'Form closed.',
-    'Formular gelöscht.': 'Form deleted.',
     'Frage ist leer': 'The question is empty',
     'Für das Organigramm ist keine Quelle gewählt.': 'No source is chosen for the organisation chart.',
     'Für die Telefonliste ist keine Quelle gewählt.': 'No source is chosen for the phone list.',
@@ -482,6 +486,22 @@ TEXTS = {
     'Verzeichnis neu gelesen.': 'Directory read again.',
     'Konto einem Berechtigungsantrag zugeordnet': 'Account assigned to a permission request',
     'Einem Feld fehlt die Bezeichnung.': 'A field has no name.',
+    'Kommentare löscht, wer sie geschrieben hat oder Nachrichten schreiben darf.': 'Comments are deleted by their author or by anyone who may write news.',
+    'Bitte die Art der Anzeige wählen.': 'Please choose the kind of notice.',
+    'Die Laufzeit ist keine Zahl.': 'The duration is not a number.',
+    'Anzeige gespeichert.': 'Notice saved.',
+    'Als erledigt vermerkt.': 'Marked as done.',
+    'Anzeige gelöscht.': 'Notice deleted.',
+    'Diese Anzeige gibt es nicht.': 'This notice does not exist.',
+    'Anzeigen ändert, wer sie geschrieben hat.': 'Notices are changed by their author.',
+    'Anzeige vom Schwarzen Brett entfernt': 'Notice removed from the notice board',
+    'Bitte die Frage angeben.': 'Please enter the question.',
+    'Das Ende ist kein gültiges Datum.': 'The end is not a valid date.',
+    'Das Ende liegt in der Vergangenheit.': 'The end is in the past.',
+    'Bitte eine Antwort wählen.': 'Please choose an answer.',
+    'Der Zeitpunkt des Erscheinens ist kein gültiges Datum.': 'The time of publication is not a valid date.',
+    '„Anzeigen bis“ liegt vor dem Erscheinen.': '“Show until” is before the publication.',
+    'Die Zielgruppe wird dann benachrichtigt.': 'The audience will be notified then.',
 }
 
 PATTERNS = (
@@ -588,6 +608,7 @@ PATTERNS = (
     ('Gespeichert, aber nicht gesendet: {}', 'Saved, but not sent: {t}'),
     ('{}: Die E-Mail-Adresse ist ungültig.', '{}: the e-mail address is invalid.'),
     ('„{}“ braucht mindestens eine Option.', '“{}” needs at least one option.'),
+    ('„{}“ braucht den Text, der zur Kenntnis zu nehmen ist.', '“{}” needs the text to be acknowledged.'),
     ('Ergebnisse gibt es ab {} Antworten.', 'Results are available from {} answers.'),
     ('{}: Bitte eine Zahl von 0 bis 1000.', '{t}: please enter a number from 0 to 1000.'),
     ('{}: Bitte eine Zahl von 0 bis 3650.', '{t}: please enter a number from 0 to 3650.'),
@@ -622,6 +643,7 @@ PATTERNS = (
     ('Zugriff auf {} in Ordnung.', 'Access to {} is working.'),
     ('„{}“: kein gültiges Datum.', '“{}”: not a valid date.'),
     ('Bitte beantworten: „{}“.', 'Please answer: “{}”.'),
+    ('Bitte bestätigen: „{}“.', 'Please confirm: “{}”.'),
     ('Erinnerung an {} Person.', 'Reminder sent to {} person.'),
     ('Kategorie „{}“ angelegt.', 'Category “{}” created.'),
     ('Keine Verbindung ({}: {}).', 'No connection ({}: {}).'),
@@ -826,7 +848,7 @@ PATTERNS += (
 )
 
 # Einzelheiten eines Protokolleintrags: die Namen der Angaben (app/audit.py, describe)
-AUDIT_KEYS = {
+AUDIT_KEYS = {'von': 'by', 
     'neuer_benutzer': 'new_user', 'quelle': 'source',
     'anzahl': 'count',
     'monate': 'months',
@@ -875,6 +897,21 @@ JS = (
     'Uhrzeit',
     'HH:MM',
     'Bitte eine Uhrzeit eingeben, z. B. 07:30.',
+    'Fenster',
+    'Inhalt',
+    'Seite',
+    'Seiten',
+    'Datei',
+    'mindestens',
+    'Webseite',
+    'Text',
+    'Diese Aufteilung hat weniger Fenster, als belegt sind.',
+    'Bitte eine Datei wählen.',
+    'Das Hochladen ist fehlgeschlagen.',
+    'Der Bereich hat die Form A1:F20.',
+    'Die Datei ist zu groß.',
+    'Die Datei wird noch hochgeladen.',
+    'Diese Art von Datei zeigt das Brett nicht.',
 )
 TEXTS.update({
     'Datum wählen': 'Choose date',
@@ -897,6 +934,47 @@ TEXTS.update({
     'Die Suche ist fehlgeschlagen.': 'The search failed.',
     'Die KI-Antwort konnte nicht erzeugt werden.': 'The AI answer could not be generated.',
 })
+
+# Schwarzes Brett als Anzeige (C-234–C-236)
+TEXTS.update({
+    'Fenster': 'Window', 'Inhalt': 'Content', 'Seite': 'Page', 'Seiten': 'Pages', 'Datei': 'File',
+    'Datei ersetzen': 'Replace file', 'mindestens': 'at least', 'Webseite': 'Web page', 'Text': 'Text',
+    'Diese Aufteilung hat weniger Fenster, als belegt sind.': 'This layout has fewer windows than are in use.',
+    'Die Aufteilung ist nicht lesbar.': 'The layout cannot be read.',
+    'Ein Fenster liegt außerhalb der Fläche oder ist zu klein.': 'A window lies outside the area or is too small.',
+    'Eine Seite hat mindestens ein Fenster.': 'A page has at least one window.',
+    '„Zeigen bis“ liegt vor „Zeigen ab“.': '“Show until” is before “Show from”.',
+    'Der Bereich hat die Form A1:F20.': 'The range has the form A1:F20.',
+    'Die Adresse der Webseite beginnt mit https:// oder http://.': 'The address of the web page starts with https:// or http://.',
+    'Bitte ein gültiges Datum angeben.': 'Please enter a valid date.',
+    'Anzeige ohne Anmeldung abgeschaltet.': 'Display without sign-in switched off.',
+    'Neue Adresse erzeugt. Eine frühere gilt nicht mehr.': 'New address created. An earlier one is no longer valid.',
+    'Neue Adresse erzeugt.': 'New address created.',
+    'Eine frühere gilt nicht mehr.': 'An earlier one is no longer valid.',
+    'Dauer der Seite': 'Duration of the page',
+    'Seite des Schwarzen Bretts gespeichert': 'Page of the notice board saved',
+    'Seite des Schwarzen Bretts gelöscht': 'Page of the notice board deleted',
+    'Anzeige des Schwarzen Bretts ohne Anmeldung geändert': 'Display of the notice board without sign-in changed',
+    'Zurzeit hängt nichts am Brett.': 'Nothing is on the board at the moment.',
+    'Bitte eine Datei wählen.': 'Please choose a file.',
+    'Das Hochladen ist fehlgeschlagen.': 'The upload failed.',
+    'Die Datei ist zu groß.': 'The file is too large.',
+    'Die Datei wird noch hochgeladen.': 'The file is still being uploaded.',
+    'Diese Art von Datei zeigt das Brett nicht.': 'The board does not show this kind of file.',
+    'Die Datei liegt nicht mehr in der Ablage.': 'The file is no longer in storage.',
+    'Diese Datei gibt es nicht.': 'This file does not exist.',
+})
+PATTERNS += (
+    ('{}: bitte ganze Sekunden angeben.', '{t}: please enter whole seconds.'),
+    ('{}: zwischen {} und {} Sekunden.', '{t}: between {} and {} seconds.'),
+    ('Eine Seite hat höchstens {} Fenster.', 'A page has at most {} windows.'),
+    ('{}: Bitte eine Datei wählen.', '{t}: Please choose a file.'),
+    ('{}: Bitte einen Text eingeben.', '{t}: Please enter a text.'),
+    ('Fenster {}, Dauer je Seite', 'Window {}, seconds per page'),
+    ('Fenster {}', 'Window {}'),
+    ('Gespeichert. Dauer der Seite auf {} Sekunden angehoben: „{}“ hat {} Seiten zu je {} Sekunden.',
+     'Saved. Duration of the page raised to {} seconds: “{}” has {} pages of {} seconds each.'),
+)
 
 # Anmeldung ohne Eingabe über Kerberos (C-90)
 TEXTS.update({
@@ -975,4 +1053,17 @@ TEXTS.update({
 })
 PATTERNS += (
     ('{}: Die Verbindung hat sich geändert (Port, Verschlüsselung oder Art) – bitte neu eingeben.', '{t}: The connection has changed (port, encryption or kind) – please enter it again.'),
+)
+
+# Schwarzes Brett (C-221)
+PATTERNS += (
+    ('Eine Anzeige hängt höchstens {} Tage.', 'A notice stays up for at most {} days.'),
+    ('Das Bild muss PNG, JPEG, GIF oder WebP sein und höchstens {} MB groß.', 'The image must be PNG, JPEG, GIF or WebP and at most {} MB.'),
+    ('Die Anzeige hängt bis {}.', 'The notice stays up until {}.'),
+)
+
+
+# Geplante Nachrichten (C-227)
+PATTERNS += (
+    ('Nachricht geplant: Sie erscheint am {} um {} Uhr.', 'News item scheduled: it appears on {} at {}.'),
 )

@@ -25,19 +25,21 @@ TILE_COLORS = ("badge-doc", "badge-sheet", "badge-slide", "badge-pdf", "badge-pr
 # Karten sind klein und passen in jede Zone; Blöcke
 # brauchen Platz und stehen nur in der Haupt- oder Seitenspalte.
 WIDGETS = {
-    "formulare": ("Offene Formulare", "karte"), "ueberpruefungen": ("Überprüfungen", "karte"),
+    "formulare": ("Offene Umfragen", "karte"), "ueberpruefungen": ("Überprüfungen", "karte"),
     "systemstatus": ("Systemstatus", "karte"), "bereiche": ("Neu in Ihren Bereichen", "karte"),
     "aufgaben": ("Meine Aufgaben", "karte"), "mitteilungen": ("Mitteilungen", "karte"),
-    "nachrichten": ("Nachrichten", "block"), "anwendungen": ("Ihre Anwendungen", "block"),
+    "nachrichten": ("Nachrichten", "block"), "umfrage": ("Umfrage", "block"),
+    "brett": ("Schwarzes Brett", "block"), "anwendungen": ("Ihre Anwendungen", "block"),
     "telefonliste": ("Telefonliste", "block"), "neu_im_team": ("Neu im Team", "block"),
 }
 # Zu welchem Modul ein Feld gehört: Ist es für die Person zu, erscheint das Feld nicht
 WIDGET_MODULES = {"formulare": "formulare", "ueberpruefungen": "ueberpruefungen", "systemstatus": "it",
                   "bereiche": "bereiche", "aufgaben": "bereiche", "nachrichten": "nachrichten",
+                  "brett": "brett", "umfrage": "formulare",
                   "telefonliste": "telefonliste", "neu_im_team": "telefonliste"}
 ZONES = (("oben", "Oben (Karten)"), ("haupt", "Hauptspalte"), ("seite", "Seitenspalte"))
 DEFAULT_LAYOUT = {"oben": ["formulare", "ueberpruefungen", "systemstatus", "bereiche"], "haupt": ["nachrichten"],
-                  "seite": ["anwendungen", "telefonliste", "neu_im_team"]}
+                  "seite": ["umfrage", "anwendungen", "telefonliste", "neu_im_team"]}
 
 
 def clean_layout(raw: str) -> dict[str, list[str]]:

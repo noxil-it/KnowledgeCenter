@@ -36,7 +36,7 @@ from urllib.parse import quote
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection, Engine
 
-from indexer import m365
+from indexer import m365, render
 from indexer.chunk import Chunk, iter_chunks
 from indexer.config import IndexerSettings
 from indexer.parse import PLAIN_TEXT_EXTS, DoclingParser, blocks_from_lines, read_text_lines
@@ -1451,6 +1451,9 @@ def main() -> None:
             time.sleep(settings.poll_seconds)
 
     threading.Thread(target=vector_lane, name="vektoren", daemon=True).start()
+    # Dateien des Schwarzen Bretts in Seitenbilder umwandeln: eigene Spur, unabhängig vom Lesen der Dokumente
+    threading.Thread(target=render.lane, args=(engine, settings.upload_dir, stop, settings.poll_seconds),
+                     name="brett", daemon=True).start()
     readers.start()
     try:
         while not stop.requested:

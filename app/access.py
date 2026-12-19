@@ -24,8 +24,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 RIGHTS = (
     ("apps.edit", "start", "Anwendungen der Startseite bearbeiten (Kacheln für alle oder eine Abteilung)"),
     ("news.write", "nachrichten", "Nachrichten erstellen, veröffentlichen und bearbeiten"),
+    ("board.edit", "brett", "Schwarzes Brett verwalten (Seiten, Inhalte, Anzeige ohne Anmeldung)"),
     ("spaces.manage", "bereiche", "Bereiche anlegen und verwalten (Name, Rechte, Löschen)"),
-    ("forms.create", "formulare", "Formulare erstellen und veröffentlichen"),
+    ("forms.create", "formulare", "Umfragen und Antragsformulare erstellen und veröffentlichen"),
     ("phones.edit", "telefonliste", "Telefonliste bearbeiten"),
     ("phones.export", "telefonliste", "Telefonliste drucken und exportieren"),
     ("owners.edit", "dateneigentuemer", "Dateneigentümer eintragen und bearbeiten"),
@@ -43,7 +44,8 @@ RIGHTS = (
     ("actions.manage", "massnahmen", "Maßnahmen anlegen, zuweisen und alle sehen"),
 )
 RIGHT_KEYS = {key for key, _module, _label in RIGHTS}
-MODULES = (("nachrichten", "Nachrichten"), ("bereiche", "Bereiche"), ("formulare", "Formulare"),
+MODULES = (("nachrichten", "Nachrichten"), ("brett", "Schwarzes Brett"),
+           ("bereiche", "Bereiche"), ("formulare", "Umfragen und Anträge"),
            ("telefonliste", "Telefonliste"), ("dateneigentuemer", "Dateneigentümer"),
            ("berechtigungsantraege", "Berechtigungsanträge"), ("it", "IT-Infrastruktur"),
            ("suche", "Fragen & Suchen"), ("dokumente", "Dokumente"), ("organigramm", "Organigramm"),
@@ -52,7 +54,7 @@ MODULES = (("nachrichten", "Nachrichten"), ("bereiche", "Bereiche"), ("formulare
 MODULE_LABELS = dict(MODULES)
 # wozu ein Recht gehört: ein Modul oder die Startseite (die ist kein Modul, sie lässt sich nicht abschalten)
 RIGHT_AREAS = {"start": "Start", **MODULE_LABELS}
-DEFAULT_OFF = frozenset({"kenntnisnahme", "berechtigungsantraege"})  # zuschaltbare Module: aus, bis die Verwaltung sie einschaltet
+DEFAULT_OFF = frozenset({"kenntnisnahme", "berechtigungsantraege", "brett"})  # zuschaltbare Module: aus, bis die Verwaltung sie einschaltet
 STATES = (("an", "an"), ("test", "Testbetrieb"), ("aus", "aus"))
 # Standardgruppen: Kennzeichen (zugleich der Wert von users.role), Name und Beschreibung bei der Anlage
 STANDARD_GROUPS = (("leser", "Leser", "Alle angemeldeten Benutzer"), ("redakteur", "Redakteure", "Pflegen Inhalte"),
@@ -64,7 +66,7 @@ SERVICE_PROVIDER = "api"
 HUMAN = f"auth_provider <> '{SERVICE_PROVIDER}'"
 # Welcher Pfad zu welchem Modul gehört. Einzelne Dokumente (/dokumente/<Nummer>/…) bleiben erreichbar, auch wenn
 # der Reiter Dokumente aus ist: Suche, Bereiche und Prozesse verweisen darauf.
-MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), ("/formulare", "formulare"),
+MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/brett", "brett"), ("/bereiche", "bereiche"), ("/formulare", "formulare"), ("/umfragen", "formulare"), ("/antraege", "formulare"),
                    ("/telefonliste", "telefonliste"), ("/dateneigentuemer", "dateneigentuemer"),
                    ("/berechtigungsantraege", "berechtigungsantraege"),
                    ("/it-infrastruktur", "it"), ("/suchen", "suche"),
@@ -79,7 +81,8 @@ MODULE_PREFIXES = (("/nachrichten", "nachrichten"), ("/bereiche", "bereiche"), (
                    ("/api/v1/org", "organigramm"), ("/api/v1/processes", "prozesse"),
                    ("/api/v1/documents", "dokumente"), ("/api/v1/reviews", "ueberpruefungen"))
 # Quellenarten der Suche, die zu einem Modul gehören: Ist es zu, erscheinen ihre Treffer nicht
-SOURCE_MODULES = {"seite": "bereiche", "prozess": "prozesse", "nachricht": "nachrichten", "kontakt": "telefonliste",
+SOURCE_MODULES = {"seite": "bereiche", "prozess": "prozesse", "nachricht": "nachrichten",
+                  "kontakt": "telefonliste",
                   "organigramm": "organigramm", "formular": "formulare", "eigentuemer": "dateneigentuemer", "it": "it"}
 # Quellenarten, die zusätzlich ein Recht brauchen: Die IT-Infrastruktur sieht nur, wer sie ansehen darf
 SOURCE_RIGHTS = {"it": "it.view"}

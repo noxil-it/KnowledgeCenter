@@ -2,7 +2,7 @@ import asyncio
 import logging
 import mimetypes
 from contextlib import asynccontextmanager, suppress
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -25,6 +25,7 @@ from app import (
     itcheck,
     licensing,
     maintenance,
+    news,
     notify,
     org,
     owners,
@@ -58,6 +59,8 @@ from app.web.admin_pages import router as admin_router
 from app.web.apikey_pages import router as apikey_router
 from app.web.audit_pages import router as audit_router
 from app.web.auth_pages import router as auth_router
+from app.web.board_pages import public as board_public_router
+from app.web.board_pages import router as board_router
 from app.web.common import STATIC_DIR, render, user_language
 from app.web.design_pages import router as design_router
 from app.web.files_pages import router as files_router
@@ -73,6 +76,7 @@ from app.web.owner_pages import router as owner_router
 from app.web.permreq_pages import router as permreq_router
 from app.web.phone_pages import router as phone_router
 from app.web.process_pages import router as process_router
+from app.web.quick_pages import router as quick_router
 from app.web.review_pages import router as review_router
 from app.web.search_pages import router as search_router
 from app.web.settings_pages import router as settings_router
@@ -114,6 +118,30 @@ async def due_reminders(app: FastAPI, licensed, today: date) -> int:
     return created
 
 
+async def release_news(app: FastAPI) -> int:
+    """Geplante Nachrichten veröffentlichen, deren Zeitpunkt erreicht ist (C-227); liefert ihre Zahl."""
+    async with app.state.engine.begin() as conn:
+        done = await news.release_due(conn, datetime.now().astimezone())
+    if done["released"]:
+        productindex.kick(app)  # Suche und KI kennen die Nachricht gleich
+        if done["posted"]:
+            teams.kick(app)
+        log.info("Geplante Nachrichten veröffentlicht", extra=done)
+    return done["released"]
+
+
+async def news_loop(app: FastAPI) -> None:
+    """Im Hintergrund: jede Minute nachsehen, ob eine geplante Nachricht erscheinen soll."""
+    await asyncio.sleep(25)
+    while True:
+        try:
+            if (await licensing.current(app)).valid:  # ohne Lizenz arbeitet auch im Hintergrund nichts
+                await release_news(app)
+        except Exception as exc:  # die Schleife darf nicht enden
+            log.error("Fehler beim Veröffentlichen geplanter Nachrichten", exc_info=exc)
+        await asyncio.sleep(60)
+
+
 async def notifier_loop(app: FastAPI) -> None:
     """Im Hintergrund: fällige Überprüfungen melden und wartende E-Mails verschicken."""
     await asyncio.sleep(20)
@@ -153,7 +181,8 @@ async def lifespan(app: FastAPI):
     async with app.state.engine.begin() as conn:  # vor 0.15.0 freigegebene Prozesse in die Suche
         await index_missing(conn)
     tasks = [asyncio.create_task(notifier_loop(app)), asyncio.create_task(syncjobs.loop(app, SYNC_JOBS)),
-             asyncio.create_task(intake.loop(app)), asyncio.create_task(productindex.loop(app))]
+             asyncio.create_task(intake.loop(app)), asyncio.create_task(productindex.loop(app)),
+             asyncio.create_task(news_loop(app))]
     try:
         yield
     finally:
@@ -319,6 +348,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(space_router)
     app.include_router(it_router)
     app.include_router(news_router)
+    app.include_router(quick_router)
+    app.include_router(board_router)
+    app.include_router(board_public_router)
     app.include_router(process_router)
     app.include_router(review_router)
     app.include_router(ack_router)

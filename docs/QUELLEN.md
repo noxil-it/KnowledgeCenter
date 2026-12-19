@@ -135,7 +135,7 @@ auf (`VACUUM ANALYZE`), damit der Platz wieder genutzt wird und die Suche schnel
 steht anschließend wieder unter den neuen Freigaben zur Auswahl; eine SMB-Freigabe lässt sich neu eintragen. Wer
 eine Freigabe nur vorübergehend aus der Suche nehmen will, schaltet sie stattdessen aus.
 
-## Angaben aus dem Produkt: Nachrichten, Telefonliste, Organigramm, Formulare, Dateneigentümer, IT
+## Angaben aus dem Produkt: Nachrichten, Telefonliste, Organigramm, Umfragen und Anträge, Dateneigentümer, IT
 
 Was im Produkt selbst gepflegt wird, steht mit in Suche und KI. Die KI beantwortet damit auch Fragen wie „Wer leitet
 die IT?“, „Wie ist die Durchwahl von …?“, „Wann ist das Sommerfest?“, „Wo stelle ich einen Urlaubsantrag?“ oder „Wer
@@ -157,7 +157,7 @@ Dateneigentümer oder zum System der IT-Infrastruktur.
   den Abschnitt „Ansprechpartner“ (wer wofür zuständig ist, mit der Anlaufstelle im selben Abschnitt); je
   Gesellschaft Geschäftsführung, Abteilungen und Töchter. Ausgeblendete Abteilungen, Gesellschaften und Personen
   fehlen.
-- **Formulare**: laufende Formulare und Anträge mit Titel, Beschreibung, Frist und den Fragen; nie die Antworten.
+- **Umfragen und Anträge**: laufende Umfragen und Antragsformulare mit Titel, Beschreibung, Frist und den Fragen; nie die Antworten.
   Ein Formular findet nur, wer es empfangen hat (und Administratoren). Entwürfe, Vorlagen und beendete Formulare
   stehen nicht im Index; mit dem Ablauf der Frist ist ein Formular sofort nicht mehr zu finden.
 - **Dateneigentümer**: je Ort (Verzeichnis, SharePoint-Seite, Team, Microsoft-365-Gruppe) Name, Pfad, Hinweis und
@@ -192,7 +192,7 @@ Abschnitt „Microsoft 365“ weiter unten.
 
 Neue und bestehende Freigaben und Quellen aus Microsoft 365 stehen auf „Volltext und KI“; so war es bis 0.89 (bei
 Microsoft 365 bis 0.91). Die Ablage, die Seiten der Bereiche, Prozesse und die Angaben aus dem Produkt
-(Nachrichten, Telefonliste, Organigramm, Formulare, Dateneigentümer, IT-Infrastruktur) sind immer auf dieser Stufe.
+(Nachrichten, Telefonliste, Organigramm, Umfragen und Anträge, Dateneigentümer, IT-Infrastruktur) sind immer auf dieser Stufe.
 
 Wofür welche Stufe:
 

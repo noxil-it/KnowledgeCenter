@@ -1,15 +1,17 @@
 {% extends "base.html" %}
+{% from "_reactions.html" import heart, bubble %}
+{% from "_survey.html" import survey_quick %}
 {% block title %}Start{% endblock %}
 {# Ein Feld der Startseite (intranet.WIDGETS); angeordnet wird im Bearbeiten-Modus dieser Seite #}
 {% macro widget(key) %}
 {% if key == "formulare" %}
   <div class="card p-5">
-    <p class="label-quiet flex items-center justify-between">Offene Formulare <span class="font-mono text-xl text-link">{{ open_forms_count }}</span></p>
+    <p class="label-quiet flex items-center justify-between">Offene Umfragen <span class="font-mono text-xl text-link">{{ open_forms_count }}</span></p>
     <ul class="mt-2 space-y-1 text-sm">
       {% for f in open_forms %}<li class="[overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/{{ f.id }}">{{ f.title }}</a>{% if f.deadline %} <span class="text-warning">· bis {{ f.deadline.strftime("%d.%m.") }}</span>{% endif %}</li>
       {% else %}<li class="text-muted">Nichts offen.</li>{% endfor %}
     </ul>
-    <a class="mt-3 inline-block text-sm text-link hover:underline" href="/formulare">Zu meinen Formularen →</a>
+    <a class="mt-3 inline-block text-sm text-link hover:underline" href="/umfragen">Zu den Umfragen →</a>
   </div>
 {% elif key == "ueberpruefungen" %}
   <div class="card p-5">
@@ -48,6 +50,24 @@
     </ul>
     <a class="mt-3 inline-block text-sm text-link hover:underline" href="/bereiche">Zu den Bereichen →</a>
   </div>
+{% elif key == "brett" %}
+  <section class="card p-6" aria-labelledby="brett-titel">
+    <div class="flex items-center justify-between gap-3">
+      <h2 id="brett-titel" class="heading text-lg">Schwarzes Brett</h2>
+      <a class="text-sm text-link hover:underline" href="/brett">Zum Schwarzen Brett →</a>
+    </div>
+    <div class="brett brett-box mt-4" data-brett data-src="/brett/daten" data-leer="Zurzeit hängt nichts am Brett."></div>
+  </section>
+{% elif key == "umfrage" %}
+  <section class="card p-6" aria-labelledby="umfrage-titel">
+    <div class="flex items-center justify-between gap-3">
+      <h2 id="umfrage-titel" class="heading text-lg">Umfrage</h2>
+      <a class="text-sm text-link hover:underline" href="/umfragen">Alle →</a>
+    </div>
+    <div class="mt-4">
+      {% if poll %}{{ survey_quick(poll, csrf_token, poll_minimum) }}{% else %}<p class="text-sm text-muted">Zurzeit läuft keine Umfrage.</p>{% endif %}
+    </div>
+  </section>
 {% elif key == "mitteilungen" %}
   <div class="card p-5">
     <p class="label-quiet flex items-center justify-between">Mitteilungen <span class="font-mono text-xl text-link">{{ unread }}</span></p>
@@ -74,6 +94,7 @@
               {% if n.important %}<span class="badge badge-pdf">Wichtig</span>{% endif %}
               {% if n.must_confirm and not n.confirmed_at %}<span class="badge badge-slide">Bestätigung offen</span>{% endif %}
               <span>Für: {{ n.for }} · {{ n.created_at | date }}</span>
+              {% if feedback_on and not n.feedback_off and (n.likes or n.comments) %}<span class="news-count">{% if n.likes %}<span title="Gefällt mir">{{ heart() }}{{ n.likes }}</span>{% endif %}{% if n.comments %}<span title="Kommentare">{{ bubble() }}{{ n.comments }}</span>{% endif %}</span>{% endif %}
             </span>
             <span class="mt-1 news-row-title block {{ 'font-semibold' if not n.seen else 'font-medium' }} [overflow-wrap:anywhere]">{{ n.title }}</span>
             {% if n.excerpt %}<span class="mt-0.5 block text-sm text-muted [overflow-wrap:anywhere]">{{ n.excerpt }}</span>{% endif %}
@@ -194,6 +215,7 @@
 </div>
 {% endif %}
 {% endmacro %}
+{% block head %}{% if board_on %}<script defer src="/static/js/brett.js?v={{ v }}"></script>{% endif %}{% endblock %}
 {% block content %}
 {# Ein Raster für die ganze Seite (Stil: .start in input.css): die Seitenspalte ist so breit wie eine Karte der
    oberen Reihe; wie viele Spalten es gibt, richtet sich nach der Zahl der Karten oben (data-top). #}

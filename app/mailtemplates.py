@@ -78,7 +78,7 @@ def _incident(kind: str, title: str, start: str, end: str = "", duration: str = 
     )
 
 
-_IT, _NEWS, _FORMS, _SPACES = "IT-Infrastruktur", "Nachrichten", "Formulare", "Bereiche"
+_IT, _NEWS, _FORMS, _SPACES = "IT-Infrastruktur", "Nachrichten", "Umfragen und Anträge", "Bereiche"
 _REVIEWS, _ACKS, _ADMIN = "Überprüfungen", "Kenntnisnahme", "Verwaltung"
 _IT_LINK = "/it-infrastruktur/stoerung/1/ansehen"
 _PERMREQ, _PERMREQ_LINK = "Berechtigungsanträge", "/berechtigungsantraege/1"
@@ -111,15 +111,18 @@ EVENTS: dict[str, Event] = {event.key: event for event in (
     Event("news", _NEWS, "Neue Nachricht", "Neue Nachricht: Sommerfest", "Am 12.06. ab 16 Uhr auf dem Hof.",
           "/nachrichten/1", (("titel", "Titel der Nachricht", "Sommerfest"),
                              ("autor", "Wer die Nachricht veröffentlicht hat", "Max Beispiel"))),
-    Event("form_new", _FORMS, "Neues Formular", "Neues Formular: Umfrage zur Kantine",
+    Event("news_comment", _NEWS, "Kommentar zu einer Nachricht", "Kommentar zu: Sommerfest",
+          "Erika Muster: Ich bringe einen Salat mit.", "/nachrichten/1#kommentare",
+          (("titel", "Titel der Nachricht", "Sommerfest"), ("autor", "Wer kommentiert hat", "Erika Muster"))),
+    Event("form_new", _FORMS, "Neue Umfrage, neues Antragsformular", "Neue Umfrage: Kantine",
           "Fünf kurze Fragen. Bitte bis 15.12.2026 ausfüllen.", "/formulare/1",
-          (("formular", "Titel des Formulars", "Umfrage zur Kantine"),
-           ("beschreibung", "Beschreibung des Formulars", "Fünf kurze Fragen."),
+          (("formular", "Titel der Umfrage", "Kantine"),
+           ("beschreibung", "Einleitung der Umfrage", "Fünf kurze Fragen."),
            ("frist", "Frist, leer ohne Frist", "15.12.2026"))),
-    Event("form_reminder", _FORMS, "Erinnerung an ein Formular", "Erinnerung: Umfrage zur Kantine",
+    Event("form_reminder", _FORMS, "Erinnerung an eine Umfrage", "Erinnerung: Kantine",
           "Fünf kurze Fragen. Bitte bis 15.12.2026 ausfüllen.", "/formulare/1",
-          (("formular", "Titel des Formulars", "Umfrage zur Kantine"),
-           ("beschreibung", "Beschreibung des Formulars", "Fünf kurze Fragen."),
+          (("formular", "Titel der Umfrage", "Kantine"),
+           ("beschreibung", "Einleitung der Umfrage", "Fünf kurze Fragen."),
            ("frist", "Frist, leer ohne Frist", "15.12.2026"))),
     Event("antrag_neu", _FORMS, "Antrag zu genehmigen", "Antrag zu genehmigen: Urlaubsantrag", "Von Erika Muster.",
           "/formulare/antrag/1"),

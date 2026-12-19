@@ -1,4 +1,7 @@
-"""Formulare: Umfragen und Abfragen an Benutzer, Abteilungen, Standorte oder Gruppen.
+"""Formulare: Umfragen und Anträge an Benutzer, Abteilungen, Standorte oder Gruppen.
+
+Ein Formular ist entweder eine Umfrage (Reiter „Umfragen“) oder, mit Genehmigung, ein Antragsformular (Reiter
+„Anträge“, app/approvals.py); was es ist, steht mit dem Anlegen fest. Beide entstehen im selben Baukasten.
 
 Ein Formular entsteht als Entwurf, wird gesendet (läuft) und endet von Hand oder mit der Frist. Fragen lassen sich
 nur im Entwurf ändern. Empfänger bekommen eine Mitteilung (und damit eine E-Mail, wenn der Versand eingerichtet
@@ -19,13 +22,18 @@ from app import audience, csvsafe
 from app.notify import add_notification
 
 KINDS = (("auswahl", "Auswahl (einfach)"), ("mehrfach", "Auswahl (mehrfach)"), ("text", "Text"),
-         ("bewertung", "Bewertung 1–5"), ("janein", "Ja / Nein"), ("datum", "Datum"), ("abschnitt", "Abschnitt"))
+         ("bewertung", "Bewertung 1–5"), ("janein", "Ja / Nein"), ("datum", "Datum"), ("abschnitt", "Abschnitt"),
+         ("kenntnis", "Kenntnisnahme"))
+BODY_MAX = 8000  # Text einer Kenntnisnahme
 KIND_LABELS = dict(KINDS)
 STATUS_LABELS = {"entwurf": "Entwurf", "laeuft": "Läuft", "beendet": "Beendet"}
 ANONYMOUS_MIN = 5
 # SQL auf forms f: Das Formular läuft (gesendet, keine Vorlage, Frist nicht vorbei)
 RUNNING = "f.status = 'laeuft' AND NOT f.is_template AND (f.deadline IS NULL OR f.deadline >= current_date)"
 OTHER = "Sonstiges"
+PAGE, SURVEYS, REQUESTS = "/formulare", "/umfragen", "/antraege"
+BAR_KINDS = ("auswahl", "mehrfach", "janein", "bewertung")
+QUICK_KINDS = ("auswahl", "mehrfach", "janein")  # was sich auf der Startseite mit einem Klick beantworten lässt
 # Wer ein Formular (Alias f) kennt: Administratoren, wer es angelegt hat, und seine Empfänger. Die Parameter liefert
 # visible_for(); so nennen auch andere Seiten (Verknüpfungen der Bereiche) nur Formulare, die die Person sieht.
 VISIBLE = ("(:form_admin OR f.owner_id = :form_user OR EXISTS (SELECT 1 FROM form_recipients fr, "
@@ -34,6 +42,14 @@ VISIBLE = ("(:form_admin OR f.owner_id = :form_user OR EXISTS (SELECT 1 FROM for
 
 def visible_for(user) -> dict:
     return {"form_admin": user.has("admin"), "form_user": user.id}
+
+
+def home(form) -> str:
+    """Der Reiter, zu dem das Formular gehört."""
+    return REQUESTS if form["approval"] else SURVEYS
+
+
+NEW = {False: "Neue Umfrage", True: "Neues Antragsformular"}
 
 
 class FormError(ValueError):
@@ -64,15 +80,19 @@ def clean_questions(raw: str) -> list[dict]:
             options = list(dict.fromkeys(o for o in (" ".join(str(o).split())[:120] for o in raw_options[:30]) if o))
             if not options:
                 raise FormError(f"„{label}“ braucht mindestens eine Option.")
-        questions.append({"kind": kind, "label": label, "options": options,
-                          "required": bool(item.get("required")) and kind != "abschnitt",
+        body = str(item.get("body", "")).replace("\r\n", "\n").strip()[:BODY_MAX] if kind == "kenntnis" else ""
+        if kind == "kenntnis" and not body:
+            raise FormError(f"„{label}“ braucht den Text, der zur Kenntnis zu nehmen ist.")
+        questions.append({"kind": kind, "label": label, "options": options, "body": body,
+                          # eine Kenntnisnahme ist immer Pflicht: Ohne sie geht das Formular nicht ab
+                          "required": kind == "kenntnis" or (bool(item.get("required")) and kind != "abschnitt"),
                           "other": bool(item.get("other")) and kind in ("auswahl", "mehrfach")})
     return questions
 
 
 async def questions_of(conn: AsyncConnection, form_id: int) -> list[dict]:
     rows = (await conn.execute(text(
-        "SELECT id, kind, label, required, other, options FROM form_questions WHERE form_id = :f ORDER BY position, id"),
+        "SELECT id, kind, label, required, other, options, body FROM form_questions WHERE form_id = :f ORDER BY position, id"),
         {"f": form_id})).mappings().all()
     return [dict(r) for r in rows]
 
@@ -81,22 +101,26 @@ async def replace_questions(conn: AsyncConnection, form_id: int, questions: list
     await conn.execute(text("DELETE FROM form_questions WHERE form_id = :f"), {"f": form_id})
     for position, q in enumerate(questions, 1):
         await conn.execute(text(
-            "INSERT INTO form_questions (form_id, position, kind, label, required, other, options) "
-            "VALUES (:f, :p, :k, :l, :r, :o, cast(:opt AS jsonb))"),
+            "INSERT INTO form_questions (form_id, position, kind, label, required, other, options, body) "
+            "VALUES (:f, :p, :k, :l, :r, :o, cast(:opt AS jsonb), :b)"),
             {"f": form_id, "p": position, "k": q["kind"], "l": q["label"], "r": q["required"], "o": q["other"],
-             "opt": json.dumps(q["options"])})
+             "opt": json.dumps(q["options"]), "b": q.get("body", "")})
 
 
 async def copy_form(conn: AsyncConnection, form_id: int, owner_id: int, *, template: bool) -> int:
     """Formular samt Fragen kopieren: als Vorlage ablegen oder aus einer Vorlage ein neues beginnen."""
     new_id = (await conn.execute(text(
-        "INSERT INTO forms (title, description, anonymous, is_template, owner_id) "
-        "SELECT title, description, anonymous, :t, :o FROM forms WHERE id = :f RETURNING id"),
+        "INSERT INTO forms (title, description, anonymous, approval, show_results, approver_kind, approver_position, "
+        "is_template, owner_id) SELECT title, description, anonymous, approval, show_results, approver_kind, "
+        "approver_position, :t, :o FROM forms WHERE id = :f RETURNING id"),
         {"f": form_id, "t": template, "o": owner_id})).scalar_one()
     await conn.execute(text(
-        "INSERT INTO form_questions (form_id, position, kind, label, required, other, options) "
-        "SELECT :n, position, kind, label, required, other, options FROM form_questions WHERE form_id = :f"),
+        "INSERT INTO form_questions (form_id, position, kind, label, required, other, options, body) "
+        "SELECT :n, position, kind, label, required, other, options, body FROM form_questions WHERE form_id = :f"),
         {"n": new_id, "f": form_id})
+    await conn.execute(text("INSERT INTO form_approvers (form_id, company_id, user_id) "
+                            "SELECT :n, company_id, user_id FROM form_approvers WHERE form_id = :f"),
+                       {"n": new_id, "f": form_id})
     return new_id
 
 
@@ -111,11 +135,39 @@ async def recipient_ids(conn: AsyncConnection, form_id: int) -> list[int]:
 async def open_for(conn: AsyncConnection, user_id: int) -> list:
     """Laufende Formulare, die diese Person noch nicht beantwortet hat, nach Frist."""
     return (await conn.execute(text(
-        f"SELECT f.id, f.title, f.deadline, f.anonymous FROM forms f, ({audience.PROFILES}) prof "
+        f"SELECT f.id, f.title, f.deadline, f.anonymous, f.show_results FROM forms f, ({audience.PROFILES}) prof "
         f"WHERE prof.id = :u AND {RUNNING} AND NOT f.approval "
         f"AND EXISTS (SELECT 1 FROM form_recipients r WHERE r.form_id = f.id AND {audience.matches()}) "
         "AND NOT EXISTS (SELECT 1 FROM form_done d WHERE d.form_id = f.id AND d.user_id = :u) "
         "ORDER BY f.deadline NULLS LAST, f.id"), {"u": user_id})).mappings().all()
+
+
+async def shared_result(conn: AsyncConnection, form) -> dict:
+    """Was Teilnehmende vom Ergebnis sehen, wenn die Umfrage es zeigt: je Auswahlfrage die Balken – keine Texte,
+    keine Daten, nichts aus „Sonstiges“, keine Namen. Anonyme Umfragen erst ab ANONYMOUS_MIN Antworten."""
+    responses = await responses_of(conn, form["id"])
+    hidden = form["anonymous"] and len(responses) < ANONYMOUS_MIN
+    summary = [] if hidden else [{**s, "texts": []} for s in summarize(await questions_of(conn, form["id"]), responses)
+                                 if s["kind"] in BAR_KINDS]
+    return {"hidden": hidden, "count": len(responses), "summary": summary}
+
+
+async def quick_for(conn: AsyncConnection, user_id: int) -> dict | None:
+    """Für die Startseite: die neueste laufende Umfrage an diese Person, die aus einer einzigen Auswahlfrage besteht.
+    Unbeantwortet steht sie zum Abstimmen da; beantwortet mit ihrem Ergebnis, wenn die Umfrage es zeigt."""
+    rows = (await conn.execute(text(
+        "SELECT * FROM (SELECT f.id, f.title, f.deadline, f.anonymous, f.show_results, "
+        "EXISTS (SELECT 1 FROM form_done d WHERE d.form_id = f.id AND d.user_id = :u) AS done "
+        f"FROM forms f, ({audience.PROFILES}) prof WHERE prof.id = :u AND {RUNNING} AND NOT f.approval "
+        f"AND EXISTS (SELECT 1 FROM form_recipients r WHERE r.form_id = f.id AND {audience.matches()}) "
+        "AND (SELECT count(*) FROM form_questions q WHERE q.form_id = f.id AND q.kind <> 'abschnitt') = 1) one "
+        "WHERE one.show_results OR NOT one.done ORDER BY one.id DESC LIMIT 10"), {"u": user_id})).mappings().all()
+    for row in rows:
+        question = next(q for q in await questions_of(conn, row["id"]) if q["kind"] != "abschnitt")
+        if question["kind"] not in QUICK_KINDS or question["other"]:
+            continue
+        return {**row, "question": question, "result": await shared_result(conn, row) if row["done"] else None}
+    return None
 
 
 async def applications_for(conn: AsyncConnection, user_id: int) -> list:
@@ -135,7 +187,7 @@ async def notify_recipients(conn: AsyncConnection, form, *, reminder: bool) -> i
     targets = [u for u in await recipient_ids(conn, form["id"]) if u not in done]
     for user_id in targets:
         await add_notification(conn, user_id, "form_reminder" if reminder else "form_new",
-                               ("Erinnerung: " if reminder else "Neues Formular: ") + form["title"],
+                               ("Erinnerung: " if reminder else f"{NEW[bool(form['approval'])]}: ") + form["title"],
                                (form["description"][:300] + until).strip(), f"/formulare/{form['id']}",
                                data={"formular": form["title"], "beschreibung": form["description"][:300],
                                      "frist": f"{form['deadline']:%d.%m.%Y}" if form["deadline"] else ""})
@@ -185,6 +237,10 @@ def read_answers(questions: list[dict], form) -> dict[int, object]:
         elif q["kind"] == "janein":
             raw = str(form.get(name, ""))
             value = raw if raw in ("ja", "nein") else None
+        elif q["kind"] == "kenntnis":
+            if str(form.get(name, "")) != "ja":
+                raise FormError(f"Bitte bestätigen: „{q['label']}“.")
+            value = "ja"
         elif q["kind"] == "datum":
             raw = str(form.get(name, ""))
             try:
@@ -259,8 +315,11 @@ def summarize(questions: list[dict], responses: list[dict]) -> list[dict]:
                 keys = [*q["options"], *([OTHER] if q["other"] else [])]
             top = max([counts[k] for k in keys] or [0]) or 1
             entry["bars"] = [{"label": {"ja": "Ja", "nein": "Nein"}.get(k, k), "count": counts[k],
-                              "width": round(counts[k] / top * 100)} for k in keys]
+                              "width": round(counts[k] / top * 100),
+                              "share": round(counts[k] / len(values) * 100) if values else 0} for k in keys]
             entry["texts"] = [v[len(OTHER) + 2:] for v in flat if isinstance(v, str) and _is_other(v)]
+        elif q["kind"] == "kenntnis":
+            pass  # die Zahl der Bestätigungen steht an der Frage
         elif q["kind"] == "datum":
             entry["texts"] = [f"{v[8:10]}.{v[5:7]}.{v[:4]}" for v in sorted(values)]
         else:

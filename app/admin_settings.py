@@ -147,6 +147,8 @@ AREAS: tuple[Area, ...] = (
                 help="Endung des Namens, eine je Zeile.", advanced=True),
           Field("permreq_rename", "Anzeigename", "pairs",
                 help="Der ganze Name oder ein Teil davon.", advanced=True))),
+    Area("intranet", "Intranet",
+         (Field("news_feedback", "Nachrichten: „Gefällt mir“ und Kommentare", "bool"),), testable=False),
     Area("itinfrastruktur", "IT-Infrastruktur",
          (Field("it_reports", "Anwender können Störungen melden", "bool"),), testable=False),
     Area("ldap", "Anmeldung über Active Directory (LDAP)",

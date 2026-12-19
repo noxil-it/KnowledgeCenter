@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Antrag: {{ r.title }}{% endblock %}
 {% block content %}
-<p class="text-sm"><a class="text-link hover:underline" href="/formulare">← Formulare</a></p>
+<p class="text-sm"><a class="text-link hover:underline" href="/antraege">← Anträge</a></p>
 <h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ r.title }}</h1>
 <p class="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
   <span>Antrag von {{ r.requester or "–" }} · {{ r.created_at | dt }}</span>
@@ -16,7 +16,13 @@
   {% set value = answers.get(q.id) %}
   <div class="px-6 py-4">
     <dt class="text-sm text-muted">{{ q.label | t }}</dt>
+    {% if q.kind == "kenntnis" %}
+    <dd class="mt-1">{% if value == "ja" %}{% with still=true %}{% include "_tick.html" %}{% endwith %} Gelesen und zur Kenntnis genommen{% else %}–{% endif %}
+      <details class="mt-2 text-sm"><summary class="cursor-pointer text-link hover:underline">Text anzeigen</summary>
+        <div class="mt-2 rounded-lg border border-line bg-bg px-4 py-3 whitespace-pre-line [overflow-wrap:anywhere]">{{ q.body }}</div></details></dd>
+    {% else %}
     <dd class="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{% if value is none or value == "" or value == [] %}–{% elif value is sameas true %}Ja{% elif value is sameas false %}Nein{% elif value is iterable and value is not string %}{{ value | join(", ") }}{% else %}{{ value }}{% endif %}</dd>
+    {% endif %}
   </div>
   {% endfor %}
 </dl>

@@ -102,7 +102,9 @@ templates.env.globals["admin_nav"] = (
 # Seitenleiste: Gruppe -> (Schlüssel, Adresse, Beschriftung, Modul)
 NAV = (
     ("Intranet", (("start", "/", "Start", None), ("news", "/nachrichten", "Nachrichten", "nachrichten"),
-                  ("spaces", "/bereiche", "Bereiche", "bereiche"), ("forms", "/formulare", "Formulare", "formulare"),
+                  ("board", "/brett", "Schwarzes Brett", "brett"),
+                  ("spaces", "/bereiche", "Bereiche", "bereiche"), ("forms", "/umfragen", "Umfragen", "formulare"),
+                  ("requests", "/antraege", "Anträge", "formulare"),
                   ("phones", "/telefonliste", "Telefonliste", "telefonliste"),
                   ("owners", "/dateneigentuemer", "Dateneigentümer", "dateneigentuemer"),
                   ("permreq", "/berechtigungsantraege", "Berechtigungsanträge", "berechtigungsantraege"),

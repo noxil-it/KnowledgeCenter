@@ -1,6 +1,6 @@
 # Intranet
 
-Die Seitenleiste hat drei Gruppen: **Intranet** (Start, Nachrichten, Bereiche, Formulare, Telefonliste,
+Die Seitenleiste hat drei Gruppen: **Intranet** (Start, Nachrichten, Bereiche, Umfragen, Anträge, Telefonliste,
 Dateneigentümer, IT-Infrastruktur, Mitteilungen), **Wissen** (Fragen & Suchen, Dokumente, Organigramm, Prozesse,
 Überprüfungen; beschrieben in [WISSEN.md](WISSEN.md)) und **System** (Verwaltung, nur für Administratoren). Die
 Suche liegt unter `/suchen`, die Startseite unter `/`.
@@ -59,7 +59,7 @@ Welche Felder die Startseite zeigt und wo sie stehen, legt ein Administrator dir
 (siehe „Startseite bearbeiten“). Die Vorgabe:
 
 - **Suchfeld**: übergibt die Frage an „Fragen & Suchen“.
-- **Offene Formulare**: laufende Formulare, die die Person noch nicht beantwortet hat.
+- **Offene Umfragen**: laufende Umfragen, die die Person noch nicht beantwortet hat.
 - **Überprüfungen**: die eigenen fälligen und überfälligen Überprüfungen.
 - **Neu in Ihren Bereichen**: Seiten, die in den letzten 14 Tagen geändert wurden, aus den Bereichen, die die
   Person lesen darf.
@@ -88,8 +88,28 @@ Welche Felder die Startseite zeigt und wo sie stehen, legt ein Administrator dir
   Gibt es zu einer Person eine Nachricht mit ihrem Namen im Titel (so legt die Vorlage „Neueintritt: [Name]“ sie
   an), führt der Name dorthin; es zählt die neueste, die der Leser sehen darf.
 
-Termine aus dem Kalender zeigt die Startseite nicht: Dafür müsste die Anwendung die Kalender aller Postfächer
-lesen dürfen.
+- **Umfrage** (Seitenspalte, oben): die neueste laufende [Umfrage](#umfragen) aus einer einzigen Auswahlfrage zum
+  Abstimmen; danach ihr Ergebnis, wenn die Umfrage es zeigt. Sonst erscheint das Feld nicht.
+- **Schwarzes Brett** (nicht in der Vorgabe): das [Brett](#schwarzes-brett) selbst, Seite für Seite.
+
+Umfrage und Schwarzes Brett sind Blöcke wie die Nachrichten: Sie stehen in der Haupt- oder
+Seitenspalte, nicht in der Kartenzeile oben.
+
+Termine zeigt die Anwendung nicht: Sie stehen im Kalender des Mailprogramms. Für die Anmeldung zu einer
+Veranstaltung eignet sich eine Umfrage.
+
+## Schnellzugriff
+
+**Strg+K** (am Mac ⌘K), das Feld „Schnellzugriff“ oben in der Seitenleiste oder die Lupe in der Leiste auf dem
+Telefon öffnen ein Fenster, das von überall zum Ziel führt: Ohne Eingabe stehen dort die Reiter der Anwendung; beim
+Tippen kommen Personen der Telefonliste, Nachrichten, Seiten der Bereiche, Umfragen, Anträge, Prozesse und
+Dokumente dazu, je Art die ersten fünf, deren Name alle eingegebenen Wörter enthält. Pfeiltasten wählen, Enter
+öffnet, Escape schließt. Die letzte Zeile gibt die Eingabe an „Fragen & Suchen“ weiter.
+
+Gefunden wird nur, was die Person auch sonst sieht: Zielgruppen von Nachrichten, Rechte an Quellen
+und Dateien, abgeschaltete Module gelten wie in der Suche. Wer „Fragen & Suchen“ nicht sieht, findet im
+Schnellzugriff Personen und Anzeigen, aber nichts aus dem Suchindex (Dokumente, Seiten, Prozesse,
+Umfragen und Anträge, Nachrichten). Der Schnellzugriff sucht in Namen und Titeln, nicht im Inhalt; dafür ist „Fragen & Suchen“ da.
 
 ## Nachrichten
 
@@ -104,13 +124,27 @@ untergeht:
 - **Lesebestätigung**: Mit „Lesebestätigung erforderlich“ bleibt die Nachricht unter „Bestätigung offen“, bis
   die Person „Gelesen bestätigen“ gewählt hat. Verfasser und Administratoren sehen, wie viele bestätigt haben.
 
+- **Gefällt mir und Kommentare**: Unter jeder Nachricht kann, wer sie sieht, „Gefällt mir“ wählen und
+  kommentieren; die Übersicht und die Startseite zeigen die Zahlen. Wer die Nachricht geschrieben hat, bekommt
+  zu jedem Kommentar eine Mitteilung. Den eigenen Kommentar löscht jeder selbst, jeden, wer Nachrichten
+  schreiben darf. Abschalten: je Nachricht mit „Ohne „Gefällt mir“ und Kommentare“, für alle unter Verwaltung ›
+  Anbindungen › Intranet.
+
 Die Übersicht lässt sich auf Neu, Wichtig und „Bestätigung offen“ einschränken. Wer Nachrichten schreiben
-darf, sieht zusätzlich „Alle Zielgruppen“ (auch Nachrichten an andere) und „Vorlagen“.
+darf, sieht zusätzlich „Alle Zielgruppen“ (auch Nachrichten an andere), „Geplant“ und „Vorlagen“.
 
 **Schreiben** (Redakteure und Administratoren): Titel, Text mit derselben Auszeichnung wie in den Bereichen
 (Überschriften, Listen, fett, Verweise), Zielgruppe, „Wichtig“, Lesebestätigung, „Anzeigen bis“ und ein
 Verweis auf eine Seite der Anwendung (`/…`) oder ins Netz (`https://…`). Ändern und löschen kann jeder, der
 Nachrichten schreiben darf.
+
+**Später erscheinen lassen**: Mit „Erscheint am“ (Datum, Uhrzeit; ohne Uhrzeit 07:00) ist die Nachricht
+**geplant**: Bis dahin sehen sie nur die, die Nachrichten schreiben dürfen, unter „Geplant“; dort lässt sie sich
+ändern, verschieben oder – mit leerem Datum – sofort veröffentlichen. Zum Zeitpunkt erscheint sie von selbst
+(geprüft wird jede Minute), trägt dann das Datum des Erscheinens und ist für alle „Neu“. Mit „Benutzer
+benachrichtigen“ geht die Mitteilung erst beim Erscheinen hinaus. Eine erschienene Nachricht lässt sich nicht
+wieder zurückstellen. Geplante Nachrichten stehen nicht in Suche und KI. Über die Schnittstelle lässt sich kein
+Zeitpunkt setzen; sie gibt ihn als `publish_at` aus und lässt ihn bei Änderungen stehen.
 
 **Vorlagen**: Beim Schreiben lässt sich oben eine Vorlage wählen; sie füllt Titel, Text und Einstellungen vor.
 „Als Vorlage speichern“ legt den Stand des Formulars als neue Vorlage ab. Mitgeliefert sind Neueintritt,
@@ -123,6 +157,84 @@ Bilder liegen in der Datenbank und sind nur für die Zielgruppe der Nachricht ab
 
 **Benachrichtigen**: Mit „Benutzer benachrichtigen“ bekommt die Zielgruppe beim Speichern eine Mitteilung; ist
 der E-Mail-Versand eingerichtet und im Konto eine Adresse hinterlegt, geht sie auch per E-Mail.
+
+## Schwarzes Brett
+
+Das Schwarze Brett ist eine Anzeige wie auf einem Bildschirm im Flur: **Seiten**, die nacheinander stehen, jede in
+**Fenster** aufgeteilt, jedes Fenster mit einem Inhalt. Das Modul ist zuschaltbar und nach der Installation aus
+(Verwaltung › Benutzer und Rechte › Module).
+
+- **Ansehen** kann jede angemeldete Person, für die das Modul offen ist: Reiter „Schwarzes Brett“, mit Anhalten,
+  Vor und Zurück und Vollbild. Die Startseite kann das Brett als Feld zeigen (über „+ Feld“).
+- **Verwalten** kann, wer das Recht „Schwarzes Brett verwalten“ hat (Vorgabe: Redakteure): Knopf „Verwalten“ auf
+  dem Brett. Alle anderen sehen nur den Inhalt.
+
+### Seiten und Fenster
+
+„+ Neue Seite“ öffnet den Editor.
+
+- **Aufteilung**: eine der Vorgaben wählen (Vollbild, links und rechts, drei Spalten, vier Ecken …) und danach
+  frei ändern: Fenster verschieben, an der Ecke ziehen, mit „+ Fenster“ ergänzen (höchstens 12). Mit den
+  Pfeiltasten wandert das gewählte Fenster in Schritten, mit Umschalt ändert es seine Größe.
+- **Inhalt je Fenster**:
+  - **Datei**: PDF, Word, Excel, PowerPoint oder ein Bild (PNG, JPEG, WebP), bis zur Größe, die für das
+    Hochladen eingestellt ist (`UPLOAD_MAX_MB`). Mehrseitige Dateien stehen Seite für Seite, mit eigenen
+    „Sekunden je Seite“ (3 bis 600).
+  - **Webseite**: eine Adresse mit `https://` oder `http://`.
+  - **Text**: Überschrift und Text; die Schrift passt sich dem Fenster an.
+- **Dauer der Seite** in Sekunden (5 Sekunden bis 7 Tage). Sie ist nie kürzer, als das längste Dokument der Seite
+  braucht: Sekunden je Seite mal Anzahl der Seiten. Ein kleinerer Wert wird beim Speichern angehoben; das Feld
+  nennt den Grund („mindestens 20 s: 4 Seiten × 5 s“). Wird ein Dokument später durch ein längeres ersetzt, wächst
+  die Dauer mit.
+- **Zeigen ab / Zeigen bis** und der Schalter **Seite zeigen** nehmen eine Seite vom Brett, ohne sie zu löschen.
+- Die Reihenfolge der Seiten bestimmen die Pfeile in der Liste. „Vorschau“ im Editor zeigt die eine Seite, auch
+  wenn sie nicht am Brett steht.
+
+**Dateien im Editor**
+
+- Eine Datei kommt in ein Fenster, indem man sie auf die Fläche „Datei hierher ziehen“ oder gleich auf das
+  Fenster in der Aufteilung zieht, oder über „Datei auswählen“. Sie wird sofort hochgeladen (mit Fortschritt,
+  „Abbrechen“ bricht ab) und umgewandelt; danach zeigt das Fenster die **Vorschau** jeder Seite, die Aufteilung
+  die erste Seite. Ein Klick auf eine Vorschau öffnet die Seite groß.
+- Am Brett ändert sich erst mit „Speichern“ etwas. Bis dahin steht an der Datei „noch nicht gespeichert“. Was
+  hochgeladen und nie gespeichert wurde, räumt die Wartung nach einem Tag weg.
+- „Ersetzen“ tauscht die Datei, „Herunterladen“ liefert sie, wie sie hochgeladen wurde, „Entfernen“ leert das
+  Fenster.
+- **Excel**: „Blatt“ wählt ein Blatt; ohne Wahl stehen alle sichtbaren Blätter mit Inhalt nacheinander. Einen
+  **Bereich** gibt man ein (`A1:F20`) oder markiert ihn: „Markieren“ zeigt die Zellen des Blatts, mit gedrückter
+  Maustaste über die Zellen ziehen, „Bereich übernehmen“. Die Vorschau zeigt gleich, was am Brett stehen wird.
+  Gezeigt werden die ersten 200 Zeilen und 52 Spalten eines Blatts; ein Bereich dahinter wird eingegeben.
+
+Dateien wandelt der Indexer in Bilder um (Office-Dateien über LibreOffice). Bis dahin steht am Fenster „wird
+umgewandelt“, das dauert je Datei meist einige Sekunden; läuft der Indexer nicht, bleibt es dabei. Kann eine
+Datei nicht gelesen werden (beschädigt, kennwortgeschützt, über 300 Seiten), nennt der Editor den Grund. Für die
+Darstellung zählen die Schriften im Image des Indexers: Fehlt eine Schrift der Datei, steht eine ähnliche; wer es
+genau braucht, lädt die Datei als PDF hoch.
+
+### Anzeige ohne Anmeldung
+
+Für Bildschirme im Flur oder in der Kantine gibt es eine eigene Seite ohne Menü und ohne Anmeldung. Unter
+„Verwalten“ › „Anzeige ohne Anmeldung“ erzeugt „Adresse erzeugen“ eine Adresse der Form
+`https://…/anzeige/<Kennzeichen>`; der Browser des Bildschirms öffnet sie im Vollbild (Kiosk-Modus).
+
+- Die Adresse ist nicht zu erraten, aber **wer sie kennt, sieht das Brett**. Auf das Brett gehört deshalb nichts,
+  was nur ein Teil der Belegschaft sehen darf.
+- „Neue Adresse“ macht die bisherige ungültig, „Abschalten“ nimmt die Anzeige ganz weg. Ohne erzeugte Adresse
+  gibt es sie nicht.
+- Sie zeigt nur etwas, solange das Modul für alle eingeschaltet ist („an“), und liefert nur die Seiten, die
+  gerade am Brett stehen.
+- Der Bildschirm holt sich Änderungen von selbst (alle 30 Sekunden) und lädt nach einem Update neu; er muss
+  nicht angefasst werden. Fällt die Verbindung aus, läuft der zuletzt geladene Stand weiter.
+
+### Grenzen
+
+- **Webseiten**: Viele Seiten verbieten, in eine andere Seite eingebettet zu werden (`X-Frame-Options`,
+  `frame-ancestors`); ihr Fenster bleibt dann leer. Läuft das KnowledgeCenter über HTTPS, zeigt der Browser
+  keine Seiten mit `http://`. Seiten, die eine Anmeldung brauchen, zeigen auf einem Bildschirm ohne Sitzung ihre
+  Anmeldeseite.
+- Das Brett hat keine Zielgruppen und nur eine Folge von Seiten: Alle Bildschirme zeigen dasselbe.
+- Videos und Ton spielt es nicht. Animationen und Übergänge aus PowerPoint entfallen, jede Folie ist ein Bild.
+- In „Fragen & Suchen“ und im Schnellzugriff stehen die Inhalte des Bretts nicht.
 
 ## Telefonliste
 
@@ -379,7 +491,7 @@ Pflegen dürfen sie
 
 Führungskraft ist, wer laut Organigramm über der Person steht: ihre Vorgesetzten laut Verzeichnis (`manager`), Stufe
 um Stufe, die Leitungen ihrer Abteilung und der Abteilungen darüber und die Geschäftsführung der Gesellschaft ihrer
-Abteilung (dieselbe Regel wie bei der [Genehmigung von Anträgen](#formulare)). Zugeordnet wird über die E-Mail-Adresse;
+Abteilung (dieselbe Regel wie bei der [Genehmigung von Anträgen](#anträge)). Zugeordnet wird über die E-Mail-Adresse;
 eine Person ohne E-Mail-Adresse hat keine Tätigkeitsfelder. Eine leere Liste speichern löscht sie.
 
 Die **Anlaufstelle** einer Abteilung ist ein Eintrag der Telefonliste, meist eine Funktion wie „IT-Support“. Sie wird
@@ -683,48 +795,44 @@ Fall es ist, zeigt „Gruppen ansehen“ („kein Ort“, „niemand eingetragen
 
 ## Zielgruppen
 
-Formulare und die Rechte der Bereiche richten sich an eine Liste aus Einträgen: **Alle**, eine **Abteilung**,
+Umfragen, Antragsformulare und die Rechte der Bereiche richten sich an eine Liste aus Einträgen: **Alle**, eine **Abteilung**,
 ein **Standort**, eine **Gruppe** aus dem Verzeichnis (Name der Gruppe, wie ihn die Anmeldung über Microsoft 365
 oder Active Directory liefert) oder einzelne **Benutzer**. Es zählen nur aktive Konten der Anwendung. Abteilung
 und Standort ergeben sich wie oben über die E-Mail-Adresse; wer dort nicht gefunden wird, ist nur über „Alle“,
 eine Gruppe oder als Benutzer erreichbar.
 
-## Formulare
+## Umfragen
 
-Redakteure und Administratoren legen Formulare an; ausfüllen kann jede Person, an die eines gerichtet ist.
+Befragungen an Benutzer, Abteilungen, Standorte oder Gruppen, von der schnellen Abstimmung mit einer Frage bis zur
+Mitarbeiterbefragung. Redakteure und Administratoren legen Umfragen an; ausfüllen kann jede Person, an die eine
+gerichtet ist. Anträge mit Genehmigung haben ihren eigenen Reiter ([Anträge](#anträge)).
 
 **Baukasten**: Titel, Einleitung und beliebig viele Fragen. Fragetypen: Auswahl (einfach oder mehrfach, auf
 Wunsch mit „Sonstiges“ und Textfeld), Text, Bewertung 1–5, Ja / Nein, Datum und Abschnitt (Zwischenüberschrift).
 Fragen lassen sich verschieben, duplizieren, löschen und als Pflichtfrage kennzeichnen. Rechts stehen Empfänger,
-Frist, Erinnerung, „Anonym auswerten“ und „Als Nachricht auf der Startseite“ (nur mit dem Recht „Nachrichten
-erstellen“).
+Frist, Erinnerung, „Anonym auswerten“, „Ergebnis nach dem Antworten zeigen“ und „Als Nachricht auf der Startseite“
+(nur mit dem Recht „Nachrichten erstellen“).
 
-**Ablauf**: Ein Formular ist zuerst **Entwurf** und nur für die Person sichtbar, die es bearbeitet. „Senden“
+**Ablauf**: Eine Umfrage ist zuerst **Entwurf** und nur für die Person sichtbar, die sie bearbeitet. „Senden“
 speichert, prüft (mindestens eine Frage, mindestens ein Empfänger, Frist nicht in der Vergangenheit) und
 verschickt an jeden Empfänger eine Mitteilung; mit eingerichtetem E-Mail-Versand kommt sie auch per E-Mail. Ab
-dann **läuft** es, und Fragen, Empfänger und Anonymität stehen fest; Titel, Frist und Erinnerung bleiben
-änderbar. Es **endet** mit „Beenden“ oder am Tag nach der Frist. Die Erinnerung geht einmal, die gewählte Zahl
-von Tagen vor der Frist, an alle, die noch nicht geantwortet haben; „Erinnerung senden“ tut dasselbe sofort.
+dann **läuft** sie, und Fragen, Empfänger, Anonymität und „Ergebnis zeigen“ stehen fest; Titel, Frist und
+Erinnerung bleiben änderbar. Sie **endet** mit „Beenden“ oder am Tag nach der Frist. Die Erinnerung geht einmal,
+die gewählte Zahl von Tagen vor der Frist, an alle, die noch nicht geantwortet haben; „Erinnerung senden“ tut
+dasselbe sofort.
 
-**Ausfüllen**: Unter Formulare › „Für mich“ und auf der Startseite stehen die offenen Formulare. Jede Person
+**Ausfüllen**: Unter Umfragen › „Für mich“ und auf der Startseite stehen die offenen Umfragen. Jede Person
 antwortet einmal; eine abgesendete Antwort lässt sich nicht ändern.
 
-**Anträge mit Genehmigung**: Mit „Genehmigung durch Vorgesetzte“ wird aus dem Formular ein Antrag (Urlaub,
-Beschaffung, Zugriff). Er steht unter Formulare › „Anträge“, lässt sich beliebig oft stellen und ist nie anonym.
-Nach dem Absenden liegt er bei der nächsten vorgesetzten Person, die genehmigen darf; sie bekommt eine Mitteilung,
-findet ihn unter „Zu genehmigen“ und genehmigt oder lehnt ab, wahlweise mit Bemerkung. Die antragstellende Person
-sieht den Stand unter „Meine Anträge“ und bekommt die Entscheidung als Mitteilung.
+**Auf der Startseite abstimmen**: Besteht eine Umfrage aus einer einzigen Auswahlfrage (einfach, mehrfach oder
+Ja / Nein, ohne „Sonstiges“), zeigt das Feld „Umfrage“ der Startseite sie zum Abstimmen mit einem Klick.
 
-- **Wer genehmigt**: Das Genehmigungsrecht steht im Organigramm an der Person (Abteilung öffnen, in der Liste der
-  Personen „darf genehmigen“; mit dem Recht „Organigramm bearbeiten“). Gesucht wird vom Nächsten zum Entferntesten:
-  die Vorgesetzten laut Verzeichnis, dann die Leitungen der eigenen Abteilung und der Abteilungen darüber, dann die
-  Geschäftsführung der Gesellschaft. Es zählt die erste Person mit Genehmigungsrecht und eigenem Konto; Person im
-  Organigramm und Konto gehören über die E-Mail-Adresse zusammen.
-- **Ohne Vorgesetzte mit Genehmigungsrecht** entscheidet, wem das Formular gehört; ist das die antragstellende
-  Person selbst, ein Administrator. Wem das Formular gehört und Administratoren dürfen immer entscheiden. Den
-  eigenen Antrag entscheidet niemand selbst.
+**Ergebnis für Teilnehmende**: Mit „Ergebnis nach dem Antworten zeigen“ sieht, wer geantwortet hat, je
+Auswahlfrage (Auswahl, Bewertung, Ja / Nein) Balken mit Anteilen und die Zahl der Antworten, nach dem Ende alle
+Empfänger. Texte, Datumsangaben, „Sonstiges“ und Namen zeigt das Ergebnis nie; bei anonymen Umfragen erscheint es
+erst ab 5 Antworten. Ohne die Einstellung sieht nur, wem die Umfrage gehört, die Auswertung.
 
-**Auswertung**: Unter „Antworten“ sehen die Person, der das Formular gehört, und Administratoren den Rücklauf
+**Auswertung**: Unter „Antworten“ sehen die Person, der die Umfrage gehört, und Administratoren den Rücklauf
 („41 von 74“), je Frage Balken mit Anzahl (Bewertung mit Durchschnitt) und die Texte. „Als Excel-Tabelle (CSV)“
 lädt eine Zeile je Antwort herunter (Semikolon-getrennt, öffnet in Excel).
 
@@ -732,7 +840,53 @@ lädt eine Zeile je Antwort herunter (Semikolon-getrennt, öffnet in Excel).
 getrennt davon festgehalten (für Rücklauf und Erinnerung). Ergebnisse und Export gibt es erst ab 5 Antworten.
 
 **Vorlagen**: „Als Vorlage speichern“ legt eine Kopie mit allen Fragen unter „Vorlagen“ ab; „Verwenden“
-beginnt daraus ein neues Formular. Vorlagen sehen alle Redakteure.
+beginnt daraus eine neue Umfrage. Vorlagen sehen alle Redakteure.
+
+## Anträge
+
+Anträge mit Genehmigung (Urlaub, Beschaffung, Zugriff). Wer Umfragen anlegen darf, legt unter Anträge › „+ Neues
+Antragsformular“ das Formular dazu an, im selben Baukasten wie eine Umfrage; ob etwas Umfrage oder Antragsformular
+ist, steht mit dem Anlegen fest. Ein Antrag lässt sich beliebig oft stellen und ist nie anonym. Der Reiter zeigt
+jeder Person „Antrag stellen“ (die Antragsformulare, die an sie gerichtet sind), „Meine Anträge“ mit ihrem Stand
+und „Zu genehmigen“. Wer Antragsformulare anlegt, findet sie unter „Antragsformulare“, Vorlagen unter „Vorlagen“.
+
+Nach dem Absenden liegt der Antrag bei der Person, die ihn genehmigt; sie bekommt eine Mitteilung, findet ihn unter
+„Zu genehmigen“ und genehmigt oder lehnt ab, wahlweise mit Bemerkung. Die antragstellende Person sieht den Stand
+unter „Meine Anträge“ und bekommt die Entscheidung als Mitteilung.
+
+**Wer genehmigt**, legt das Antragsformular im Baukasten unter „Genehmigung“ fest:
+
+- **Führungskraft** (Vorgabe): die nächste vorgesetzte Person mit Genehmigungsrecht, unabhängig von der
+  Gesellschaft. Das Genehmigungsrecht steht im Organigramm an der Person (Abteilung öffnen, in der Liste der
+  Personen „darf genehmigen“; mit dem Recht „Organigramm bearbeiten“). Gesucht wird vom Nächsten zum Entferntesten:
+  die Vorgesetzten laut Verzeichnis, dann die Leitungen der eigenen Abteilung und der Abteilungen darüber, dann die
+  Geschäftsführung der Gesellschaft. Es zählt die erste Person mit Genehmigungsrecht und eigenem Konto.
+- **Stelle im Organigramm**: Es genehmigt, wer die genannte Stelle (etwa „Geschäftsführung“) in der Gesellschaft
+  der antragstellenden Person hat – ein Antrag aus der einen Gesellschaft geht nie an die Stelle einer anderen.
+  Als Stelle zählen der Titel an der Leitung einer Gesellschaft (Organigramm › Gesellschaft › Leitung) und die
+  Stelle an der Person; Groß- und Kleinschreibung spielt keine Rolle. Haben mehrere die Stelle, liegt der Antrag
+  bei allen, und es genügt eine Entscheidung. Das Genehmigungsrecht der Führungskräfte braucht es hier nicht.
+- **Bestimmte Person**: je Gesellschaft ein Konto, dazu eines für „Alle übrigen“ (Gesellschaften ohne Eintrag und
+  Personen, die keiner Gesellschaft zugeordnet sind).
+
+Zu welcher Gesellschaft jemand gehört, ergibt sich aus dem Organigramm: aus der Abteilung der Person (oder einer
+darüber), sonst aus der Gesellschaft, die sie leitet, sonst aus dem Firmennamen im Verzeichnis, sonst aus der
+Domain der E-Mail-Adresse (Organigramm › Gesellschaft › Domains). Person im Organigramm und Konto gehören über die
+E-Mail-Adresse zusammen. Wer genehmigt, lässt sich auch am laufenden Antragsformular ändern; das gilt für Anträge,
+die danach gestellt werden.
+
+- **Findet sich niemand** (keine Führungskraft mit Genehmigungsrecht, Stelle in der Gesellschaft nicht besetzt,
+  Person keiner Gesellschaft zugeordnet), entscheidet, wem das Antragsformular gehört; ist das die
+  antragstellende Person selbst, ein Administrator. Wem das Antragsformular gehört und Administratoren dürfen immer
+  entscheiden. Den eigenen Antrag entscheidet niemand selbst.
+- **Kenntnisnahme**: Die Frageart „Kenntnisnahme“ stellt einen Text ins Formular (Nutzungsbedingungen, Belehrung),
+  den die Person mit „Gelesen und zur Kenntnis genommen“ bestätigt; ohne die Bestätigung geht das Formular nicht
+  ab. Am Antrag steht die Bestätigung samt Text, wie er beim Absenden galt; die Fragen und damit der Text stehen fest,
+  sobald das Formular gesendet ist. Die Frageart gibt es auch in Umfragen.
+
+Umfragen und Anträge sind ein Modul („Umfragen und Anträge“ unter Benutzer und Rechte › Module) mit einem Recht
+(„Umfragen und Antragsformulare erstellen und veröffentlichen“). Der Reiter „Berechtigungsanträge“ ist etwas
+anderes: Dort geht es um Mitgliedschaften in Gruppen des Verzeichnisses.
 
 Nicht enthalten: Datei-Upload als Fragetyp, Ablage der Antworten auf einem Laufwerk (die Freigaben sind nur
 lesend eingebunden) und die KI-Funktionen aus dem Entwurf (Fragen vorschlagen, Freitexte zusammenfassen).
@@ -802,7 +956,7 @@ Mitteilung und hakt die Aufgabe selbst ab; Bearbeiter können alle Aufgaben abha
 Seite hängen. Verknüpft wird das Dokument selbst, keine Kopie: Es öffnet sich immer der aktuelle Stand. Jede
 Person sieht nur die Dateien, die sie auch unter Dokumente findet.
 
-**Verknüpft**: Prozesse und Formulare, die zur Seite gehören. Zur Wahl stehen die Formulare, die die Person
+**Verknüpft**: Prozesse sowie Umfragen und Antragsformulare, die zur Seite gehören. Zur Wahl stehen die, die die Person
 selbst kennt (Empfänger, wer es angelegt hat, Administratoren); auf der Seite sieht ein verknüpftes Formular
 ebenfalls nur, wer es kennt.
 
@@ -946,7 +1100,7 @@ Karten passen in jede Zone; Blöcke nur in die beiden Spalten:
 
 | Feld | Art | Vorgabe |
 |---|---|---|
-| Offene Formulare, Überprüfungen, Systemstatus, Neu in Ihren Bereichen | Karte | oben |
+| Offene Umfragen, Überprüfungen, Systemstatus, Neu in Ihren Bereichen | Karte | oben |
 | Meine Aufgaben (offene Aufgaben aus den Bereichen), Mitteilungen (ungelesene) | Karte | nicht eingeblendet |
 | Nachrichten | Block | Hauptspalte |
 | Ihre Anwendungen, Telefonliste, Neu im Team | Block | Seitenspalte |

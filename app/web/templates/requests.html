@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Anträge{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <h1 class="page-title">Anträge</h1>
+  {% if can_write %}
+  <form method="post" action="/antraege">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn btn-primary">+ Neues Antragsformular</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if can_write %}
+<div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Ansicht">
+  {% for key, label in (("antraege", "Anträge"), ("formulare", "Antragsformulare"), ("vorlagen", "Vorlagen")) %}
+  <a class="chip {{ 'chip-on' if view == key }}" href="/antraege?ansicht={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label | t }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if view == "antraege" %}
+{% if to_decide %}
+<h2 class="label-quiet mt-8">Zu genehmigen</h2>
+<section class="card relative mt-2 overflow-x-auto" aria-label="Zu genehmigen">
+  <ul class="divide-y divide-line">
+    {% for r in to_decide %}
+    <li class="flex flex-wrap items-center gap-3 px-5 py-4">
+      <a class="min-w-0 flex-1 font-semibold hover:text-link [overflow-wrap:anywhere]" href="/formulare/antrag/{{ r.id }}">{{ r.title }}</a>
+      <span class="text-sm text-muted">{{ r.requester or "–" }} · {{ r.created_at | dt }}</span>
+      <a class="btn btn-primary btn-small" href="/formulare/antrag/{{ r.id }}">Entscheiden</a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+<h2 class="label-quiet mt-8">Antrag stellen</h2>
+<section class="card relative mt-2 overflow-x-auto" aria-label="Antrag stellen">
+  <ul class="divide-y divide-line">
+    {% for f in applications %}
+    <li class="flex flex-wrap items-center gap-3 px-5 py-4">
+      <a class="min-w-0 flex-1 font-semibold hover:text-link [overflow-wrap:anywhere]" href="/formulare/{{ f.id }}">{{ f.title }}</a>
+      <a class="btn btn-quiet btn-small" href="/formulare/{{ f.id }}">Antrag stellen</a>
+    </li>
+    {% else %}
+    <li class="empty px-5 py-4">Keine Anträge eingerichtet.</li>
+    {% endfor %}
+  </ul>
+</section>
+{% if requests %}
+<h2 class="label-quiet mt-8">Meine Anträge</h2>
+<section class="card relative mt-2 overflow-x-auto" aria-label="Meine Anträge">
+  <table class="data-table">
+    <thead><tr><th>Antrag</th><th>Gestellt</th><th>Liegt bei</th><th>Stand</th></tr></thead>
+    <tbody>
+      {% for r in requests %}
+      <tr>
+        <td class="font-semibold [overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/antrag/{{ r.id }}">{{ r.title }}</a></td>
+        <td class="whitespace-nowrap">{{ r.created_at | dt }}</td>
+        <td>{{ (r.decider if r.approval != "offen" else r.approver) or "–" }}</td>
+        <td><span class="badge {{ 'badge-sheet' if r.approval == 'genehmigt' else 'badge-pdf' if r.approval == 'abgelehnt' else 'badge-slide' }}">{{ r.approval }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% else %}
+<section class="card relative mt-6 overflow-x-auto" aria-label="{{ 'Vorlagen' if view == 'vorlagen' else 'Antragsformulare' }}">
+  {% if rows %}
+  <table class="data-table">
+    <thead><tr><th>Antragsformular</th><th>{{ "Von" if view == "vorlagen" else "Stand" }}</th>{% if view == "formulare" %}<th>Gestellt</th>{% endif %}<th><span class="sr-only">Aktionen</span></th></tr></thead>
+    <tbody>
+      {% for f in rows %}
+      <tr>
+        <td class="font-semibold [overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/{{ f.id }}/bearbeiten">{{ f.title }}</a></td>
+        {% if view == "vorlagen" %}
+        <td>{{ f.owner or "–" }}</td>
+        <td class="text-right">
+          <form method="post" action="/antraege" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="vorlage" value="{{ f.id }}">
+            <button type="submit" class="btn btn-quiet btn-small">Verwenden</button>
+          </form>
+        </td>
+        {% else %}
+        <td><span class="badge {{ 'badge-sheet' if f.status == 'laeuft' else 'badge-slide' if f.status == 'entwurf' else '' }}">{{ status_labels[f.status] | t }}</span></td>
+        <td class="whitespace-nowrap">{{ "–" if f.status == "entwurf" else f.filed }}</td>
+        <td class="text-right">{% if f.status != "entwurf" %}<a class="btn btn-quiet btn-small" href="/formulare/{{ f.id }}/antworten">Antworten</a>{% endif %}</td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty p-6">{{ "Noch keine Vorlagen." if view == "vorlagen" else "Noch keine Antragsformulare." }}</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

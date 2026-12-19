@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_reactions.html" import heart, bubble %}
 {% block title %}Nachrichten{% endblock %}
 {% block content %}
 <div class="flex flex-wrap items-center justify-between gap-3">
@@ -46,7 +47,9 @@
           {% if not n.seen %}<span class="badge badge-process">Neu</span>{% endif %}
           {% if n.important %}<span class="badge badge-pdf">Wichtig</span>{% endif %}
           {% if n.must_confirm %}<span class="badge {{ 'badge-sheet' if n.confirmed_at else 'badge-slide' }}">{{ "Bestätigt" if n.confirmed_at else "Bestätigung offen" }}</span>{% endif %}
-          <span>Für: {{ n.for }} · {{ n.author or "–" }} · {{ n.created_at | date }}</span>
+          {% if n.publish_at %}<span class="badge badge-slide">Geplant</span>{% endif %}
+          <span>Für: {{ n.for }} · {{ n.author or "–" }} · {% if n.publish_at %}erscheint {{ n.publish_at | dt }}{% else %}{{ n.created_at | date }}{% endif %}</span>
+          {% if feedback_on and not n.feedback_off and (n.likes or n.comments) %}<span class="news-count">{% if n.likes %}<span title="Gefällt mir">{{ heart() }}{{ n.likes }}</span>{% endif %}{% if n.comments %}<span title="Kommentare">{{ bubble() }}{{ n.comments }}</span>{% endif %}</span>{% endif %}
         </span>
         <span class="mt-1 news-row-title block text-lg {{ 'font-semibold' if not n.seen else 'font-medium' }} [overflow-wrap:anywhere]">{{ n.title }}</span>
         {% if n.excerpt %}<span class="mt-0.5 block text-sm text-muted [overflow-wrap:anywhere]">{{ n.excerpt }}</span>{% endif %}
