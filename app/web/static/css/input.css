@@ -708,6 +708,58 @@
   .rate-axis {
     @apply grid grid-cols-5 pt-1.5 text-center text-xs text-muted;
   }
+  /* Säulen je Monat (Auswertung der Berechtigungsanträge, C-252): zwölf Säulen von einer Grundlinie, die Zahl über
+     jeder Säule; zwei gestrichelte Linien auf halber und voller Höhe der höchsten. Beim Überfahren treten die
+     anderen zurück, und ein Schild nennt die Zahlen des Monats (steht neben der Säule, rechts im Feld links von ihr). */
+  .mon {
+    @apply flex flex-1 flex-col;
+  }
+  .mon-plot {
+    @apply relative isolate grid min-h-52 flex-1 grid-cols-12 border-b border-line pt-7;
+  }
+  .mon-plot::before,
+  .mon-plot::after {
+    content: "";
+    @apply pointer-events-none absolute inset-x-0 -z-10 h-px;
+    top: 1.75rem;
+    background-image: linear-gradient(to right, var(--nkc-line) 60%, transparent 0);
+    background-size: 6px 1px;
+  }
+  .mon-plot::after {
+    top: calc(1.75rem + (100% - 1.75rem) / 2);
+  }
+  .mon-col {
+    @apply relative flex items-end justify-center;
+  }
+  .mon-bar {
+    @apply block w-3/5 max-w-12 rounded-t-md;
+    height: var(--h);
+    min-height: 3px;
+    background-color: var(--nkc-accent);
+    transition: opacity 0.15s ease-out;
+    print-color-adjust: exact;
+  }
+  .mon-plot:hover .mon-col:not(:hover) .mon-bar {
+    opacity: 0.4;
+  }
+  .mon-n {
+    @apply absolute left-1/2 -translate-x-1/2 px-0.5 font-mono text-xs whitespace-nowrap;
+    bottom: calc(var(--h) + 0.25rem);
+    background-color: var(--nkc-surface); /* die Linie läuft nicht durch die Zahl */
+  }
+  .mon-col:hover .mon-n {
+    @apply font-semibold;
+  }
+  .mon-axis {
+    @apply grid grid-cols-12 pt-1.5 text-center text-xs text-muted;
+  }
+  /* Kennzahl der Auswertung */
+  .pr-figure {
+    @apply mt-1 font-mono text-3xl font-bold whitespace-nowrap text-link;
+  }
+  .pr-unit {
+    @apply ml-1.5 font-sans text-base font-medium text-muted;
+  }
   /* Rücklauf über die Tage: Linie mit zarter Fläche, Gitter und Frist treten zurück; Fadenkreuz und Schild beim
      Überfahren und mit den Pfeiltasten (kcCourse in app.js) */
   .course-plot {
@@ -817,6 +869,57 @@
   }
   .chart-tip-rows > dd {
     @apply text-right font-mono font-medium;
+  }
+  .mon-tip {
+    @apply top-2 left-full ml-1 hidden p-0;
+  }
+  .mon-tip-end {
+    @apply right-full left-auto mr-1 ml-0;
+  }
+  .mon-col:hover .mon-tip {
+    @apply block;
+  }
+  /* Jahresbericht der Berechtigungsanträge auf Papier (C-252): wie der Bericht der IT-Infrastruktur kleinere
+     Schrift und die ganze Breite; kein Feld reißt am Seitenende, die Tabelle steht ohne Rahmen. */
+  @media print {
+    html:has(.pr-print) {
+      font-size: 12px;
+    }
+    main:has(.pr-print) {
+      @apply p-0!;
+    }
+    main:has(.pr-print) > div {
+      @apply max-w-none!;
+    }
+    .pr-card,
+    .pr-sheet,
+    .pr-tiles > div {
+      break-inside: avoid;
+    }
+    .pr-tiles > div,
+    .pr-card {
+      @apply p-3;
+    }
+    .pr-figure {
+      @apply text-xl;
+    }
+    .pr-head {
+      @apply mt-6;
+      break-after: avoid;
+    }
+    .pr-sheet {
+      @apply overflow-visible rounded-none border-0 bg-transparent shadow-none;
+    }
+    .pr-sheet .data-table th,
+    .pr-sheet .data-table td {
+      @apply px-2 py-1.5;
+    }
+    .mon-tip {
+      display: none !important;
+    }
+    .mon-plot {
+      @apply min-h-40;
+    }
   }
   /* der Tag unter dem Zeiger als Marke auf der Zeitachse; an den Rändern bleibt sie im Feld */
   .chart-pill {
@@ -2237,7 +2340,7 @@
   html[data-enter] .share-value {
     animation: kc-sweep 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s backwards;
   }
-  html[data-enter] :is(.rate-bar, .up-bar) {
+  html[data-enter] :is(.rate-bar, .up-bar, .mon-bar) {
     transform-origin: bottom;
     animation: kc-grow-y 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s backwards;
   }
@@ -2248,7 +2351,7 @@
   html[data-enter] :is(.course-plot, .up-plot) svg {
     animation: kc-wipe 0.8s cubic-bezier(0.3, 0.6, 0.3, 1) 0.2s backwards;
   }
-  html[data-enter] :is(.rate-n, .rate-mark, .course-dot, .course-ref, .up-dot) {
+  html[data-enter] :is(.rate-n, .rate-mark, .course-dot, .course-ref, .up-dot, .mon-n) {
     animation: kc-fade 0.3s ease-out 0.6s backwards;
   }
 }

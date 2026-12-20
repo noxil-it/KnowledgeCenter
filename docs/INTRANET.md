@@ -656,6 +656,19 @@ Alle. Sobald jemand etwas genehmigt, bekommt die IT eine Mitteilung.
   der Antragsteller; war schon etwas genehmigt, erfährt es die IT.
 - **Als CSV laden:** alle Anträge, eine Zeile je Gruppe, mit Stand, Entscheidung und Vermerken, dazu „Neuer
   Benutzer“ und dessen Angaben in einer Spalte.
+- **Auswertung** (Knopf unter „Alle Anträge“): die Anträge eines Kalenderjahres in Zahlen – gezählt nach dem Tag,
+  an dem sie gestellt wurden, mit ihrem heutigen Stand. Oben vier Kennzahlen (Anträge, beantragte Gruppen, Zeit bis
+  zur Entscheidung, Zeit bis zur Umsetzung), darunter die Anträge je Monat als Säulen, der Anteil der Genehmigungen
+  als Ring mit dem Stand der Gruppen, die häufigsten Gruppen und die Anträge nach Abteilung als Balken und eine
+  Tabelle je Monat. **Drucken / PDF** macht daraus den Jahresbericht auf zwei Seiten. Zur Lesart:
+  - Gezählt werden die gewählten Gruppen; Begleitgruppen, die nur mitlaufen, zählen nicht.
+  - „Genehmigt“ ist jede Gruppe, über die positiv entschieden wurde – auch wenn sie danach gestrichen oder
+    zurückgezogen wurde. Der Anteil bezieht sich auf die entschiedenen Gruppen.
+  - Die Zeiten sind Mediane: vom Antrag bis zur Entscheidung über eine Gruppe und vom Antrag bis zu ihrer
+    Umsetzung. Namen von Entscheidern stehen nicht in der Auswertung.
+  - Abgeschlossene Anträge löscht die Aufbewahrung („Abgeschlossene Anträge löschen nach … Monaten“, Vorgabe 24,
+    siehe unten); ältere Jahre werden dann lückenhaft. Wer Jahresberichte länger zurück braucht, druckt sie
+    rechtzeitig oder hebt die Frist an.
 
 ### Angaben zu einem neuen Benutzer
 

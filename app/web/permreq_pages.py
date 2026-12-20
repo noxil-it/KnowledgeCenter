@@ -5,6 +5,7 @@ import csv
 import io
 import logging
 import re
+from datetime import date, datetime
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -141,6 +142,20 @@ async def export_requests(request: Request, user: User = MANAGER):
         writer.writerow([cell(value) for value in row])
     return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="berechtigungsantraege.csv"'})
+
+
+@router.get(PAGE + "/auswertung")
+async def report_page(request: Request, jahr: IntOrZero = 0, user: User = MANAGER,
+                      session: Session = Depends(current_session)):
+    """Auswertung eines Jahres (C-252): Kennzahlen, Diagramme und Tabellen; „Drucken / PDF“ macht daraus den
+    Jahresbericht."""
+    async with request.app.state.engine.connect() as conn:
+        years = await permreq.report_years(conn, date.today())
+        year = jahr if jahr in years else years[0]
+        report = await permreq.report(conn, year)
+    return render(request, "permreq_report.html", {"r": report, "years": years, "year": year,
+                                                    "printed": datetime.now().astimezone()},
+                  session=session, active="permreq", fresh=True)
 
 
 # --- Antrag stellen ---------------------------------------------------------------------------------------

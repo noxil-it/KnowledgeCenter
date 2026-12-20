@@ -13,7 +13,9 @@ und Nachname abgefragt wird, legt die Einstellung permreq_new_fields fest (C-167
 
 import json
 import logging
-from datetime import date, timedelta
+from collections import Counter
+from datetime import date, datetime, timedelta
+from statistics import median
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -605,6 +607,105 @@ async def export_rows(conn: AsyncConnection) -> list[tuple]:
              r.group_path, r.owner_name, labels[r.state], r.decided_by_name, when(r.decided_at), r.note,
              r.done_by_name, when(r.done_at), r.it_note, "ja" if r.new_user else "",
              "; ".join(f"{f['label']}: {f['value']}" for f in r.new_fields)) for r in rows]
+
+
+# --- Auswertung und Jahresbericht (C-252) --------------------------------------------------------------
+
+MONTHS = ("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
+OUTCOMES = (("umgesetzt", "Umgesetzt"), ("genehmigt", "Genehmigt, noch umzusetzen"),
+            ("ausstehend", "Wartet auf die Entscheidung"), ("abgelehnt", "Abgelehnt"), ("gestrichen", "Gestrichen"),
+            ("zurueckgezogen", "Zurückgezogen"))
+REPORT_YEARS = 6  # so viele Jahre stehen höchstens zur Wahl
+REPORT_TOP = 8
+
+
+def span(hours: float | None) -> tuple[str, str]:
+    """Dauer als (Zahl, Einheit) für die Anzeige: Stunden bis zwei Tage, darüber Tage mit einer Stelle."""
+    if hours is None:
+        return "–", ""
+    if hours < 1:
+        return "< 1", "Std."
+    if hours < 48:
+        return str(round(hours)), "Std."
+    days = f"{hours / 24:.1f}".replace(".", ",").removesuffix(",0")
+    return days, "Tag" if days == "1" else "Tage"
+
+
+def _share(part: int, whole: int) -> int:
+    return round(100 * part / whole) if whole else 0
+
+
+async def report_years(conn: AsyncConnection, today: date) -> list[int]:
+    """Jahre mit Anträgen, das laufende zuerst und immer dabei."""
+    first = (await conn.execute(text("SELECT min(created_at) FROM permission_requests"))).scalar()
+    start = first.astimezone().year if first else today.year
+    return list(range(today.year, max(min(start, today.year), today.year - REPORT_YEARS + 1) - 1, -1))
+
+
+async def report(conn: AsyncConnection, year: int) -> dict:
+    """Die Anträge eines Kalenderjahres (nach dem Tag, an dem sie gestellt wurden) in Zahlen, so wie sie jetzt
+    stehen. Gezählt werden die gewählten Gruppen; Begleitgruppen, die nur mitlaufen, bleiben außen vor. Dauern sind
+    Mediane: vom Antrag bis zur Entscheidung über eine Gruppe und vom Antrag bis zu ihrer Umsetzung."""
+    start, end = datetime(year, 1, 1).astimezone(), datetime(year + 1, 1, 1).astimezone()
+    rows = (await conn.execute(text(
+        "SELECT r.id, r.area, r.created_at, r.new_user, r.recipient_department, i.id AS item, i.group_name, "
+        "       i.state, i.decided_at, i.done_at "
+        "FROM permission_requests r LEFT JOIN permission_request_items i ON i.request_id = r.id AND i.follows = '{}' "
+        "WHERE r.created_at >= :a AND r.created_at < :b ORDER BY r.id, i.id"), {"a": start, "b": end})).all()
+    months = [{"label": label, "requests": 0, "groups": 0, **{key: 0 for key, _ in OUTCOMES}} for label in MONTHS]
+    states = {key: 0 for key, _ in OUTCOMES}
+    areas, departments, groups = Counter(), Counter(), {}
+    seen, new_users, approved, rejected = set(), 0, 0, 0
+    to_decision, to_done = [], []
+    for r in rows:
+        month = months[r.created_at.astimezone().month - 1]
+        if r.id not in seen:
+            seen.add(r.id)
+            month["requests"] += 1
+            new_users += r.new_user
+            areas[r.area] += 1
+            departments[r.recipient_department.strip()] += 1
+        if r.item is None:
+            continue
+        month["groups"] += 1
+        month[r.state] += 1
+        states[r.state] += 1
+        entry = groups.setdefault(r.group_name, {"label": r.group_name, "count": 0, "granted": 0})
+        entry["count"] += 1
+        entry["granted"] += r.state == "umgesetzt"
+        if r.decided_at:
+            approved += r.state != "abgelehnt"
+            rejected += r.state == "abgelehnt"
+            to_decision.append((r.decided_at - r.created_at).total_seconds() / 3600)
+        if r.state == "umgesetzt" and r.done_at:
+            to_done.append((r.done_at - r.created_at).total_seconds() / 3600)
+    total, count = sum(states.values()), len(seen)
+    peak = max((m["requests"] for m in months), default=0)
+    for m in months:
+        m["height"] = round(100 * m["requests"] / peak, 1) if peak else 0
+        m["other"] = m["gestrichen"] + m["zurueckgezogen"]
+        m["open"] = m["ausstehend"] + m["genehmigt"]
+
+    def ranked(entries: list[dict]) -> list[dict]:
+        entries = sorted(entries, key=lambda e: (-e["count"], e["label"].lower()))[:REPORT_TOP]
+        top = entries[0]["count"] if entries else 0
+        return [{**e, "width": round(100 * e["count"] / top, 1)} for e in entries]
+
+    return {
+        "year": year, "requests": count, "groups": total, "new_users": new_users,
+        "per_request": f"{total / count:.1f}".replace(".", ",") if count else "–",
+        "areas": [(permgroups.AREA_LABELS[key], n) for key, n in sorted(areas.items())],
+        "months": months,
+        "outcomes": [{"key": key, "label": label, "count": states[key], "share": _share(states[key], total),
+                      "width": round(100 * states[key] / max(states.values()), 1) if total else 0}
+                     for key, label in OUTCOMES if states[key]],
+        "decided": approved + rejected, "approved": approved, "rejected": rejected,
+        "approved_share": _share(approved, approved + rejected),
+        "to_decision": span(median(to_decision) if to_decision else None),
+        "to_done": span(median(to_done) if to_done else None),
+        "top_groups": ranked(list(groups.values())),
+        "departments": ranked([{"label": name, "count": n} for name, n in departments.items()]),
+    }
 
 
 # --- Erinnerungen und Aufbewahrung (C-151) --------------------------------------------------------------
