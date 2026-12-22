@@ -51,6 +51,9 @@ CODE_COOKIE = "kc_code"
 CODE_SECONDS = 300
 # Aufgabe an einen Passkey oder Sicherheitsschlüssel, bis der Browser dessen Antwort schickt (app/passkeys.py)
 KEY_COOKIE = "kc_schluessel"
+# Einmal nach dem Anmelden: Die erste Seite öffnet sich vom Logo her (theme.js liest den Merker und löscht ihn;
+# deshalb ohne httponly). Er steht für nichts und gibt keine Rechte.
+OPEN_COOKIE = "kc_open"
 
 
 def _safe_target(target: str | None) -> str:
@@ -424,6 +427,7 @@ async def _signed_in(request: Request, user, target: str, how: str) -> RedirectR
     response = RedirectResponse(target, status_code=303)
     response.set_cookie(SESSION_COOKIE, token, max_age=settings.session_hours * 3600, httponly=True,
                         samesite="lax", secure=settings.cookie_secure)
+    response.set_cookie(OPEN_COOKIE, "1", max_age=60, samesite="lax", secure=settings.cookie_secure)
     response.delete_cookie(NO_SSO_COOKIE)
     return response
 

@@ -78,8 +78,8 @@
     </header>
     {% endif %}
 
-    {# Seitenleiste: in beiden Farbmodi dunkel; auf Handybreite öffnet sie sich als Menü unter der Leiste oben #}
-    <aside class="side {{ 'side-drawer' if user }} flex flex-col gap-4 bg-sidebar p-4 print:hidden text-[#F1F5F9] md:sticky md:top-0 md:h-screen md:w-64 md:shrink-0 md:gap-5 md:px-4 md:py-6" id="seitenleiste" {% if user %}:class="{ 'side-open': menu }"{% endif %}>
+    {# Seitenleiste: in beiden Farbmodi dunkel, steht frei auf der Seite (C-254, .side in input.css); auf Handybreite öffnet sie sich als Menü unter der Leiste oben #}
+    <aside class="side {{ 'side-drawer' if user }} flex flex-col gap-4 bg-sidebar p-4 print:hidden text-[#F1F5F9] md:w-64 md:shrink-0 md:gap-5 md:px-4 md:py-6" id="seitenleiste" {% if user %}:class="{ 'side-open': menu }"{% endif %}>
       <div class="side-head {{ 'hidden md:flex' if user else 'flex' }} items-center gap-1">
         <a href="/" class="flex min-w-0 flex-1 items-center gap-3 rounded px-2" aria-label="NOXIL KnowledgeCenter, Startseite">
           <img src="/static/img/logo-96.png" alt="" width="36" height="36" class="h-9 w-9 shrink-0">
@@ -196,7 +196,7 @@
       <script>kcNavScroll(document.currentScript.parentElement.querySelector("nav[data-hauptnavigation]"))</script>
     </aside>
 
-    <main id="inhalt" class="min-w-0 flex-1 px-4 py-6 md:px-12 md:py-10">
+    <main id="inhalt" class="min-w-0 flex-1 px-4 py-6 md:py-10 md:pr-12 md:pl-9 md:print:pl-12">
       {# bis 1920 px die ganze Breite, darüber 90 %: breite Bildschirme werden genutzt, ohne randlos zu werden #}
       <div class="mx-auto max-w-[max(120rem,90%)]">
         {% if flash %}

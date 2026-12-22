@@ -4,6 +4,18 @@
 (function () {
   var KEY = "kc-theme";
   var root = document.documentElement;
+  // Gleich nach dem Anmelden (C-253): Die erste Seite öffnet sich einmal als Kreis vom Logo her (html[data-open] in
+  // input.css). Den Merker setzt der Server beim Anmelden, auch über Microsoft oder Windows; hier wird er verbraucht.
+  var opening = /(?:^|; )kc_open=1/.test(document.cookie);
+  if (opening) {
+    document.cookie = "kc_open=; path=/; max-age=0; samesite=lax";
+    root.dataset.open = "1";
+    document.addEventListener("DOMContentLoaded", function () {
+      setTimeout(function () {
+        delete root.dataset.open;
+      }, 1200);
+    });
+  }
   // Laden einer Seite (C-241): Beim Wechsel auf eine andere Seite kommt der Inhalt einmal Block für Block herein
   // (html[data-enter] in input.css). Nicht beim Neuladen, bei „Zurück“ und wenn die Seite dieselbe bleibt
   // (Speichern, Suchen, Blättern): Dort stünde die Bewegung nur im Weg. Nach einer Sekunde ist das Merkmal wieder
@@ -11,7 +23,7 @@
   try {
     var entry = performance.getEntriesByType("navigation")[0];
     var from = document.referrer ? new URL(document.referrer).pathname : "";
-    if ((!entry || entry.type === "navigate") && from !== location.pathname) {
+    if ((!entry || entry.type === "navigate") && (opening || from !== location.pathname)) {
       root.dataset.enter = "1";
       document.addEventListener("DOMContentLoaded", function () {
         setTimeout(function () {

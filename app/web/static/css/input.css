@@ -2307,6 +2307,66 @@
 .side {
   view-transition-name: kc-side;
 }
+/* Die Seitenleiste steht frei auf der Seite (C-254): Abstand zum Rand, runde Ecken. Den Abstand rechts von ihr nimmt
+   sich der Inhalt nicht zusätzlich (md:pl-9 statt pl-12 in base.html), er beginnt dort, wo er immer begann. */
+@media (width >= 48rem) {
+  .side {
+    --side-gap: 0.75rem;
+    position: sticky;
+    top: var(--side-gap);
+    height: calc(100vh - 2 * var(--side-gap));
+    margin: var(--side-gap) 0 var(--side-gap) var(--side-gap);
+    border-radius: 1.25rem;
+  }
+}
+/* Gleich nach dem Anmelden (C-253): Eine Fläche in der Farbe der Seitenleiste liegt über der Seite, ein Kreis öffnet
+   sich darin vom Logo her. Nur einmal: theme.js setzt html[data-open] und nimmt es wieder weg. Bedienen lässt sich
+   die Seite dabei schon. Leiste und Markierung gehören hier zum Bild der Seite, sonst lägen sie über der Fläche;
+   die Leiste der Anmeldeseite bleibt stehen, bis die Fläche da ist. */
+@property --kc-open {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  html[data-open] body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+    background: var(--nkc-sidebar);
+    mask-image: radial-gradient(circle at var(--open-x) var(--open-y), transparent var(--kc-open), #000 calc(var(--kc-open) + 1px));
+    animation: kc-open 0.7s cubic-bezier(0.45, 0, 0.55, 1) 0.14s both;
+    /* Mitte des Logos: Leiste oben (Handybreite), Seitenleiste, Seitenleiste eingeklappt */
+    --open-x: 2rem;
+    --open-y: 1.75rem;
+  }
+  html[data-open] :is(.side, .side nav, .nav-pill, .top-bar) {
+    view-transition-name: none;
+  }
+  html[data-open]::view-transition-old(kc-side) {
+    display: block;
+    animation-duration: 0.16s;
+  }
+}
+@media screen and (width >= 48rem) {
+  html[data-open] body::before {
+    --open-x: 3.375rem;
+    --open-y: 3.5rem;
+  }
+  html[data-open][data-side="schmal"] body::before {
+    --open-x: 3rem;
+  }
+}
+@keyframes kc-open {
+  from {
+    --kc-open: 1.375rem;
+  }
+  to {
+    --kc-open: 142vmax; /* bis in die Ecke auch eines quadratischen Fensters */
+  }
+}
 /* Laden einer Seite (C-241): Die Blöcke des Inhalts kommen einmal nacheinander von oben nach unten herein, jeder
    mit einem kleinen Schub von unten (besteht die Seite aus einem einzigen Block, dann dessen Teile); Diagramme und Balken zeichnen sich dabei einmal. Nur beim Wechsel auf eine
    andere Seite: theme.js setzt dafür html[data-enter] und nimmt es nach einer Sekunde wieder weg. So kommt nichts
