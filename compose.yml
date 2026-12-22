@@ -172,6 +172,9 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     # Härtung (C-183): keine Sonderrechte. Das Dateisystem bleibt beschreibbar, die Bibliotheken zum Lesen der
     # Dokumente legen Zwischendateien an.
+    # init: LibreOffice (Schwarzes Brett) startet Hilfsprogramme, die es nicht selbst abräumt; ohne init blieben
+    # ihre beendeten Prozesse bis zum Neustart des Indexers stehen (B-67).
+    init: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:

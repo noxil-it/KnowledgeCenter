@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import text
 
 from app import audit, i18n, mailcode, passkeys, permreq, topics, totp
-from app.auth.deps import SESSION_COOKIE, csrf_protect, current_session
+from app.auth.deps import SESSION_COOKIE, SIGNED_IN_COOKIE, csrf_protect, current_session
 from app.auth.external import ExternalIdentity, LoginRefused, ad_names, is_ad_entry_of, map_role, provision
 from app.auth.kerberos import SCHEME, KerberosError, NoTicket, header_token
 from app.auth.oidc import LoginAttempt, OidcError
@@ -418,6 +418,17 @@ async def _refused(request: Request, name: str, how: str, reason: str) -> None:
                            actor_name=name or "unbekannt", weg=how, grund=reason)
 
 
+async def _refused_unnamed(request: Request, how: str, reason: str) -> None:
+    """Fehlversuch ohne Namen (abgebrochener Rückruf von Microsoft, nicht anerkanntes Ticket). Solche Aufrufe
+    brauchen kein Kennwort und kamen an der Bremse der Anmeldung vorbei: Jeder schrieb einen Eintrag ins Protokoll
+    (B-72). Sie zählen je Adresse wie Fehlversuche mit Kennwort; ist die Adresse gesperrt, steht nichts mehr drin."""
+    throttle, address = request.app.state.throttle, client_ip_var.get()
+    if throttle.address_locked(address, ""):
+        return
+    throttle.address_failed(address)
+    await _refused(request, "", how, reason)
+
+
 async def _signed_in(request: Request, user, target: str, how: str) -> RedirectResponse:
     """Sitzung anlegen und mit dem Sitzungs-Cookie weiterleiten."""
     settings = request.app.state.settings
@@ -428,6 +439,8 @@ async def _signed_in(request: Request, user, target: str, how: str) -> RedirectR
     response.set_cookie(SESSION_COOKIE, token, max_age=settings.session_hours * 3600, httponly=True,
                         samesite="lax", secure=settings.cookie_secure)
     response.set_cookie(OPEN_COOKIE, "1", max_age=60, samesite="lax", secure=settings.cookie_secure)
+    response.set_cookie(SIGNED_IN_COOKIE, "1", max_age=settings.session_hours * 3600, samesite="lax",
+                        secure=settings.cookie_secure)
     response.delete_cookie(NO_SSO_COOKIE)
     return response
 
@@ -464,7 +477,7 @@ async def kerberos_login(request: Request, weiter: str = "/"):
         return failed(None, 200)
     except KerberosError as exc:
         log.warning("Kerberos: Ticket nicht anerkannt", extra={"grund": str(exc)[:200]})
-        await _refused(request, "", "Kerberos", f"Ticket nicht anerkannt: {str(exc)[:160]}")
+        await _refused_unnamed(request, "Kerberos", f"Ticket nicht anerkannt: {str(exc)[:160]}")
         return failed("Die Anmeldung mit der Windows-Sitzung hat nicht geklappt. Bitte melden Sie sich mit "
                       "Benutzername und Kennwort an.", 401)
     name = ticket.username.lower()
@@ -524,7 +537,8 @@ async def oidc_callback(request: Request, code: str = "", state: str = "", error
         failure = "Die Anmeldung konnte nicht zugeordnet werden. Bitte versuchen Sie es noch einmal."
     user = identity = None
     if failure is not None:
-        await _refused(request, "", "Microsoft", "abgebrochen, abgelaufen oder nicht zuzuordnen")
+        if attempt is not None:  # ohne begonnene Anmeldung in diesem Browser gibt es nichts zu protokollieren (B-72)
+            await _refused_unnamed(request, "Microsoft", "abgebrochen, abgelaufen oder nicht zuzuordnen")
     else:
         s = app_state.settings
         try:
@@ -558,6 +572,7 @@ async def logout(request: Request, session: Session = Depends(current_session)):
         await audit.record(conn, "abmeldung", session.user, session.user.username)
     response = RedirectResponse("/anmelden", status_code=303)
     response.delete_cookie(SESSION_COOKIE)
+    response.delete_cookie(SIGNED_IN_COOKIE)
     return _no_sso(request, response)  # sonst wäre man über den Anmeldedienst sofort wieder angemeldet
 
 

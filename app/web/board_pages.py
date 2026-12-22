@@ -78,6 +78,12 @@ async def board_image(request: Request, file_id: int, revision: int, page: int, 
     """Bild einer Seite; `klein=1` die Vorschau für den Editor. Wer das Brett verwaltet, sieht auch die Seiten einer
     Datei, die er gerade hochgeladen hat und die noch in keinem Fenster steckt."""
     async with request.app.state.engine.connect() as conn:
+        if not user.can(board.RIGHT):
+            # wie die Anzeige: nur, was das Brett heute zeigt – keine Bilder abgeschalteter, geplanter oder
+            # abgelaufener Seiten (die Nummern der Dateien sind fortlaufend, B-71)
+            shown = await board.slides(conn, shown_only=True)
+            if not any(w["file_id"] == file_id for s in shown for w in s["windows"]):
+                raise HTTPException(404, "Dieses Bild gibt es nicht.")
         image = await board.page_image(conn, file_id, page, small=bool(klein), pending=user.can(board.RIGHT))
     if image is None:
         raise HTTPException(404, "Dieses Bild gibt es nicht.")

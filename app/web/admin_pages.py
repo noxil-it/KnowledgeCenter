@@ -267,10 +267,17 @@ async def sync_accounts(request: Request, user: User = ADMIN):
 
 @router.post("/verwaltung/benutzer/zusammenfuehren", dependencies=[Depends(csrf_protect)])
 async def merge_accounts(request: Request, konto: int | None = Form(None), user: User = ADMIN):
-    """Doppelte Konten zusammenführen (C-144): das Paar mit diesem Konto, ohne Angabe alle gefundenen Paare."""
-    done = []
+    """Doppelte Konten zusammenführen (C-144): das Paar mit diesem Konto, ohne Angabe alle gefundenen Paare – außer
+    denen mit einem Administrator: Ein Paar entsteht aus der E-Mail-Adresse im Verzeichnis, und wer diese setzen
+    darf, soll nicht mit einem Sammelklick in das Konto eines Administrators gelangen (B-69)."""
+    done, held = [], 0
     async with request.app.state.engine.begin() as conn:
         pairs = [p for p in await merge.duplicate_pairs(conn) if konto is None or konto in (p.keep.id, p.drop.id)]
+        if konto is None:
+            held = sum("admin" in (p.keep.role, p.drop.role) for p in pairs)
+            pairs = [p for p in pairs if "admin" not in (p.keep.role, p.drop.role)]
+            if held and not pairs:
+                return redirect(_users_back(request), error="Paare mit einem Administrator bitte einzeln zusammenführen.")
         if not pairs:
             return redirect(_users_back(request), error="Dieses Paar gibt es nicht mehr.")
         for pair in pairs:
@@ -284,7 +291,9 @@ async def merge_accounts(request: Request, konto: int | None = Form(None), user:
             await audit.record(conn, "benutzer.zusammengefuehrt", user, pair.keep.username, aufgeloest=pair.drop.username)
             done.append(pair)
     log.info("Konten zusammengeführt", extra={"by": user.id, "paare": len(done)})
-    return redirect(_users_back(request), ok=f"Zusammengeführt: {len(done)}.")
+    return redirect(_users_back(request), ok=(
+        f"Zusammengeführt: {len(done)}. Paare mit einem Administrator bitte einzeln zusammenführen." if held
+        else f"Zusammengeführt: {len(done)}."))
 
 
 @router.post("/verwaltung/benutzer/{user_id}", dependencies=[Depends(csrf_protect)])

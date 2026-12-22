@@ -61,6 +61,7 @@
 {% if hidden %}
 <p class="notice mt-6 border-line text-muted" role="status">Ergebnisse erscheinen ab {{ minimum }} Antworten.</p>
 {% else %}
+{% if held %}<p class="mt-6 text-sm text-muted" role="status">Weitere Antworten: {{ held }}. Sie erscheinen in Fünferschritten oder nach dem Schließen.</p>{% endif %}
 {# wie beim Ausfüllen (C-249, forms.card_widths): kurze Fragen nebeneinander, Textantworten über die ganze Breite #}
 <div class="mt-6 grid gap-5 xl:grid-cols-6">
   {% for s in summary %}

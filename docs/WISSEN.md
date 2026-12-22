@@ -408,7 +408,9 @@ Recht hat, sieht alle, nach Termin geordnet.
   gesperrt oder gelöscht, entsteht die Überprüfung ohne verantwortliche Person; zum Termin erfahren es die
   Administratoren. Verantwortliche und Prüfende bekommen eine Mitteilung, bei mehreren Dateien auf einmal eine
   für alle; wer selbst hochlädt, bekommt keine. Mit „Unterordner einschließen“ gilt die Regel auch in den Ordnern
-  darunter, soweit dort keine eigene steht (die nähere gewinnt); dort zeigt die Karte „Regel aus …“. „Regel
+  darunter, soweit dort keine eigene steht (die nähere gewinnt); dort zeigt die Karte „Regel aus …“. In einen auf
+  Abteilungen eingeschränkten Ordner und die Ordner darunter reicht eine Regel von oben nicht: Er bekommt seine
+  eigene, eingerichtet von jemandem, der ihn sieht. „Regel
   entfernen“ beendet sie für Neues; Überprüfungen, die Dokumente schon haben, bleiben. Eine Überprüfung, die am
   einzelnen Dokument entfernt wird, kommt nicht von selbst wieder. Wer die Regel erneut speichert, ersetzt sie.
 - **Seite der Überprüfung** (aus der Liste mit „Öffnen“ oder „Rückmeldung geben“): Termin, Arbeitsstand und

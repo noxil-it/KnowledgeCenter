@@ -12,6 +12,10 @@ from app.logsetup import client_ip_var
 from app.ratelimit import TooManyRequests
 
 SESSION_COOKIE = "kc_session"
+# Merker für das Skript der Seiten: Es ist jemand angemeldet. Der Sitzungs-Cookie selbst ist für Skripte unsichtbar.
+# Fehlt der Merker auf einer Seite, die der Browser bei „Zurück“ aus seinem Speicher holt, lädt sie neu und landet
+# bei der Anmeldung (B-77, theme.js). Er belegt nichts: Der Server prüft weiter nur die Sitzung.
+SIGNED_IN_COOKIE = "kc_in"
 
 
 class NotAuthenticated(Exception):

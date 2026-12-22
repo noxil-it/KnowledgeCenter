@@ -16,10 +16,18 @@ Zu jeder Seite entsteht eine kleine Vorschau für den Editor (`thumb`), zu Excel
 Blatts (`board_files.cells`): Daran wählt man im Editor den Bereich mit der Maus.
 
 Umgewandelt wird hier und nicht in der Anwendung, weil der Indexer ohnehin fremde Dateien liest und die Werkzeuge
-dafür mitbringt; die Anwendung bleibt klein. LibreOffice läuft je Datei mit eigenem, leerem Profil und einer
-Zeitgrenze. `python -m indexer.render` wandelt einmal um, was wartet, und endet.
+dafür mitbringt; die Anwendung bleibt klein. LibreOffice läuft je Datei mit eigenem Profil und einer Zeitgrenze.
+`python -m indexer.render` wandelt einmal um, was wartet, und endet.
+
+Eine Datei darf nichts nachladen (B-67): Ein Dokument kann auf ein Bild außerhalb seiner selbst verweisen, auf eine
+Datei oder eine Adresse im Netz. LibreOffice holte es beim Umwandeln – und der Indexer liest alle Freigaben. So
+stünde die erste Seite einer fremden Datei auf dem Brett. Dagegen stehen drei Sperren, jede für sich ausreichend:
+Der Inhalt muss zur Endung passen (`check_content`), aus Word-, Excel- und PowerPoint-Dateien des neuen Formats
+kommen alle Verweise nach außen heraus (`without_external`), und das Profil von LibreOffice lädt keine Verweise,
+führt keine Makros aus und erreicht das Netz nicht (`PROFILE`).
 """
 
+import contextlib
 import datetime
 import io
 import json
@@ -27,10 +35,12 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 from sqlalchemy import text
@@ -39,6 +49,30 @@ from sqlalchemy.engine import Engine
 log = logging.getLogger("kc.indexer.render")
 
 OFFICE = frozenset({"docx", "doc", "pptx", "ppt"})
+PACKAGES = frozenset({"docx", "pptx", "xlsx"})  # Zip-Archive (Office Open XML)
+LEGACY = frozenset({"doc", "ppt", "xls"})       # das alte Format von Word, PowerPoint und Excel
+LEGACY_MAGIC = bytes.fromhex("d0cf11e0a1b11ae1")
+REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+NOWHERE = "about:blank"     # wohin ein Verweis nach außen nach dem Bereinigen zeigt
+WRONG_CONTENT = "Der Inhalt der Datei passt nicht zu ihrer Endung."
+# Einstellungen von LibreOffice für das Umwandeln (B-67): keine Verweise nachladen (weder aus Dateien noch aus dem
+# Netz), keine Makros, und was doch ins Netz wollte, landet an einer Adresse, an der nichts antwortet.
+_ITEM = '<item oor:path="/org.openoffice.{path}"><prop oor:name="{name}" oor:op="fuse"><value>{value}</value></prop></item>'
+PROFILE = ('<?xml version="1.0" encoding="UTF-8"?>\n<oor:items xmlns:oor="http://openoffice.org/2001/registry" '
+           'xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n'
+           + "\n".join(_ITEM.format(path=path, name=name, value=value) for path, name, value in (
+               ("Office.Common/Security/Scripting", "BlockUntrustedRefererLinks", "true"),
+               ("Office.Common/Security/Scripting", "DisableMacrosExecution", "true"),
+               ("Office.Common/Security/Scripting", "MacroSecurityLevel", "3"),
+               ("Office.Writer/Content/Update", "Link", "0"),   # Verknüpfungen nie aktualisieren
+               ("Office.Calc/Content/Update", "Link", "2"),     # ebenso (Calc zählt andersherum)
+               ("Inet/Settings", "ooInetProxyType", "1"),
+               ("Inet/Settings", "ooInetHTTPProxyName", "127.0.0.1"),
+               ("Inet/Settings", "ooInetHTTPProxyPort", "9"),
+               ("Inet/Settings", "ooInetHTTPSProxyName", "127.0.0.1"),
+               ("Inet/Settings", "ooInetHTTPSProxyPort", "9"),
+               ("Inet/Settings", "ooInetNoProxy", ""),
+           )) + "\n</oor:items>\n")
 SHEETS = frozenset({"xlsx", "xls"})
 IMAGES = frozenset({"png", "jpg", "jpeg", "webp"})
 EXTS = frozenset({"pdf"}) | OFFICE | SHEETS | IMAGES
@@ -48,6 +82,7 @@ MAX_PAGES = 300
 QUALITY = 88                # WebP
 CONVERT_TIMEOUT_S = 180
 STALE_MINUTES = 15          # so lange „laeuft“ ohne Ergebnis: Der Indexer wurde dabei beendet, noch einmal
+MAX_ATTEMPTS = 3            # so oft; danach gilt die Datei als nicht umwandelbar
 MAX_UNZIPPED = 300 << 20    # ausgepackte Größe einer Excel-Datei (gegen Zip-Bomben)
 PADDING = 4                 # Punkte Rand um einen beschnittenen Bereich
 THUMB_EDGE = 480            # längere Kante der kleinen Vorschau im Editor
@@ -83,31 +118,93 @@ def office_to(source: Path, work: Path, target: str, ext: str) -> Path:
     """LibreOffice wandelt `source` um (target: Filter für --convert-to); liefert die Datei mit der Endung `ext`."""
     out, profile = work / f"aus-{len(list(work.iterdir()))}", work / "profil"
     out.mkdir()
+    (profile / "user").mkdir(parents=True, exist_ok=True)
+    (profile / "user" / "registrymodifications.xcu").write_text(PROFILE, encoding="utf-8")
     env = {"HOME": str(work), "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "TMPDIR": str(work),
            # Zahlen und Daten ohne eigenes Format schreibt LibreOffice in dieser Sprache
            "LC_ALL": os.environ.get("BOARD_LOCALE", "de_DE.UTF-8"), "LANG": os.environ.get("BOARD_LOCALE", "de_DE.UTF-8")}
     command = ["soffice", "--headless", "--norestore", "--nolockcheck", "--nodefault", "--nologo",
                f"-env:UserInstallation={profile.as_uri()}", "--convert-to", target, "--outdir", str(out), str(source)]
     try:
-        subprocess.run(command, env=env, cwd=work, capture_output=True, timeout=CONVERT_TIMEOUT_S, check=False)
+        # eigene Prozessgruppe: soffice startet das eigentliche Programm als Kind, an der Zeitgrenze enden beide
+        process = subprocess.Popen(command, env=env, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
     except FileNotFoundError:
         raise RenderError("Im Indexer fehlt LibreOffice: Word-, Excel- und PowerPoint-Dateien lassen sich nicht zeigen.") from None
+    try:
+        process.wait(timeout=CONVERT_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         raise RenderError("Das Umwandeln hat zu lange gedauert.") from None
+    finally:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)  # auch was von einem beendeten soffice übrig ist
+        with contextlib.suppress(Exception):
+            process.wait(timeout=10)
     result = out / f"{source.stem}.{ext}"
     if not result.is_file() or result.stat().st_size == 0:
         raise RenderError("Die Datei lässt sich nicht umwandeln. Ist sie beschädigt oder mit einem Kennwort geschützt?")
     return result
 
 
-def _zip(path: Path) -> zipfile.ZipFile:
+def check_content(path: Path, ext: str) -> None:
+    """Der Inhalt muss zur Endung passen (B-67): LibreOffice richtet sich nach dem Inhalt, nicht nach dem Namen. Eine
+    Datei eines anderen Formats mit der Endung .docx käme sonst ungeprüft an `without_external` vorbei."""
+    if ext in LEGACY:
+        with path.open("rb") as handle:
+            if handle.read(len(LEGACY_MAGIC)) != LEGACY_MAGIC:
+                raise RenderError(WRONG_CONTENT)
+    elif ext in PACKAGES:
+        try:
+            with zipfile.ZipFile(path) as archive:
+                names = set(archive.namelist())
+        except (zipfile.BadZipFile, OSError):
+            raise RenderError(WRONG_CONTENT) from None
+        part = {"docx": "word/", "pptx": "ppt/", "xlsx": "xl/"}[ext]
+        if "[Content_Types].xml" not in names or not any(name.startswith(part) for name in names):
+            raise RenderError(WRONG_CONTENT)
+
+
+def without_external(source: Path, target: Path) -> Path:
+    """Kopie einer Word-, Excel- oder PowerPoint-Datei (Office Open XML), in der kein Verweis mehr nach außen zeigt
+    (B-67). Solche Verweise stehen in den Dateien `*.rels` mit TargetMode="External": verknüpfte Bilder, Objekte,
+    Vorlagen, Daten anderer Arbeitsmappen – und Hyperlinks. Alle zeigen danach ins Leere, auch die Hyperlinks: Die
+    Art eines Verweises nennt die Datei selbst, darauf ist kein Verlass, und auf dem Brett ist nichts anklickbar."""
+    from lxml import etree
+
+    archive = _zip(source, WRONG_CONTENT)
+    try:
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as clean:
+            for info in archive.infolist():
+                try:
+                    data = archive.read(info)
+                except (zipfile.BadZipFile, zlib.error, OSError, RuntimeError, NotImplementedError):
+                    raise RenderError(WRONG_CONTENT) from None  # beschädigt oder verschlüsselt
+                if info.filename.lower().endswith(".rels"):
+                    try:
+                        root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
+                    except etree.XMLSyntaxError:
+                        raise RenderError(WRONG_CONTENT) from None
+                    changed = False
+                    for relation in root.iter(f"{{{REL_NS}}}Relationship"):
+                        if (relation.get("TargetMode") or "").strip().lower() == "external":
+                            relation.set("Target", NOWHERE)
+                            changed = True
+                    if changed:
+                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                clean.writestr(info.filename, data)
+    finally:
+        archive.close()
+    return target
+
+
+def _zip(path: Path, unreadable: str = "Die Excel-Datei lässt sich nicht lesen.") -> zipfile.ZipFile:
     try:
         archive = zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError):
-        raise RenderError("Die Excel-Datei lässt sich nicht lesen.") from None
+        raise RenderError(unreadable) from None
     if sum(info.file_size for info in archive.infolist()) > MAX_UNZIPPED:
         archive.close()
-        raise RenderError("Die Excel-Datei ist ausgepackt zu groß.")
+        raise RenderError("Die Datei ist ausgepackt zu groß.")
     return archive
 
 
@@ -355,7 +452,11 @@ def render(source: Path, ext: str, sheet: str, cell_range: str, work: Path) -> t
     if ext not in EXTS:
         raise RenderError("Diese Art von Datei zeigt das Brett nicht.")
     original = work / f"quelle.{ext}"
-    shutil.copyfile(source, original)
+    check_content(source, ext)
+    if ext in PACKAGES:  # ohne Verweise nach außen (B-67)
+        without_external(source, original)
+    else:
+        shutil.copyfile(source, original)
     sheets: list[str] = []
     cells: list[dict] = []
     if ext in IMAGES:
@@ -412,8 +513,14 @@ RAISE_SLIDES = """
 def run_one(engine: Engine, upload_dir: str) -> bool:
     """Die nächste wartende Datei umwandeln. False: Es wartet nichts."""
     with engine.begin() as conn:
+        # Bricht der Indexer an einer Datei mehrmals ab (sie bringt eine Bibliothek zu Fall oder braucht zu viel
+        # Speicher), käme sie sonst alle paar Minuten wieder und risse ihn jedes Mal mit (B-78)
+        conn.execute(text(
+            "UPDATE board_files SET state = 'fehler', error = :e, claimed_at = NULL WHERE state = 'laeuft' "
+            "AND claimed_at < now() - make_interval(mins => :stale) AND attempts >= :max"),
+            {"stale": STALE_MINUTES, "max": MAX_ATTEMPTS, "e": "Die Datei lässt sich nicht umwandeln: Der Versuch brach mehrmals ab."})
         job = conn.execute(text(
-            "UPDATE board_files SET state = 'laeuft', claimed_at = now(), error = '' WHERE id = ("
+            "UPDATE board_files SET state = 'laeuft', claimed_at = now(), error = '', attempts = attempts + 1 WHERE id = ("
             "SELECT id FROM board_files WHERE state = 'wartet' OR (state = 'laeuft' AND claimed_at < now() - "
             "make_interval(mins => :stale)) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) "
             "RETURNING id, name, ext, storage_key, sheet, cell_range"), {"stale": STALE_MINUTES}).mappings().one_or_none()
@@ -446,7 +553,7 @@ def run_one(engine: Engine, upload_dir: str) -> bool:
         # wurde inzwischen ein anderes Blatt gewählt oder die Datei ersetzt, gilt dieses Ergebnis nicht mehr
         done = conn.execute(text(
             f"UPDATE board_files SET state = 'fertig', pages = :n, sheets = CAST(:sheets AS jsonb), "
-            f"cells = CAST(:cells AS jsonb), revision = revision + 1, claimed_at = NULL WHERE {same}"),
+            f"cells = CAST(:cells AS jsonb), revision = revision + 1, claimed_at = NULL, attempts = 0 WHERE {same}"),
             {**marks, "n": len(pages), "sheets": json.dumps(sheets), "cells": json.dumps(cells)}).rowcount
         if done:
             conn.execute(text("DELETE FROM board_file_pages WHERE file_id = :id"), {"id": job["id"]})

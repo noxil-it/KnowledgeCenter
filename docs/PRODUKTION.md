@@ -627,6 +627,16 @@ wie man sie an ein SIEM weitergibt, steht in `BERECHTIGUNGEN.md` unter „Protok
   Caddy) sind Images ihrer Hersteller: Mit `docker compose pull` und `up -d` kommen deren Korrekturen innerhalb
   der eingestellten Version (`CLAMAV_VERSION`, `CADDY_VERSION`).
 - Hochgeladene und eingebundene HTML-Dateien werden nie im Browser gerendert, sondern heruntergeladen
+- Dateien des Schwarzen Bretts wandelt LibreOffice im Indexer um, ohne etwas nachzuladen: Verknüpfungen nach
+  außen werden vor dem Umwandeln entfernt, das Profil sperrt fremde Quellen und Makros, und der Inhalt muss zur
+  Endung passen. Der Indexer braucht dafür `init: true` in `compose.yml` (ab 0.152.0 enthalten; wer eine eigene
+  Kopie der Datei pflegt, trägt es nach): Sonst bleiben Hilfsprozesse von LibreOffice als Reste stehen
+- Seiten und Daten tragen `Cache-Control: private, no-cache`, damit kein Zwischenspeicher unterwegs sie aufhebt.
+  Nach dem Abmelden lädt eine Seite, die der Browser über „Zurück“ aus seinem Speicher holt, neu und führt zur
+  Anmeldung. Die Anwendung nennt in ihren Antworten kein Serverprogramm
+- Die Anzeige des Schwarzen Bretts ohne Anmeldung trägt ihren Schlüssel in der Adresse. Im Log der Anwendung steht
+  er nicht (`/anzeige/…`); ein Reverse-Proxy davor schreibt die Adresse in sein eigenes Log, wenn er nicht anders
+  eingestellt ist
 - Die Seiten tragen eine Content-Security-Policy: Der Browser lädt Skripte, Stile, Bilder und Schriften nur von
   der Anwendung selbst, sendet Formulare und Abrufe nur an sie und bettet sie nirgends ein. Das gilt unabhängig
   davon, ob sie unter einem Namen oder einer IP-Adresse, mit oder ohne HTTPS aufgerufen wird. Skripte in der Seite

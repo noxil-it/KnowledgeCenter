@@ -77,9 +77,12 @@ async def email_of(conn: AsyncConnection, user_id: int) -> str:
 
 
 async def addresses_of(conn: AsyncConnection, user_id: int) -> set[str]:
-    """Adressen (klein), unter denen dieses Konto als Eigentümer oder Empfänger eingetragen sein kann."""
-    row = (await conn.execute(text("SELECT coalesce(email, '') AS email, username, auth_provider FROM users "
-                                   "WHERE id = :u"), {"u": user_id})).one_or_none()
+    """Adressen (klein), unter denen dieses Konto als Eigentümer oder Empfänger eingetragen sein kann. Eine selbst
+    eingetragene Adresse zählt nicht, bis die Verwaltung sie bestätigt hat (B-68): `is_listed` prüft nur im Moment
+    des Eintragens – wer sich die Adresse eines künftigen Eigentümers vorab eintrug, entschied später über dessen
+    Gruppen."""
+    row = (await conn.execute(text("SELECT CASE WHEN email_self THEN '' ELSE coalesce(email, '') END AS email, username, "
+                                   "auth_provider FROM users WHERE id = :u"), {"u": user_id})).one_or_none()
     if row is None:
         return set()
     found = {row.email.strip().lower(), row.username.strip().lower() if row.auth_provider == "oidc" else ""}

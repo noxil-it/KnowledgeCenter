@@ -10,6 +10,7 @@ geantwortet hat, steht getrennt davon, und Ergebnisse gibt es erst ab ANONYMOUS_
 """
 
 import csv
+import hashlib
 import io
 import json
 from collections import Counter
@@ -28,6 +29,9 @@ BODY_MAX = 8000  # Text einer Kenntnisnahme
 KIND_LABELS = dict(KINDS)
 STATUS_LABELS = {"entwurf": "Entwurf", "laeuft": "Läuft", "beendet": "Beendet"}
 ANONYMOUS_MIN = 5
+# So viele Anträge nimmt ein Formular von einer Person an einem Tag an. Jeder Antrag benachrichtigt die Genehmigenden
+# (auch per E-Mail); ohne Grenze füllt ein einzelnes Konto deren Postfach und die Liste der Anträge (B-75).
+REQUESTS_PER_DAY = 20
 # SQL auf forms f: Das Formular läuft (gesendet, keine Vorlage, Frist nicht vorbei)
 RUNNING = "f.status = 'laeuft' AND NOT f.is_template AND (f.deadline IS NULL OR f.deadline >= current_date)"
 OTHER = "Sonstiges"
@@ -149,8 +153,9 @@ async def shared_result(conn: AsyncConnection, form) -> dict:
     keine Daten, nichts aus „Sonstiges“, keine Namen. Anonyme Umfragen erst ab ANONYMOUS_MIN Antworten."""
     responses = await responses_of(conn, form["id"])
     hidden = form["anonymous"] and len(responses) < ANONYMOUS_MIN
-    summary = [] if hidden else [{**s, "texts": []} for s in summarize(await questions_of(conn, form["id"]), responses)
-                                 if s["kind"] in BAR_KINDS]
+    shown = [] if hidden else released(form, responses)  # anonym und läuft noch: nur volle Fünferschübe (B-74)
+    summary = [{**s, "texts": []} for s in summarize(await questions_of(conn, form["id"]), shown)
+               if s["kind"] in BAR_KINDS] if shown else []
     return {"hidden": hidden, "count": len(responses), "summary": summary}
 
 
@@ -268,6 +273,10 @@ async def store_response(conn: AsyncConnection, form, user_id: int, answers: dic
         # zwei Abgaben zur selben Zeit: Die zweite wartet an dieser Zeile auf die erste und zählt dann nicht mehr.
         # Die Prüfung der Seite davor sieht die erste noch nicht (B-52)
         raise FormError("Dieses Formular haben Sie schon beantwortet.")
+    if form["approval"] and (await conn.execute(text(
+            "SELECT count(*) FROM form_responses WHERE form_id = :f AND user_id = :u "
+            "AND created_at > now() - interval '1 day'"), {"f": form["id"], "u": user_id})).scalar_one() >= REQUESTS_PER_DAY:
+        raise FormError("Mit diesem Formular haben Sie heute schon sehr viele Anträge gestellt. Bitte versuchen Sie es morgen wieder.")
     response_id = (await conn.execute(text(
         "INSERT INTO form_responses (form_id, user_id, created_at) VALUES (:f, :u, "
         "CASE WHEN :anon THEN date_trunc('day', now()) ELSE now() END) RETURNING id"),
@@ -277,6 +286,20 @@ async def store_response(conn: AsyncConnection, form, user_id: int, answers: dic
                                 "VALUES (:r, :q, cast(:v AS jsonb))"),
                            {"r": response_id, "q": question_id, "v": json.dumps(value)})
     return response_id
+
+
+def released(form, responses: list[dict]) -> list[dict]:
+    """Die Antworten, die die Auswertung einzeln zeigt (Seite, CSV, Schnittstelle).
+
+    Bei einer anonymen Umfrage soll niemand eine Antwort einer Person zuordnen können (B-74). Wer die laufende
+    Auswertung immer wieder aufrief, sah jede neue Antwort für sich dazukommen – mit allen ihren Angaben und dem
+    Zeitpunkt, zu dem sie kam – und las an der Reihenfolge ab, wer zuerst geantwortet hatte. Deshalb: solange die
+    Umfrage läuft, nur in vollen Schüben von ANONYMOUS_MIN (5, 10, 15 …), und immer in einer festen Reihenfolge, die
+    nichts über den Eingang sagt. Nach dem Schließen alle."""
+    if not form["anonymous"]:
+        return responses
+    shown = responses if form["status"] != "laeuft" else responses[: len(responses) // ANONYMOUS_MIN * ANONYMOUS_MIN]
+    return sorted(shown, key=lambda r: hashlib.sha256(f"{form['id']}:{r['id']}".encode()).hexdigest())
 
 
 async def responses_of(conn: AsyncConnection, form_id: int) -> list[dict]:

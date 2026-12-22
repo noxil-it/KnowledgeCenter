@@ -399,7 +399,9 @@ async def _results(conn, form_id: int, user: User) -> dict:
     questions = await forms.questions_of(conn, form_id)
     responses = await forms.responses_of(conn, form_id)
     hidden = form["anonymous"] and len(responses) < forms.ANONYMOUS_MIN
-    return {"form": form, "questions": questions, "responses": [] if hidden else responses, "hidden": hidden,
+    shown = [] if hidden else forms.released(form, responses)
+    return {"form": form, "questions": questions, "responses": shown, "hidden": hidden,
+            "held": 0 if hidden else len(responses) - len(shown),  # anonym und läuft noch: warten auf die volle Fünf
             "count": len(responses), "total": len(await forms.recipient_ids(conn, form_id))}
 
 

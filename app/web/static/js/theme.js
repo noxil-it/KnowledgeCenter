@@ -4,6 +4,27 @@
 (function () {
   var KEY = "kc-theme";
   var root = document.documentElement;
+  // Nach dem Abmelden (B-77): „Zurück“ holt eine Seite aus dem Speicher des Browsers, die der Server nicht mehr
+  // zeigen würde. Der Merker kc_in steht, solange jemand angemeldet ist (der Sitzungs-Cookie ist für Skripte
+  // unsichtbar). Fehlt er auf einer Seite mit Anmeldung, die über „Zurück“ oder „Vor“ kommt, lädt sie neu, noch vor
+  // dem ersten Bild – und der Server leitet zur Anmeldung.
+  var token = document.querySelector('meta[name="csrf-token"]');
+  var signedOut = function () {
+    return !!(token && token.content) && !/(?:^|; )kc_in=1/.test(document.cookie);
+  };
+  var leave = function () {
+    root.style.visibility = "hidden";
+    location.reload();
+  };
+  try {
+    var arrival = performance.getEntriesByType("navigation")[0];
+    if (arrival && arrival.type === "back_forward" && signedOut()) leave();
+  } catch (error) {
+    // ältere Browser: bleibt die Prüfung beim Wiederherstellen unten
+  }
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted && signedOut()) leave();
+  });
   // Gleich nach dem Anmelden (C-253): Die erste Seite öffnet sich einmal als Kreis vom Logo her (html[data-open] in
   // input.css). Den Merker setzt der Server beim Anmelden, auch über Microsoft oder Windows; hier wird er verbraucht.
   var opening = /(?:^|; )kc_open=1/.test(document.cookie);

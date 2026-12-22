@@ -32,6 +32,7 @@ class Account:
     auth_provider: str
     created_at: datetime
     last_login_at: datetime | None
+    role: str = "leser"
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ class Pair:
     drop: Account
 
 
-COLUMNS = "id, username, display_name, plain_name, email, auth_provider, created_at, last_login_at"
+COLUMNS = "id, username, display_name, plain_name, email, auth_provider, created_at, last_login_at, role"
 
 
 async def duplicate_pairs(conn: AsyncConnection) -> list[Pair]:

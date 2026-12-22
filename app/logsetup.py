@@ -20,6 +20,14 @@ client_ip_var: ContextVar[str] = ContextVar("client_ip", default="")
 
 _STANDARD_ATTRS = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"message", "asctime"}
 _VALID_REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+# Die Anzeige des Schwarzen Bretts ohne Anmeldung trägt ihren Schlüssel in der Adresse (/anzeige/<Schlüssel>/…) und
+# ruft alle paar Sekunden ab: Im Log stünde er sonst in jeder Zeile, lesbar für alle, die Logs lesen dürfen (B-73).
+_DISPLAY = re.compile(r"^(/anzeige/)[^/]+")
+
+
+def logged_path(path: str) -> str:
+    """Der Pfad, wie er im Zugriffslog steht: ohne den Schlüssel der Anzeige."""
+    return _DISPLAY.sub(r"\1…", path)
 
 access_log = logging.getLogger("kc.access")
 
@@ -98,7 +106,7 @@ class RequestContextMiddleware:
                 "request",
                 extra={
                     "method": scope["method"],
-                    "path": scope["path"],
+                    "path": logged_path(scope["path"]),
                     "status": status,
                     "duration_ms": round((time.perf_counter() - start) * 1000),
                 },

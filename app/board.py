@@ -269,7 +269,7 @@ async def save_slide(conn: AsyncConnection, slide_id: int, user_id: int, *, titl
                 values["file_id"] = old["file_id"]
                 if (sheet, cell_range) != (old["sheet"], old["cell_range"]):  # anderes Blatt, anderer Bereich: neu umwandeln
                     await conn.execute(text(
-                        "UPDATE board_files SET sheet = :sheet, cell_range = :range, state = 'wartet', error = '' "
+                        "UPDATE board_files SET sheet = :sheet, cell_range = :range, state = 'wartet', error = '', attempts = 0 "
                         "WHERE id = :f"), {"sheet": sheet, "range": cell_range, "f": old["file_id"]})
             else:
                 raise BoardError(f"{number}: Bitte eine Datei wählen.")

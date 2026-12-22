@@ -278,14 +278,20 @@ async def remove_folder_rule(conn: AsyncConnection, folder_id: int) -> bool:
 
 async def folder_rule(conn: AsyncConnection, folder_id: int) -> dict | None:
     """Die Regel, die für neue Dokumente dieses Ordners gilt: seine eigene, sonst die nächste darüber, die Unterordner
-    einschließt. own: Sie steht an diesem Ordner. picked: Prüfende wie in pick_choices (u<Nr>, g<Nr>)."""
+    einschließt. own: Sie steht an diesem Ordner. picked: Prüfende wie in pick_choices (u<Nr>, g<Nr>).
+
+    Eine Regel von oben reicht nicht in einen auf Abteilungen eingeschränkten Ordner und nicht durch ihn hindurch
+    (B-70): Wer die Regel am Ordner darüber einrichtet, sieht den eingeschränkten Ordner womöglich nicht – und erführe
+    als verantwortliche Person die Namen der Dateien darin. Ein solcher Ordner bekommt seine eigene Regel."""
     row = (await conn.execute(text(
         "WITH RECURSIVE up AS (SELECT id, parent_id, 0 AS depth FROM folders WHERE id = :f "
         "UNION ALL SELECT p.id, p.parent_id, up.depth + 1 FROM folders p JOIN up ON p.id = up.parent_id) "
         "SELECT fr.folder_id, fr.interval_months, fr.responsible_id, fr.subfolders, fr.created_by, f.name, "
         "up.depth = 0 AS own, u.display_name AS responsible, COALESCE(u.active, false) AS responsible_active "
         "FROM up JOIN folder_reviews fr ON fr.folder_id = up.id JOIN folders f ON f.id = fr.folder_id "
-        "LEFT JOIN users u ON u.id = fr.responsible_id WHERE up.depth = 0 OR fr.subfolders ORDER BY up.depth LIMIT 1"),
+        "LEFT JOIN users u ON u.id = fr.responsible_id WHERE up.depth = 0 OR (fr.subfolders AND NOT EXISTS ("
+        "SELECT 1 FROM up below JOIN folder_access a ON a.folder_id = below.id WHERE below.depth < up.depth)) "
+        "ORDER BY up.depth LIMIT 1"),
         {"f": folder_id})).mappings().one_or_none()
     if row is None:
         return None

@@ -164,7 +164,8 @@ async def delete_form(request: Request, form_id: int, user: User = EDITOR):
 @router.get("/{form_id}/results", summary="Formular auswerten")
 async def results(request: Request, form_id: int, user: User = EDITOR):
     """Je Frage die Auswertung (`summary`) und die einzelnen Antworten (`responses`, Schlüssel: Nummer der Frage).
-    Anonyme Formulare zeigen Ergebnisse erst ab fünf Antworten (`hidden`) und nennen nie Namen."""
+    Anonyme Formulare zeigen Ergebnisse erst ab fünf Antworten (`hidden`), nennen nie Namen, Zeitpunkt oder Nummer
+    der Antwort und liefern, solange sie laufen, nur volle Fünferschübe (`held`: so viele Antworten warten noch)."""
     async with request.app.state.engine.connect() as conn:
         result = await pages._results(conn, form_id, user)
     form = result["form"]
@@ -172,8 +173,9 @@ async def results(request: Request, form_id: int, user: User = EDITOR):
             "answered": result["count"], "recipient_count": result["total"], "hidden": result["hidden"],
             "questions": result["questions"],
             "summary": [] if result["hidden"] else forms.summarize(result["questions"], result["responses"]),
-            "responses": [{"id": r["id"], "answers": r["answers"],
-                           **({} if form["anonymous"] else {"created_at": r["created_at"], "name": r["name"]})}
+            "held": result["held"],
+            "responses": [{"answers": r["answers"],
+                           **({} if form["anonymous"] else {"id": r["id"], "created_at": r["created_at"], "name": r["name"]})}
                           for r in result["responses"]]}
 
 

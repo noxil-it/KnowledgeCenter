@@ -14,6 +14,7 @@ from markupsafe import Markup
 from pydantic import BeforeValidator
 
 from app import design, i18n, titles
+from app.auth.deps import SIGNED_IN_COOKIE
 from app.auth.service import ROLE_LABELS, ROLES, Session
 from app.connections import TABS
 
@@ -213,6 +214,11 @@ def render(request: Request, name: str, context: dict | None = None, *, session:
         response.delete_cookie(FLASH_COOKIE)
     if fresh:
         response.headers["Cache-Control"] = "no-store"
+    if session is not None and request.cookies.get(SIGNED_IN_COOKIE) != "1":
+        # Sitzung von vor 0.152.0 oder der Merker wurde gelöscht: nachtragen (B-77)
+        settings = request.app.state.settings
+        response.set_cookie(SIGNED_IN_COOKIE, "1", max_age=settings.session_hours * 3600, samesite="lax",
+                            secure=settings.cookie_secure)
     return response
 
 

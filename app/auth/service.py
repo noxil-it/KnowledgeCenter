@@ -164,8 +164,14 @@ class LoginThrottle:
             fresh = {name: entry for name, entry in self._failures.items() if now - entry[1] < self.lock_seconds}
             newest = sorted(fresh.items(), key=lambda item: item[1][1], reverse=True)[: self.MAX_NAMES // 2]
             self._failures = dict(newest)
+        return self.address_failed(address)
+
+    def address_failed(self, address: str) -> bool:
+        """Fehlversuch nur für die Adresse zählen (ohne Namen: abgebrochener Rückruf, nicht anerkanntes Ticket).
+        Liefert True, wenn die Adresse damit gesperrt wurde."""
         if not address or self.address_failures <= 0:
             return False
+        now = time.monotonic()
         tries, since = self._address.get(address, (0, now))
         if now - since >= 60:
             tries, since = 0, now

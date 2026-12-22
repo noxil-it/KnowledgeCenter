@@ -94,7 +94,8 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
         values)).one_or_none()
     if existing is None:
         # dieselbe Person hat schon ein Konto über den anderen Weg (C-144): Das gilt, mit seiner Rolle und seinen Gruppen
-        linked = await linked_account(conn, identity)
+        # über die E-Mail-Adresse nur, wen die Gruppen ohnehin zulassen (B-69)
+        linked = await linked_account(conn, identity, by_address=role is not None)
         if linked is not None:
             return await _sign_in_linked(conn, identity, linked)
     if role is None and not (existing is not None and existing.role_fixed):
@@ -142,7 +143,7 @@ async def provision(conn: AsyncConnection, identity: ExternalIdentity, role: str
 OTHER = {"oidc": "ldap", "ldap": "oidc"}
 
 
-async def linked_account(conn: AsyncConnection, identity: ExternalIdentity) -> int | None:
+async def linked_account(conn: AsyncConnection, identity: ExternalIdentity, *, by_address: bool = True) -> int | None:
     """Konto derselben Person aus dem anderen Verzeichnis (Active Directory ↔ Microsoft 365), oder None.
 
     Schon verknüpft (user_links, bei Microsoft 365 auch über die Objekt-ID) gilt die Verknüpfung. Sonst zählt die
@@ -152,7 +153,12 @@ async def linked_account(conn: AsyncConnection, identity: ExternalIdentity) -> i
     Verzeichnis oder die Verwaltung eingetragen hat: Eine unter „Mein Konto“ selbst eingetragene Adresse
     (email_self) belegt nicht, wem das Konto gehört (B-41). Verknüpft wird nur bei genau
     einem Treffer, nie mit einem Konto, das schon an einer anderen Kennung desselben Wegs hängt, und bei Microsoft
-    365 nur für Mitglieder des Mandanten (Gäste und ungeprüfte Anmeldungen nicht)."""
+    365 nur für Mitglieder des Mandanten (Gäste und ungeprüfte Anmeldungen nicht).
+
+    Die Adresse ist ein schwächerer Beleg als die SID: Wer im Verzeichnis das Feld für die E-Mail-Adresse eines
+    Kontos setzen darf, bestimmt sie. Deshalb führt sie nie in das Konto eines Administrators – dort entsteht ein
+    zweites Konto, das die Verwaltung unter „Doppelte Konten“ bewusst zusammenführt – und nur, wenn die Gruppen
+    des Verzeichnisses die Person ohnehin zulassen (`by_address`, B-69)."""
     other = OTHER.get(identity.provider)
     if other is None:
         return None
@@ -181,12 +187,12 @@ async def linked_account(conn: AsyncConnection, identity: ExternalIdentity) -> i
             return await _link(conn, identity, rows[0].id, "SID") if len(rows) == 1 and rows[0].free else None
     addresses = sorted({a.strip().lower() for a in (identity.email, identity.username if identity.provider == "oidc"
                                                      else None) if a and "@" in a})
-    if not addresses:
+    if not addresses or not by_address:
         return None
     match = "(lower(u.email) = ANY(:a) AND NOT u.email_self)" + (" OR u.username = ANY(:a)" if other == "oidc" else "")
     # mit SID nur Konten, die keine kennen: Kennt das Konto eine und ist es nicht diese, ist es ein anderes
     ids = (await conn.execute(text(
-        f"SELECT u.id FROM users u WHERE u.auth_provider = :o AND ({match}) AND {free}"
+        f"SELECT u.id FROM users u WHERE u.auth_provider = :o AND u.role <> 'admin' AND ({match}) AND {free}"
         + (" AND cardinality(u.sids) = 0" if identity.sid else "")), {**values, "a": addresses})).scalars().all()
     return await _link(conn, identity, ids[0], "E-Mail-Adresse") if len(ids) == 1 else None
 

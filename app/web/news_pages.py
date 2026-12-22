@@ -15,6 +15,8 @@ from app.storage import UploadError
 from app.web.common import OptInt, redirect, render
 from app.web.org_pages import logo_type as image_type
 
+COMMENTS_PER_HOUR = 30  # je Person, über alle Nachrichten
+
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.news")
 PAGE = "/nachrichten"
@@ -113,6 +115,11 @@ async def comment_news(request: Request, news_id: int, body: str = Form(""), use
         item = await _open_news(conn, request, news_id, user)
         if not body:
             return redirect(f"{PAGE}/{news_id}#kommentare", error="Der Kommentar ist leer.")
+        # jeder Kommentar benachrichtigt, wer die Nachricht schrieb: nicht beliebig viele in kurzer Zeit (B-75)
+        if (await conn.execute(text("SELECT count(*) FROM news_comments WHERE user_id = :u "
+                                    "AND created_at > now() - interval '1 hour'"), {"u": user.id})).scalar_one() >= COMMENTS_PER_HOUR:
+            return redirect(f"{PAGE}/{news_id}#kommentare",
+                            error="Das waren sehr viele Kommentare in kurzer Zeit. Bitte versuchen Sie es später noch einmal.")
         await conn.execute(text("INSERT INTO news_comments (news_id, user_id, body) VALUES (:n, :u, :b)"),
                            {"n": news_id, "u": user.id, "b": body})
         if item["author_id"] and item["author_id"] != user.id:  # wer die Nachricht schrieb, erfährt von Kommentaren

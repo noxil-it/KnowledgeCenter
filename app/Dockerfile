@@ -35,4 +35,4 @@ USER 10001
 EXPOSE 8000
 # Migrationen laufen bei jedem Start; das Zugriffslog von uvicorn ist aus, die App schreibt ein
 # eigenes JSON-Log ohne Query-Strings und ohne Inhalte.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log --no-server-header"]

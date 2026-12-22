@@ -137,6 +137,11 @@ für Mitteilungen (selbst eintragen können sie nur lokale Konten). Verknüpft w
 Konto passt; nie mit einem Konto, dessen SID eine andere ist, nie für Gäste und nie mit einem Konto, das schon mit
 einem anderen Konto des anderen Wegs verknüpft ist. Passt keins, entsteht wie bisher ein neues Konto.
 
+Die Adresse allein führt nie in ein Konto der Standardgruppe Administratoren und verknüpft nur, wen die
+Gruppenprüfung des Anmeldewegs einlässt: Wer in einem Verzeichnis eine Adresse eintragen darf, käme sonst über sie
+in das Konto eines anderen. Mit der Windows-Kennung (SID) gilt das nicht – die vergibt nur das Active Directory.
+Ein solches Paar führt die Verwaltung unter „Doppelte Konten“ zusammen.
+
 Für das verknüpfte Konto bestimmt das Verzeichnis, aus dem es stammt, weiter Name, Gruppen und Standardgruppe.
 Die Anmeldung über Microsoft 365 bringt die Rechte für Dateien aus Microsoft 365 mit, die über das Active Directory
 die Windows-Kennungen für Freigaben. Ein gesperrtes Konto bleibt auch auf dem anderen Weg gesperrt. Das Protokoll
@@ -156,7 +161,8 @@ nur eindeutige Paare). „Zusammenführen“ behält das ältere Konto; alles, w
 Telefonliste, Gruppen, Lesestände, Aufgaben, Verantwortung, Protokoll –, geht darauf über, Doppeltes (derselbe
 Favorit in beiden) einmal. Danach führen beide Anmeldewege in dieses Konto. Eine von Hand fest vergebene
 Standardgruppe des anderen Kontos geht mit, wenn das bleibende keine hat. Das Zusammenführen lässt sich nicht
-rückgängig machen (außer über eine Sicherung).
+rückgängig machen (außer über eine Sicherung). „Alle zusammenführen“ lässt Paare mit einem Administrator aus; sie
+werden einzeln zusammengeführt, nachdem jemand hingesehen hat.
 
 ### Nur anbinden, nicht darüber anmelden
 

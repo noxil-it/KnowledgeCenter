@@ -1067,3 +1067,15 @@ PATTERNS += (
 PATTERNS += (
     ('Nachricht geplant: Sie erscheint am {} um {} Uhr.', 'News item scheduled: it appears on {} at {}.'),
 )
+
+TEXTS.update({  # Sicherheitsprüfung vom 22.12.2026 (B-67 bis B-78)
+    'Paare mit einem Administrator bitte einzeln zusammenführen.': 'Please merge pairs with an administrator one by one.',
+    'Mit diesem Formular haben Sie heute schon sehr viele Anträge gestellt. Bitte versuchen Sie es morgen wieder.':
+        'You have already submitted a great many requests with this form today. Please try again tomorrow.',
+    'Das waren sehr viele Kommentare in kurzer Zeit. Bitte versuchen Sie es später noch einmal.':
+        'That was a great many comments in a short time. Please try again later.',
+})
+PATTERNS += (
+    ('Zusammengeführt: {}. Paare mit einem Administrator bitte einzeln zusammenführen.',
+     'Merged: {}. Please merge pairs with an administrator one by one.'),
+)

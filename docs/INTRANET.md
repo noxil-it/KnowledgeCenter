@@ -132,7 +132,7 @@ untergeht:
 
 - **Gefällt mir und Kommentare**: Unter jeder Nachricht kann, wer sie sieht, „Gefällt mir“ wählen und
   kommentieren; die Übersicht und die Startseite zeigen die Zahlen. Wer die Nachricht geschrieben hat, bekommt
-  zu jedem Kommentar eine Mitteilung. Den eigenen Kommentar löscht jeder selbst, jeden, wer Nachrichten
+  zu jedem Kommentar eine Mitteilung (je Person höchstens 30 Kommentare in einer Stunde). Den eigenen Kommentar löscht jeder selbst, jeden, wer Nachrichten
   schreiben darf. Abschalten: je Nachricht mit „Ohne „Gefällt mir“ und Kommentare“, für alle unter Verwaltung ›
   Anbindungen › Intranet.
 
@@ -216,6 +216,12 @@ umgewandelt“, das dauert je Datei meist einige Sekunden; läuft der Indexer ni
 Datei nicht gelesen werden (beschädigt, kennwortgeschützt, über 300 Seiten), nennt der Editor den Grund. Für die
 Darstellung zählen die Schriften im Image des Indexers: Fehlt eine Schrift der Datei, steht eine ähnliche; wer es
 genau braucht, lädt die Datei als PDF hoch.
+
+Beim Umwandeln lädt LibreOffice nichts nach: keine verknüpften Bilder oder Daten, weder von einer Adresse im Netz
+noch aus dem Dateisystem des Indexers, und führt keine Makros aus. Ein verknüpftes Bild bleibt auf der Seite leer;
+wer es zeigen will, bettet es in die Datei ein. Der Inhalt muss zur Endung passen (eine umbenannte Datei wird
+abgelehnt). Bricht das Umwandeln einer Datei dreimal ab, gibt der Indexer sie auf und der Editor nennt es; wer die
+Datei noch einmal hochlädt, beginnt von vorn.
 
 ### Anzeige ohne Anmeldung
 
@@ -861,6 +867,9 @@ lädt eine Zeile je Antwort herunter (Semikolon-getrennt, öffnet in Excel).
 
 **Anonym**: An der Antwort steht kein Benutzer und nur der Tag, nicht die Uhrzeit. Wer geantwortet hat, wird
 getrennt davon festgehalten (für Rücklauf und Erinnerung). Ergebnisse und Export gibt es erst ab 5 Antworten.
+Solange die Umfrage läuft, kommen weitere Antworten in Fünferschritten dazu (5, 10, 15 …) – eine einzelne neue
+Antwort ließe sich sonst der Person zuordnen, die gerade geantwortet hat; nach dem Schließen stehen alle da. Seite,
+Export und Schnittstelle zeigen die Antworten in einer festen Reihenfolge, die nichts über den Eingang sagt.
 
 **Vorlagen**: „Als Vorlage speichern“ legt eine Kopie mit allen Fragen unter „Vorlagen“ ab; „Verwenden“
 beginnt daraus eine neue Umfrage. Vorlagen sehen alle Redakteure.
@@ -869,7 +878,8 @@ beginnt daraus eine neue Umfrage. Vorlagen sehen alle Redakteure.
 
 Anträge mit Genehmigung (Urlaub, Beschaffung, Zugriff). Wer Umfragen anlegen darf, legt unter Anträge › „+ Neues
 Antragsformular“ das Formular dazu an, im selben Baukasten wie eine Umfrage; ob etwas Umfrage oder Antragsformular
-ist, steht mit dem Anlegen fest. Ein Antrag lässt sich beliebig oft stellen und ist nie anonym. Der Reiter zeigt
+ist, steht mit dem Anlegen fest. Ein Antrag lässt sich mehrfach stellen (je Formular höchstens 20 an einem Tag)
+und ist nie anonym. Der Reiter zeigt
 jeder Person „Antrag stellen“ (die Antragsformulare, die an sie gerichtet sind), „Meine Anträge“ mit ihrem Stand
 und „Zu genehmigen“. Wer Antragsformulare anlegt, findet sie unter „Antragsformulare“, Vorlagen unter „Vorlagen“.
 
@@ -900,8 +910,9 @@ die danach gestellt werden.
 
 - **Findet sich niemand** (keine Führungskraft mit Genehmigungsrecht, Stelle in der Gesellschaft nicht besetzt,
   Person keiner Gesellschaft zugeordnet), entscheidet, wem das Antragsformular gehört; ist das die
-  antragstellende Person selbst, ein Administrator. Wem das Antragsformular gehört und Administratoren dürfen immer
-  entscheiden. Den eigenen Antrag entscheidet niemand selbst.
+  antragstellende Person selbst, ein Administrator. Liegt der Antrag bei jemandem, entscheidet daneben nur ein
+  Administrator; wem das Antragsformular gehört, kann ihn lesen, aber nicht entscheiden. Den eigenen Antrag
+  entscheidet niemand selbst.
 - **Kenntnisnahme**: Die Frageart „Kenntnisnahme“ stellt einen Text ins Formular (Nutzungsbedingungen, Belehrung),
   den die Person mit „Gelesen und zur Kenntnis genommen“ bestätigt; ohne die Bestätigung geht das Formular nicht
   ab. Am Antrag steht die Bestätigung samt Text, wie er beim Absenden galt; die Fragen und damit der Text stehen fest,

@@ -40,7 +40,15 @@ from app import (
 from app.admin_settings import rebuild_services, reload_settings
 from app.api.health import router as health_router
 from app.api.v1 import routers as api_v1_routers
-from app.auth.deps import SESSION_COOKIE, Forbidden, NotAuthenticated, PasswordChangeRequired, current_session, is_api
+from app.auth.deps import (
+    SESSION_COOKIE,
+    SIGNED_IN_COOKIE,
+    Forbidden,
+    NotAuthenticated,
+    PasswordChangeRequired,
+    current_session,
+    is_api,
+)
 from app.auth.service import LoginThrottle, ensure_first_admin
 from app.bodylimit import BodyLimit
 from app.config import Settings, get_settings
@@ -253,7 +261,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if _wants_json(request):
             return JSONResponse({"detail": "Nicht angemeldet"}, status_code=401)
         target = request.url.path if request.method == "GET" else "/"
-        return RedirectResponse(f"/anmelden?weiter={quote(target)}", status_code=303)
+        response = RedirectResponse(f"/anmelden?weiter={quote(target)}", status_code=303)
+        response.delete_cookie(SIGNED_IN_COOKIE)  # Sitzung abgelaufen oder beendet: Der Merker geht mit (B-77)
+        return response
 
     @app.exception_handler(TooManyRequests)
     async def too_many_requests(request: Request, exc: TooManyRequests):
@@ -321,6 +331,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # Dateien haben ihre eigenen Regeln (sandbox, default-src 'none') oder keine: Die Regel gilt den Seiten.
             framed = "'self'" if response.headers["X-Frame-Options"].upper() == "SAMEORIGIN" else "'none'"
             response.headers.setdefault("Content-Security-Policy", f"{CSP}; frame-ancestors {framed}")
+        if response.headers.get("content-type", "").startswith(("text/html", "application/json")):
+            # Seiten und Daten gehören der angemeldeten Person: nichts für Zwischenspeicher unterwegs (B-77). Was
+            # ausdrücklich etwas anderes sagt (no-store, Bilder mit ihrer Frist), behält es.
+            response.headers.setdefault("Cache-Control", "private, no-cache")
         if settings.hsts_max_age > 0:  # Browser beachten das nur über HTTPS und nur unter einem Namen
             response.headers.setdefault("Strict-Transport-Security", f"max-age={settings.hsts_max_age}")
         return response

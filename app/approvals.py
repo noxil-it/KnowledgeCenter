@@ -15,7 +15,7 @@ Wer das ist, legt das Antragsformular fest (forms.approver_kind):
 - „person“: die im Formular je Gesellschaft eingetragenen Konten (form_approvers); ohne Eintrag für die eigene
   Gesellschaft die unter „alle übrigen“.
 
-Findet sich niemand, entscheidet, wem das Formular gehört. Den eigenen Antrag entscheidet niemand selbst.
+Findet sich niemand, entscheidet, wem das Formular gehört – nur dann (B-79). Den eigenen Antrag entscheidet niemand selbst.
 """
 
 from sqlalchemy import text
@@ -196,14 +196,19 @@ _ROW = ("SELECT r.id, r.form_id, r.user_id, r.created_at, r.approval, r.approver
 
 
 def may_decide(row, user: User) -> bool:
-    """Entscheiden dürfen: bei wem der Antrag liegt, wem das Formular gehört, Administratoren. Nie den eigenen."""
+    """Entscheiden dürfen: bei wem der Antrag liegt, und Administratoren. Wem das Formular gehört, entscheidet nur,
+    wenn der Antrag bei niemandem liegt (B-79): Sonst genehmigte, wer ein Antragsformular anlegt, an der
+    Führungskraft oder der Geschäftsführung vorbei. Nie den eigenen."""
     if row["user_id"] == user.id:
         return False
-    return user.has("admin") or user.id == row["owner_id"] or user.id in (row["approver_ids"] or ())
+    assigned = row["approver_ids"] or ()
+    return user.has("admin") or user.id in assigned or (not assigned and user.id == row["owner_id"])
 
 
 def may_see(row, user: User) -> bool:
-    return row["user_id"] == user.id or may_decide(row, user)
+    """Sehen: wer ihn gestellt hat, wer entscheidet, und wem das Formular gehört (liest die Antworten ohnehin in
+    den Ergebnissen)."""
+    return user.id in (row["user_id"], row["owner_id"]) or may_decide(row, user)
 
 
 async def get(conn: AsyncConnection, response_id: int) -> dict | None:
@@ -235,9 +240,14 @@ async def decide(conn: AsyncConnection, response_id: int, user: User, approve: b
     if row is None or row["approval"] != "offen" or not may_decide(row, user):
         return None
     state = "genehmigt" if approve else "abgelehnt"
-    await conn.execute(text("UPDATE form_responses SET approval = :s, decided_by = :u, decided_at = now(), "
-                            "decision_note = :n WHERE id = :r AND approval = 'offen'"),
-                       {"s": state, "u": user.id, "n": note.strip()[:500], "r": response_id})
+    changed = (await conn.execute(text(
+        "UPDATE form_responses SET approval = :s, decided_by = :u, decided_at = now(), "
+        "decision_note = :n WHERE id = :r AND approval = 'offen'"),
+        {"s": state, "u": user.id, "n": note.strip()[:500], "r": response_id})).rowcount
+    if not changed:
+        # zwei entscheiden zur selben Zeit: Die zweite Entscheidung wartet an dieser Zeile, ändert nichts mehr – und
+        # meldete der antragstellenden Person trotzdem ihr Ergebnis, womöglich das Gegenteil (B-76)
+        return None
     if row["user_id"]:
         await add_notification(conn, row["user_id"], "antrag_entschieden", f"Antrag {state}: {row['title']}",
                                (f"Von {user.display_name}. " + note.strip()[:300]).strip(),

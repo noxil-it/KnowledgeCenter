@@ -209,7 +209,7 @@ Antworten. Mit `show_results` sieht, wer geantwortet hat, die Balken der Auswahl
 | POST | `/forms/{id}/remind` | Umfragen erstellen | erinnern, wer noch nicht geantwortet hat |
 | POST | `/forms/{id}/close` | Umfragen erstellen | beenden |
 | DELETE | `/forms/{id}` | Umfragen erstellen | mit Antworten |
-| GET | `/forms/{id}/results` | Umfragen erstellen | Auswertung je Frage (`summary`) und einzelne Antworten (`responses`) |
+| GET | `/forms/{id}/results` | Umfragen erstellen | Auswertung je Frage (`summary`) und einzelne Antworten (`responses`); anonym: ohne Nummer und Zeitpunkt, laufend nur in Fünferschritten (`held`: so viele warten noch) |
 | GET | `/forms/{id}/results.csv` | Umfragen erstellen | Antworten als CSV für Excel |
 
 Eine Frage ist `{"kind": …, "label": …, "required": false, "other": false, "options": […]}` mit `kind` aus
