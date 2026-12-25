@@ -51,8 +51,8 @@ CODE_COOKIE = "kc_code"
 CODE_SECONDS = 300
 # Aufgabe an einen Passkey oder Sicherheitsschlüssel, bis der Browser dessen Antwort schickt (app/passkeys.py)
 KEY_COOKIE = "kc_schluessel"
-# Einmal nach dem Anmelden: Die erste Seite öffnet sich vom Logo her (theme.js liest den Merker und löscht ihn;
-# deshalb ohne httponly). Er steht für nichts und gibt keine Rechte.
+# Einmal nach dem Anmelden: Die erste Seite kommt weich herein (theme.js liest den Merker und löscht ihn; deshalb
+# ohne httponly). Er steht für nichts und gibt keine Rechte.
 OPEN_COOKIE = "kc_open"
 
 

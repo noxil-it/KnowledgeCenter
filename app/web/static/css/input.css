@@ -2319,52 +2319,35 @@
     border-radius: 1.25rem;
   }
 }
-/* Gleich nach dem Anmelden (C-253): Eine Fläche in der Farbe der Seitenleiste liegt über der Seite, ein Kreis öffnet
-   sich darin vom Logo her. Nur einmal: theme.js setzt html[data-open] und nimmt es wieder weg. Bedienen lässt sich
-   die Seite dabei schon. Leiste und Markierung gehören hier zum Bild der Seite, sonst lägen sie über der Fläche;
-   die Leiste der Anmeldeseite bleibt stehen, bis die Fläche da ist. */
-@property --kc-open {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
+/* Gleich nach dem Anmelden (C-256): Die Anmeldeseite liegt noch über der neuen Seite und blendet weich aus. Erst wenn
+   sie fast weg ist, kommen Menü und Inhalt herein (sonst stünde Text doppelt da), ruhiger als bei einem
+   gewöhnlichen Wechsel. Logo und Fläche der
+   Seitenleiste stehen dabei still. Nur einmal: theme.js setzt html[data-open] und nimmt es wieder weg. Kommt die
+   Anmeldung von einer fremden Seite (Microsoft), gibt es kein Ausblenden, das Hereinkommen bleibt. */
 @media screen and (prefers-reduced-motion: no-preference) {
-  html[data-open] body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: 100;
-    pointer-events: none;
-    background: var(--nkc-sidebar);
-    mask-image: radial-gradient(circle at var(--open-x) var(--open-y), transparent var(--kc-open), #000 calc(var(--kc-open) + 1px));
-    animation: kc-open 0.7s cubic-bezier(0.45, 0, 0.55, 1) 0.14s both;
-    /* Mitte des Logos: Leiste oben (Handybreite), Seitenleiste, Seitenleiste eingeklappt */
-    --open-x: 2rem;
-    --open-y: 1.75rem;
-  }
-  html[data-open] :is(.side, .side nav, .nav-pill, .top-bar) {
+  html[data-open] :is(.side nav, .nav-pill) {
     view-transition-name: none;
   }
-  html[data-open]::view-transition-old(kc-side) {
+  html[data-open]::view-transition-new(root) {
+    animation: none;
+  }
+  html[data-open]::view-transition-old(root),
+  html[data-open]:not([data-side="schmal"])::view-transition-old(kc-side) {
     display: block;
-    animation-duration: 0.16s;
+    z-index: 1;
+    mix-blend-mode: normal;
+    animation: kc-fade-out 0.24s ease-out both;
+  }
+  html[data-open] :is(.side > nav, .quick-open, .side-user, [data-side-toggle], .top-btn, #inhalt) {
+    animation: kc-fade 0.5s ease-out 0.16s backwards;
+  }
+  html[data-open][data-enter] :is(#inhalt > div > :not(.start, :only-child), #inhalt > div > :only-child:not(.start) > *, .start:not(.start-editing) > *) {
+    animation-duration: 0.6s;
   }
 }
-@media screen and (width >= 48rem) {
-  html[data-open] body::before {
-    --open-x: 3.375rem;
-    --open-y: 3.5rem;
-  }
-  html[data-open][data-side="schmal"] body::before {
-    --open-x: 3rem;
-  }
-}
-@keyframes kc-open {
-  from {
-    --kc-open: 1.375rem;
-  }
+@keyframes kc-fade-out {
   to {
-    --kc-open: 142vmax; /* bis in die Ecke auch eines quadratischen Fensters */
+    opacity: 0;
   }
 }
 /* Laden einer Seite (C-241): Die Blöcke des Inhalts kommen einmal nacheinander von oben nach unten herein, jeder

@@ -25,8 +25,7 @@
   window.addEventListener("pageshow", function (event) {
     if (event.persisted && signedOut()) leave();
   });
-  // Gleich nach dem Anmelden (C-253): Die erste Seite öffnet sich einmal als Kreis vom Logo her (html[data-open] in
-  // input.css). Den Merker setzt der Server beim Anmelden, auch über Microsoft oder Windows; hier wird er verbraucht.
+  // Gleich nach dem Anmelden (C-256): Die erste Seite kommt einmal weich herein (html[data-open] in input.css). Den Merker setzt der Server beim Anmelden, auch über Microsoft oder Windows; hier wird er verbraucht.
   var opening = /(?:^|; )kc_open=1/.test(document.cookie);
   if (opening) {
     document.cookie = "kc_open=; path=/; max-age=0; samesite=lax";
