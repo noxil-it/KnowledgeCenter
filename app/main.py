@@ -12,6 +12,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import DataError
 from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.exceptions import HTTPException
 
@@ -214,6 +215,14 @@ CSP = "; ".join((
 ))
 
 
+INVALID_VALUE = "Die Anfrage enthält einen ungültigen oder unvollständigen Wert."
+
+
+def _nul_refused(exc: DataError) -> bool:
+    """Ob die Datenbank ein NUL-Zeichen abgelehnt hat: in Text schon der Treiber, in JSON PostgreSQL (22P05)."""
+    return "cannot contain NUL" in str(exc.orig) or getattr(exc.orig, "sqlstate", None) == "22P05"
+
+
 def _wants_json(request: Request) -> bool:
     return request.url.path.startswith("/api/")
 
@@ -304,8 +313,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Ein Wert in der Adresse oder im Formular passt nicht (etwa ?abteilung=abc): Fehlerseite statt JSON."""
         if _wants_json(request):
             return await request_validation_exception_handler(request, exc)
-        return render(request, "error.html", {"title": "Das hat nicht geklappt",
-                                              "message": "Die Anfrage enthält einen ungültigen oder unvollständigen Wert."},
+        return render(request, "error.html", {"title": "Das hat nicht geklappt", "message": INVALID_VALUE},
+                      session=getattr(request.state, "session", None), status_code=422)
+
+    @app.exception_handler(DataError)
+    async def refused_by_database(request: Request, exc: DataError):
+        """Ein NUL-Zeichen in Formular, Adresse oder JSON (B-80): PostgreSQL nimmt es in Text nicht an. Abgelehnt
+        statt entfernt: Ein Wert, der sich nach seiner Prüfung noch ändert, umginge sie. Alles andere bleibt ein
+        unerwarteter Fehler."""
+        if not _nul_refused(exc):
+            raise exc
+        log.warning("NUL-Zeichen in der Anfrage abgelehnt", extra={"path": request.url.path})
+        if _wants_json(request):
+            return JSONResponse({"detail": INVALID_VALUE}, status_code=422)
+        return render(request, "error.html", {"title": "Das hat nicht geklappt", "message": INVALID_VALUE},
                       session=getattr(request.state, "session", None), status_code=422)
 
     @app.exception_handler(Exception)
