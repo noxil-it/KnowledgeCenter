@@ -655,7 +655,7 @@
         <input class="input" id="g-standort" name="location" value="{{ c.location }}" maxlength="120">
         {% if not c.is_group %}
         <label class="field-label" for="g-domains">E-Mail-Domains</label>
-        <input class="input" id="g-domains" name="domains" value="{{ c.domains.replace(',', ', ') }}" placeholder="firma.de" spellcheck="false" autocapitalize="none"
+        <input class="input" id="g-domains" name="domains" value="{{ c.domains.replace(',', ', ') }}" placeholder="firma.example" spellcheck="false" autocapitalize="none"
                title="Wer im Verzeichnis eine E-Mail-Adresse mit dieser Domain hat, gehört beim Abgleich zu dieser Gesellschaft. Mehrere mit Komma trennen.">
         {% endif %}
         <label class="field-label" for="g-beschreibung">Beschreibung</label>

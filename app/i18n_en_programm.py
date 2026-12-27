@@ -559,7 +559,7 @@ PATTERNS = (
     ('Abgeglichen: {} Konten geprüft, {} gesperrt, {} freigegeben.', 'Synced: {} accounts checked, {} locked, {} unlocked.'),
     ('Abgeglichen: {} Konten geprüft, {} gesperrt, {} freigegeben, {} neu angelegt.', 'Synced: {} accounts checked, {} locked, {} unlocked, {} created.'),
     ('Abgeglichen: {} Konten geprüft, {} gesperrt, {} freigegeben, {} neu angelegt. {} nicht angelegt, weil es den Benutzernamen schon als anderes Konto gibt.', 'Synced: {} accounts checked, {} locked, {} unlocked, {} created. {} not created because the user name already exists as another account.'),
-    ('„{}“ ist keine Domain. Erwartet wird etwas wie firma.de.', '“{}” is not a domain. Something like company.com is expected.'),
+    ('„{}“ ist keine Domain. Erwartet wird etwas wie firma.example.', '“{}” is not a domain. Something like company.example is expected.'),
     ('Die Domain {} ist schon der Gesellschaft „{}“ zugeordnet.', 'The domain {} is already assigned to the company “{}”.'),
     ('Kanal „{}“ angelegt. „Testnachricht“ prüft die Adresse.', 'Channel “{}” created. “Test message” checks the address.'),
     ('„{}“ heißt in diesem Ordner schon ein anderes Dokument.', 'Another document in this folder is already called “{}”.'),

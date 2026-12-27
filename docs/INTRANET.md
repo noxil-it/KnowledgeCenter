@@ -484,8 +484,8 @@ Mobilnummer.
 Eigenes Modul (Verwaltung › Benutzer und Rechte › Module: an, Testbetrieb, aus); im Testbetrieb nicht in Suche und
 KI ([BERECHTIGUNGEN.md](BERECHTIGUNGEN.md#module)).
 
-**Tätigkeitsfelder** sagen, wofür eine Person zuständig ist, etwa „Automatisierungen“, „KI/AI“, „M365“,
-„Client-Management“: eine freie Liste von Stichpunkten (höchstens 20, je bis 60 Zeichen; ein Semikolon trennt wie
+**Tätigkeitsfelder** sagen, wofür eine Person zuständig ist, etwa „Fuhrpark“, „Reisekosten“,
+„Raumplanung“: eine freie Liste von Stichpunkten (höchstens 20, je bis 60 Zeichen; ein Semikolon trennt wie
 ein neuer Stichpunkt). Sie hängen an der E-Mail-Adresse der Person und erscheinen überall, wo sie steht:
 
 - in der **Telefonliste** in den Details des Eintrags; das Suchfeld der Liste findet sie mit,

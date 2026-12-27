@@ -233,7 +233,7 @@ Abteilungen ihre Anlaufstelle (z. B. „IT-Support“); wer sie pflegt, steht in
   Abgleich die eine, die zur Gesellschaft passt. Ohne Angabe einer Gesellschaft im Verzeichnis (keine Domain, kein
   Feld „Firma“) zählt allein der Name.
 - **Gesellschaft über die E-Mail-Domain**: Unter „Bearbeiten“ an einer Gesellschaft stehen ihre **E-Mail-Domains**
-  (z. B. `firma.de`, mehrere mit Komma). Wer im Verzeichnis eine Adresse mit dieser Domain hat, gehört beim Abgleich
+  (z. B. `firma.example`, mehrere mit Komma). Wer im Verzeichnis eine Adresse mit dieser Domain hat, gehört beim Abgleich
   zu dieser Gesellschaft, und damit auch seine Abteilung. Hat ein Konto kein Postfach und damit keine
   E-Mail-Adresse (etwa ein Administratorkonto ohne Lizenz), zählt die Domain seines Anmeldenamens. Das gilt vor der Angabe „Firma“ im Verzeichnis
   (`companyName` bzw. `company`), die sonst zählt; eine Domain gehört zu höchstens einer Gesellschaft. Nach dem

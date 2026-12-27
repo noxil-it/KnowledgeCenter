@@ -854,7 +854,7 @@ def _domains(value: str) -> list[str]:
     found = list(dict.fromkeys(part.lstrip("@") for part in re.split(r"[\s,;]+", value.strip().lower()) if part.strip("@")))
     for domain in found:
         if not DOMAIN.fullmatch(domain) or len(domain) > 120:
-            raise ValueError(f"„{domain}“ ist keine Domain. Erwartet wird etwas wie firma.de.")
+            raise ValueError(f"„{domain}“ ist keine Domain. Erwartet wird etwas wie firma.example.")
     return found[:20]
 
 
