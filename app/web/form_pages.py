@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app import approvals, audience, forms, productindex
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.digits import is_number
 from app.web.common import redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -116,7 +117,7 @@ async def requests_page(request: Request, ansicht: str = "", user: User = READER
 
 async def _create(request: Request, vorlage: str, user: User, *, requests: bool):
     async with request.app.state.engine.begin() as conn:
-        if vorlage.isdigit():
+        if is_number(vorlage):
             template = await _form(conn, int(vorlage), user)
             if not template["is_template"] or template["approval"] != requests:
                 raise HTTPException(404, "Diese Vorlage gibt es nicht.")
@@ -165,8 +166,7 @@ async def _save_approval(conn, request: Request, form_id: int, kind: str, positi
     await conn.execute(text("DELETE FROM form_approvers WHERE form_id = :f"), {"f": form_id})
     for key, value in data.items():
         number = key.removeprefix("approver_c")
-        if not key.startswith("approver_c") or not number.isascii() or not number.isdigit() \
-                or not (str(value).isascii() and str(value).isdigit()):
+        if not key.startswith("approver_c") or not is_number(number) or not is_number(str(value)):
             continue
         if int(number) and int(number) not in companies:
             continue

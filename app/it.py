@@ -74,7 +74,7 @@ async def incidents(conn: AsyncConnection, start: datetime, end: datetime, syste
     rows = (await conn.execute(text(
         "SELECT i.id, i.system_id, s.name AS system, i.kind, i.title, i.description, i.started_at, i.ended_at "
         "FROM it_incidents i JOIN it_systems s ON s.id = i.system_id WHERE i.started_at < :end "
-        "AND coalesce(i.ended_at, 'infinity') > :start AND (CAST(:sys AS integer) IS NULL OR i.system_id = :sys) "
+        "AND coalesce(i.ended_at, 'infinity') > :start AND (CAST(:sys AS numeric) IS NULL OR i.system_id = :sys) "  # numeric: jede Zahl, auch eine zu große (B-84)
         "ORDER BY i.started_at DESC, i.id DESC"), {"start": start, "end": end, "sys": system_id})).mappings().all()
     now = datetime.now().astimezone()
     found = []

@@ -24,6 +24,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app import files, titles
+from app.digits import is_number
 
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 RISK_LEVELS = ("niedrig", "mittel", "hoch")
@@ -807,7 +808,7 @@ async def resolve_placement(conn: AsyncConnection, value: str) -> tuple[str, int
     """'kern' -> ('kern', None), 'g:12' -> (Bereich der Gruppe, 12); ungültig -> None."""
     if (await conn.execute(text("SELECT 1 FROM process_areas WHERE key = :k"), {"k": value})).first():
         return value, None
-    if value.startswith("g:") and value[2:].isdigit():
+    if value.startswith("g:") and is_number(value[2:]):
         category = (await conn.execute(text("SELECT category FROM process_groups WHERE id = :id"),
                                        {"id": int(value[2:])})).scalar_one_or_none()
         if category:

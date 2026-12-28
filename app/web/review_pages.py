@@ -10,6 +10,7 @@ from sqlalchemy import text
 from app import files, notify, reviews, storage, virus
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.digits import is_number
 from app.search.fulltext import folder_paths
 from app.web.common import local_target, redirect, render
 from app.web.files_pages import UPLOAD_GUARDS, may_release
@@ -29,7 +30,7 @@ def _target(ansicht: str, document_id: int) -> str:
 
 def _back(folder_id: str) -> str:
     """Zurück in den Ordner der Ablage, aus dem das Formular kam, sonst zur Liste der Überprüfungen."""
-    return f"/dokumente?ordner={int(folder_id)}#ordner-{int(folder_id)}" if folder_id.isdigit() else "/ueberpruefungen"
+    return f"/dokumente?ordner={int(folder_id)}#ordner-{int(folder_id)}" if is_number(folder_id) else "/ueberpruefungen"
 
 
 async def _visible(conn, user: User, document_id: int) -> None:
@@ -62,11 +63,11 @@ def _item(row, user: User, today: date, notice_days: int) -> dict:
 def chosen_reviewers(form) -> tuple[list[int], list[int]]:
     """Die im Formular gewählten Prüfenden: (Personen, Gruppen). Felder reviewers und groups, dazu pruefende mit
     den Schlüsseln der Auswahl (u12, g3)."""
-    users = [int(v) for v in form.getlist("reviewers") if str(v).isdigit()]
-    groups = [int(v) for v in form.getlist("groups") if str(v).isdigit()]
+    users = [int(v) for v in form.getlist("reviewers") if is_number(str(v))]
+    groups = [int(v) for v in form.getlist("groups") if is_number(str(v))]
     for key in form.getlist("pruefende"):
         kind, number = str(key)[:1], str(key)[1:]
-        if number.isdigit() and kind in ("u", "g"):
+        if is_number(number) and kind in ("u", "g"):
             (users if kind == "u" else groups).append(int(number))
     return users, groups
 
@@ -137,7 +138,7 @@ async def set_review(request: Request, document_id: int, interval_months: int = 
         async with request.app.state.engine.begin() as conn:
             await _visible(conn, user, document_id)
             due = await reviews.set_review(conn, document_id=document_id, interval_months=interval_months,
-                                           responsible_id=int(responsible_id) if str(responsible_id).isdigit() else None,
+                                           responsible_id=int(responsible_id) if is_number(str(responsible_id)) else None,
                                            next_due=due, user=user, today=date.today())
             if mit_pruefenden:
                 users, groups = chosen_reviewers(await request.form())

@@ -23,9 +23,11 @@ PLAIN_TEXT_EXTS = {".txt", ".md"}
 BLOCK_MAX_CHARS = 20_000
 LINE_MAX_CHARS = 20_000
 
-_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+# Nur der Anfang ist ein Muster, das Ende schneidet heading() ab: „(.+?)\s*#*\s*$“ brauchte für eine Überschrift mit
+# einigen tausend Leerzeichen Minuten bis Stunden und hielt den Leseprozess fest (B-81).
+_HEADING = re.compile(r"^(#{1,6})\s+(\S.*)$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
-_TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{2,}")
+_TABLE_SEPARATOR = re.compile(r"^\|?\s*:?-{2,}")  # für Zeilen ohne Leerraum am Anfang
 _SENTENCE_ENDS = (".", "!", "?", "…", ":", ";")
 _NOT_CP1252 = (b"\x81", b"\x8d", b"\x8f", b"\x90", b"\x9d")  # diese Bytes belegt Windows-1252 nicht
 
@@ -56,6 +58,15 @@ def _text_encoding(path: Path) -> tuple[str, str]:
     if is_utf8:
         return "utf-8-sig", "strict"
     return ("cp1252", "strict") if is_cp1252 else ("utf-8", "replace")
+
+
+def heading(line: str) -> tuple[int, str] | None:
+    """Ebene und Titel einer Markdown-Überschrift („## Titel“, auch „## Titel ##“), sonst None."""
+    found = _HEADING.match(line)
+    if found is None:
+        return None
+    title = found.group(2).rstrip()
+    return len(found.group(1)), title.rstrip("#").rstrip() or title[:1]
 
 
 def read_text_lines(path: Path) -> Iterator[str]:
@@ -123,10 +134,10 @@ def blocks_from_lines(lines: Iterable[str], page: int | None = None) -> Iterator
                 yield from flush_table(more=True)
             continue
         yield from flush_table()
-        heading = _HEADING.match(line)
-        if heading:
+        title = heading(line)
+        if title:
             yield from flush_paragraph()
-            yield Block("heading", heading.group(2), level=len(heading.group(1)), page=page)
+            yield Block("heading", title[1], level=title[0], page=page)
         elif not line.strip():
             yield from flush_paragraph()
         else:

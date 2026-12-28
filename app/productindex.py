@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app import access, forms, it, licensing, owners, phones, richtext, titles, topics
 from app.config import Settings
+from app.digits import is_number
 from app.news import CURRENT
 
 log = logging.getLogger("kc.productindex")
@@ -57,20 +58,20 @@ class Item:
 
 def target_url(kind: str, path: str) -> str | None:
     """Wohin ein Treffer führt; None, wenn die Art nicht hierher gehört."""
-    if kind == NEWS and path.isdigit():
+    if kind == NEWS and is_number(path):
         return f"/nachrichten/{path}"
-    if kind == CONTACT and path.isdigit():
+    if kind == CONTACT and is_number(path):
         return f"/telefonliste?eintrag={path}"
     if kind == ORG:
         scope, _, ident = path.partition(":")
-        if ident.isdigit():
+        if is_number(ident):
             return f"/organigramm?einheit={ident}#einheit" if scope == "u" else f"/organigramm?gesellschaft={ident}"
         return "/organigramm"
-    if kind == FORM and path.isdigit():
+    if kind == FORM and is_number(path):
         return f"/formulare/{path}"
-    if kind == OWNER and path.isdigit():
+    if kind == OWNER and is_number(path):
         return f"/dateneigentuemer?eintrag={path}"
-    if kind == IT and path.isdigit():
+    if kind == IT and is_number(path):
         return f"/it-infrastruktur?system={path}"
     return None
 

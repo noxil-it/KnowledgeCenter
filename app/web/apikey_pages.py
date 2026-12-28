@@ -9,6 +9,7 @@ from app import apikeys, audit
 from app.admin_settings import API_AREA, SettingsError, page_state, read_form, reload_settings, save_area
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.digits import is_number
 from app.web.common import redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -52,7 +53,7 @@ async def add_key(request: Request, name: str = Form(""), account: str = Form(""
                   apikeys.limit_from(search_limit, "Suchanfragen je Minute"))
         async with request.app.state.engine.begin() as conn:
             key_id, token = await apikeys.create(
-                conn, name=name, user_id=int(account) if account.isdigit() else None, role=role,
+                conn, name=name, user_id=int(account) if is_number(account) else None, role=role,
                 read_only=read_only == "on", expires_on=expires, created_by=user.id, rate_limit=limits[0],
                 search_limit=limits[1])
             key = next(k for k in await apikeys.list_keys(conn) if k["id"] == key_id)

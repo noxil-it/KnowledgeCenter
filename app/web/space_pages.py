@@ -15,6 +15,7 @@ from app import audience, forms, pagefiles, richtext, spaces, storage, virus
 from app import processes as proc
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.digits import is_number
 from app.notify import add_notification
 from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
 from app.web.common import IntOrZero, OptInt, redirect, render
@@ -365,7 +366,7 @@ async def _store_page(request: Request, user: User, space_id, page_id, title, bo
         else:
             space, _ = await _space(conn, space_id, user, edit=True)
         pages = await spaces.tree(conn, space["id"])
-        parent = int(parent_id) if parent_id.isdigit() else None
+        parent = int(parent_id) if is_number(parent_id) else None
         try:
             if not title:
                 raise ValueError("Bitte einen Titel angeben.")
@@ -519,7 +520,7 @@ async def add_task(request: Request, page_id: int, task: str = Form(""), assigne
         except ValueError as exc:
             return redirect(back, error=str(exc))
         assignee = None
-        if assignee_id.isdigit():
+        if is_number(assignee_id):
             assignee = (await conn.execute(text("SELECT id FROM users WHERE id = :u AND active"),
                                            {"u": int(assignee_id)})).scalar_one_or_none()
         await conn.execute(text("INSERT INTO page_tasks (page_id, text, assignee_id, due) VALUES (:p, :t, :a, :d)"),
@@ -577,8 +578,8 @@ async def add_link(request: Request, page_id: int, kind: str = Form(""), target:
             target_id = (await conn.execute(text(
                 f"SELECT d.id FROM {FROM_DOCUMENTS} WHERE {LINKABLE} AND {where} "
                 "AND (CAST(d.id AS text) = :v OR lower(d.filename) = lower(:v)) ORDER BY d.id LIMIT 1"),
-                {**params, "v": document_id.strip() if document_id.strip().isdigit() else target.strip()})).scalar_one_or_none()
-        elif kind in ("prozess", "formular") and target.isdigit():
+                {**params, "v": document_id.strip() if is_number(document_id.strip()) else target.strip()})).scalar_one_or_none()
+        elif kind in ("prozess", "formular") and is_number(target):
             # Prozesse nur, wenn man sie auch sieht (Entwürfe: wer bearbeiten oder freigeben darf); Formulare ebenso
             # (Empfänger, wer sie angelegt hat, Administratoren): Sonst zeigte die Seite den Titel jedes Formulars (B-50)
             if kind == "prozess":

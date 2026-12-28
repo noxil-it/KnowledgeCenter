@@ -21,6 +21,7 @@ from starlette.requests import Request
 from app import apikeys
 from app.auth.deps import SESSION_COOKIE
 from app.auth.service import load_session
+from app.digits import is_number
 
 ANON_BYTES = 1 << 20
 UNLIMITED = ("/verwaltung/wartung/hochladen",)  # Sicherung hochladen (app/web/maintenance_pages.py)
@@ -63,7 +64,7 @@ class BodyLimit:
         limit = limit_for(scope["path"], content_type, request.app.state.settings)
         unlimited = scope["path"] in UNLIMITED and content_type.lower().startswith("multipart/")
         declared = request.headers.get("content-length", "")
-        received = int(declared) if declared.isdigit() else 0  # die Angabe gilt schon vor dem ersten Byte
+        received = int(declared) if is_number(declared) else 0  # die Angabe gilt schon vor dem ersten Byte
         role: str | None = None
 
         async def check() -> None:

@@ -25,6 +25,7 @@ from app.admin_settings import (
 from app.api.v1.common import PREFIX, Body, FormRequest, call_page, changed, items, on
 from app.auth.deps import require
 from app.auth.service import User
+from app.digits import is_number
 from app.web import (
     access_pages,
     admin_pages,
@@ -273,7 +274,7 @@ async def _rights(request: Request) -> tuple[list[dict], list[dict]]:
         states = await access.module_states(conn)
 
     def holders(key: str) -> list[dict]:
-        return [{"kind": g["kind"], "id": int(g["value"]) if g["kind"] != "abteilung" and g["value"].isdigit() else g["value"],
+        return [{"kind": g["kind"], "id": int(g["value"]) if g["kind"] != "abteilung" and is_number(g["value"]) else g["value"],
                  "name": g["label"]}
                 for g in grants.get(key, [])]
 
@@ -315,7 +316,7 @@ async def add_grant(request: Request, key: str, body: Grant, user: User = ADMIN)
 async def remove_grant(request: Request, key: str, kind: Literal["gruppe", "benutzer", "abteilung"], ident: str,
                        user: User = ADMIN):
     """`ident`: die Nummer der Gruppe oder des Kontos, bei einer Abteilung ihr Name."""
-    if kind != "abteilung" and not ident.isdigit():
+    if kind != "abteilung" and not is_number(ident):
         raise HTTPException(422, "Gruppen und Konten nennt man mit ihrer Nummer.")
     await call_page(access_pages.remove_grant, request, user, {"right_key": _right(key), "kind": kind, "value": ident})
 

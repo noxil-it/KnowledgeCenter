@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app import photos, presence, syncjobs, titles
 from app.auth.ldap import group_name
 from app.config import Settings
+from app.digits import is_number
 from app.m365 import GRAPH, M365Error, app_token, tenant_of
 from app.titles import full_name
 from shared.ntacl import sid_text
@@ -253,7 +254,7 @@ def tel_link(number: str) -> str:
 
 
 def _number_key(ext: str) -> tuple:
-    return (0, int(ext), ext) if ext.isdigit() else (1, 0, ext.lower())
+    return (0, int(ext), ext) if is_number(ext) else (1, 0, ext.lower())
 
 
 def sort_rows(rows: list[dict], order: str, group_sites: bool) -> list[dict]:

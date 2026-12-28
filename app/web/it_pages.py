@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from app import audience, it, itcheck, productindex, teams
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.digits import is_number
 from app.web.common import OptInt, redirect, render, user_language
 
 router = APIRouter(include_in_schema=False)
@@ -151,7 +152,7 @@ async def send_report(request: Request, system_id: str = Form(""), title: str = 
                       user: User = Depends(require("leser"))):
     async with request.app.state.engine.begin() as conn:
         try:
-            report_id = await itcheck.report(conn, user, int(system_id) if system_id.isdigit() else None, title,
+            report_id = await itcheck.report(conn, user, int(system_id) if is_number(system_id) else None, title,
                                              description)
         except itcheck.CheckError as exc:
             return redirect(f"{PAGE}/melden", error=str(exc))

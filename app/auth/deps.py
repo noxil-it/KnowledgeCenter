@@ -135,5 +135,6 @@ async def csrf_protect(request: Request, session: Session = Depends(current_sess
         ("application/x-www-form-urlencoded", "multipart/form-data")
     ):
         sent = (await request.form()).get("csrf_token")
-    if not isinstance(sent, str) or not hmac.compare_digest(sent, session.csrf_token):
+    # als Bytes: Zeichenketten vergleicht compare_digest nur, wenn sie rein aus ASCII bestehen (B-83)
+    if not isinstance(sent, str) or not hmac.compare_digest(sent.encode(), session.csrf_token.encode()):
         raise Forbidden("Die Anfrage konnte nicht geprüft werden. Bitte laden Sie die Seite neu.")

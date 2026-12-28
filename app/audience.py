@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.access import GROUP_NAMES_SQL, HUMAN, profile_value
+from app.digits import is_number
 from app.notify import add_notification, muted
 
 KINDS = (("alle", "Alle"), ("abteilung", "Abteilung"), ("standort", "Standort"), ("gruppe", "Gruppe"),
@@ -48,7 +49,7 @@ def clean(raw: str, limit: int = 50) -> list[tuple[str, str]]:
         value = str(item.get("value", "")).strip()[:200] if isinstance(item, dict) else ""
         if kind not in KIND_LABELS or (kind != "alle" and not value):
             continue
-        if kind == "benutzer" and not value.isdigit():
+        if kind == "benutzer" and not is_number(value):
             continue
         found[(kind, "" if kind == "alle" else value)] = None
     return list(found)
@@ -76,7 +77,7 @@ async def from_form(conn: AsyncConnection, form) -> list[tuple[str, str]]:
 
 async def describe(conn: AsyncConnection, entries: list) -> list[dict]:
     """Einträge (kind, value) mit Beschriftung für die Oberfläche; Benutzer mit ihrem Namen."""
-    ids = [int(e.value) for e in entries if e.kind == "benutzer" and str(e.value).isdigit()]
+    ids = [int(e.value) for e in entries if e.kind == "benutzer" and is_number(str(e.value))]
     names = {}
     if ids:
         names = {str(r.id): r.display_name for r in await conn.execute(

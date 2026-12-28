@@ -12,6 +12,7 @@ from app import audit, owners, permgroups, phones, productindex, recert, syncjob
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.connections import connection_url
+from app.digits import is_number
 from app.web.common import OptInt, redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -155,7 +156,7 @@ def _owners(form) -> list[dict]:
     rows = zip_longest(form.getlist("owner_id"), form.getlist("owner_name"), form.getlist("owner_email"),
                        form.getlist("owner_phone"), fillvalue="")
     for owner_id, name, email, phone in rows:
-        if str(owner_id).strip().isdigit():
+        if is_number(str(owner_id).strip()):
             found.append({"id": int(str(owner_id).strip())})
             continue
         owner = {"name": " ".join(str(name).split())[:120], "email": str(email).strip()[:200],
@@ -184,7 +185,7 @@ async def save_entry(request: Request, location_id: int | None = None, quelle: O
     except ValueError as exc:
         return redirect(back, error=str(exc))
     raw = str(form.get("recert_months", "")).strip()
-    if raw and not (raw.isdigit() and int(raw) <= 120):
+    if raw and not (is_number(raw) and int(raw) <= 120):
         return redirect(back, error="Rezertifizierung: Bitte eine Zahl von 0 bis 120 Monaten (leer: Vorgabe).")
     turnus = int(raw) if raw else None  # leer: Vorgabe aus den Einstellungen
     settings = request.app.state.settings

@@ -19,6 +19,7 @@ from urllib.parse import quote
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.digits import is_number
 from shared.secretbox import SecretBox
 
 PERIOD_S = 30
@@ -41,7 +42,7 @@ def code_at(secret: str, step: int) -> str:
 
 def matching_step(secret: str, code: str, last_step: int = 0, now: float | None = None) -> int | None:
     """Der Zeitschritt, zu dem der Code passt; None, wenn er falsch, abgelaufen oder schon verbraucht ist."""
-    code = "".join(ch for ch in code if ch.isdigit())
+    code = "".join(ch for ch in code if is_number(ch))
     if len(code) != DIGITS:
         return None
     current = int((time.time() if now is None else now) // PERIOD_S)

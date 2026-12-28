@@ -16,6 +16,7 @@ from sqlalchemy import text
 from app import access, audit, board, i18n, licensing, storage, virus
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.digits import is_number
 from app.web.common import STATIC_VERSION, redirect, render, user_language
 
 router = APIRouter(include_in_schema=False)
@@ -243,7 +244,7 @@ async def file_discard(request: Request, file_id: int, user: User = EDITOR):
 @router.get(PAGE + "/datei/stand")
 async def file_states(request: Request, ids: str = "", user: User = EDITOR):
     """Stand der Dateien, die der Editor gerade zeigt (Seitenzahl, Blätter, Fehler)."""
-    wanted = [int(part) for part in ids.split(",")[:board.WINDOWS_MAX * 2] if part.isdigit() and len(part) < 10]
+    wanted = [int(part) for part in ids.split(",")[:board.WINDOWS_MAX * 2] if is_number(part) and len(part) < 10]
     async with request.app.state.engine.connect() as conn:
         found = await board.files(conn, wanted) if wanted else []
     return JSONResponse({"files": [_file_json(entry) for entry in found]}, headers={"Cache-Control": "no-store"})

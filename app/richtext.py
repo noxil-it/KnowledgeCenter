@@ -13,7 +13,10 @@ from markupsafe import Markup
 _LINK = re.compile(r"\[([^\]\n]{1,200})\]\(((?:https?://|/(?!/))[^\s)]{1,500})\)")
 _URL = re.compile(r"(?<![\"'>=\w/])(https?://[^\s<]{3,500}[^\s<.,;:!?)\]])")
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
-_ITALIC = re.compile(r"(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?![*\w])")
+# Kursiv: *so*. Anfang und Ende je für sich gesucht und in _italic() gepaart: Als ein Muster („Anfang(.+?)Ende“)
+# suchte jeder Stern ohne Gegenstück bis ans Zeilenende, eine Zeile aus 100.000 Zeichen brauchte 25 Sekunden (B-82).
+_ITALIC_START = re.compile(r"(?<![*\w])\*(?!\s)")
+_ITALIC_END = re.compile(r"(?<!\s)\*(?![*\w])")
 _CODE = re.compile(r"`([^`\n]+)`")
 _HEADING = re.compile(r"^(#{1,3})\s+(.+)$")
 _BULLET = re.compile(r"^[-*]\s+(.+)$")
@@ -23,6 +26,26 @@ _NUMBER = re.compile(r"^\d{1,3}[.)]\s+(.+)$")
 def _anchor(target: str) -> str:
     attrs = "" if target.startswith("/") else ' target="_blank" rel="noopener noreferrer"'
     return f'<a href="{target}"{attrs}>'
+
+
+def _italic(text: str) -> str:
+    """*kursiv* als <em>: vom Stern vor einem Wort bis zum nächsten Stern hinter einem Wort."""
+    ends = [found.start() for found in _ITALIC_END.finditer(text)]
+    out: list[str] = []
+    done = nth = 0  # bis hierhin ist die Zeile übernommen; das nächste Ende, das noch infrage kommt
+    for found in _ITALIC_START.finditer(text):
+        start = found.start()
+        if start < done:  # liegt in dem, was schon kursiv ist
+            continue
+        while nth < len(ends) and ends[nth] < start + 2:  # dazwischen steht mindestens ein Zeichen
+            nth += 1
+        if nth == len(ends):
+            break
+        end = ends[nth]
+        out += (text[done:start], "<em>", text[start + 1:end], "</em>")
+        done = end + 1
+    out.append(text[done:])
+    return "".join(out)
 
 
 def _inline(text: str) -> str:
@@ -38,7 +61,7 @@ def _inline(text: str) -> str:
     out = _LINK.sub(lambda m: keep(f"{_anchor(m.group(2))}{m.group(1)}</a>"), out)
     out = _URL.sub(lambda m: keep(f"{_anchor(m.group(1))}{m.group(1)}</a>"), out)
     out = _BOLD.sub(r"<strong>\1</strong>", out)
-    out = _ITALIC.sub(r"<em>\1</em>", out)
+    out = _italic(out)
     return re.sub(r"\x00(\d+)\x00", lambda m: parts[int(m.group(1))], out)
 
 

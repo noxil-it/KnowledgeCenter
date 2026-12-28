@@ -14,6 +14,7 @@ import secrets
 import time
 from collections.abc import Callable
 
+from app.digits import is_number
 from app.notify import RESERVED_DOMAINS
 
 CODE_SECONDS = 600
@@ -23,7 +24,7 @@ WINDOW_SECONDS = 900  # … in dieser Zeit
 
 
 def _hash(code: str) -> str:
-    return hashlib.sha256("".join(ch for ch in code if ch.isdigit()).encode()).hexdigest()
+    return hashlib.sha256("".join(ch for ch in code if is_number(ch)).encode()).hexdigest()
 
 
 def usable(email: str | None) -> bool:

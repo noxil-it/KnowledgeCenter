@@ -11,6 +11,7 @@ from app.access import HUMAN
 from app.actions import PAGE
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.digits import is_number
 from app.notify import add_notification
 from app.web.common import IntOrZero, redirect, render
 
@@ -61,7 +62,7 @@ async def create_action(request: Request, title: str = Form(""), description: st
             action_id = await actions.create(
                 conn, user, title=title, description=description, due_on=_due(due_on),
                 responsible_id=await actions.user_by_name(conn, responsible), source_kind=source_kind,
-                source_ref=int(source_ref) if source_ref.isdigit() else None)
+                source_ref=int(source_ref) if is_number(source_ref) else None)
         except actions.ActionError as exc:
             return redirect(PAGE + "#neu", error=str(exc))
         await audit.record(conn, "massnahme.angelegt", user, " ".join(title.split())[:300],

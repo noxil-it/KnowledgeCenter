@@ -14,7 +14,7 @@ from itertools import islice
 TokenCounter = Callable[[str], int]
 
 _SENTENCE_END = re.compile(r"(?<=[.!?…:;])\s+")
-_TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{2,}")
+_TABLE_SEPARATOR = re.compile(r"^\|?\s*:?-{2,}")  # für Zeilen ohne Leerraum am Anfang
 _CELL_BORDER = re.compile(r"(?<!\\)\|")
 _WORD = re.compile(r"\S+")
 
@@ -150,7 +150,7 @@ def _compact_table(text: str) -> tuple[list[str], list[str]]:
     Eine einzige lange Zelle bläht dann jede Zeile auf Tausende Zeichen auf, die nichts sagen.
     """
     lines = [line for line in text.splitlines() if line.strip()]
-    if len(lines) > 1 and _TABLE_SEPARATOR.match(lines[1]):
+    if len(lines) > 1 and _TABLE_SEPARATOR.match(lines[1].lstrip()):
         return _cells(lines[0]), [_row(_cells(line)) for line in lines[2:]]
     return [], [_row(_cells(line)) for line in lines]
 

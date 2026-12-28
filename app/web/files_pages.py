@@ -20,6 +20,7 @@ from sqlalchemy import text
 from app import audience, audit, browse, files, intake, reviews, storage, virus
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.digits import is_number
 from app.notify import add_notification
 from app.search.fulltext import AccessScope
 from app.web.common import IntOrZero, OptInt, redirect, render
@@ -52,7 +53,7 @@ async def limit_body(request: Request) -> None:
     gelesen wird (eine Abhängigkeit wie diese läuft erst danach)."""
     limit = request.app.state.settings.upload_request_max_mb << 20
     length = request.headers.get("content-length")
-    if length is None or not length.isdigit():
+    if length is None or not is_number(length):
         raise HTTPException(411, "Die Anfrage nennt ihre Größe nicht")
     if int(length) > limit:
         raise HTTPException(413, f"Die Anfrage ist größer als {limit >> 20} MB")

@@ -11,6 +11,7 @@ from app import access, audience, audit, productindex, topics
 from app.accounts import ldap_groups
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.digits import is_number
 from app.m365 import list_groups
 from app.web.common import redirect, render
 
@@ -84,10 +85,10 @@ def _right_label(key: str) -> str:
 
 async def _holder(conn, kind: str, value: str) -> str:
     """Wem ein Recht gehört, lesbar fürs Protokoll."""
-    if kind == "gruppe" and value.isdigit():
+    if kind == "gruppe" and is_number(value):
         name = (await conn.execute(text("SELECT name FROM user_groups WHERE id = :i"), {"i": int(value)})).scalar()
         return f"Gruppe {name or value}"
-    if kind == "benutzer" and value.isdigit():
+    if kind == "benutzer" and is_number(value):
         name = (await conn.execute(text("SELECT username FROM users WHERE id = :i"), {"i": int(value)})).scalar()
         return f"Benutzer {name or value}"
     if kind == "abteilung":
@@ -109,7 +110,7 @@ async def add_grant(request: Request, right_key: str = Form(""), target: str = F
             value = next((d for d in (await audience.choices(conn))["abteilung"] if d.lower() == wanted), "")
             known = bool(value)
         else:
-            known = value.isdigit() and (
+            known = is_number(value) and (
                 (kind == "gruppe" and (await conn.execute(text(
                     "SELECT 1 FROM user_groups WHERE id = :i AND system_key <> 'admin'"), {"i": int(value)})).first())
                 or (kind == "benutzer" and (await conn.execute(text("SELECT 1 FROM users WHERE id = :i"), {"i": int(value)})).first()))
@@ -214,7 +215,7 @@ async def save_group(request: Request, group_id: int, name: str = Form(""), desc
     dazu `directory_new`, was noch im Eingabefeld stand (ein Name aus der Auswahl oder ein Name aus dem Active
     Directory). Abteilungen: `department` je Abteilung, auch das Eingabefeld heißt so."""
     form = await request.form()
-    members = [int(v) for v in form.getlist("members") if str(v).isdigit()]
+    members = [int(v) for v in form.getlist("members") if is_number(str(v))]
     keys = [str(v).strip() for v in form.getlist("directory_key")]
     labels = [str(v).strip() for v in form.getlist("directory_label")]
     typed = " ".join(str(form.get("directory_new") or "").split())

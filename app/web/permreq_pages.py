@@ -16,6 +16,7 @@ from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.connections import connection_url
 from app.csvsafe import cell
+from app.digits import is_number
 from app.permreq import PAGE
 from app.web.common import IntOrZero, redirect, render
 
@@ -178,7 +179,7 @@ def _sections(groups: list[dict]) -> list[tuple[str, list[dict]]]:
 
 def _natural(name: str) -> list:
     """Sortierschlüssel, der Zahlen als Zahlen nimmt: 2 vor 10."""
-    return [(0, int(part), "") if part.isdigit() else (1, 0, part) for part in re.split(r"(\d+)", name.lower()) if part]
+    return [(0, int(part), "") if is_number(part) else (1, 0, part) for part in re.split(r"(\d+)", name.lower()) if part]
 
 
 def _tree(groups: list[dict], settings) -> dict:
@@ -281,11 +282,11 @@ async def create_request(request: Request, user: User = CREATOR):
     back = f"{PAGE}/neu?" + urlencode({"bereich": area, "art": kind, "wie": wie, **(
         {"neu": "1", **{key: str(form.get(key, ""))[:permreq.FIELD_VALUE] for key in _new_keys(fields)}} if new
         else {"person": person})})
-    if area not in permgroups.areas(settings) or kind not in dict(permreq.KINDS) or not (new or person.isdigit()):
+    if area not in permgroups.areas(settings) or kind not in dict(permreq.KINDS) or not (new or is_number(person)):
         return redirect(f"{PAGE}/neu", error="Bitte die Person aus der Liste wählen.")
     async with app.state.engine.connect() as conn:
         recipient = None if new else await permgroups.person(conn, settings, area, int(person))
-        template = await permgroups.person(conn, settings, area, int(wie)) if kind == "wie" and wie.isdigit() else None
+        template = await permgroups.person(conn, settings, area, int(wie)) if kind == "wie" and is_number(wie) else None
     if new:
         try:
             recipient = _new_person(form, fields)
@@ -293,7 +294,7 @@ async def create_request(request: Request, user: User = CREATOR):
             return redirect(back, error=str(exc))
     if recipient is None or (kind == "wie" and (template is None or template["id"] == recipient["id"])):
         return redirect(f"{PAGE}/neu", error="Bitte die Person aus der Liste wählen.")
-    chosen = [int(v) for v in form.getlist("gruppe") if str(v).isdigit()]
+    chosen = [int(v) for v in form.getlist("gruppe") if is_number(str(v))]
     try:  # noch einmal frisch: Zwischen Öffnen und Absenden kann sich die Mitgliedschaft geändert haben
         held = set() if new else await permgroups.memberships(app, area, recipient, nested=True)
         theirs = await permgroups.memberships(app, area, template, nested=False) if template else None

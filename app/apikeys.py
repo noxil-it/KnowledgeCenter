@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.access import RIGHTS_SQL, SERVICE_PROVIDER, closed_modules, module_states
 from app.auth.service import _USER_COLUMNS, Session, user_from_row
+from app.digits import is_number
 from app.logsetup import client_ip_var
 
 API_PREFIX = "/api/v1"
@@ -48,7 +49,7 @@ def limit_from(raw: str, what: str) -> int | None:
     raw = (raw or "").strip()
     if not raw:
         return None
-    if not raw.isdigit() or int(raw) > 100_000:
+    if not is_number(raw) or int(raw) > 100_000:
         raise ApiKeyError(f"{what}: Bitte eine Zahl von 0 bis 100000 oder leer lassen.")
     return int(raw)
 

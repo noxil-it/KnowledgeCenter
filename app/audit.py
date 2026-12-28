@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app import i18n
 from app.csvsafe import cell
+from app.digits import is_number
 from app.logsetup import client_ip_var
 
 log = logging.getLogger("kc.audit")
@@ -160,7 +161,7 @@ class Filter:
                 return None
 
         groups = {key.split(".")[0] for key in EVENTS}
-        return cls(day(start), day(end), int(person) if person.isdigit() else None, person == "system",
+        return cls(day(start), day(end), int(person) if is_number(person) else None, person == "system",
                    event if event in EVENTS or event in groups else "")
 
     def where(self) -> tuple[str, dict]:

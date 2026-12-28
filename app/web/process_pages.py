@@ -13,6 +13,7 @@ from app import acks, files
 from app import processes as proc
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.digits import is_number
 from app.web.common import IntOrZero, OptInt, redirect, render
 from app.web.org_pages import initials, logo_url
 
@@ -405,7 +406,7 @@ async def save_group(request: Request, group_id: int, name: str = Form(""), plac
         if group is None:
             raise HTTPException(404, "Gruppe nicht gefunden")
         place = await proc.resolve_placement(conn, placement)
-        if not name or place is None or not position.isdigit():
+        if not name or place is None or not is_number(position):
             return redirect(SETUP + "#gruppen", error="Name, Einordnung und Position sind nötig.")
         category, parent = place
         if parent is not None:
@@ -620,7 +621,7 @@ async def save(request: Request, process_id: int, user: User = ADMIN):
         return redirect(_url(process_id, "/bearbeiten"), error="Das Datum der nächsten Überprüfung ist ungültig.")
     values = {
         "id": process_id, "t": title, "c": place[0], "g": place[1], "pos": position,
-        "o": int(owner) if owner.isdigit() else None, "ol": " ".join(str(form.get("owner_label", "")).split())[:120],
+        "o": int(owner) if is_number(owner) else None, "ol": " ".join(str(form.get("owner_label", "")).split())[:120],
         "sys": [s for s in form.getlist("systems") if s in system_keys],
         "pu": str(form.get("purpose", "")).strip()[:3000], "req": proc.lines(str(form.get("requirements", ""))),
         "k": json.dumps(proc.parse_kpis(str(form.get("kpis", "")))),
@@ -638,12 +639,12 @@ async def save(request: Request, process_id: int, user: User = ADMIN):
             "owner_label = :ol, systems = :sys, purpose = :pu, requirements = :req, kpis = CAST(:k AS jsonb), risks = :r, "
             "notes = :n, review_months = :rm, next_review = :nr, layout = :lay WHERE id = :id"), values)
         if variant_of[0] is None:  # Geltungsbereich; eine Variante bleibt bei ihrer Gesellschaft
-            chosen = {int(c) for c in form.getlist("companies") if str(c).isdigit() and int(c) in company_ids}
+            chosen = {int(c) for c in form.getlist("companies") if is_number(str(c)) and int(c) in company_ids}
             await conn.execute(text("DELETE FROM process_companies WHERE process_id = :id"), {"id": process_id})
             for company in chosen:
                 await conn.execute(text("INSERT INTO process_companies (process_id, company_id) VALUES (:p, :c)"),
                                    {"p": process_id, "c": company})
-            chosen_units = {int(u) for u in form.getlist("units") if str(u).isdigit() and int(u) in unit_ids}
+            chosen_units = {int(u) for u in form.getlist("units") if is_number(str(u)) and int(u) in unit_ids}
             await conn.execute(text("DELETE FROM process_units WHERE process_id = :id"), {"id": process_id})
             for unit in chosen_units:
                 await conn.execute(text("INSERT INTO process_units (process_id, unit_id) VALUES (:p, :u)"),
@@ -683,7 +684,7 @@ async def save_step(request: Request, process_id: int, step_id: int, title: str 
             "risks = CAST(:rk AS jsonb), detail_id = :det WHERE id = :s AND process_id = :p"),
             {"t": title, "d": description.strip()[:3000], "i": proc.lines(inputs), "o": proc.lines(outputs),
              "r": proc.lines(roles), "tl": proc.lines(tools), "rk": json.dumps(proc.parse_risks(risks)),
-             "det": int(detail_id) if detail_id.isdigit() and int(detail_id) in allowed else None,
+             "det": int(detail_id) if is_number(detail_id) and int(detail_id) in allowed else None,
              "s": step_id, "p": process_id})
         if not done.rowcount:
             raise HTTPException(404, "Schritt nicht gefunden")
@@ -721,13 +722,13 @@ async def delete_step(request: Request, process_id: int, step_id: int, user: Use
 async def link_document(request: Request, process_id: int, document: str = Form(""), document_id: str = Form(""),
                         step_id: str = Form(""), user: User = ADMIN):
     """document_id: das in der Vorschlagsliste gewählte Dokument; sonst gilt der eingegebene Name (oder die Nummer)."""
-    anchor = f"#schritt-{step_id}" if step_id.isdigit() else "#dokumente"
+    anchor = f"#schritt-{step_id}" if is_number(step_id) else "#dokumente"
     async with request.app.state.engine.begin() as conn:
         await _exists(conn, process_id)
-        doc_id = await proc.find_ablage_document(conn, document_id if document_id.strip().isdigit() else document, user)
+        doc_id = await proc.find_ablage_document(conn, document_id if is_number(document_id.strip()) else document, user)
         if doc_id is None:
             return redirect(_url(process_id, "/bearbeiten" + anchor), error="Dieses Dokument gibt es in der Ablage nicht.")
-        step = int(step_id) if step_id.isdigit() else None
+        step = int(step_id) if is_number(step_id) else None
         if step is not None and (await conn.execute(text(
                 "SELECT 1 FROM process_steps WHERE id = :s AND process_id = :p"), {"s": step, "p": process_id})).first() is None:
             raise HTTPException(404, "Schritt nicht gefunden")
@@ -749,7 +750,7 @@ async def unlink_document(request: Request, process_id: int, link_id: int, user:
 # --- Ablauf ------------------------------------------------------------------------------------------
 
 def _flow_id(value: str) -> int | None:
-    return int(value) if value.isdigit() else None
+    return int(value) if is_number(value) else None
 
 
 @router.post(PAGE + "/{process_id}/ablauf", dependencies=[Depends(csrf_protect)])

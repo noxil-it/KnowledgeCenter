@@ -18,6 +18,8 @@ from datetime import date, datetime, time
 from html.parser import HTMLParser
 from pathlib import Path
 
+from app.digits import is_number
+
 EXTS = frozenset({"pdf", "docx", "xlsx"})
 MEDIA = {"pdf": "application/pdf",
          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -112,7 +114,7 @@ class _Clean(HTMLParser):
                 return
             keep = f' src="{html.escape(source, quote=True)}" alt="{html.escape(given.get("alt") or "", quote=True)}"'
         elif tag in ("td", "th"):
-            keep = "".join(f' {name}="{given[name]}"' for name in ("colspan", "rowspan") if (given.get(name) or "").isdigit())
+            keep = "".join(f' {name}="{given[name]}"' for name in ("colspan", "rowspan") if is_number(given.get(name) or ""))
         self.out.append(f"<{tag}{keep}>")
 
     def handle_startendtag(self, tag, attrs):

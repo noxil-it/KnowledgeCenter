@@ -16,6 +16,7 @@ from app import processes as proc
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.connections import connection_url
+from app.digits import is_number
 from app.search.fulltext import FROM_DOCUMENTS, AccessScope, scope_sql
 from app.storage import UploadError
 from app.web import topic_pages
@@ -732,11 +733,20 @@ async def _sibling(conn, name: str, parent: int | None, company: int | None, exc
         {"n": name, "p": parent, "c": company, "x": except_id})).first() is not None
 
 
+async def _need_unit(conn, unit_id: int | None) -> None:
+    """Die Abteilung aus einem Formularfeld gibt es: Eine Nummer ohne Abteilung scheiterte sonst erst am Fremdschlüssel
+    der Datenbank und endete als Fehler 500 (B-84)."""
+    if unit_id is not None and (await conn.execute(text("SELECT 1 FROM org_units WHERE id = :id"),
+                                                   {"id": unit_id})).first() is None:
+        raise HTTPException(404, "Abteilung nicht gefunden")
+
+
 @router.post(PAGE + "/einheiten", dependencies=[Depends(csrf_protect)])
 async def add_unit(request: Request, name: str = Form(""), parent_id: str = Form(""), user: User = EDITOR):
     name = _name(name, "Name der Abteilung")
     async with request.app.state.engine.begin() as conn:
-        parent = int(parent_id) if parent_id.isdigit() else None
+        parent = int(parent_id) if is_number(parent_id) else None
+        await _need_unit(conn, parent)
         if await _sibling(conn, name, parent, None):
             return _redirect(request, PAGE, error=f"Eine Abteilung „{name}“ gibt es dort schon.")
         unit_id = (await conn.execute(text(
@@ -752,24 +762,26 @@ async def update_unit(request: Request, unit_id: int, parent_id: str = Form(""),
                       company_id: str = Form("auto"), name: str = Form(""), position: str = Form(""),
                       user: User = EDITOR):
     """Leitung, Oberabteilung und Gesellschaft „automatisch“ folgen wieder dem Verzeichnis; sonst sind sie fest."""
-    parent = int(parent_id) if parent_id.isdigit() else None
+    parent = int(parent_id) if is_number(parent_id) else None
     async with request.app.state.engine.begin() as conn:
         unit = (await conn.execute(text("SELECT id, source FROM org_units WHERE id = :id"), {"id": unit_id})).one_or_none()
         if unit is None:
             raise HTTPException(404, "Abteilung nicht gefunden")
         if parent is not None:
             parents = dict((await conn.execute(text("SELECT id, parent_id FROM org_units"))).all())
+            if parent not in parents:
+                raise HTTPException(404, "Abteilung nicht gefunden")
             parents[unit_id] = parent
             if parent == unit_id or org._cycle(parents, unit_id, parent):
                 return _redirect(request, _unit_url(unit_id), error="Eine Abteilung kann nicht unter sich selbst stehen.")
-        chosen = [int(value) for value in (lead_id, deputy_id) if value.isdigit()]
+        chosen = [int(value) for value in (lead_id, deputy_id) if is_number(value)]
         if chosen:  # nur Personen, die das Organigramm zeigt (das Formular bietet keine anderen an)
             shown = set((await conn.execute(text(
                 "SELECT id FROM org_people WHERE id = ANY(:ids) AND NOT hidden AND NOT vacant"), {"ids": chosen})).scalars())
             if shown != set(chosen):
                 return _redirect(request, _unit_url(unit_id), error="Diese Person gibt es im Organigramm nicht.")
         automatic = unit.source == "verzeichnis"
-        company = int(company_id) if company_id.isdigit() else None
+        company = int(company_id) if is_number(company_id) else None
         if company is not None and (await conn.execute(text("SELECT 1 FROM org_companies WHERE id = :c"),
                                                        {"c": company})).first() is None:
             company = None
@@ -779,7 +791,7 @@ async def update_unit(request: Request, unit_id: int, parent_id: str = Form(""),
         if unit.source == "hand" and name.strip():  # Namen aus dem Verzeichnis bleiben
             await conn.execute(text("UPDATE org_units SET name = :n WHERE id = :id"),
                                {"n": _name(name, "Name der Abteilung"), "id": unit_id})
-        if position.isdigit():
+        if is_number(position):
             await conn.execute(text("UPDATE org_units SET position = :p WHERE id = :id"),
                                {"p": min(999, int(position)), "id": unit_id})
         await conn.execute(text(
@@ -787,7 +799,7 @@ async def update_unit(request: Request, unit_id: int, parent_id: str = Form(""),
             "lead_id = CASE WHEN :la THEN lead_id ELSE :l END, lead_fixed = NOT :la, deputy_id = :d, "
             "location = :loc, description = :desc WHERE id = :id"),
             {"pa": automatic and parent_id == "auto", "p": parent, "la": automatic and lead_id == "auto",
-             "l": int(lead_id) if lead_id.isdigit() else None, "d": int(deputy_id) if deputy_id.isdigit() else None,
+             "l": int(lead_id) if is_number(lead_id) else None, "d": int(deputy_id) if is_number(deputy_id) else None,
              "loc": " ".join(location.split())[:120], "desc": description.strip()[:2000], "id": unit_id})
     return _redirect(request, _unit_url(unit_id), ok="Abteilung gespeichert. Leitung und Oberabteilung „aus dem Verzeichnis“ "
                                             "stellt der nächste Abgleich ein." if automatic else "Abteilung gespeichert.")
@@ -798,7 +810,7 @@ async def set_contact(request: Request, unit_id: int, entry_id: str = Form(""), 
     """Anlaufstelle der Abteilung: ein Eintrag der Telefonliste; leer: die der Oberabteilung (app/topics.py)."""
     if not user.sees(topics.MODULE):
         raise HTTPException(404, "Diese Seite gibt es nicht.")
-    entry = int(entry_id) if entry_id.isdigit() else None
+    entry = int(entry_id) if is_number(entry_id) else None
     async with request.app.state.engine.begin() as conn:
         if entry is not None and (await conn.execute(text("SELECT 1 FROM phone_entries WHERE id = :e"),
                                                      {"e": entry})).first() is None:
@@ -871,7 +883,7 @@ def _member_choices(companies: dict[int, Company], group_id: int) -> list[dict]:
 
 
 async def _company_parent(conn, company_id: int | None, parent_id: str) -> int | None:
-    parent = int(parent_id) if parent_id.isdigit() else None
+    parent = int(parent_id) if is_number(parent_id) else None
     if parent is None:
         return None
     if (await conn.execute(text("SELECT 1 FROM org_companies WHERE id = :p"), {"p": parent})).first() is None:
@@ -1044,7 +1056,7 @@ async def add_matrix(request: Request, unit_id: int, target: str = Form(""), lab
                      user: User = EDITOR):
     """Fachliche Zuständigkeit: Ziel 'u:12' (Abteilung) oder 'c:3' (Gesellschaft)."""
     kind, _, number = target.partition(":")
-    if kind not in ("u", "c") or not number.isdigit() or (kind == "u" and int(number) == unit_id):
+    if kind not in ("u", "c") or not is_number(number) or (kind == "u" and int(number) == unit_id):
         return _redirect(request, _unit_url(unit_id), error="Bitte eine andere Abteilung oder eine Gesellschaft wählen.")
     table = "org_units" if kind == "u" else "org_companies"
     async with request.app.state.engine.begin() as conn:
@@ -1101,7 +1113,7 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
     mehrere, wird nichts eingetragen und die Meldung bittet um die Auswahl.
     back = "steckbrief": Der Eintrag kommt aus dem Steckbrief; danach steht wieder der Steckbrief da, nicht die Leiste."""
     scope, _, number = parent.partition(":")
-    parent_id = int(number) if number.isdigit() else None
+    parent_id = int(number) if is_number(number) else None
     target = {"u": f"{PAGE}?einheit={parent_id}", "c": f"{PAGE}?gesellschaft={parent_id}",
               "p": f"{PAGE}?position={parent_id}"}.get(scope, PAGE) if parent_id else PAGE
     entries = _entries(lines)  # (Bezeichnung, Namen) für Stellen, Geschäftsführung und Positionen
@@ -1129,7 +1141,7 @@ async def quick_add(request: Request, parent: str = Form(""), kind: str = Form("
         return _redirect(request, target, error="Das lässt sich hier nicht anlegen.")
     created = skipped = moved = 0
     unclear: list[str] = []  # Namen, die mehrere Personen tragen: nicht eingetragen
-    pick = int(person_id) if person_id.isdigit() and not lines.strip() else None
+    pick = int(person_id) if is_number(person_id) and not lines.strip() else None
     async with request.app.state.engine.begin() as conn:
         async def who(name: str, title: str) -> int | None:
             """Die gemeinte Person (eine neue entsteht von Hand); nichts, wenn der Name nicht eindeutig ist."""
@@ -1350,7 +1362,7 @@ async def update_post(request: Request, post_id: int, name: str = Form(""), pers
     name = _name(name, "Bezeichnung der Position")
     person = _title(person)[:120] if person is not None else None
     scope, _, number = parent.partition(":")
-    parent_id = int(number) if scope in ("u", "c") and number.isdigit() else None
+    parent_id = int(number) if scope in ("u", "c") and is_number(number) else None
     async with request.app.state.engine.begin() as conn:
         old = (await conn.execute(text("SELECT person_id FROM org_positions WHERE id = :id"), {"id": post_id})).one_or_none()
         if old is None:
@@ -1361,7 +1373,7 @@ async def update_post(request: Request, post_id: int, name: str = Form(""), pers
         await conn.execute(text(
             "UPDATE org_positions SET name = :n, unit_id = :u, company_id = :c, position = :pos WHERE id = :id"),
             {"n": name, "u": parent_id if scope == "u" else None, "c": parent_id if scope == "c" else None,
-             "pos": max(0, min(999, int(position))) if position.isdigit() else 0, "id": post_id})
+             "pos": max(0, min(999, int(position))) if is_number(position) else 0, "id": post_id})
         if person is not None:
             person_id = await _person(conn, person, name) if person else None
             gone = set((await conn.execute(text("DELETE FROM org_assignments WHERE position_id = :id RETURNING person_id"),
@@ -1457,8 +1469,9 @@ async def delete_lead(request: Request, lead_id: int, user: User = EDITOR):
 async def add_person(request: Request, name: str = Form(""), title: str = Form(""), unit_id: str = Form(""),
                      user: User = EDITOR):
     name = _name(name, "Name")
-    unit = int(unit_id) if unit_id.isdigit() else None
+    unit = int(unit_id) if is_number(unit_id) else None
     async with request.app.state.engine.begin() as conn:
+        await _need_unit(conn, unit)
         await conn.execute(text("INSERT INTO org_people (source, name, title, unit_id) VALUES ('hand', :n, :t, :u)"),
                            {"n": name, "t": " ".join(title.split())[:120], "u": unit})
     return _redirect(request, _unit_url(unit) if unit else f"{PAGE}?ansicht=personen", ok="Position angelegt.")
@@ -1473,7 +1486,7 @@ async def toggle_approver(request: Request, person_id: int, unit_id: str = Form(
         if row is None:
             raise HTTPException(404, "Diese Person gibt es nicht.")
         await audit.record(conn, "organigramm.genehmigung", user, row.name, darf_genehmigen=row.can_approve)
-    back = _unit_url(int(unit_id)) if unit_id.isdigit() else PAGE
+    back = _unit_url(int(unit_id)) if is_number(unit_id) else PAGE
     return _redirect(request, back, ok=f"{row.name} darf Anträge {'genehmigen' if row.can_approve else 'nicht mehr genehmigen'}.")
 
 
@@ -1511,7 +1524,7 @@ async def delete_person(request: Request, person_id: int, unit_id: str = Form(""
                                   "DELETE FROM org_assignments WHERE person_id = :id",
                                   "UPDATE org_positions SET person_id = NULL WHERE person_id = :id"):
                     await conn.execute(text(statement), {"id": person_id})
-    target = _unit_url(int(unit_id)) if unit_id.isdigit() else f"{PAGE}?ansicht=personen"
+    target = _unit_url(int(unit_id)) if is_number(unit_id) else f"{PAGE}?ansicht=personen"
     if not done.rowcount:
         raise HTTPException(404, "Person nicht gefunden")
     if hidden:
@@ -1579,7 +1592,7 @@ async def link_document(request: Request, unit_id: int, document: str = Form("")
                         user: User = EDITOR):
     """document_id: das in der Vorschlagsliste gewählte Dokument; sonst gilt der eingegebene Name (oder die Nummer)."""
     async with request.app.state.engine.begin() as conn:
-        doc_id = await proc.find_ablage_document(conn, document_id if document_id.strip().isdigit() else document, user)
+        doc_id = await proc.find_ablage_document(conn, document_id if is_number(document_id.strip()) else document, user)
         if doc_id is None:
             return _redirect(request, _unit_url(unit_id), error="Dieses Dokument gibt es in der Ablage nicht.")
         await conn.execute(text("INSERT INTO org_links (unit_id, document_id) VALUES (:u, :d) ON CONFLICT DO NOTHING"),

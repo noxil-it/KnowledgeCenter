@@ -32,6 +32,11 @@ class LoginAttempt:
     verifier: str
     target: str
 
+    def __post_init__(self) -> None:
+        # der Cookie kommt vom Browser zurück: Etwas anderes als Text ist keine begonnene Anmeldung (B-83)
+        if not all(isinstance(value, str) for value in (self.state, self.nonce, self.verifier, self.target)):
+            raise TypeError  # wer den Cookie liest, behandelt das wie einen fehlenden
+
     @classmethod
     def new(cls, target: str) -> "LoginAttempt":
         return cls(secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48), target)
@@ -116,7 +121,7 @@ class OidcClient:
             )
         except jwt.PyJWTError as exc:
             raise OidcError(f"Das Anmeldetoken ist ungültig ({type(exc).__name__})") from exc
-        if not secrets.compare_digest(str(claims.get("nonce", "")), attempt.nonce):
+        if not secrets.compare_digest(str(claims.get("nonce", "")).encode(), attempt.nonce.encode()):
             raise OidcError("Das Anmeldetoken gehört nicht zu dieser Anmeldung")
 
         groups = claims.get(s.oidc_groups_claim) or []

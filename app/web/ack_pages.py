@@ -15,6 +15,7 @@ from app.acks import PAGE
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.csvsafe import cell
+from app.digits import is_number
 from app.web.common import IntOrZero, local_target, redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -52,7 +53,7 @@ async def create_request(request: Request, user: User = MANAGER):
         due_on = date.fromisoformat(raw_due) if raw_due else None
     except ValueError:
         return redirect(PAGE, error="Das Datum ist nicht gültig.")
-    if not raw_id.isdigit():
+    if not is_number(raw_id):
         return redirect(PAGE, error="Bitte einen Prozess wählen." if kind == "prozess"
                         else "Bitte ein Dokument aus den Vorschlägen wählen.")
     async with request.app.state.engine.begin() as conn:
