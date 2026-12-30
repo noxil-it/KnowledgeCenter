@@ -771,24 +771,43 @@ async def export_csv(conn: AsyncConnection, form_id: int, questions: list[dict],
     return "\ufeff" + out.getvalue()
 
 
-async def mine(conn: AsyncConnection, user_id: int, limit: int = 30) -> list[dict]:
+# Meine Anträge: selbst gestellt oder für mich gestellt, wenn die Frage „Sieht den Antrag“ trägt (C-292)
+_MINE = ("r.approval IS NOT NULL AND (r.user_id = :u OR r.id IN (SELECT p.response_id FROM form_response_people p "
+         "WHERE p.informed AND ((p.source = 'konten' AND p.external_key = :k) OR (p.source <> 'konten' "
+         "AND (lower(p.email) = ANY(:e) OR lower(p.login) = ANY(:e))))))")
+
+
+async def _mine_params(conn: AsyncConnection, user_id: int) -> dict:
+    return {"u": user_id, "k": str(user_id), "e": sorted(await permreq.addresses_of(conn, user_id))}
+
+
+async def mine(conn: AsyncConnection, user_id: int, *, state: str = "", before: int = 0,
+               limit: int = FILED_PAGE) -> list[dict]:
     """Die eigenen Anträge, neueste zuerst – auch die, die für diese Person gestellt sind und die sie sehen darf
-    (own: selbst gestellt; requester: von wem, C-292); approver: bei wem sie liegen."""
+    (own: selbst gestellt; requester: von wem, C-292); state: nur dieser Stand; before: nur ältere als dieser Antrag
+    (zum Blättern); approver: bei wem sie liegen; people: für wen der Antrag gestellt ist (name, new)."""
     rows = (await conn.execute(text(
         "SELECT r.id, r.created_at, r.approval, f.title, d.display_name AS decider, u.display_name AS requester, "
         "r.user_id IS NOT DISTINCT FROM :u AS own, "
         "(SELECT string_agg(DISTINCT x.display_name, ', ') FROM form_items i JOIN form_item_assignees a ON a.item_id = i.id "
         "AND a.agreed_at IS NULL JOIN users x ON x.id = a.user_id WHERE i.response_id = r.id "
         "AND i.step_id IS NOT NULL AND i.query = '') AS approver, "
-        "EXISTS (SELECT 1 FROM form_items i WHERE i.response_id = r.id AND i.step_id IS NOT NULL AND i.query <> '') AS asked "
+        "EXISTS (SELECT 1 FROM form_items i WHERE i.response_id = r.id AND i.step_id IS NOT NULL AND i.query <> '') AS asked, "
+        "(SELECT coalesce(jsonb_agg(jsonb_build_object('name', p.name, 'new', p.is_new) ORDER BY p.question_id), '[]') "
+        "FROM form_response_people p WHERE p.response_id = r.id) AS people "
         "FROM form_responses r JOIN forms f ON f.id = r.form_id LEFT JOIN users d ON d.id = r.decided_by "
         "LEFT JOIN users u ON u.id = r.user_id "
-        "WHERE r.approval IS NOT NULL AND (r.user_id = :u OR r.id IN (SELECT p.response_id FROM form_response_people p "
-        "WHERE p.informed AND ((p.source = 'konten' AND p.external_key = :k) OR (p.source <> 'konten' "
-        "AND (lower(p.email) = ANY(:e) OR lower(p.login) = ANY(:e)))))) ORDER BY r.id DESC LIMIT :l"),
-        {"u": user_id, "k": str(user_id), "e": sorted(await permreq.addresses_of(conn, user_id)),
-         "l": limit})).mappings().all()
+        f"WHERE {_MINE} AND (:s = '' OR r.approval = :s) AND (:b = 0 OR r.id < :b) ORDER BY r.id DESC LIMIT :l"),
+        {**await _mine_params(conn, user_id), "s": state, "b": before, "l": limit})).mappings().all()
     return [dict(r) for r in rows]
+
+
+async def mine_counts(conn: AsyncConnection, user_id: int) -> dict[str, int]:
+    """Zahl der eigenen Anträge je Stand; unter "" alle."""
+    counts = {r.approval: r.n for r in await conn.execute(text(
+        f"SELECT r.approval, count(*) AS n FROM form_responses r WHERE {_MINE} GROUP BY r.approval"),
+        await _mine_params(conn, user_id))}
+    return {"": sum(counts.values()), **{key: counts.get(key, 0) for key, _label in STATES}}
 
 
 # --- Der Ablauf selbst ---------------------------------------------------------------------------------

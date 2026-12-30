@@ -3,7 +3,8 @@
 {% set badges = {"offen": "badge-slide", "genehmigt": "badge-sheet", "umgesetzt": "badge-sheet", "abgelehnt": "badge-pdf", "zurueckgezogen": "badge-off"} %}
 {% set item_badges = {"ausstehend": "badge-off", "genehmigt": "badge-process", "abgelehnt": "badge-slide", "umgesetzt": "badge-sheet", "gestrichen": "badge-off", "zurueckgezogen": "badge-off"} %}
 {% block content %}
-<p class="text-sm"><a class="text-link hover:underline" href="/antraege">← Anträge</a></p>
+{# zurück dorthin, wo der Antrag in der Liste steht: der eigene und der für mich gestellte unter „Meine Anträge“ (C-298) #}
+<p class="text-sm">{% if rights.own or rights.concerned %}<a class="text-link hover:underline" href="/antraege?ansicht=meine">← Meine Anträge</a>{% else %}<a class="text-link hover:underline" href="/antraege">← Anträge</a>{% endif %}</p>
 <h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ r.title }}</h1>
 <p class="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
   <span>Antrag von {{ r.requester or "–" }} · {{ r.created_at | dt }}</span>

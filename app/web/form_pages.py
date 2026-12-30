@@ -17,6 +17,7 @@ from app.web.common import IntOrZero, redirect, render
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.forms")
 PAGE = "/formulare"
+MINE = "meine"  # Ansicht „Meine Anträge“ der Seite Anträge (C-298)
 READER = Depends(require("leser"))
 # Umfragen und Anträge sind zwei Module mit je einem Recht zum Erstellen (C-248). Ein einzelnes Formular liegt für
 # beide unter /formulare/<Nummer>: Zu welchem Modul es gehört und welches Recht es verlangt, steht an ihm (approval).
@@ -113,24 +114,31 @@ async def forms_page(request: Request, ansicht: str = "", user: User = READER,
 
 
 @router.get(forms.REQUESTS)
-async def requests_page(request: Request, ansicht: str = "", user: User = READER,
-                        session: Session = Depends(current_session)):
+async def requests_page(request: Request, ansicht: str = "", stand: str = "", vor: IntOrZero = 0,
+                        user: User = READER, session: Session = Depends(current_session)):
     # Antragsformulare und Kataloge sind zwei Rechte (C-281): Jede Ansicht gibt es mit ihrem
     can_write, can_catalogs = user.can(REQUEST_RIGHT), user.can(catalogs.RIGHT)
+    state, mine, counts, more = stand if stand in dict(flows.STATES) else "", [], {}, ""
     async with request.app.state.engine.connect() as conn:
-        allowed = (("formulare", "vorlagen") if can_write else ()) + (("kataloge",) if can_catalogs else ())
+        allowed = (MINE,) + (("formulare", "vorlagen") if can_write else ()) + (("kataloge",) if can_catalogs else ())
         view = ansicht if ansicht in allowed else "antraege"
-        applications = await forms.applications_for(conn, user.id)
-        to_decide = await flows.pending_for(conn, user)
-        mine = await flows.mine(conn, user.id)
+        applications = await forms.applications_for(conn, user.id) if view == "antraege" else []
+        to_decide = await flows.pending_for(conn, user) if view == "antraege" else []
         insight = await flows.insight_forms(conn, user.id) if view == "antraege" else []
+        if view == MINE:  # „Meine Anträge“ (C-298): selbst gestellt und für mich gestellt, mit Stand
+            mine = await flows.mine(conn, user.id, state=state, before=vor, limit=flows.FILED_PAGE + 1)
+            counts = await flows.mine_counts(conn, user.id)
         rows = await _own_forms(conn, user, requests=True, templates=view == "vorlagen") \
             if view in ("formulare", "vorlagen") else []
         listed = await catalogs.listing(conn) if view == "kataloge" else []
+    if len(mine) > flows.FILED_PAGE:
+        mine = mine[:flows.FILED_PAGE]
+        more = f"{forms.REQUESTS}?{urlencode({'ansicht': MINE, **({'stand': state} if state else {}), 'vor': mine[-1]['id']})}"
     return render(request, "requests.html", {
         "view": view, "rows": rows, "catalogs": listed, "can_write": can_write, "can_catalogs": can_catalogs,
         "applications": applications, "to_decide": to_decide, "insight": insight,
-        "requests": mine, "status_labels": forms.STATUS_LABELS, "states": dict(flows.STATES)},
+        "requests": mine, "counts": counts, "state": state, "more": more,
+        "status_labels": forms.STATUS_LABELS, "states": flows.STATES},
         session=session, active="requests")
 
 

@@ -11,13 +11,11 @@
   {% endif %}
 </div>
 
-{% if can_write or can_catalogs %}
 <div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Ansicht">
-  {% for key, label, shown in (("antraege", "Anträge", true), ("formulare", "Antragsformulare", can_write), ("vorlagen", "Vorlagen", can_write), ("kataloge", "Kataloge", can_catalogs)) %}
-  {% if shown %}<a class="chip {{ 'chip-on' if view == key }}" href="/antraege?ansicht={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label | t }}</a>{% endif %}
+  {% for key, label, shown in (("antraege", "Anträge", true), ("meine", "Meine Anträge", true), ("formulare", "Antragsformulare", can_write), ("vorlagen", "Vorlagen", can_write), ("kataloge", "Kataloge", can_catalogs)) %}
+  {% if shown %}<a class="chip {{ 'chip-on' if view == key }}" href="/antraege{{ ('?ansicht=' ~ key) if key != 'antraege' }}" {% if view == key %}aria-current="page"{% endif %}>{{ label | t }}</a>{% endif %}
   {% endfor %}
 </div>
-{% endif %}
 
 {% if view == "antraege" %}
 {# was bei mir liegt: erst die Entscheidungen, dann was umzusetzen ist (C-259) #}
@@ -49,26 +47,6 @@
     {% endfor %}
   </ul>
 </section>
-{% if requests %}
-<h2 class="label-quiet mt-8">Meine Anträge</h2>
-<section class="card relative mt-2 overflow-x-auto" aria-label="Meine Anträge">
-  <table class="data-table">
-    <thead><tr><th>Antrag</th><th>Gestellt</th><th>Liegt bei</th><th>Stand</th></tr></thead>
-    <tbody>
-      {% for r in requests %}
-      <tr>
-        <td class="font-semibold [overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/antrag/{{ r.id }}">{{ r.title }}</a>
-          {# für mich gestellt (C-292) #}
-          {% if not r.own %}<span class="block text-xs font-normal text-muted">gestellt von {{ r.requester or "–" }}</span>{% endif %}</td>
-        <td class="whitespace-nowrap">{{ r.created_at | dt }}</td>
-        <td>{% if r.approval == "offen" and r.asked and r.own %}<span class="badge badge-slide">Rückfrage an Sie</span>{% else %}{{ (r.decider if r.approval != "offen" else r.approver) or "–" }}{% endif %}</td>
-        <td><span class="badge {{ 'badge-sheet' if r.approval in ('genehmigt', 'umgesetzt') else 'badge-pdf' if r.approval == 'abgelehnt' else 'badge-off' if r.approval == 'zurueckgezogen' else 'badge-slide' }}">{{ states[r.approval] | t }}</span></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% endif %}
 {# Einsicht (C-287): Antragsformulare anderer, deren Anträge ich alle lesen darf #}
 {% if insight %}
 <h2 class="label-quiet mt-8">Einsicht</h2>
@@ -85,6 +63,43 @@
   </ul>
 </section>
 {% endif %}
+{% elif view == "meine" %}
+{# Meine Anträge (C-298): selbst gestellt und für mich gestellt (C-292), mit Stand #}
+{% set for_whom = requests | selectattr("people") | list | length > 0 %}
+{% set badges = {"offen": "badge-slide", "genehmigt": "badge-sheet", "umgesetzt": "badge-sheet", "abgelehnt": "badge-pdf", "zurueckgezogen": "badge-off"} %}
+{% if counts[""] %}
+<div class="mt-4 flex flex-wrap gap-2.5" role="group" aria-label="Stand">
+  <a class="chip {{ 'chip-on' if not state }}" href="/antraege?ansicht=meine" {% if not state %}aria-current="page"{% endif %}>Alle<span class="ml-1.5 tabular-nums text-muted">{{ counts[""] }}</span></a>
+  {% for key, label in states if counts[key] or state == key %}
+  <a class="chip {{ 'chip-on' if state == key }}" href="/antraege?ansicht=meine&amp;stand={{ key }}" {% if state == key %}aria-current="page"{% endif %}>{{ label | t | capitalize }}<span class="ml-1.5 tabular-nums text-muted">{{ counts[key] }}</span></a>
+  {% endfor %}
+</div>
+{% endif %}
+<section class="card relative mt-4 overflow-x-auto" aria-label="Meine Anträge">
+  {% if requests %}
+  <table class="data-table">
+    <thead><tr><th>Antrag</th>{% if for_whom %}<th>Für</th>{% endif %}<th>Gestellt</th><th>Liegt bei</th><th>Stand</th></tr></thead>
+    <tbody>
+      {% for r in requests %}
+      <tr>
+        <td class="min-w-44 font-semibold [overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/antrag/{{ r.id }}">{{ r.title }}</a>
+          {# für mich gestellt (C-292) #}
+          {% if not r.own %}<span class="block text-xs font-normal text-muted">gestellt von {{ r.requester or "–" }}</span>{% endif %}</td>
+        {% if for_whom %}
+        <td class="min-w-28 [overflow-wrap:anywhere]">{% for p in r.people %}<span class="block">{{ p.name }}{% if p.new %} <span class="badge badge-off">neu</span>{% endif %}</span>{% else %}–{% endfor %}</td>
+        {% endif %}
+        <td class="whitespace-nowrap">{{ r.created_at | dt }}</td>
+        <td class="min-w-28 [overflow-wrap:anywhere]">{% if r.approval == "offen" and r.asked and r.own %}<span class="badge badge-slide whitespace-nowrap">Rückfrage an Sie</span>{% else %}{{ (r.decider if r.approval != "offen" else r.approver or (r.requester if r.asked)) or "–" }}{% endif %}</td>
+        <td><span class="badge {{ badges[r.approval] }}">{{ dict(states)[r.approval] | t }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty p-6">{{ "Keine Anträge mit diesem Stand." if state else "Noch keine Anträge." }}</p>
+  {% endif %}
+</section>
+{% if more %}<p class="mt-4"><a class="btn btn-quiet btn-small" href="{{ more }}">Ältere Anträge</a></p>{% endif %}
 {% elif view == "kataloge" %}
 {# Kataloge (C-266): die Datengrundlage der „Auswahl mit Zuständigen“, einmal gepflegt für alle Antragsformulare #}
 <section class="card relative mt-6 overflow-x-auto" aria-label="Kataloge">

@@ -914,9 +914,11 @@ beginnt daraus eine neue Umfrage. Vorlagen sehen alle Redakteure.
 Anträge mit Genehmigung und Umsetzung (Urlaub, Beschaffung, Zugriff, Berechtigungen). Wer Umfragen anlegen darf,
 legt unter Anträge › „+ Neues Antragsformular“ das Formular dazu an, im selben Baukasten wie eine Umfrage; ob etwas
 Umfrage oder Antragsformular ist, steht mit dem Anlegen fest. Ein Antrag lässt sich mehrfach stellen (je Formular
-höchstens 20 an einem Tag) und ist nie anonym. Der Reiter zeigt jeder Person „Antrag stellen“ (die
-Antragsformulare, die an sie gerichtet sind), „Meine Anträge“ mit ihrem Stand, „Zu genehmigen“, „Umzusetzen“ und
-„Zu ergänzen“.
+höchstens 20 an einem Tag) und ist nie anonym. Die Ansicht „Anträge“ zeigt jeder Person „Antrag stellen“ (die
+Antragsformulare, die an sie gerichtet sind), „Zu genehmigen“, „Umzusetzen“ und „Zu ergänzen“. Die Ansicht
+**Meine Anträge** daneben führt, was eine Person gestellt hat und was für sie gestellt wurde: Antrag, für wen,
+wann gestellt, bei wem er liegt und sein Stand. Die Marken darüber grenzen auf einen Stand ein, „Ältere Anträge“
+blättert weiter (50 je Seite).
 Wer Antragsformulare anlegt, findet sie unter „Antragsformulare“ und Vorlagen unter „Vorlagen“; wer Kataloge
 pflegen darf (ein eigenes Recht, siehe „Kataloge“ weiter unten), findet sie unter „Kataloge“.
 
@@ -926,7 +928,7 @@ Anträge“, wie es steht und bei wem der Antrag liegt, und bekommt das Ergebnis
 offen ist, kann sie ihn zurückziehen – ebenso, wem das Antragsformular gehört, und wer umsetzt, wenn der Schritt es
 erlaubt (siehe „Umsetzung“ unten). Ist der Antrag für eine andere Person gestellt und steht an der Frage „Sieht
 den Antrag“, findet auch sie ihn unter „Meine Anträge“ (mit „gestellt von …“) und bekommt dieselben Mitteilungen
-zum Ergebnis.
+zum Ergebnis. Ohne diesen Schalter erfährt die Person von dem Antrag nichts.
 
 ### Ablauf
 
