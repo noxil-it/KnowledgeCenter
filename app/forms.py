@@ -49,10 +49,14 @@ SHOW_VALUE = 200
 SHOW_MAX = 6
 # „verzeichnis“ (C-294): Active Directory oder Microsoft 365 – welches, wählt die Person im Antrag
 EITHER = "verzeichnis"
+# „beide“ (C-299): Active Directory und Microsoft 365 in einem Antrag – die Person einmal gewählt, ihre Konten in
+# beiden Verzeichnissen einander zugeordnet (permgroups.everyone), Gruppen aus beiden zur Wahl
+BOTH = "beide"
 PERSON_SOURCES = (("konten", "Benutzerkonten"), ("ad", "Active Directory"), ("m365", "Microsoft 365"),
-                  (EITHER, "Active Directory oder Microsoft 365"))
+                  (EITHER, "Active Directory oder Microsoft 365"), (BOTH, "Active Directory und Microsoft 365"))
 ITEM_SOURCES = (("liste", "Eigene Liste"), ("ad", "Gruppen: Active Directory"), ("m365", "Gruppen: Microsoft 365"),
-                (EITHER, "Gruppen: Active Directory oder Microsoft 365"))
+                (EITHER, "Gruppen: Active Directory oder Microsoft 365"),
+                (BOTH, "Gruppen: Active Directory und Microsoft 365"))
 BODY_MAX = 8000  # Text einer Kenntnisnahme
 KIND_LABELS = dict(KINDS)
 STATUS_LABELS = {"entwurf": "Entwurf", "laeuft": "Läuft", "beendet": "Beendet"}
@@ -128,7 +132,7 @@ def clean_questions(raw: str, *, approval: bool = False) -> list[dict]:
             source = item.get("source") if item.get("source") in dict(PERSON_SOURCES) else "konten"
             # informed (C-292): Die Person sieht den Antrag und erfährt das Ergebnis
             config = {"source": source, "allow_new": bool(item.get("allow_new")), "informed": bool(item.get("informed"))}
-        elif kind == "eintraege" and item.get("source") in ("ad", "m365", EITHER):
+        elif kind == "eintraege" and item.get("source") in ("ad", "m365", EITHER, BOTH):
             config = {"source": item["source"], "like": bool(item.get("like"))}
             # welches Verzeichnis, wählt die Person an der Frage „Person“ davor (C-294)
             if item["source"] == EITHER and not any(q["kind"] == "person" and q["config"].get("source") == EITHER

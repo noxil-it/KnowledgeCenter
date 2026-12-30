@@ -180,8 +180,8 @@ async def _flow_setup(conn, settings, form_id: int, questions: list[dict]) -> di
         "SELECT id, name FROM org_companies WHERE NOT hidden AND NOT is_group ORDER BY position, lower(name)"))).all()
     used = {formpicks.source_of(q) for q in questions}
     on = {*permgroups.areas(settings), *used}
-    if len(permgroups.areas(settings)) > 1:  # beide eingerichtet: Die Wahl kann im Antrag fallen (C-294)
-        on.add(forms.EITHER)
+    if len(permgroups.areas(settings)) > 1:  # beide eingerichtet: Die Wahl kann im Antrag fallen (C-294) …
+        on |= {forms.EITHER, forms.BOTH}  # … oder ein Antrag gilt für beide (C-299)
     def parties(entries: list[dict]) -> list[dict]:
         return [{"who": p["who"], "who_value": p["who_value"], "people": {str(c): str(u) for c, u in p["people"].items()}}
                 for p in entries]
@@ -680,7 +680,8 @@ async def items_fragment(request: Request, form_id: int, question_id: int, perso
     stattdessen die Gruppen dieser zweiten Person; bereich: das Verzeichnis, wenn es erst im Antrag gewählt wird
     (C-294)."""
     app, settings = request.app, request.app.state.settings
-    context: dict = {"problem": "", "groups": [], "tree": None, "sections": [], "total": 0, "held": 0, "like": None}
+    context: dict = {"problem": "", "groups": [], "tree": None, "sections": [], "total": 0, "held": 0, "like": None,
+                     "labels": {}, "missing": []}
     async with app.state.engine.connect() as conn:
         form = await _form(conn, form_id, user)
         state = await _fill_state(conn, form, user)
@@ -715,10 +716,15 @@ async def items_fragment(request: Request, form_id: int, question_id: int, perso
             context["problem"] = str(exc)
         else:
             groups = offered["groups"]
+            # aus dem Active Directory als Baum der Organisationseinheiten, aus Microsoft 365 nach Art
+            ad, rest = [g for g in groups if g["area"] == "ad"], [g for g in groups if g["area"] != "ad"]
             context.update(groups=groups, total=len(groups), held=offered["held"], like=like,
-                           tree=_tree(groups, settings) if source == "ad" else None,
-                           sections=[(section, [g for g in groups if g["section"] == section])
-                                     for section in dict.fromkeys(g["section"] for g in groups)] if source != "ad" else [])
+                           tree=_tree(ad, settings) if ad else None,
+                           sections=[(section, [g for g in rest if g["section"] == section])
+                                     for section in dict.fromkeys(g["section"] for g in rest)],
+                           # beide Verzeichnisse (C-299): Überschrift je Verzeichnis und wo die Person kein Konto hat
+                           labels=permgroups.AREA_LABELS if source == forms.BOTH else {},
+                           missing=[permgroups.AREA_LABELS[a] for a in offered.get("missing", ())])
     return render(request, "form_items.html", {**context, "name": f"q{question_id}"}, session=session, fresh=True)
 
 

@@ -21,6 +21,11 @@ gewählte Eintrag wird eine Position des Antrags.
   und Eigentümern (app/permgroups.py). Zur Wahl steht, was die Person noch nicht hat. Die Person ist die aus der
   Frage „Person“ desselben Verzeichnisses davor, sonst die antragstellende. Mit „Wie eine andere Person“ stehen
   stattdessen die Gruppen einer zweiten Person zur Wahl, angekreuzt. Begleitgruppen kommen von selbst dazu.
+
+Mit „Active Directory und Microsoft 365“ (forms.BOTH, C-299) gilt ein Antrag für beide Verzeichnisse: Die Person
+steht einmal zur Wahl (permgroups.everyone ordnet ihre Konten einander zu), die Auswahl dahinter zeigt die Gruppen
+beider Verzeichnisse – je Verzeichnis für das Konto, das die Person dort hat; ohne Konto dort keine. Am Antrag
+steht die Person mit dem Verzeichnis ihres Eintrags (ad, wenn sie dort steht), jede Position mit ihrem.
 """
 
 from dataclasses import dataclass, field
@@ -32,10 +37,11 @@ from app import audience, catalogs, permgroups, permreq
 from app.auth.service import User
 from app.config import Settings
 from app.digits import is_number
-from app.forms import EITHER, PICK_KINDS, FormError
+from app.forms import BOTH, EITHER, PICK_KINDS, FormError
 
 DIRECTORY = tuple(permgroups.AREA_LABELS)  # Quellen, die aus dem Verzeichnis kommen
-CHOSEN = (*DIRECTORY, EITHER)  # … und die, bei der die Person im Antrag wählt, aus welchem (C-294)
+LISTED = (*DIRECTORY, BOTH)  # … mit einer Liste der Personen aus dem Verzeichnis, auch aus beiden zusammen (C-299)
+CHOSEN = (*LISTED, EITHER)  # … und die, bei der die Person im Antrag wählt, aus welchem (C-294)
 MODES = (("einzeln", "Einzelne Rechte"), ("wie", "Wie eine andere Person"))
 
 
@@ -55,7 +61,7 @@ def source_of(question: dict) -> str:
 def available(settings: Settings, question: dict) -> bool:
     """Die Quelle der Frage ist eingerichtet (ein Verzeichnis nur, wenn sein Bereich eingeschaltet ist)."""
     source = source_of(question)
-    if source == EITHER:
+    if source in (EITHER, BOTH):
         return bool(permgroups.areas(settings))
     return source not in DIRECTORY or source in permgroups.areas(settings)
 
@@ -86,6 +92,8 @@ def person_question(questions: list[dict], question: dict) -> dict | None:
 
 async def people(conn: AsyncConnection, settings: Settings, source: str) -> list[dict]:
     """Die Personen einer Quelle in einer Form: id, name, email, login, title, department, dn, external_key."""
+    if source == BOTH:  # jede Person einmal, mit ihren Konten je Verzeichnis (accounts)
+        return await permgroups.everyone(conn, settings)
     if source in DIRECTORY:
         return await permgroups.people(conn, settings, source)
     return [{**r, "title": "", "dn": "", "external_key": str(r["id"]), "area": "konten"} for r in (await conn.execute(text(
@@ -96,10 +104,11 @@ async def people(conn: AsyncConnection, settings: Settings, source: str) -> list
 
 async def own(conn: AsyncConnection, user: User, source: str, everyone: list[dict]) -> dict | None:
     """Der Eintrag der Person selbst in dieser Quelle."""
-    if source not in DIRECTORY:
+    if source not in LISTED:
         return next((p for p in everyone if p["id"] == user.id), None)
     mine = await permreq.addresses_of(conn, user.id)
-    return next((p for p in everyone if {p["email"].lower(), p["login"].lower()} & mine), None)
+    return next((p for p in everyone if {a[key].lower() for a in (p, *p.get("accounts", {}).values())
+                                         for key in ("email", "login")} & mine), None)
 
 
 def _by_id(everyone: list[dict], raw) -> dict | None:
@@ -117,11 +126,36 @@ def _read_person(question: dict, data, everyone: list[dict]) -> dict | None:
     return _by_id(everyone, data.get(name, ""))
 
 
+def account_in(person: dict | None, area: str) -> dict | None:
+    """Das Konto einer Person in einem Verzeichnis (C-299); None: Dort hat sie keines. Eine neue Person gilt in
+    jedem als neu."""
+    if person is None or person.get("new"):
+        return person
+    if "accounts" in person:
+        return person["accounts"].get(area)
+    return person if person.get("area") == area else None
+
+
 async def offer(app, question: dict, person: dict | None, like: dict | None, area: str = "") -> dict:
     """Was sich in einer Auswahl aus dem Verzeichnis für diese Person wählen lässt (permreq.offer): groups, open,
     held. like: die Person, deren Gruppen übernommen werden sollen. area: das Verzeichnis, wenn es erst im Antrag
-    gewählt wird (C-294). Die Mitgliedschaften kommen frisch aus dem Verzeichnis."""
+    gewählt wird (C-294). Die Mitgliedschaften kommen frisch aus dem Verzeichnis.
+
+    Für beide Verzeichnisse (BOTH, C-299) dazu areas: das Angebot je Verzeichnis, in dem die Person ein Konto hat,
+    und missing: die Verzeichnisse, in denen sie keines hat. Hat die zweite Person dort keines, gibt es von dort
+    nichts zu übernehmen."""
     settings, area = app.state.settings, area or source_of(question)
+    if area == BOTH:
+        parts, missing = {}, []
+        for one in permgroups.areas(settings):
+            account, their = account_in(person, one), account_in(like, one)
+            if account is None:
+                missing.append(one)
+            elif like is None or their is not None:
+                parts[one] = await offer(app, question, account, their, one)
+        return {"groups": [g for o in parts.values() for g in o["groups"]],
+                "open": [g for o in parts.values() for g in o["open"]],
+                "held": sum(o["held"] for o in parts.values()), "areas": parts, "missing": missing}
     try:
         held = await permgroups.memberships(app, area, person, nested=True) if person and not person.get("new") else set()
         theirs = await permgroups.memberships(app, area, like, nested=False) if like else None
@@ -184,7 +218,7 @@ async def read(app, questions: list[dict], data, user: User) -> Picks:
             source = areas.get(asked["id"], "") if asked else ""
             if not source:
                 raise FormError(f"„{q['label']}“: Bitte erst die Person wählen.")
-        if q["kind"] == "person" or source in DIRECTORY:
+        if q["kind"] == "person" or source in LISTED:
             if source not in lists:
                 async with app.state.engine.connect() as conn:
                     lists[source] = await people(conn, settings, source)
@@ -196,6 +230,8 @@ async def read(app, questions: list[dict], data, user: User) -> Picks:
                     raise FormError(f"Bitte beantworten: „{q['label']}“.")
                 continue
             picks.answers[q["id"]] = person["name"]
+            if source == BOTH:  # am Antrag steht das Verzeichnis ihres Eintrags; eine neue Person bekommt ihr Konto im ersten
+                source = permgroups.areas(settings)[0] if person.get("new") else person["area"]
             picks.people.append({**person, "question_id": q["id"], "source": source,
                                  "informed": bool(q["config"].get("informed"))})
             continue
@@ -240,7 +276,12 @@ async def read(app, questions: list[dict], data, user: User) -> Picks:
                 if like is None or (not person.get("new") and like["id"] == person["id"]):
                     raise FormError(f"„{q['label']}“: Bitte aus der Liste wählen, wessen Rechte die Person bekommen soll.")
             offered = await offer(app, q, person, like, source)
-            items = _directory_items(q, offered, [int(v) for v in data.getlist(name) if is_number(str(v))], settings)
+            wanted = [int(v) for v in data.getlist(name) if is_number(str(v))]
+            # je Verzeichnis für sich: Begleitgruppen kommen aus demselben wie ihre Gruppe
+            items = [i for part in offered.get("areas", {"": offered}).values()
+                     for i in _directory_items(q, part, wanted, settings)]
+            if sum(not i["follows"] for i in items) > permreq.MAX_GROUPS:
+                raise FormError(f"Ein Antrag fasst höchstens {permreq.MAX_GROUPS} Gruppen.")
         mains = [i for i in items if not i.get("follows")]
         if not mains:
             if q["required"]:
@@ -271,7 +312,7 @@ async def prepare(conn: AsyncConnection, settings: Settings, questions: list[dic
                     lists[area] = await people(conn, settings, area)
                 entry["areas"].append({"key": area, "label": permgroups.AREA_LABELS[area], "people": lists[area],
                                        "own": await own(conn, user, area, lists[area])})
-        elif entry["ready"] and (q["kind"] == "person" or source in DIRECTORY):
+        elif entry["ready"] and (q["kind"] == "person" or source in LISTED):
             if source not in lists:
                 lists[source] = await people(conn, settings, source)
             entry["people"] = lists[source]

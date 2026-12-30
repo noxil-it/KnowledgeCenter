@@ -42,6 +42,7 @@ from app import photos, syncjobs, titles
 from app.config import Settings
 from app.m365 import GRAPH, M365Error, app_token
 from app.phones import _graph_value, ldap_attributes, m365_attributes
+from shared.ntacl import sid_text
 
 log = logging.getLogger("kc.org")
 
@@ -65,6 +66,7 @@ class DirectoryPerson:
     login: str = ""  # Anmeldename (userPrincipalName); seine Domain zählt, wenn es keine E-Mail-Adresse gibt
     licensed: bool = True  # Microsoft 365: hat eine Lizenz (Konten nur für die Administration haben meist keine)
     honorific: str = ""  # Titel wie Dr. oder Prof.
+    sid: str = ""  # Microsoft 365: Kennung des Kontos im Active Directory, wenn es von dort abgeglichen wird
 
 
 def display_name(alias: str) -> str:
@@ -81,7 +83,7 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
     honorific = m365_attributes(app.state.settings).get("honorific", "")
     extra = f",{honorific.split('.')[0]}" if honorific else ""
     url = (f"{GRAPH}/users?$select=id,displayName,jobTitle,department,officeLocation,mail,businessPhones,"
-           f"accountEnabled,userType,companyName,userPrincipalName,assignedLicenses{extra}"
+           f"accountEnabled,userType,companyName,userPrincipalName,assignedLicenses,onPremisesSecurityIdentifier{extra}"
            "&$expand=manager($select=id)&$top=999")
     people = []
     for _ in range(100):
@@ -102,7 +104,8 @@ async def fetch_m365(app) -> list[DirectoryPerson]:
                 next((p for p in phones if p), ""), ((u.get("manager") or {}).get("id") or "").lower() or None,
                 (u.get("companyName") or "").strip(), u.get("userPrincipalName") or "",
                 licensed=u.get("assignedLicenses") != [],  # fehlt die Angabe, gilt das Konto als lizenziert
-                honorific=_graph_value(u, honorific)[:64] if honorific else ""))
+                honorific=_graph_value(u, honorific)[:64] if honorific else "",
+                sid=sid_text(u.get("onPremisesSecurityIdentifier") or "") or ""))
         url = data.get("@odata.nextLink")
         if not url:
             break

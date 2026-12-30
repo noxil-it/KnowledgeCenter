@@ -1152,6 +1152,12 @@ Zwei Fragearten gibt es nur in Antragsformularen. Mit ihnen lässt sich auch ein
     derselben Adresse oder demselben Anmeldenamen; eine neue Person hat noch keines.
   - **Active Directory oder Microsoft 365**: Stehen beide Verzeichnisse zur Verfügung, lässt sich die Wahl dem
     Antrag überlassen. Wer ihn stellt, wählt dann erst das Verzeichnis und danach die Person daraus.
+  - **Active Directory und Microsoft 365**: Ein Antrag gilt für beide Verzeichnisse. Jede Person steht einmal zur
+    Wahl; ihre Konten in beiden Verzeichnissen ordnet die Anwendung einander zu – über die Kennung, mit der die
+    Synchronisierung das Konto aus dem Active Directory nach Microsoft 365 abgleicht, sonst über dieselbe
+    E-Mail-Adresse oder denselben Anmeldenamen. Die Kennung liest der Abgleich der Berechtigungsgruppen; bis zum
+    ersten Abgleich nach dem Update gilt nur die Adresse. Eine neue Person bekommt ihr Konto im Active Directory
+    zugeordnet.
   - **Neue Person als Bedingung**: Fragen, die nur für eine neue Person gelten (Eintrittsdatum, Funktion,
     Ausstattung), erscheinen mit „Erscheint: wenn … ist eine neue Person“. Ebenso lässt sich ein Schritt daran
     binden – etwa eine Kenntnisnahme an die IT mit der Bezeichnung „Neues Konto anlegen“.
@@ -1184,14 +1190,15 @@ Zuständigen“ unter „Einträge“:
 | Gruppen: Active Directory | die abgeglichenen Gruppen der gewählten Organisationseinheiten | laut „Wer entscheidet“ unter Anbindungen › Berechtigungsanträge: **Verzeichnis** – „Verwaltet von“ der Gruppe; **Dateneigentümer** – der erste Dateneigentümer des Ortes, zu dem die Gruppe über ihren Namen gehört |
 | Gruppen: Microsoft 365 | Teams und Microsoft-365-Gruppen | **Verzeichnis** – der erste Besitzer der Gruppe; **Dateneigentümer** – der erste Dateneigentümer am Ort der Gruppe aus dem Abgleich |
 | Gruppen: Active Directory oder Microsoft 365 | die Gruppen des Verzeichnisses, das im Antrag an der Frage „Person“ gewählt ist | wie beim gewählten Verzeichnis |
+| Gruppen: Active Directory und Microsoft 365 | die Gruppen beider Verzeichnisse, unter je einer Überschrift – je Verzeichnis, was das Konto der Person dort noch nicht hat. Hat sie in einem kein Konto, steht von dort nichts zur Wahl, und die Liste sagt es. „Wie eine andere Person“ übernimmt deren Gruppen aus beiden | je Gruppe wie bei ihrem Verzeichnis |
 
 Ein von Hand eingetragener Ort der Dateneigentümer (ein Verzeichnis auf einem Dateiserver) steht nicht selbst zur
 Wahl: Beantragt werden Gruppen. Sein Dateneigentümer entscheidet über die Gruppen aus dem Active Directory, deren
 Name zum Ort gehört („Namensanfang der Gruppen“ am Ort oder einzeln zugeordnet), wenn „Wer entscheidet“ auf
 „Dateneigentümer“ steht.
 
-Für Gruppen aus dem Verzeichnis nennt die Umsetzung die Befehle zum Kopieren (`Add-ADGroupMember` bzw.
-`New-MgGroupMember`); die Anwendung selbst schreibt nicht ins Verzeichnis. Für eine neue Person ordnet, wer
+Für Gruppen aus dem Active Directory nennt die Umsetzung die Befehle zum Kopieren (`Add-ADGroupMember`); für
+Gruppen aus Microsoft 365 gibt es keinen Befehl. Die Anwendung selbst schreibt nicht ins Verzeichnis. Für eine neue Person ordnet, wer
 umsetzt, erst das angelegte Konto zu („Konto zuordnen“, davor bei Bedarf „Verzeichnis neu lesen“); vorher lässt
 sich nichts als umgesetzt melden. Zuordnen lässt es sich, sobald der Antrag gestellt ist – auch während die
 Genehmigung noch läuft –, von allen, die an einer Umsetzung des Formulars zuständig sind, und von Administratoren.
@@ -1335,7 +1342,8 @@ auf Anträge, die schon länger abgeschlossen sind.
 Ein Antragsformular mit drei Fragen und zwei Schritten bildet den Ablauf des Moduls „Berechtigungsanträge“ nach:
 
 1. Frage „Für wen“ – Art „Person“, Verzeichnis „Active Directory“, „Microsoft 365“ oder – sind beide
-   eingerichtet – „Active Directory oder Microsoft 365“; dazu „Neue Person möglich“ und „Sieht den Antrag“.
+   eingerichtet – „Active Directory oder Microsoft 365“ (ein Antrag für eines der beiden) bzw. „Active Directory
+   und Microsoft 365“ (ein Antrag für beide); dazu „Neue Person möglich“ und „Sieht den Antrag“.
 2. Frage „Welche Gruppen“ – Art „Auswahl mit Zuständigen“, Einträge „Gruppen: …“ desselben Verzeichnisses, „Wie
    eine andere Person“ anbieten.
 3. Frage „Begründung“ – Art „Text“. Angaben nur für neue Personen (Eintrittsdatum, Funktion) als weitere Fragen

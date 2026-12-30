@@ -1299,12 +1299,21 @@ async def answer(conn: AsyncConnection, response_id: int, user: User, note: str)
     return len(todo) + len(replies)
 
 
+def _person_for(row: dict, item: dict) -> dict | None:
+    """Die Person, für die eine Gruppe aus dem Verzeichnis beantragt ist: die aus der Frage „Person“ desselben
+    Verzeichnisses, sonst – ein Antrag für beide Verzeichnisse (C-299) – die eine aus einem Verzeichnis."""
+    if item["source"] not in permgroups.AREA_LABELS:
+        return None
+    listed = [p for p in row["people"].values() if p["source"] in permgroups.AREA_LABELS]
+    return next((p for p in listed if p["source"] == item["source"]), listed[0] if len(listed) == 1 else None)
+
+
 def needs_account(row: dict, item: dict | None = None) -> dict | None:
     """Die neue Person, der noch kein Konto zugeordnet ist und ohne die sich Gruppen aus dem Verzeichnis nicht
-    eintragen lassen; None: keine. item: nur, wenn diese Position aus ihrem Verzeichnis kommt."""
+    eintragen lassen; None: keine. item: nur, wenn diese Position für sie beantragt ist."""
     for person in row["people"].values():
         if person["is_new"] and not person["external_key"] and person["source"] in permgroups.AREA_LABELS \
-                and (item is None or item["source"] == person["source"]):
+                and (item is None or _person_for(row, item) is person):
             return person
     return None
 
@@ -1514,9 +1523,9 @@ async def assign(conn: AsyncConnection, settings: Settings, response_id: int, qu
 
 
 def commands(row: dict, item_ids: set[int]) -> list[str]:
-    """Befehle zum Kopieren für Gruppen aus dem Verzeichnis, die zur Umsetzung anstehen: eine Zeile je Gruppe. Die
-    Person ist die aus der Frage „Person“ desselben Verzeichnisses; ohne Konto (neue Person, noch nicht zugeordnet)
-    gibt es keine."""
+    """Befehle zum Kopieren für Gruppen aus dem Active Directory, die zur Umsetzung anstehen: eine Zeile je Gruppe.
+    Die Person ist die aus der Frage „Person“ desselben Verzeichnisses; ohne Konto (neue Person, noch nicht
+    zugeordnet) gibt es keine. Für Gruppen aus Microsoft 365 gibt es keinen Befehl (C-300)."""
     lines = []
     for item in row["items"]:
         if item["id"] not in item_ids and not (item["follows"] and set(item["follows"]) & item_ids):
@@ -1524,12 +1533,9 @@ def commands(row: dict, item_ids: set[int]) -> list[str]:
         person = next((p for p in row["people"].values() if p["source"] == item["source"]), None)
         if item["state"] != "genehmigt" or person is None or not person["external_key"]:
             continue
-        if item["source"] == "ad":
+        if item["source"] == "ad" and person["dn"]:
             lines.append(f"Add-ADGroupMember -Identity {permreq.ps_quote(item['dn'])} "
                          f"-Members {permreq.ps_quote(person['dn'])}")
-        elif item["source"] == "m365":
-            lines.append(f"New-MgGroupMember -GroupId {permreq.ps_quote(item['external_key'])} "
-                         f"-DirectoryObjectId {permreq.ps_quote(person['external_key'])}")
     return lines
 
 

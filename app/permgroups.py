@@ -42,6 +42,7 @@ from app import org, owners, syncjobs
 from app.auth.ldap import PAGED
 from app.config import Settings
 from app.m365 import GRAPH, M365Error
+from shared.ntacl import sid_text
 
 log = logging.getLogger("kc.permgroups")
 
@@ -77,6 +78,7 @@ class Member:
     title: str = ""
     department: str = ""
     dn: str = ""
+    sid: str = ""  # Kennung des Kontos im Active Directory (C-299)
 
 
 def areas(settings: Settings) -> tuple[str, ...]:
@@ -263,6 +265,14 @@ def _guid(attributes: dict) -> str:
     return str(value).strip("{} ").lower() if value else ""
 
 
+def _sid(attributes: dict) -> str:
+    """objectSid als Text `S-1-5-…`; das Verzeichnis liefert sie als Bytes oder schon formatiert."""
+    value = next((v for k, v in attributes.items() if k.lower() == "objectsid"), None)
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else None
+    return sid_text(value) or ""
+
+
 def _bound(authenticator):
     s = authenticator.settings
     if not authenticator.enabled:
@@ -370,10 +380,12 @@ def fetch_ad(authenticator, settings: Settings) -> tuple[list[Group], list[Membe
                                 _first(attributes, "description")[:300], owner[0], owner[1]))
         people = []
         for dn, attributes in _search(conn, settings.ldap_base_dn, org.LDAP_FILTER,
-                                      ["displayName", "cn", "mail", "userPrincipalName", "title", "department"]):
+                                      ["displayName", "cn", "mail", "userPrincipalName", "title", "department",
+                                       "objectSid"]):
             people.append(Member(dn.lower(), _first(attributes, "displayName") or _first(attributes, "cn") or cn_of(dn),
                                  _first(attributes, "mail"), _first(attributes, "userPrincipalName"),
-                                 _first(attributes, "title"), _first(attributes, "department"), dn))
+                                 _first(attributes, "title"), _first(attributes, "department"), dn,
+                                 _sid(attributes)))
     finally:
         conn.unbind()
     return groups, people
@@ -411,7 +423,8 @@ async def fetch_m365(app) -> tuple[list[Group], list[Member]]:
                      "", first.name if first else "", (first.email or first.login) if first else "")
 
     groups = list(await asyncio.gather(*(one(g) for g in raw if g.get("id"))))
-    people = [Member(p.key, p.name, p.email, p.login, p.title, p.department) for p in await org.fetch_m365(app)]
+    people = [Member(p.key, p.name, p.email, p.login, p.title, p.department, sid=p.sid)
+              for p in await org.fetch_m365(app)]
     return groups, people
 
 
@@ -472,12 +485,13 @@ async def store(conn: AsyncConnection, found: dict[str, tuple[list[Group], list[
                  "on": g.owner_name[:200], "oe": g.owner_email[:200], "now": now})
         for p in people:
             await conn.execute(text(
-                "INSERT INTO permission_people (area, external_key, name, email, login, title, department, dn, synced_at) "
-                "VALUES (:a, :k, :n, :e, :l, :t, :d, :dn, :now) ON CONFLICT (area, external_key) DO UPDATE SET "
-                "name = EXCLUDED.name, email = EXCLUDED.email, login = EXCLUDED.login, title = EXCLUDED.title, "
-                "department = EXCLUDED.department, dn = EXCLUDED.dn, synced_at = EXCLUDED.synced_at"),
+                "INSERT INTO permission_people (area, external_key, name, email, login, title, department, dn, sid, "
+                "synced_at) VALUES (:a, :k, :n, :e, :l, :t, :d, :dn, :sid, :now) ON CONFLICT (area, external_key) "
+                "DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email, login = EXCLUDED.login, "
+                "title = EXCLUDED.title, department = EXCLUDED.department, dn = EXCLUDED.dn, sid = EXCLUDED.sid, "
+                "synced_at = EXCLUDED.synced_at"),
                 {"a": area, "k": p.key, "n": p.name[:200], "e": p.email[:200], "l": p.login[:200], "t": p.title[:200],
-                 "d": p.department[:200], "dn": p.dn, "now": now})
+                 "d": p.department[:200], "dn": p.dn, "sid": p.sid[:200], "now": now})
     removed = (await conn.execute(text("DELETE FROM permission_groups WHERE synced_at < :now"), {"now": now})).rowcount
     await conn.execute(text("DELETE FROM permission_people WHERE synced_at < :now"), {"now": now})
     await conn.execute(text("INSERT INTO meta (key, value) VALUES ('permreq_synced_at', :v) "
@@ -630,21 +644,64 @@ async def catalog(conn: AsyncConnection, settings: Settings, only: str | None = 
     return sorted(found, key=lambda g: (g["area"] != "ad", g["section"].lower(), g["display"].lower(), g["id"]))
 
 
+_PERSON = "id, area, external_key, name, email, login, title, department, dn, sid"
+
+
 async def people(conn: AsyncConnection, settings: Settings, area: str) -> list[dict]:
     if area not in areas(settings):
         return []
     return [dict(r) for r in (await conn.execute(text(
-        "SELECT id, area, external_key, name, email, login, title, department, dn FROM permission_people "
-        "WHERE area = :a ORDER BY lower(name), id"), {"a": area})).mappings()]
+        f"SELECT {_PERSON} FROM permission_people WHERE area = :a ORDER BY lower(name), id"), {"a": area})).mappings()]
 
 
 async def person(conn: AsyncConnection, settings: Settings, area: str, person_id: int) -> dict | None:
     if area not in areas(settings):
         return None
     row = (await conn.execute(text(
-        "SELECT id, area, external_key, name, email, login, title, department, dn FROM permission_people "
-        "WHERE id = :p AND area = :a"), {"p": person_id, "a": area})).mappings().one_or_none()
+        f"SELECT {_PERSON} FROM permission_people WHERE id = :p AND area = :a"),
+        {"p": person_id, "a": area})).mappings().one_or_none()
     return dict(row) if row else None
+
+
+# --- Dieselbe Person in beiden Verzeichnissen (C-299) -----------------------------------------------------
+
+def _twin_keys(p: dict) -> list[str]:
+    """Woran sich dieselbe Person im anderen Verzeichnis erkennen lässt, das Verlässlichste zuerst (wie in der
+    Telefonliste, phones.twin_of)."""
+    return [key for key in (p["sid"] and f"sid:{p['sid']}", p["email"] and f"adresse:{p['email'].lower()}",
+                            p["login"] and f"adresse:{p['login'].lower()}") if key]
+
+
+def twins(first: list[dict], second: list[dict]) -> dict[int, dict]:
+    """Je Person aus first (Nummer) ihr Konto in second: gleiche Kennung aus dem Active Directory (so gleicht die
+    Synchronisierung die Konten ab), sonst gleiche E-Mail-Adresse oder gleicher Anmeldename, auch über Kreuz. Nennen
+    beide eine Kennung und sie ist verschieden, sind es zwei Konten – auch bei gleicher Adresse. Jedes Konto aus
+    second gehört zu höchstens einer Person."""
+    index: dict[str, dict] = {}
+    for p in second:
+        for key in _twin_keys(p):
+            index.setdefault(key, p)
+    found, taken = {}, set()
+    for p in first:
+        for key in _twin_keys(p):
+            twin = index.get(key)
+            if twin is not None and twin["id"] not in taken and not (p["sid"] and twin["sid"] and p["sid"] != twin["sid"]):
+                found[p["id"]] = twin
+                taken.add(twin["id"])
+                break
+    return found
+
+
+async def everyone(conn: AsyncConnection, settings: Settings) -> list[dict]:
+    """Die Personen aller eingeschalteten Verzeichnisse, jede einmal: Wer in beiden steht, mit dem Eintrag aus dem
+    Active Directory. Jeder Eintrag trägt unter accounts sein Konto je Verzeichnis ({"ad": …, "m365": …}; fehlt
+    eines, hat die Person dort keines)."""
+    ad, m365 = await people(conn, settings, "ad"), await people(conn, settings, "m365")
+    pairs = twins(ad, m365)
+    paired = {twin["id"] for twin in pairs.values()}
+    found = [{**p, "accounts": {"ad": p, **({"m365": pairs[p["id"]]} if p["id"] in pairs else {})}} for p in ad]
+    found += [{**p, "accounts": {"m365": p}} for p in m365 if p["id"] not in paired]
+    return sorted(found, key=lambda p: (p["name"].lower(), p["id"]))
 
 
 async def sync_state(conn: AsyncConnection) -> syncjobs.State:

@@ -2026,6 +2026,9 @@ TEXTS = {
     # Anträge: betroffene Person, Wahl des Verzeichnisses, Protokoll, Zurückziehen, Suche (C-292–C-297)
     'Active Directory oder Microsoft 365': 'Active Directory or Microsoft 365',
     'Gruppen: Active Directory oder Microsoft 365': 'Groups: Active Directory or Microsoft 365',
+    'Active Directory und Microsoft 365': 'Active Directory and Microsoft 365',
+    'Gruppen: Active Directory und Microsoft 365': 'Groups: Active Directory and Microsoft 365',
+    'kein Konto, daher keine Gruppen von dort.': 'no account, so no groups from there.',
     'Sieht den Antrag': 'Sees the request',
     'Darf den Antrag zurückziehen': 'May withdraw the request',
     'Im Protokoll der Verwaltung festhalten': 'Record in the administration log',
