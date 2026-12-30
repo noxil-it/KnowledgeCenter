@@ -1059,13 +1059,15 @@ ab 500 € *oder* Abteilung ist „Vertrieb“); die Personalabteilung *wenn* �
   es im Takt der Mitteilungen (`NOTIFY_INTERVAL_MINUTES`) – auch, wenn Mitteilungen abgeschaltet sind.
 - **Ablehnen nur mit Bemerkung** (nur Genehmigung): Eine Ablehnung ohne Bemerkung nimmt die Anwendung nicht an.
 - **Zustände je Position** (nur Umsetzung): eigene Zwischenstände in der Reihenfolge, in der eine Position sie
-  durchläuft – etwa „bestellt“, „geliefert“, „geprüft“ (bis zu 8). Einer oder mehrere tragen den Haken
-  „abholbereit“. Siehe „Zustände und Abholung“.
+  durchläuft – etwa „bestellt“, „geliefert“, „geprüft“ (bis zu 8). Mit dem Haken „Mitteilung“ lässt sich, was so
+  steht, der antragstellenden Person mitteilen; daneben steht der Betreff dieser Mitteilung, frei benannt (etwa
+  „Zur Abholung bereit“ oder „Zugang eingerichtet“; leer heißt sie wie der Zustand). Siehe „Zustände und
+  Mitteilung“.
 - **Ergebnis geht auch an**: Wer hier steht (Gruppe, bestimmte Person, Stelle, Führungskraft), bekommt eine
   Mitteilung, sobald der Schritt erledigt ist (genehmigt, abgelehnt, umgesetzt, ergänzt), und sieht den Antrag.
   Die antragstellende Person erfährt das Ergebnis des Antrags ohnehin.
 
-**Zustände und Abholung**: Hat eine Umsetzung Zustände, steht in ihrer Karte am Antrag jede Position in einer
+**Zustände und Mitteilung**: Hat eine Umsetzung Zustände, steht in ihrer Karte am Antrag jede Position in einer
 eigenen Zeile – mit einem Auswahlfeld für ihren Zustand und einem Haken. Wer umsetzt, wählt je Position und drückt:
 
 - **Zustände speichern**: gibt jeder Position den Zustand, der in ihrer Zeile gewählt ist – in beliebiger
@@ -1073,19 +1075,20 @@ eigenen Zeile – mit einem Auswahlfeld für ihren Zustand und einem Haken. Wer 
   und Zeit an der Position und im Verlauf (ein Eintrag je Zustand, mit den Positionen, die ihn bekommen haben);
   die antragstellende Person sieht ihn in ihrem Antrag. Eine Mitteilung entsteht dabei nicht. Auch die beiden
   anderen Knöpfe der Karte speichern, was gewählt ist.
-- **Zur Abholung benachrichtigen**: schickt der antragstellenden Person eine Mitteilung „Zur Abholung bereit“ mit
-  den Positionen, die in einem Zustand „abholbereit“ stehen und noch nicht gemeldet sind; der Vermerk steht dabei
-  (etwa wo und wann abzuholen ist). Die Zahl am Knopf sagt, wie viele es sind, und folgt der Wahl in der Karte.
-  Ein zweiter Druck meldet nur, was seither dazugekommen ist; bekommt eine Position einen neuen Zustand, gilt sie
-  wieder als nicht gemeldet. Von selbst geht diese Mitteilung nie hinaus, und nicht, solange Mitteilungen
-  abgeschaltet sind.
+- **Mitteilung senden**: schickt der antragstellenden Person eine Mitteilung mit den Positionen, die in einem
+  Zustand mit Mitteilung stehen und noch nicht gemeldet sind. Sie heißt, wie der Zustand es vorgibt („Zur Abholung
+  bereit: Arbeitsmittel bestellen“); stehen Positionen in Zuständen mit verschiedenem Betreff, geht je Betreff
+  eine hinaus. Der Vermerk steht dabei (etwa wo und wann abzuholen ist). Die Zahl am Knopf sagt, wie viele
+  Positionen es sind, und folgt der Wahl in der Karte. Ein zweiter Druck meldet nur, was seither dazugekommen ist;
+  bekommt eine Position einen neuen Zustand, gilt sie wieder als nicht gemeldet. Von selbst geht diese Mitteilung
+  nie hinaus, und nicht, solange Mitteilungen abgeschaltet sind.
 - **Als umgesetzt melden** (oder wie der Knopf am Schritt heißt, etwa „Als ausgegeben melden“): meldet die
   Positionen mit Haken; der Rest bleibt am Schritt, die antragstellende Person erfährt den Zwischenstand. Mit
   Zuständen ist nichts vorgewählt, ohne Zustände alles – dort bleibt es bei einem Klick für alles.
 
 Die Zustände lassen sich auch am gesendeten Formular ändern. Eine Position behält den Namen, den ihr Zustand beim
-Setzen hatte; „abholbereit“ ist sie nur, solange es diesen Zustand am Schritt mit Haken gibt. Den Text der E-Mail
-ändert die Vorlage „Antrag: zur Abholung bereit“.
+Setzen hatte; mitteilen lässt sie sich nur, solange es diesen Zustand am Schritt mit Haken gibt. Den Text der
+E-Mail ändert die Vorlage „Antrag: Mitteilung zum Zustand“.
 
 **Rückfrage beim Entscheiden**: Wer an einer Genehmigung entscheidet, kann stattdessen die antragstellende Person
 etwas fragen – am Antrag mit „Rückfrage stellen“ (die Bemerkung ist die Frage), bei mehreren Positionen je Position
@@ -1116,8 +1119,9 @@ E-Mail-Adresse zusammen.
   unter „Einsicht in alle Anträge“ steht (siehe „Auswertung, Einsicht und Aufbewahrung“), und Administratoren.
 - **Mitteilungen**: „Antrag zu genehmigen“ (auch: umzusetzen, zu ergänzen, Erinnerung, Frist überschritten),
   „Antrag entschieden“ (das Ergebnis an die antragstellende Person), „Antrag zur Kenntnis“ (Kenntnisnahme und
-  „Ergebnis geht auch an“) und „Antrag: zur Abholung bereit“ (nur auf Knopfdruck, siehe „Zustände und Abholung“). Die E-Mail zu jeder dieser Arten lässt sich unter Verwaltung › Anbindungen ›
-  Mitteilungen › E-Mail-Vorlagen anpassen.
+  „Ergebnis geht auch an“) und „Antrag: Mitteilung zum Zustand“ (nur auf Knopfdruck, siehe „Zustände und
+  Mitteilung“). Die E-Mail zu jeder dieser Arten lässt sich unter Verwaltung › Anbindungen › Mitteilungen ›
+  E-Mail-Vorlagen anpassen.
 
 ### Person und Auswahl mit Zuständigen
 
@@ -1247,12 +1251,13 @@ Eintrags (Größe, Farbe) – dafür je Variante ein Eintrag.
 
 ### Auswertung, Einsicht und Aufbewahrung
 
-Alle drei stellt jedes Antragsformular für sich ein, in der Karte „Gestellte Anträge“ – auch nach dem Senden. In der
-Vorgabe ist die Auswertung aus, Einsicht hat niemand weiter, gelöscht wird nie.
+Alle drei stellt jedes Antragsformular für sich ein, in der Karte „Gestellte Anträge“ unter dem Ablauf – auch nach
+dem Senden. In der Vorgabe ist die Auswertung aus, Einsicht hat niemand weiter, gelöscht wird nie.
 
 **Alle Anträge.** Die Liste aller Anträge eines Formulars – wer ihn gestellt hat, wann, bei wem er liegt, sein
 Stand, neueste zuerst, nach Stand eingrenzbar – steht hinter „Alle Anträge“ in der Liste der Antragsformulare und
-hinter „Alle Anträge ansehen“ am Formular. Jede Zeile öffnet den Antrag.
+hinter „Alle Anträge“ oben am Formular (dort stehen auch Vorschau, Antworten und Auswertung). Jede Zeile öffnet
+den Antrag.
 
 **Einsicht in alle Anträge.** Wer hier steht, liest alle Anträge dieses Formulars und seine Auswertung, ohne dass
 das Formular ihm gehört: eine Gruppe, eine Abteilung, ein Standort oder einzelne Benutzer (gewählt wie bei „Senden

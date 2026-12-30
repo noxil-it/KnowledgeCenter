@@ -2860,7 +2860,7 @@ document.addEventListener("alpine:init", () => {
         applies: s.applies || "immer",
         match: s.match || "alle",
         // Zustände einer Umsetzung (C-288)
-        stages: (s.stages || []).map((st) => ({ name: st.name, ready: !!st.ready, key: ++this.serial })),
+        stages: (s.stages || []).map((st) => ({ name: st.name, ready: !!st.ready, notice: st.notice || "", key: ++this.serial })),
         // frage:<Stelle> wird frage:k<key>: So bleibt die Bedingung an ihrer Frage, wenn Fragen wandern (C-274);
         // ein Eintrag mit conditions ist eine Gruppe (C-284)
         conditions: (s.conditions || []).map((c) => (c.conditions
@@ -3085,7 +3085,7 @@ document.addEventListener("alpine:init", () => {
         kind: s.kind, title: s.title, hint: s.hint, need: s.need, button_ok: s.button_ok, button_no: s.button_no,
         note_required: s.note_required, remind_days: s.remind_days, due_days: s.due_days, due_action: s.due_action,
         applies: s.applies, match: s.match,
-        stages: s.stages.map(({ name, ready }) => ({ name, ready })),
+        stages: s.stages.map(({ name, ready, notice }) => ({ name, ready, notice })),
         conditions: s.conditions.map((c) => (c.group ? { match: c.match, conditions: c.conditions.map(one) } : one(c))),
         parties: clean(s.parties), inform: clean(s.inform),
       })));
@@ -3892,7 +3892,7 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
-  // Karte „Umsetzung“ am Antrag (C-289): Zustand je Position; die Zahl am Abhol-Knopf folgt der Wahl
+  // Karte „Umsetzung“ am Antrag (C-289): Zustand je Position; die Zahl am Knopf „Mitteilung senden“ folgt der Wahl
   Alpine.data("kcStages", (items) => ({
     copied: false,
     z: Object.fromEntries(items.map((i) => [i.id, i.stage])),

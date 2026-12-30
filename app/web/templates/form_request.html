@@ -22,7 +22,7 @@
 {% endif %}
 {# Zustand an der Umsetzung (C-288) #}
 {% if i.step and i.stage %}
-<p class="mt-1 flex flex-wrap gap-x-2 text-sm text-muted"><span>Zustand: <span class="font-medium text-fg">{{ i.stage }}</span> · {{ i.stage_by_name }} · {{ i.stage_at | dt }}</span>{% if i.told_at %}<span>· Abholung gemeldet {{ i.told_at | dt }}</span>{% endif %}</p>
+<p class="mt-1 flex flex-wrap gap-x-2 text-sm text-muted"><span>Zustand: <span class="font-medium text-fg">{{ i.stage }}</span> · {{ i.stage_by_name }} · {{ i.stage_at | dt }}</span>{% if i.told_at %}<span>· Mitteilung gesendet {{ i.told_at | dt }}</span>{% endif %}</p>
 {% endif %}
 {# offene Rückfrage an die antragstellende Person (C-285) #}
 {% if i.asked %}
@@ -94,7 +94,7 @@
           {% if i.done_at %}<span class="block text-xs text-muted">{{ i.done_by_name }} · {{ i.done_at | dt }}</span>{% endif %}
           {# Zustand an der Umsetzung (C-288) #}
           {% if i.step and i.stage %}<span class="mt-1 block font-medium [overflow-wrap:anywhere]">{{ i.stage }}</span><span class="block text-xs text-muted">{{ i.stage_by_name }} · {{ i.stage_at | dt }}</span>
-          {% if i.told_at %}<span class="block text-xs text-muted">Abholung gemeldet {{ i.told_at | dt }}</span>{% endif %}{% endif %}
+          {% if i.told_at %}<span class="block text-xs text-muted">Mitteilung gesendet {{ i.told_at | dt }}</span>{% endif %}{% endif %}
         </td>
         <td class="min-w-64 text-sm">
           {% if i.id in rights.decide %}
@@ -193,7 +193,7 @@
         <label class="pick min-w-0 flex-1 basis-56">
           <input class="pick-box" type="checkbox" name="p" value="{{ i.id }}" {{ "checked" if not stages }}>
           <span class="min-w-0"><span class="block [overflow-wrap:anywhere]">{% if i.quantity > 1 %}{{ i.quantity }} × {% endif %}{{ i.label }}</span>
-            {% if several or i.told_at %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{% if several %}{{ step_label(i.step) | t }}{% endif %}{% if several and i.told_at %} · {% endif %}{% if i.told_at %}Abholung gemeldet{% endif %}</span>{% endif %}</span>
+            {% if several or i.told_at %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{% if several %}{{ step_label(i.step) | t }}{% endif %}{% if several and i.told_at %} · {% endif %}{% if i.told_at %}Mitteilung gesendet{% endif %}</span>{% endif %}</span>
         </label>
         {% if i.stages %}
         <select class="input w-full sm:w-56" name="z_{{ i.id }}" x-model="z[{{ i.id }}]" aria-label="Zustand: {{ i.label }}">
@@ -221,8 +221,8 @@
       {% endif %}
       <div class="min-w-0 flex-1 basis-64"><label class="field-label" for="a-vermerk">Vermerk (optional)</label><input class="input" id="a-vermerk" name="note" maxlength="500"></div>
       {% if stages %}<button type="submit" class="btn btn-quiet" formaction="/formulare/antrag/{{ r.id }}/zustand" :disabled="!changed">{% if choose %}Zustände speichern{% else %}Zustand speichern{% endif %}</button>{% endif %}
-      {# geht nur auf Knopfdruck hinaus: was abholbereit und noch nicht gemeldet ist #}
-      {% if can_tell %}<button type="submit" class="btn btn-quiet" formaction="/formulare/antrag/{{ r.id }}/bereit" :disabled="!waiting">Zur Abholung benachrichtigen<span x-show="waiting" x-cloak x-text="' (' + waiting + ')'"></span></button>{% endif %}
+      {# geht nur auf Knopfdruck hinaus: was in einem Zustand mit Mitteilung steht und noch nicht gemeldet ist #}
+      {% if can_tell %}<button type="submit" class="btn btn-quiet" formaction="/formulare/antrag/{{ r.id }}/bereit" :disabled="!waiting">Mitteilung senden<span x-show="waiting" x-cloak x-text="' (' + waiting + ')'"></span></button>{% endif %}
       <button type="submit" class="btn btn-primary">{{ buttons(step_of.umsetzung)[0] | t }}</button>
     </div>
   </form>

@@ -68,7 +68,15 @@
   {% if form.approval %}<span class="badge">Antrag mit Genehmigung</span>{% endif %}
   <span class="badge {{ 'badge-sheet' if form.status == 'laeuft' else 'badge-slide' if draft else '' }}">{{ ("Vorlage" if form.is_template else status_labels[form.status]) | t }}</span>
 </div>
-{% if not draft %}<p class="mt-2 text-muted">gesendet {{ form.sent_at | date }}{% if not form.approval %} · {{ done }} von {{ total }} beantwortet{% endif %}{% if form.anonymous %} · anonym{% endif %}</p>{% endif %}
+{% if not draft %}<p class="mt-2 text-muted">gesendet {{ form.sent_at | date }}{% if not form.approval %} · {{ done }} von {{ total }} beantwortet{% endif %}{% if form.anonymous %} · anonym{% endif %}</p>
+{# die anderen Ansichten dieses Formulars, an einer Stelle (C-291) #}
+<nav class="mt-3 flex flex-wrap gap-2" aria-label="Ansichten">
+  <a class="btn btn-quiet btn-small" href="/formulare/{{ form.id }}">Vorschau</a>
+  <a class="btn btn-quiet btn-small" href="/formulare/{{ form.id }}/antworten">Antworten · {{ done }}</a>
+  {% if form.approval %}<a class="btn btn-quiet btn-small" href="/formulare/{{ form.id }}/antraege">Alle Anträge</a>{% endif %}
+  {% if form.approval and form.report %}<a class="btn btn-quiet btn-small" href="/formulare/{{ form.id }}/auswertung">Auswertung</a>{% endif %}
+</nav>
+{% endif %}
 
 <form method="post" action="/formulare/{{ form.id }}/bearbeiten" class="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]" autocomplete="off"
       x-data='kcFormBuilder({{ questions | tojson }}, {{ recipients | tojson }}, {{ choices | tojson }}, {{ dict(audience_kinds) | tojson }}, {{ (steps or []) | tojson }}, {{ priced | tojson }})'>
@@ -233,11 +241,6 @@
       </ol>
       {% endif %}
       <p class="mt-3 text-sm text-muted">Die Fragen stehen fest, seit {{ "das Antragsformular" if form.approval else "die Umfrage" }} gesendet ist.</p>
-      <div class="mt-3 flex flex-wrap gap-2">
-        <a class="btn btn-quiet" href="/formulare/{{ form.id }}">Vorschau</a>
-        <a class="btn btn-quiet" href="/formulare/{{ form.id }}/antworten">Antworten · {{ done }}</a>
-        {% if form.approval and form.report %}<a class="btn btn-quiet" href="/formulare/{{ form.id }}/auswertung">Auswertung</a>{% endif %}
-      </div>
     </section>
     {% endif %}
   </div>
@@ -321,18 +324,19 @@
               <div class="space-y-2" x-show="s.kind !== 'rueckfrage'">
                 {{ party_rows("s.parties", "z", who_for.items() | list, "+ Zuständige hinzufügen") }}
               </div>
-              {# Zustände, die eine Position an dieser Umsetzung durchläuft (C-288); „abholbereit“: Was so steht, nennt
-                 die Abhol-Mitteilung #}
+              {# Zustände, die eine Position an dieser Umsetzung durchläuft (C-288); „Mitteilung“: Was so steht, lässt
+                 sich der antragstellenden Person auf Knopfdruck mitteilen, unter dem Betreff daneben (C-290) #}
               <div class="space-y-2 pt-3" x-show="s.kind === 'umsetzung'" role="group" aria-label="Zustände je Position">
                 <p class="field-label">Zustände je Position</p>
                 <template x-for="(st, n) in s.stages" :key="st.key">
                   <div class="flex flex-wrap items-center gap-2">
                     <input class="input min-w-0 flex-1 basis-32" type="text" x-model="st.name" maxlength="40" placeholder="z. B. geliefert" :aria-label="'Zustand ' + (n + 1)">
-                    <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" x-model="st.ready"> abholbereit</label>
+                    <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" x-model="st.ready"> Mitteilung</label>
                     <button type="button" class="btn btn-quiet btn-small text-danger" aria-label="Zustand entfernen" @click="s.stages.splice(n, 1)">×</button>
+                    <input class="input basis-full" type="text" x-model="st.notice" x-show="st.ready" maxlength="80" placeholder="Betreff, z. B. Liegt bereit" :aria-label="'Betreff der Mitteilung zu Zustand ' + (n + 1)">
                   </div>
                 </template>
-                <button type="button" class="text-sm text-link hover:underline" @click="s.stages.push({ name: '', ready: false, key: ++serial })" x-show="s.stages.length < {{ max_stages }}">+ Zustand</button>
+                <button type="button" class="text-sm text-link hover:underline" @click="s.stages.push({ name: '', ready: false, notice: '', key: ++serial })" x-show="s.stages.length < {{ max_stages }}">+ Zustand</button>
               </div>
               <div class="pt-1" x-show="s.kind === 'genehmigung'">
                 <label class="sr-only" :for="'s-need-' + s.key">Zustimmung</label>
@@ -443,6 +447,62 @@
   </section>
   {% endif %}
 
+  {% if form.approval %}
+  {# je Antragsformular (C-279, C-280): Auswertung mit Jahresbericht und Löschfrist; auch nach dem Senden änderbar.
+     Über die ganze Breite (C-291): In der schmalen Spalte machte die Karte sie länger als die linke. #}
+  <section class="card p-6 xl:col-span-2 xl:row-start-3" aria-labelledby="f-gestellt">
+    <h2 id="f-gestellt" class="heading text-lg">Gestellte Anträge</h2>
+    <div class="mt-4 grid gap-x-10 gap-y-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <div class="space-y-4">
+        <label class="flex items-center gap-2"><input class="switch" type="checkbox" name="report" {{ "checked" if form.report }}> Auswertung mit Jahresbericht</label>
+        <div>
+          <label class="field-label" for="f-loeschen">Abgeschlossene löschen</label>
+          <select class="input" id="f-loeschen" name="keep_months">
+            {% for months, label in keep_months %}<option value="{{ months }}" {{ "selected" if form.keep_months == months }}>{{ label | t }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      {% if not form.is_template %}
+      {# Einsicht (C-287): wer neben dem Eigentümer alle Anträge und die Auswertung sieht; auch nach dem Senden #}
+      <div class="space-y-2" x-data='kcViewers({{ viewers | tojson }}, {{ dict(viewer_kinds) | tojson }})'>
+        <input type="hidden" name="viewers" :value="json">
+        <p class="field-label" id="f-einsicht">Einsicht in alle Anträge</p>
+        <ul class="flex flex-wrap gap-2" aria-labelledby="f-einsicht">
+          <template x-for="(r, i) in entries" :key="r.kind + r.value">
+            <li class="flex items-center gap-2 rounded-lg border border-line bg-bg px-3 py-2 text-sm">
+              <span class="min-w-0 [overflow-wrap:anywhere]" x-text="r.label"></span>
+              <button type="button" class="text-muted hover:text-danger" :aria-label="r.label + ' entfernen'" @click="entries.splice(i, 1)">×</button>
+            </li>
+          </template>
+          <li class="py-2 text-sm text-muted" x-show="!entries.length">Niemand weiter.</li>
+        </ul>
+        <div class="flex flex-wrap gap-2">
+          <div class="w-full sm:w-44">
+            <label class="sr-only" for="f-einsicht-art">Art der Einsicht</label>
+            <select class="input" id="f-einsicht-art" x-model="kind" @change="value = ''">
+              {% for key, label in viewer_kinds %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="min-w-0 flex-1 basis-56" x-show="kind === 'benutzer'" x-cloak>
+            <label class="sr-only" for="f-einsicht-benutzer">Benutzer</label>
+            <select class="input" id="f-einsicht-benutzer" x-model="value">
+              <option value="">Benutzer wählen</option>
+              <template x-for="u in choices.benutzer" :key="u.id"><option :value="u.id" x-text="u.name"></option></template>
+            </select>
+          </div>
+          <div class="min-w-0 flex-1 basis-56" x-show="kind !== 'benutzer'" x-cloak>
+            <label class="sr-only" for="f-einsicht-wert">Name</label>
+            <input class="input" id="f-einsicht-wert" type="text" x-model="value" data-suggest="f-einsicht-werte" maxlength="200" :placeholder="kind === 'gruppe' ? 'Gruppe aus dem Verzeichnis' : kind === 'standort' ? 'Standort' : 'Abteilung'" @keydown.enter.prevent="add()">
+            <datalist id="f-einsicht-werte"><template x-for="c in (kind === 'benutzer' ? [] : choices[kind] || [])" :key="c"><option :value="c"></option></template></datalist>
+          </div>
+          <button type="button" class="btn btn-quiet" @click="add()">Hinzufügen</button>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
   <aside class="space-y-5 xl:col-start-2 xl:row-start-1" aria-label="Senden">
     {% if not form.is_template %}
     <section class="card space-y-4 p-6">
@@ -498,54 +558,6 @@
       <label class="flex items-center gap-2" title="Wer geantwortet hat, sieht die Balken der Auswahlfragen – keine Texte, keine Namen."><input type="checkbox" name="show_results" {{ "checked" if form.show_results }} {{ "disabled" if not draft }}> Ergebnis nach dem Antworten zeigen</label>
       {% endif %}
       {% if can_news %}<label class="flex items-center gap-2"><input type="checkbox" name="as_news" {{ "checked" if form.as_news }} {{ "disabled" if not draft }}> Als Nachricht auf der Startseite</label>{% endif %}
-    </section>
-    {% endif %}
-
-    {% if form.approval %}
-    {# je Antragsformular (C-279, C-280): Auswertung mit Jahresbericht und Löschfrist; auch nach dem Senden änderbar #}
-    <section class="card space-y-4 p-6" aria-labelledby="f-gestellt">
-      <h2 id="f-gestellt" class="heading text-lg">Gestellte Anträge</h2>
-      <label class="flex items-center gap-2"><input class="switch" type="checkbox" name="report" {{ "checked" if form.report }}> Auswertung mit Jahresbericht</label>
-      <div>
-        <label class="field-label" for="f-loeschen">Abgeschlossene löschen</label>
-        <select class="input" id="f-loeschen" name="keep_months">
-          {% for months, label in keep_months %}<option value="{{ months }}" {{ "selected" if form.keep_months == months }}>{{ label | t }}</option>{% endfor %}
-        </select>
-      </div>
-      {% if not form.is_template %}
-      {# Einsicht (C-287): wer neben dem Eigentümer alle Anträge und die Auswertung sieht; auch nach dem Senden #}
-      <div class="space-y-2" x-data='kcViewers({{ viewers | tojson }}, {{ dict(viewer_kinds) | tojson }})'>
-        <input type="hidden" name="viewers" :value="json">
-        <p class="field-label" id="f-einsicht">Einsicht in alle Anträge</p>
-        <ul class="space-y-2" aria-labelledby="f-einsicht">
-          <template x-for="(r, i) in entries" :key="r.kind + r.value">
-            <li class="flex items-center gap-2 rounded-lg border border-line bg-bg px-3 py-2 text-sm">
-              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]" x-text="r.label"></span>
-              <button type="button" class="text-muted hover:text-danger" :aria-label="r.label + ' entfernen'" @click="entries.splice(i, 1)">×</button>
-            </li>
-          </template>
-          <li class="text-sm text-muted" x-show="!entries.length">Niemand weiter.</li>
-        </ul>
-        <label class="sr-only" for="f-einsicht-art">Art der Einsicht</label>
-        <select class="input" id="f-einsicht-art" x-model="kind" @change="value = ''">
-          {% for key, label in viewer_kinds %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
-        </select>
-        <div x-show="kind === 'benutzer'" x-cloak>
-          <label class="sr-only" for="f-einsicht-benutzer">Benutzer</label>
-          <select class="input" id="f-einsicht-benutzer" x-model="value">
-            <option value="">Benutzer wählen</option>
-            <template x-for="u in choices.benutzer" :key="u.id"><option :value="u.id" x-text="u.name"></option></template>
-          </select>
-        </div>
-        <div x-show="kind !== 'benutzer'" x-cloak>
-          <label class="sr-only" for="f-einsicht-wert">Name</label>
-          <input class="input" id="f-einsicht-wert" type="text" x-model="value" data-suggest="f-einsicht-werte" maxlength="200" :placeholder="kind === 'gruppe' ? 'Gruppe aus dem Verzeichnis' : kind === 'standort' ? 'Standort' : 'Abteilung'" @keydown.enter.prevent="add()">
-          <datalist id="f-einsicht-werte"><template x-for="c in (kind === 'benutzer' ? [] : choices[kind] || [])" :key="c"><option :value="c"></option></template></datalist>
-        </div>
-        <button type="button" class="btn btn-quiet w-full" @click="add()">Hinzufügen</button>
-        {% if not draft %}<a class="block text-sm text-link hover:underline" href="/formulare/{{ form.id }}/antraege">Alle Anträge ansehen</a>{% endif %}
-      </div>
-      {% endif %}
     </section>
     {% endif %}
 

@@ -102,7 +102,7 @@ BUTTONS = {"genehmigung": ("Genehmigen", "Ablehnen"), "umsetzung": ("Als umgeset
 MAX_STEPS = 8
 MAX_PARTIES = 6
 STEP_TITLE, BUTTON, HINT, ANSWER = 80, 40, 500, 2000
-MAX_STAGES, STAGE_NAME = 8, 40  # Zustände je Umsetzung (C-288)
+MAX_STAGES, STAGE_NAME, STAGE_NOTICE = 8, 40, 80  # Zustände je Umsetzung (C-288), Betreff ihrer Mitteilung (C-290)
 ITEM_STATES = (("ausstehend", "ausstehend"), ("genehmigt", "genehmigt"), ("abgelehnt", "abgelehnt"),
                ("umgesetzt", "umgesetzt"), ("gestrichen", "gestrichen"), ("zurueckgezogen", "zurückgezogen"))
 STATES = (("offen", "offen"), ("genehmigt", "genehmigt"), ("abgelehnt", "abgelehnt"), ("umgesetzt", "umgesetzt"),
@@ -110,7 +110,7 @@ STATES = (("offen", "offen"), ("genehmigt", "genehmigt"), ("abgelehnt", "abgeleh
 ACTIONS = {"gestellt": "gestellt", "genehmigt": "genehmigt", "abgelehnt": "abgelehnt", "umgesetzt": "umgesetzt",
            "gestrichen": "gestrichen", "zurueckgezogen": "zurückgezogen", "konto": "Konto zugeordnet",
            "zugestimmt": "zugestimmt", "ergaenzt": "ergänzt", "kenntnis": "zur Kenntnis", "entfaellt": "entfällt",
-           "rueckfrage": "Rückfrage gestellt", "zustand": "Zustand", "bereit": "Abholung gemeldet"}
+           "rueckfrage": "Rückfrage gestellt", "zustand": "Zustand", "bereit": "Mitteilung gesendet"}
 REMIND_DAYS = (0, 1, 2, 3, 7, 14)
 # Aufbewahrung (C-279): abgeschlossene Anträge eines Formulars nach so vielen Monaten löschen (forms.keep_months)
 KEEP_MONTHS = ((0, "nie"), (3, "nach 3 Monaten"), (6, "nach 6 Monaten"), (12, "nach 1 Jahr"), (24, "nach 2 Jahren"),
@@ -125,7 +125,7 @@ FILED_PAGE = 50  # Anträge je Seite in der Liste eines Formulars
 AUTO, AUTO_BY = "Frist abgelaufen", "automatisch"  # Bemerkung und „wer“ an einer solchen Entscheidung
 # Arten der Mitteilungen (app/mailtemplates.py): etwas zu tun, das Ergebnis, zur Kenntnis
 NEW, DECIDED, KNOWN = "antrag_neu", "antrag_entschieden", "antrag_kenntnis"
-READY = "antrag_bereit"  # Abhol-Mitteilung auf Knopfdruck (C-288)
+READY = "antrag_bereit"  # Mitteilung zu einem Zustand, auf Knopfdruck (C-288, C-290)
 _STEP_COLUMNS = ("kind, title, hint, need, button_ok, button_no, note_required, remind_days, due_days, due_action, "
                  "applies, match")
 
@@ -212,12 +212,15 @@ def condition_text(condition: dict) -> str:
 
 def _stages(raw, number: int) -> list[dict]:
     """Die Zustände einer Umsetzung aus dem Baukasten (C-288): name in der Reihenfolge, in der die Positionen sie
-    durchlaufen, und ready (was so steht, nennt die Abhol-Mitteilung). Leere und doppelte Namen fallen weg."""
+    durchlaufen, ready (was so steht, lässt sich der antragstellenden Person auf Knopfdruck mitteilen) und notice (der
+    Betreff dieser Mitteilung, frei benannt, C-290; leer: der Name des Zustands). Leere und doppelte Namen fallen weg."""
     found: list[dict] = []
     for entry in raw if isinstance(raw, list) else []:
         name = _line(str((entry.get("name") if isinstance(entry, dict) else entry) or "").replace("\x00", ""), STAGE_NAME)
         if name and name.lower() not in [s["name"].lower() for s in found]:
-            found.append({"name": name, "ready": isinstance(entry, dict) and bool(entry.get("ready"))})
+            ready = isinstance(entry, dict) and bool(entry.get("ready"))
+            notice = _line(str(entry.get("notice") or "").replace("\x00", ""), STAGE_NOTICE) if ready else ""
+            found.append({"name": name, "ready": ready, "notice": notice})
     if len(found) > MAX_STAGES:
         raise FormError(f"Schritt {number}: Ein Schritt hat höchstens {MAX_STAGES} Zustände.")
     return found
@@ -456,10 +459,17 @@ def is_open(item: dict) -> bool:
 
 
 def is_ready(item: dict) -> bool:
-    """Die Position steht an ihrer Umsetzung in einem Zustand, den die Abhol-Mitteilung nennt (C-288)."""
+    """Die Position steht an ihrer Umsetzung in einem Zustand, der sich mitteilen lässt (C-288)."""
+    return notice_of(item) is not None
+
+
+def notice_of(item: dict) -> str | None:
+    """Der Betreff der Mitteilung zum Zustand, in dem die Position an ihrer Umsetzung steht (C-290): wie am Schritt
+    benannt, sonst der Name des Zustands. None: Der Zustand hat keine Mitteilung."""
     step = item.get("step")
-    return bool(step) and step["kind"] == "umsetzung" and is_open(item) and bool(item.get("stage")) and any(
-        s["ready"] and s["name"] == item["stage"] for s in step["stages"])
+    if not step or step["kind"] != "umsetzung" or not is_open(item) or not item.get("stage"):
+        return None
+    return next((s.get("notice") or s["name"] for s in step["stages"] if s["ready"] and s["name"] == item["stage"]), None)
 
 
 async def get(conn: AsyncConnection, response_id: int, *, lock: bool = False) -> dict | None:
@@ -1167,7 +1177,7 @@ def _amount(item: dict) -> str:
 async def set_stages(conn: AsyncConnection, response_id: int, user: User, wanted: dict[int, str]) -> int | None:
     """Zustände von Positionen setzen, die bei dieser Person zur Umsetzung liegen (C-288), je Position ihren
     ({Position: Zustand}, C-289): einer der Zustände ihres Schritts, in beliebiger Reihenfolge, auch zurück; leer:
-    keiner. Ein neuer Zustand gilt als noch nicht zur Abholung gemeldet. Liefert die Zahl der geänderten Positionen;
+    keiner. Ein neuer Zustand gilt als noch nicht mitgeteilt. Liefert die Zahl der geänderten Positionen;
     None: Antrag unbekannt."""
     row = await get(conn, response_id, lock=True)
     if row is None or not (rights := access(row, user))["view"]:
@@ -1196,27 +1206,33 @@ async def set_stages(conn: AsyncConnection, response_id: int, user: User, wanted
 
 
 async def tell_ready(conn: AsyncConnection, response_id: int, user: User, note: str = "") -> list[str] | None:
-    """Abhol-Mitteilung auf Knopfdruck (C-288): Die antragstellende Person erfährt, was bei dieser Person zur
-    Umsetzung liegt, in einem Zustand „abholbereit“ steht und noch nicht gemeldet ist; note steht dabei (wo und wann
-    abzuholen ist). Von selbst geht sie nie hinaus. Liefert die gemeldeten Positionen; None: Antrag unbekannt."""
+    """Mitteilung auf Knopfdruck (C-288): Die antragstellende Person erfährt, was bei dieser Person zur Umsetzung
+    liegt, in einem Zustand mit Mitteilung steht und noch nicht gemeldet ist – je Betreff eine Mitteilung (C-290:
+    den Betreff nennt der Zustand, etwa „Zur Abholung bereit“); note steht dabei. Von selbst geht sie nie hinaus.
+    Liefert die gemeldeten Positionen; None: Antrag unbekannt."""
     row = await get(conn, response_id, lock=True)
     if row is None or not (rights := access(row, user))["view"]:
         return None
     ready = [i for i in row["items"] if i["id"] in rights["do"] and i["ready"] and i["told_at"] is None]
     if not ready:
-        raise FormError("Es ist nichts abholbereit, das noch nicht gemeldet ist.")
+        raise FormError("Es gibt nichts Neues mitzuteilen.")
     if muted():
         raise FormError("Mitteilungen sind abgeschaltet.")
     if not (await conn.execute(text("SELECT 1 FROM users WHERE id = :u AND active"), {"u": row["user_id"] or 0})).first():
         raise FormError("Die antragstellende Person hat kein aktives Konto mehr.")
-    labels = [_amount(i) for i in ready]
     note = note.strip()[:500]
     await conn.execute(text("UPDATE form_items SET told_at = now() WHERE id = ANY(:i)"), {"i": [i["id"] for i in ready]})
     run = _Run(conn, row, row["steps"])
-    await run.note(user, "bereit", ready[0]["step"], note, labels if len(row["items"]) > 1 else ())
-    body = "\n".join(line for line in ("Bereit: " + ", ".join(labels) + ".", note, f"Von {user.display_name}.") if line)
-    await add_notification(conn, row["user_id"], READY, f"Zur Abholung bereit: {row['title']}", body, link(response_id))
-    return labels
+    several = len(row["items"]) > 1
+    told: dict[tuple[int, str], list[dict]] = {}
+    for item in ready:
+        told.setdefault((item["step"]["id"], notice_of(item)), []).append(item)
+    for (_step, subject), items in told.items():  # je Betreff eine Mitteilung und ein Eintrag im Verlauf
+        labels = [_amount(i) for i in items]
+        await run.note(user, "bereit", items[0]["step"], "\n".join(filter(None, (subject, note))), labels if several else ())
+        body = "\n".join(filter(None, (", ".join(labels) + "." if several else "", note, f"Von {user.display_name}.")))
+        await add_notification(conn, row["user_id"], READY, f"{subject}: {row['title']}", body, link(response_id))
+    return [_amount(i) for i in ready]
 
 
 async def strike(conn: AsyncConnection, response_id: int, item_id: int, user: User, note: str) -> str | None:

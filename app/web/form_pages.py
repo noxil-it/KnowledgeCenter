@@ -368,7 +368,7 @@ async def request_page(request: Request, response_id: int, user: User = READER,
     # woran die Person gerade handelt: die Schritte ihrer Positionen, je mit Hinweis und Knöpfen
     mine = rights["decide"] | rights["do"] | rights["answer"]  # nicht reply: Dort gilt der Hinweis den Zuständigen
     acting = {i["step"]["id"]: i["step"] for i in row["items"] if i["id"] in mine}
-    # Umsetzung (C-288): was bei der Person liegt, die Zustände ihrer Schritte und was sich zur Abholung melden lässt
+    # Umsetzung (C-288): was bei der Person liegt, die Zustände ihrer Schritte und was sich mitteilen lässt
     doing = [i for i in row["items"] if i["id"] in rights["do"]]
     for item in doing:  # was sich an der Position wählen lässt: die Zustände ihres Schritts, dazu der, den sie trägt
         names = [s["name"] for s in item["step"]["stages"]]
@@ -376,7 +376,8 @@ async def request_page(request: Request, response_id: int, user: User = READER,
     return render(request, "form_request.html", {
         "doing": doing, "stages": any(i["stages"] for i in doing), "can_tell": any(s["ready"] for i in doing for s in i["step"]["stages"]),
         "untold": [i for i in doing if i["ready"] and i["told_at"] is None],
-        # für die Zahl am Abhol-Knopf, die der Wahl in der Karte folgt: Zustand, abholbereite Zustände, schon gemeldet
+        # für die Zahl am Knopf „Mitteilung senden“, die der Wahl in der Karte folgt: Zustand, Zustände mit Mitteilung,
+        # schon gemeldet
         "stage_state": [{"id": i["id"], "stage": i["stage"], "told": i["told_at"] is not None,
                          "ready": [s["name"] for s in i["step"]["stages"] if s["ready"]]} for i in doing if i["stages"]],
         "acting": list(acting.values()), "buttons": flows.buttons,
@@ -498,7 +499,8 @@ async def stage_request(request: Request, response_id: int, user: User = READER)
 
 @router.post(PAGE + "/antrag/{response_id:int}/bereit", dependencies=[Depends(csrf_protect)])
 async def ready_request(request: Request, response_id: int, user: User = READER):
-    """Abhol-Mitteilung auf Knopfdruck: was abholbereit und noch nicht gemeldet ist; note steht dabei (C-288)."""
+    """Mitteilung auf Knopfdruck: was in einem Zustand mit Mitteilung steht und noch nicht gemeldet ist; note steht
+    dabei (C-288, C-290)."""
     form = await request.form()
     if error := await _keep_stages(request, response_id, user, form):
         return redirect(_back(response_id), error=error)
@@ -509,8 +511,8 @@ async def ready_request(request: Request, response_id: int, user: User = READER)
             return redirect(_back(response_id), error=str(exc))
     if labels is None:
         raise HTTPException(404, "Diesen Antrag gibt es nicht.")
-    log.info("Antrag: zur Abholung gemeldet", extra={"by": user.id, "response_id": response_id, "positionen": len(labels)})
-    return redirect(_back(response_id), ok="Zur Abholung benachrichtigt.")
+    log.info("Antrag: Zustand mitgeteilt", extra={"by": user.id, "response_id": response_id, "positionen": len(labels)})
+    return redirect(_back(response_id), ok="Mitteilung gesendet.")
 
 
 @router.post(PAGE + "/antrag/{response_id:int}/ergaenzen", dependencies=[Depends(csrf_protect)])

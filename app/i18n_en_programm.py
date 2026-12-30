@@ -1258,11 +1258,11 @@ PATTERNS += (
 
 # Anträge: Zustände je Position, Ausgabe je Position, Abhol-Mitteilung auf Knopfdruck (C-288)
 TEXTS.update({
-    'Es ist nichts abholbereit, das noch nicht gemeldet ist.': 'Nothing is ready for pickup that has not been notified yet.',
+    'Es gibt nichts Neues mitzuteilen.': 'There is nothing new to notify.',
     'Mitteilungen sind abgeschaltet.': 'Notifications are switched off.',
     'Der Zustand stand schon so.': 'The status was already set.',
     'Zustand gesetzt.': 'Status set.',
-    'Zur Abholung benachrichtigt.': 'Notified for pickup.',
+    'Mitteilung gesendet.': 'Notification sent.',
     'Bitte erst die Positionen wählen.': 'Please select the items first.',
 })
 PATTERNS += (
