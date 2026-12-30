@@ -128,6 +128,8 @@ EVENTS: dict[str, Event] = {event.key: event for event in (
           "/formulare/antrag/1"),
     Event("antrag_entschieden", _FORMS, "Antrag entschieden", "Antrag genehmigt: Urlaubsantrag", "Von Max Beispiel.",
           "/formulare/antrag/1"),
+    Event("antrag_kenntnis", _FORMS, "Antrag zur Kenntnis", "Antrag zur Kenntnis: Urlaubsantrag",
+          "Genehmigung: genehmigt von Max Beispiel. Antrag von Erika Muster.", "/formulare/antrag/1"),
     Event("page_changed", _SPACES, "Seite geändert", "Seite geändert: Onboarding", "von Max Beispiel",
           "/bereiche/seite/1"),
     Event("page_comment", _SPACES, "Kommentar zu einer Seite", "Kommentar zu: Onboarding",

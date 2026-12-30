@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}{{ catalog.name }}{% endblock %}
+{# Katalog pflegen (C-266): Angaben oben, darunter die Einträge als Zeilen über die ganze Breite (app.js, kcCatalog).
+   Preise, Mengen und Bilder (C-267, C-268) sind Spalten, die der Katalog zuschaltet: Die Spalten der Zeile stehen
+   deshalb in --k-cols. In einer Reihe stehen die Felder ab 64rem Breite der Karte, mit zwei oder drei zugeschalteten
+   Spalten (roomy) erst ab 82rem – darunter als Karte je Eintrag, die Felder brechen um. Eigene Felder (C-272) legt
+   der Katalog unter „Felder der Einträge“ an (dort auch Preis, Menge, Bild, C-278); mit ihnen bleibt jeder Eintrag eine Karte, ihre Werte sind weitere Felder darin. #}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/antraege?ansicht=kataloge">← Kataloge</a></p>
+<div class="mt-2 flex flex-wrap items-center gap-3">
+  <h1 class="page-title mr-auto [overflow-wrap:anywhere]">{{ catalog.name }}</h1>
+  <span class="badge">Katalog</span>
+</div>
+{% if catalog.forms %}
+<p class="mt-2 text-muted">Verwendet in:
+  {% for f in catalog.forms %}<a class="text-link hover:underline" href="/formulare/{{ f.id }}/bearbeiten">{{ f.title }}</a>{{ ", " if not loop.last }}{% endfor %}</p>
+{% endif %}
+
+<form method="post" action="/antraege/kataloge/{{ catalog.id }}" class="mt-6 space-y-5" autocomplete="off"
+      x-data='kcCatalog({{ entries | tojson }}, {{ users | tojson }}, {{ limit }}, {{ kinds | tojson }}, {{ catalog.id }}, {{ fields | tojson }})'>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="entries" :value="entriesJson">
+  <input type="hidden" name="fields" :value="fieldsJson">
+
+  <section class="card grid gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)]">
+    <div>
+      <label class="field-label" for="k-name">Name</label>
+      <input class="input" id="k-name" name="name" type="text" value="{{ catalog.name }}" maxlength="{{ lengths.name }}" required>
+    </div>
+    <div>
+      <label class="field-label" for="k-text">Beschreibung (optional)</label>
+      <input class="input" id="k-text" name="description" type="text" value="{{ catalog.description }}" maxlength="{{ lengths.description }}">
+    </div>
+    <div>
+      <label class="field-label" for="k-zustaendig">Zuständig ohne Angabe am Eintrag</label>
+      <select class="input" id="k-zustaendig" name="default_owner">
+        <option value="">–</option>
+        {% for u in users %}<option value="{{ u.id }}" {{ "selected" if u.id == (catalog.default_owner_id or "") | string }}>{{ u.name }}</option>{% endfor %}
+      </select>
+    </div>
+    {# Felder der Einträge: Name, Art, bei „Auswahl“ die Werte; „Im Antrag“ aus: nur im Katalog und für
+       Bedingungen. Auch Preis, Menge und Bild sind Felder (C-278), je höchstens eines; am Preis steht die Währung. #}
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 lg:col-span-3">
+      <span class="text-sm font-medium" id="k-felder">Felder der Einträge</span>
+      <button type="button" class="btn btn-quiet btn-small" x-show="fields.length < {{ max_fields }}" @click="addField()">+ Feld</button>
+    </div>
+    <ol class="space-y-2 lg:col-span-3" x-show="fields.length" x-cloak aria-labelledby="k-felder">
+      <template x-for="(f, index) in fields" :key="f.key">
+        <li class="grid items-center gap-2 sm:grid-cols-[minmax(0,1.2fr)_10rem_minmax(0,1.6fr)_auto_auto]">
+          <input class="input" type="text" data-feld x-model="f.name" maxlength="{{ lengths.field }}" required :aria-label="'Name von Feld ' + (index + 1)" placeholder="Name des Felds">
+          <select class="input" x-model="f.kind" @change="resetField(f)" :aria-label="'Art von Feld ' + (index + 1)">
+            <template x-for="k in kindsFor(f)" :key="k[0]"><option :value="k[0]" x-text="k[1]" :selected="k[0] === f.kind"></option></template>
+          </select>
+          <span class="min-w-0"><input class="input" type="text" x-show="f.kind === 'auswahl'" x-model="f.options" :required="f.kind === 'auswahl'" :aria-label="'Werte von Feld ' + (index + 1)" placeholder="Werte, mit Komma getrennt">
+            <template x-if="f.kind === 'preis'">
+              <label class="flex items-center gap-2 text-sm">Währung
+                <input class="input w-24" name="currency" type="text" value="{{ catalog.currency }}" maxlength="{{ lengths.currency }}"></label>
+            </template></span>
+          {# an Preis, Menge und Bild unsichtbar statt weg: So bleiben die Spalten aller Zeilen gleich breit #}
+          <span class="flex min-h-11 items-center" :class="once(f) ? 'invisible max-sm:hidden' : ''"><label class="flex items-center gap-2 text-sm"><input class="switch" type="checkbox" x-model="f.shown"> Im Antrag zeigen</label></span>
+          <span class="flex justify-end gap-1">
+            <button type="button" class="btn btn-quiet btn-small" aria-label="Feld nach oben" @click="moveField(index, -1)" :disabled="index === 0">↑</button>
+            <button type="button" class="btn btn-quiet btn-small" aria-label="Feld nach unten" @click="moveField(index, 1)" :disabled="index === fields.length - 1">↓</button>
+            <button type="button" class="btn btn-quiet btn-small" :aria-label="'Feld ' + (index + 1) + ' entfernen'" @click="fields.splice(index, 1)">×</button>
+          </span>
+        </li>
+      </template>
+    </ol>
+  </section>
+
+  <section class="card @container p-6" aria-labelledby="k-eintraege" :style="'--k-cols:' + cols">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h2 class="heading text-lg" id="k-eintraege">Einträge</h2>
+      <span class="text-sm text-muted" x-text="entries.length" x-show="entries.length"></span>
+    </div>
+    <datalist id="k-rubriken"><template x-for="c in categories" :key="c"><option :value="c"></option></template></datalist>
+
+    <p class="empty mt-4" x-show="!entries.length" x-cloak>Noch keine Einträge.</p>
+    <p class="mt-3 text-sm text-danger" role="alert" x-show="problem" x-text="problem" x-cloak></p>
+    <div class="mt-4 hidden gap-2 text-sm font-medium" :class="ownFields.length ? '' : roomy ? '@[82rem]:grid @[82rem]:grid-cols-[var(--k-cols)]' : '@[64rem]:grid @[64rem]:grid-cols-[var(--k-cols)]'" x-show="entries.length" aria-hidden="true">
+      <span x-show="images" x-text="nameOf('bild')"></span><span>Bezeichnung</span><span>Rubrik</span><span>Beschreibung</span><span class="[overflow-wrap:anywhere]" x-show="prices" x-text="nameOf('preis')"></span><span class="[overflow-wrap:anywhere]" x-show="quantities" x-text="nameOf('menge')"></span><span>Zuständig</span><span>Zur Wahl</span><span></span>
+    </div>
+    <ol class="k-rows mt-2 space-y-3" :class="ownFields.length ? 'k-cards' : roomy ? 'k-roomy @[82rem]:space-y-2' : '@[64rem]:space-y-2'">
+      <template x-for="(e, index) in entries" :key="e.key">
+        <li class="grid items-end gap-2 rounded-lg border border-line p-3 @[40rem]:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]"
+            :class="[e.active ? '' : 'opacity-60', ownFields.length ? '' : roomy ? '@[82rem]:grid-cols-[var(--k-cols)] @[82rem]:items-center @[82rem]:border-0 @[82rem]:p-0' : '@[64rem]:grid-cols-[var(--k-cols)] @[64rem]:items-center @[64rem]:border-0 @[64rem]:p-0']">
+          {# Bild: gleich beim Wählen verkleinert und hochgeladen; zum Eintrag gehört es mit dem Speichern #}
+          <span x-show="images"><span class="k-label [overflow-wrap:anywhere]" aria-hidden="true" x-text="nameOf('bild')"></span>
+          <span class="flex items-center gap-1">
+            <label class="relative grid h-10 w-10 shrink-0 cursor-pointer place-content-center overflow-hidden rounded-lg border border-line bg-white text-lg text-neutral-500 hover:border-link focus-within:border-link" :class="e.busy ? 'opacity-50' : ''">
+              <input class="sr-only" type="file" accept="image/png,image/jpeg,image/gif,image/webp" @change="upload(e, $event)" :aria-label="(e.image ? 'Bild ersetzen bei Eintrag ' : 'Bild wählen für Eintrag ') + (index + 1)">
+              <img class="h-10 w-10 object-contain" x-show="e.image" :src="e.image ? '/antraege/kataloge/bild/' + e.image : ''" alt="">
+              <span x-show="!e.image" aria-hidden="true">+</span>
+            </label>
+            <button type="button" class="btn btn-quiet btn-small" x-show="e.image" :aria-label="'Bild von Eintrag ' + (index + 1) + ' entfernen'" @click="e.image = null">×</button>
+          </span></span>
+          <span class="min-w-0"><span class="k-label" aria-hidden="true">Bezeichnung</span>
+            <input class="input" type="text" data-eintrag x-model="e.name" maxlength="{{ lengths.entry }}" required :aria-label="'Bezeichnung von Eintrag ' + (index + 1)" placeholder="Bezeichnung"></span>
+          <span class="min-w-0"><span class="k-label" aria-hidden="true">Rubrik</span>
+            <input class="input" type="text" x-model="e.category" maxlength="{{ lengths.category }}" data-suggest="k-rubriken" :aria-label="'Rubrik von Eintrag ' + (index + 1)" placeholder="optional"></span>
+          <span class="min-w-0"><span class="k-label" aria-hidden="true">Beschreibung</span>
+            <input class="input" type="text" x-model="e.description" maxlength="{{ lengths.text }}" :aria-label="'Beschreibung von Eintrag ' + (index + 1)" placeholder="optional"></span>
+          <span class="min-w-0" x-show="prices"><span class="k-label [overflow-wrap:anywhere]" aria-hidden="true" x-text="nameOf('preis')"></span>
+            <input class="input" type="text" inputmode="decimal" x-model="e.price" maxlength="20" :aria-label="'Preis von Eintrag ' + (index + 1)" placeholder="Preis"></span>
+          <span class="min-w-0" x-show="quantities"><span class="k-label [overflow-wrap:anywhere]" aria-hidden="true" x-text="nameOf('menge')"></span>
+            <input class="input" type="number" min="1" max="{{ most }}" x-model="e.max" :aria-label="'Höchstmenge von Eintrag ' + (index + 1)" placeholder="bis {{ most }}"></span>
+          {# die Konten stehen erst in der Liste, wenn das Feld angefasst wird: Sonst trüge jede Zeile alle Konten #}
+          <span class="min-w-0"><span class="k-label" aria-hidden="true">Zuständig</span>
+          <select class="input" x-model="e.owner" @pointerdown="open = e.key" @focus="open = e.key" :aria-label="'Zuständig für Eintrag ' + (index + 1)">
+            <option value="">–</option>
+            <template x-for="u in (open === e.key ? users : users.filter((u) => u.id === e.owner))" :key="u.id">
+              <option :value="u.id" x-text="u.name" :selected="u.id === e.owner"></option>
+            </template>
+          </select></span>
+          {# die Werte in den eigenen Feldern: weitere Felder der Karte #}
+          <template x-for="f in ownFields" :key="f.key">
+            <label class="min-w-0"><span class="k-label [overflow-wrap:anywhere]" x-text="f.name || '–'"></span>
+              <template x-if="f.kind === 'text'"><input class="input" type="text" x-model="e.values[f.key]" maxlength="{{ lengths.value }}"></template>
+              <template x-if="f.kind === 'zahl'"><input class="input" type="text" inputmode="decimal" x-model="e.values[f.key]" maxlength="20"></template>
+              <template x-if="f.kind === 'datum'"><input class="input" type="date" x-init="$el.value = e.values[f.key] || ''" @change="e.values[f.key] = kcDateValue($el)"></template>
+              <template x-if="f.kind === 'auswahl'">
+                <select class="input" x-model="e.values[f.key]">
+                  <option value="">–</option>
+                  <template x-for="o in optionsOf(f)" :key="o"><option :value="o" x-text="o" :selected="o === e.values[f.key]"></option></template>
+                </select>
+              </template>
+              <template x-if="f.kind === 'janein'"><span class="flex min-h-11 items-center"><input class="switch" type="checkbox" x-model="e.values[f.key]"></span></template>
+            </label>
+          </template>
+          <label class="flex min-h-11 items-center gap-2 text-sm"><input class="switch" type="checkbox" x-model="e.active" :aria-label="'Eintrag ' + (index + 1) + ' steht zur Wahl'"><span :class="ownFields.length ? '' : roomy ? '@[82rem]:hidden' : '@[64rem]:hidden'">Zur Wahl</span></label>
+          <span class="flex justify-end gap-1">
+            <button type="button" class="btn btn-quiet btn-small" aria-label="Nach oben" @click="move(index, -1)" :disabled="index === 0">↑</button>
+            <button type="button" class="btn btn-quiet btn-small" aria-label="Nach unten" @click="move(index, 1)" :disabled="index === entries.length - 1">↓</button>
+            <button type="button" class="btn btn-quiet btn-small" :aria-label="'Eintrag ' + (index + 1) + ' entfernen'" @click="entries.splice(index, 1)">×</button>
+          </span>
+        </li>
+      </template>
+    </ol>
+
+    <div class="mt-4 flex flex-wrap items-center gap-2" x-show="!full">
+      <button type="button" class="btn btn-quiet btn-small" @click="add()">+ Eintrag</button>
+      <button type="button" class="btn btn-quiet btn-small" @click="pasting = !pasting" :aria-expanded="pasting.toString()">+ Mehrere einfügen</button>
+    </div>
+    <p class="mt-4 text-sm text-muted" x-show="full" x-cloak>Ein Katalog hat höchstens {{ limit }} Einträge.</p>
+    <div class="mt-3 grid gap-3 rounded-lg border border-line p-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" x-show="pasting && !full" x-cloak>
+      <div>
+        <label class="field-label" for="k-mehrere">Je Zeile ein Eintrag</label>
+        <textarea class="input min-h-28 py-2" id="k-mehrere" x-model="pasted"></textarea>
+      </div>
+      <div class="flex flex-col gap-3">
+        <div>
+          <label class="field-label" for="k-mehrere-rubrik">Rubrik (optional)</label>
+          <input class="input" id="k-mehrere-rubrik" type="text" x-model="pastedCategory" maxlength="{{ lengths.category }}" data-suggest="k-rubriken">
+        </div>
+        <div><button type="button" class="btn btn-quiet" @click="paste()">Übernehmen</button></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="flex flex-wrap items-center gap-2">
+    <button type="submit" class="btn btn-primary">Speichern</button>
+    <button type="submit" class="btn btn-danger btn-small ml-auto" formaction="/antraege/kataloge/{{ catalog.id }}/loeschen" formnovalidate data-halten data-frage="Katalog mit allen Einträgen löschen?">Löschen</button>
+  </div>
+</form>
+{% endblock %}

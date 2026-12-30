@@ -2170,6 +2170,26 @@
   .view-switch-on {
     @apply relative border-accent/50 bg-accent-surface text-link;
   }
+  /* Katalog pflegen (catalog_edit.html): Beschriftung über einem Feld, solange die Einträge als Karten stehen.
+     Stehen die Felder in einer Reihe, nennt der Kopf der Liste die Spalten – ab 64rem Breite der Karte, mit zwei
+     oder drei zugeschalteten Spalten (.k-roomy) erst ab 82rem. Mit eigenen Feldern (.k-cards) gar nicht. */
+  .k-label {
+    @apply mb-1 block text-xs text-muted;
+  }
+  @container (min-width: 64rem) {
+    .k-rows:not(.k-roomy) .k-label {
+      display: none;
+    }
+  }
+  @container (min-width: 82rem) {
+    .k-rows.k-roomy .k-label {
+      display: none;
+    }
+  }
+  /* mit eigenen Feldern (C-272) bleibt jeder Eintrag eine Karte: Die Beschriftungen bleiben stehen */
+  .k-rows.k-cards .k-label {
+    display: block;
+  }
   /* Zeile zum Ankreuzen mit eigenem Haken (Gruppen im Berechtigungsantrag, C-170): Die ganze Zeile ist
      Klickfläche, die gewählte ist hinterlegt. Der Haken nimmt die Schriftfarbe der Akzentfläche. */
   .pick {

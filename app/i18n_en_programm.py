@@ -478,6 +478,7 @@ TEXTS = {
     'Gruppe aus Berechtigungsantrag gestrichen': 'Group struck from permission request',
     'Berechtigungsantrag zurückgezogen': 'Permission request withdrawn',
     'Abgeschlossene Berechtigungsanträge gelöscht': 'Completed permission requests deleted',
+    'Abgeschlossene Anträge gelöscht': 'Completed requests deleted',
     'Diese Adresse gehört zu einer Person aus dem Verzeichnis der Berechtigungsanträge. Einem Konto ordnet sie die Verwaltung zu (Benutzer und Rechte).': 'This address belongs to a person from the directory of the permission requests. The administration assigns it to an account (Users and rights).',
     'Bitte Vorname und Nachname der neuen Person angeben.': 'Please enter first and last name of the new person.',
     'Diesem Antrag lässt sich kein Konto zuordnen.': 'No account can be assigned to this request.',
@@ -608,6 +609,12 @@ PATTERNS = (
     ('Gespeichert, aber nicht gesendet: {}', 'Saved, but not sent: {t}'),
     ('{}: Die E-Mail-Adresse ist ungültig.', '{}: the e-mail address is invalid.'),
     ('„{}“ braucht mindestens eine Option.', '“{}” needs at least one option.'),
+    ('„{}“: Die Bedingung fürs Anzeigen braucht eine Frage, die davor steht.',
+     '“{}”: the condition for showing it needs a question that comes before it.'),
+    ('„{}“: Bitte die Bedingung fürs Anzeigen angeben.', '“{}”: please enter the condition for showing it.'),
+    ('„{}“: Fürs Anzeigen gibt es höchstens {} Bedingungen.', '“{}”: there are at most {} conditions for showing it.'),
+    ('„{}“: Die Bedingung fürs Anzeigen nennt eine Option, die „{}“ nicht hat.',
+     '“{}”: the condition for showing it names an option that “{}” does not have.'),
     ('„{}“ braucht den Text, der zur Kenntnis zu nehmen ist.', '“{}” needs the text to be acknowledged.'),
     ('Ergebnisse gibt es ab {} Antworten.', 'Results are available from {} answers.'),
     ('{}: Bitte eine Zahl von 0 bis 1000.', '{t}: please enter a number from 0 to 1000.'),
@@ -879,6 +886,7 @@ JS = (
     'fehlgeschlagen',
     'Keine Antwort von der Anwendung.',
     'Die Suche ist fehlgeschlagen.',
+    'Das Bild ließ sich nicht hochladen.',
     'Die KI-Antwort konnte nicht erzeugt werden.',
     'Die Suche ist fehlgeschlagen. Bitte versuchen Sie es noch einmal.',
     'Abbrechen',
@@ -912,6 +920,16 @@ JS = (
     'Die Datei ist zu groß.',
     'Die Datei wird noch hochgeladen.',
     'Diese Art von Datei zeigt das Brett nicht.',
+    'Die Auswahl ließ sich nicht laden.',
+    'Zuständige aus',
+    'Zuständige aus der Auswahl',
+    'Frage',
+    'Dateneigentümer',
+    'Summe des Antrags', 'Bezeichnung', 'Rubrik', 'Einzelpreis', 'Menge', 'Feld fehlt im Formular',
+    'Frage fehlt im Formular', 'Antwort', 'enthält nicht',
+    'Antragstellende Person', 'Abteilung', 'Standort', 'Gruppe', 'ist in', 'ist nicht in',
+    'ist', 'ist nicht', 'enthält', 'ab', 'unter', 'ist Ja', 'ist Nein',
+    'Funktion', 'Vorgesetzte', 'Firma', 'ab dem', 'vor dem', 'ist am',
 )
 TEXTS.update({
     'Datum wählen': 'Choose date',
@@ -1078,4 +1096,162 @@ TEXTS.update({  # Sicherheitsprüfung vom 22.12.2026 (B-67 bis B-78)
 PATTERNS += (
     ('Zusammengeführt: {}. Paare mit einem Administrator bitte einzeln zusammenführen.',
      'Merged: {}. Please merge pairs with an administrator one by one.'),
+)
+
+TEXTS.update({  # Ablauf eines Antrags, Fragearten „Person“ und „Auswahl mit Zuständigen“ (C-259, C-260)
+    'Die Auswahl ließ sich nicht laden.': 'The selection could not be loaded.',
+    'Der Ablauf ist nicht lesbar.': 'The workflow cannot be read.',
+    'Genehmigt. Der Antrag geht an den nächsten Schritt.': 'Approved. The request moves on to the next step.',
+    'Als umgesetzt gemeldet.': 'Reported as carried out.',
+    'Antrag zurückgezogen.': 'Request withdrawn.',
+    'An diesem Antrag ist für Sie nichts umzusetzen.': 'There is nothing for you to carry out in this request.',
+    'Diese Position lässt sich nicht (mehr) streichen.': 'This item cannot (or can no longer) be struck.',
+    'Diesem Antrag lässt sich kein Konto zuordnen.': 'No account can be assigned to this request.',
+    'Bitte das Konto aus der Liste wählen. Fehlt es dort, das Verzeichnis neu lesen.':
+        'Please choose the account from the list. If it is missing there, read the directory again.',
+    'Diese Auswahl gibt es nicht.': 'This selection does not exist.',
+    'Bitte erst die Person wählen.': 'Please choose the person first.',
+    'Sie stehen nicht im Verzeichnis.': 'You are not listed in the directory.',
+    'Bitte wählen, wessen Rechte die Person bekommen soll.': 'Please choose whose rights the person is to get.',
+    'Das ist dieselbe Person.': 'That is the same person.',
+    'Dieses Verzeichnis ist nicht eingerichtet.': 'This directory is not set up.',
+    'Diese Frageart gibt es nur in Antragsformularen.': 'This type of question exists only in request forms.',
+    'Bitte aus der Liste wählen, wessen Rechte die Person bekommen soll.':
+        'Please choose from the list whose rights the person is to get.',
+})
+PATTERNS += (
+    ('Ein Ablauf hat höchstens {} Schritte.', 'A workflow has at most {} steps.'),
+)
+
+TEXTS.update({  # Ablauf: mehrere Zuständige, Kenntnisnahme und Rückfrage, Einstellungen je Schritt (C-261–C-264)
+    'Die Schritte des Ablaufs stehen fest, seit das Antragsformular gesendet ist. Wer zuständig ist und die Einstellungen der Schritte lassen sich weiter ändern.':
+        'The steps of the workflow are fixed once the request form has been sent. Who is responsible and the settings of the steps can still be changed.',
+    'Der Ablauf braucht mindestens eine Genehmigung oder eine Umsetzung.':
+        'The workflow needs at least one approval or one implementation.',
+    'Bitte beim Ablehnen eine Bemerkung angeben.': 'Please give a remark when rejecting.',
+    'An diesem Antrag ist nichts zu ergänzen.': 'There is nothing to add to this request.',
+    'Bitte die Ergänzung eintragen.': 'Please enter the addition.',
+    'Ergänzung gesendet.': 'Addition sent.',
+    'Zugestimmt. Es fehlen noch weitere Zustimmungen.': 'Agreed. Further agreements are still missing.',
+    'Rückfrage': 'Query',
+    'Eine Zustimmung genügt': 'One agreement is enough',
+    'Alle müssen zustimmen': 'Everyone must agree',
+    'zugestimmt': 'agreed',
+    'ergänzt': 'added to',
+    'zur Kenntnis': 'for information',
+    'Ergänzung senden': 'Send addition',
+    'Zuständige aus der Auswahl': 'Owners from the choice',
+    'Zuständige aus': 'Owners from',
+    'Dateneigentümer': 'Data owners',
+    'Antrag zur Kenntnis': 'Request for information',
+})
+PATTERNS += (
+    ('Ein Schritt hat höchstens {} Einträge je Liste.', 'A step has at most {} entries per list.'),
+    ('Schritt {} ({}): Bitte eintragen, wer zuständig ist.', 'Step {1} ({2t}): please enter who is responsible.'),
+    ('Schritt {} ({}): Bitte die Stelle nennen.', 'Step {1} ({2t}): please name the position.'),
+    ('Schritt {} ({}): Bitte die Gruppe nennen.', 'Step {1} ({2t}): please name the group.'),
+    ('Schritt {} ({}): Bitte das Konto wählen.', 'Step {1} ({2t}): please choose the account.'),
+    ('Schritt {} ({}): Für „Zuständige aus der Auswahl“ braucht das Formular eine Frage der Art „Auswahl mit Zuständigen“.',
+     'Step {1} ({2t}): for “Owners from the choice” the form needs a question of the type “Choice with owners”.'),
+)
+# Kataloge (C-266)
+TEXTS.update({
+    'Die Einträge sind nicht lesbar.': 'The entries cannot be read.',
+    'Jeder Eintrag braucht eine Bezeichnung.': 'Every entry needs a name.',
+    'Der Katalog wird in einem Antragsformular verwendet.': 'The catalogue is used in a request form.',
+    'Diesen Katalog gibt es nicht.': 'This catalogue does not exist.',
+    'Diesen Katalog gibt es nicht mehr.': 'This catalogue no longer exists.',
+    'Katalog gelöscht.': 'Catalogue deleted.',
+    'Neuer Katalog': 'New catalogue',
+})
+PATTERNS += (
+    ('Ein Katalog hat höchstens {} Einträge.', 'A catalogue has at most {} entries.'),
+    ('Der Eintrag „{}“ steht zweimal im Katalog.', 'The entry “{}” is in the catalogue twice.'),
+    ('Einen Katalog „{}“ gibt es schon.', 'A catalogue “{}” already exists.'),
+    ('Der Katalog wird in {} Antragsformularen verwendet.', 'The catalogue is used in {} request forms.'),
+    ('Es gibt höchstens {} Kataloge.', 'There are at most {} catalogues.'),
+)
+
+# Schritt nur ab einer Summe (C-269)
+TEXTS.update({
+    'entfällt': 'not required',
+    'Antrag gestellt. Eine Genehmigung war nicht nötig.': 'Request submitted. No approval was needed.',
+    'Antrag gestellt. Bitte ergänzen Sie ihn noch.': 'Request submitted. Please add to it.',
+    'Eine Bedingung mit Summe oder Einzelpreis braucht im Formular eine Auswahl aus einem Katalog mit Preisen.':
+        'A condition on the total or the unit price needs a selection from a catalogue with prices in the form.',
+    'Eine Bedingung fragt nach einem Feld, das kein Katalog des Formulars hat.':
+        'A condition asks for a field that no catalogue of the form has.',
+    'Eine Bedingung fragt nach einer Frage, die das Formular nicht hat.':
+        'A condition asks for a question that the form does not have.',
+    'Frage fehlt im Formular': 'Question missing in the form',
+    'enthält nicht': 'does not contain', 'und': 'and', 'oder': 'or',
+    'Antragstellende Person': 'Requester', 'ist in': 'is in', 'ist nicht in': 'is not in',
+
+    # eigene Felder je Katalog (C-272), Bedingungen am Schritt (C-273)
+    'wenn': 'if', 'sonst': 'otherwise', 'alle Bedingungen': 'all conditions', 'eine der Bedingungen': 'one of the conditions',
+    'Summe des Antrags': 'Total of the request', 'Einzelpreis': 'Unit price', 'ist': 'is', 'ist nicht': 'is not',
+    'enthält': 'contains', 'unter': 'below', 'ist Ja': 'is Yes', 'ist Nein': 'is No', 'Zahl': 'Number',
+    'Auswahl': 'Choice', 'Ja / Nein': 'Yes / No', 'Feld fehlt im Formular': 'Field missing in the form',
+    'Die Felder sind nicht lesbar.': 'The fields cannot be read.',
+    'Jedes Feld braucht einen Namen.': 'Every field needs a name.',
+    'nie': 'never', 'nach 3 Monaten': 'after 3 months', 'nach 6 Monaten': 'after 6 months',
+    'nach 1 Jahr': 'after 1 year', 'nach 2 Jahren': 'after 2 years', 'nach 3 Jahren': 'after 3 years',
+    'nach 5 Jahren': 'after 5 years', 'nach 10 Jahren': 'after 10 years',
+    'Preis': 'Price', 'Menge': 'Quantity', 'Bild': 'Image', 'Höchstmenge': 'Maximum',
+})
+PATTERNS += (
+    ('Die Summe „{}“ ist nicht lesbar.', 'The total “{}” cannot be read.'),
+    ('Eine Summe ist höchstens {}.', 'A total is at most {}.'),
+    ('Schritt {} ({}): Eine Bedingung mit Summe oder Einzelpreis braucht im Formular eine Auswahl aus einem Katalog mit Preisen.',
+     'Step {1} ({2t}): A condition on the total or the unit price needs a selection from a catalogue with prices in the form.'),
+    ('Schritt {} ({}): Eine Bedingung fragt nach einem Feld, das kein Katalog des Formulars hat.',
+     'Step {1} ({2t}): A condition asks for a field that no catalogue of the form has.'),
+    ('Schritt {} ({}): Bitte die Bedingung angeben.', 'Step {1} ({2t}): please enter the condition.'),
+    ('Schritt {} ({}): Eine Bedingung fragt nach einer Frage, die das Formular nicht hat.',
+     'Step {1} ({2t}): A condition asks for a question that the form does not have.'),
+    ('Schritt {} ({}): „Sonst“ braucht davor einen Schritt mit Bedingung.',
+     'Step {1} ({2t}): “Otherwise” needs a step with a condition before it.'),
+    ('Die Zahl „{}“ ist nicht lesbar.', 'The number “{}” cannot be read.'),
+    ('Schritt {}: Die Zahl „{}“ ist nicht lesbar.', 'Step {1}: The number “{2}” cannot be read.'),
+    ('Ein Katalog hat höchstens {} Felder.', 'A catalogue has at most {} fields.'),
+    ('Ein Katalog hat nur ein Feld der Art „{}“.', 'A catalogue has only one field of the kind “{1t}”.'),
+    ('Das Feld „{}“ gibt es zweimal.', 'The field “{}” exists twice.'),
+    ('Das Feld „{}“ braucht Werte zur Auswahl.', 'The field “{}” needs values to choose from.'),
+    ('Schritt {}: Die Summe „{}“ ist nicht lesbar.', 'Step {1}: The total “{2}” cannot be read.'),
+    ('Schritt {}: Eine Summe ist höchstens {}.', 'Step {1}: A total is at most {2}.'),
+    ('Schritt {}: {}', 'Step {1}: {2t}'),  # zuletzt: sonst griffe es vor den genaueren Mustern
+)
+
+# Kataloge als Shop: Preis, Menge, Bild (C-267, C-268)
+TEXTS.update({
+    'Das Bild ließ sich nicht hochladen.': 'The image could not be uploaded.',
+    'Bitte erst speichern: Es liegen zu viele Bilder ohne Eintrag bereit.': 'Please save first: too many images are waiting without an entry.',
+})
+PATTERNS += (
+    ('Der Preis „{}“ ist nicht lesbar.', 'The price “{}” cannot be read.'),
+    ('Ein Preis ist höchstens {}.', 'A price is at most {}.'),
+    ('„{}“: Der Preis „{}“ ist nicht lesbar.', '“{1}”: The price “{2}” cannot be read.'),
+    ('„{}“: Ein Preis ist höchstens {}.', '“{1}”: A price is at most {2}.'),
+    ('„{}“: Die Höchstmenge ist eine Zahl von 1 bis {}.', '“{1}”: The maximum quantity is a number from 1 to {2}.'),
+    ('Bilder müssen PNG, JPEG, GIF oder WebP sein und höchstens {} MB groß.', 'Images must be PNG, JPEG, GIF or WebP and at most {} MB in size.'),
+    ('„{}“: Von „{}“ gibt es höchstens {}.', '“{1}”: At most {3} of “{2}”.'),
+    ('„{}“: „{}“ gibt es nur einmal.', '“{1}”: “{2}” is available only once.'),
+)
+
+# Anträge, Ausbau (C-281–C-286): Datum, Funktion / Vorgesetzte / Firma, Gruppen, Rückfrage beim Entscheiden, Frist
+TEXTS.update({
+    'Funktion': 'Job title', 'Vorgesetzte': 'Superiors', 'ab dem': 'from', 'vor dem': 'before', 'ist am': 'is on',
+    'nur melden': 'report only', 'genehmigen': 'approve', 'ablehnen': 'reject',
+    'danach von selbst genehmigt': 'then approved automatically',
+    'danach von selbst abgelehnt': 'then rejected automatically',
+    'Frist abgelaufen': 'Deadline expired', 'Rückfrage gestellt': 'query sent',
+    'Rückfrage gestellt.': 'Query sent.', 'Bitte die Rückfrage eintragen.': 'Please enter the query.',
+    # davor steht die Frage: „{}“: {} greift zuerst
+    'Die Bedingung fürs Anzeigen braucht ein Datum.': 'The condition for showing it needs a date.',
+    'Die antragstellende Person hat kein aktives Konto mehr.': 'The requester no longer has an active account.',
+    'Zu diesem Antrag können Sie nichts (mehr) fragen.': 'You cannot (or can no longer) ask anything about this request.',
+})
+PATTERNS += (
+    ('„{}“ ist kein Datum.', '“{}” is not a date.'),  # davor stehen Eintrag und Feld: „{}“: {} greift zuerst
+    ('Eine Gruppe hat eine bis {} Bedingungen.', 'A group has one to {} conditions.'),
 )

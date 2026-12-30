@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from pydantic import BeforeValidator
 
-from app import design, i18n, titles
+from app import catalogs, design, i18n, titles
 from app.auth.deps import SIGNED_IN_COOKIE
 from app.auth.service import ROLE_LABELS, ROLES, Session
 from app.connections import TABS
@@ -78,6 +78,8 @@ templates.env.filters["filesize"] = format_filesize
 templates.env.filters["isodate"] = lambda value: f"{value[8:10]}.{value[5:7]}.{value[:4]}" if value and len(value) >= 10 else "–"
 templates.env.filters["thousands"] = lambda value: f"{value:,}".replace(",", ".")
 templates.env.filters["initials"] = _initials
+templates.env.filters["money"] = catalogs.money  # Betrag in Cent, Währung: 1.234,50 €
+templates.env.filters["fieldvalue"] = catalogs.field_text  # Wert eines eigenen Katalog-Felds (C-272)
 templates.env.globals["badge_class"] = lambda ext: f"badge-ext {BADGE_CLASSES.get(ext, '')}".strip()  # Dateiendung: bleibt groß
 templates.env.globals["role_labels"] = ROLE_LABELS
 templates.env.globals["roles"] = ROLES
@@ -126,6 +128,8 @@ templates_en.env.filters.update(templates.env.filters)
 templates_en.env.globals.update(templates.env.globals)
 templates.env.filters["t"] = lambda value: value
 templates_en.env.filters["t"] = i18n.t
+templates_en.env.filters["money"] = lambda cents, currency="": catalogs.money(cents, currency, english=True)
+templates_en.env.filters["fieldvalue"] = lambda field: catalogs.field_text(field, english=True)
 templates_en.env.globals["js_texts"] = i18n.js_texts()  # Texte, die app.js selbst einsetzt (base.html)
 for _name in ("connection_tabs", "account_tabs", "admin_nav"):  # (Schlüssel, Adresse, Beschriftung, …)
     templates_en.env.globals[_name] = tuple((item[0], item[1], i18n.t(item[2]), *item[3:])

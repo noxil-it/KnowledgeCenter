@@ -122,6 +122,17 @@ async def merge(conn: AsyncConnection, pair: Pair) -> None:
     await conn.execute(text("DELETE FROM sessions WHERE user_id = :drop"), {"drop": drop})
     for table, column in await _references(conn):
         await _move(conn, table, column, keep, drop)
+    # Anträge führen zwei Verweise ohne Fremdschlüssel: bei wem ein Antrag lag, und wer in einer „Auswahl mit
+    # Zuständigen“ über einen Eintrag der eigenen Liste entscheidet
+    await conn.execute(text(
+        "UPDATE form_responses SET held_by = ARRAY(SELECT DISTINCT x FROM unnest(array_replace(held_by, "
+        "CAST(:drop AS integer), CAST(:keep AS integer))) x ORDER BY 1) WHERE CAST(:drop AS integer) = ANY(held_by)"),
+        {"keep": keep, "drop": drop})
+    await conn.execute(text(
+        "UPDATE form_questions SET config = jsonb_set(config, '{owners}', (SELECT jsonb_object_agg(o.key, CASE WHEN "
+        "o.value = to_jsonb(CAST(:drop AS integer)) THEN to_jsonb(CAST(:keep AS integer)) ELSE o.value END) "
+        "FROM jsonb_each(config -> 'owners') o)) WHERE jsonb_typeof(config -> 'owners') = 'object' "
+        "AND config -> 'owners' <> '{}'"), {"keep": keep, "drop": drop})
     # der Weg des anderen Kontos führt künftig ins bleibende
     if new.external_id:
         await conn.execute(text("INSERT INTO user_links (provider, external_id, user_id) VALUES (:p, :x, :keep) "

@@ -2,6 +2,8 @@
 {% block title %}{{ form.title }}{% endblock %}
 {% from "_survey.html" import survey_bars, card_span %}
 {% block content %}
+{# die Bedingungen einer Frage in Worten; eine Gruppe steht in Klammern (C-284) #}
+{% macro rule_text(set) %}{% for r in set.rules %}{% if r.rules %}({{ rule_text(r) }}){% else %}„{{ r.label }}“ {{ r.text | t }}{% if r.say %} „{{ r.say }}“{% endif %}{% endif %}{% if not loop.last %} {{ ("oder" if set.match == "eine" else "und") | t }} {% endif %}{% endfor %}{% endmacro %}
 <p class="text-sm"><a class="text-link hover:underline" href="{{ home }}">← {{ "Anträge" if form.approval else "Umfragen" }}</a></p>
 <h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ form.title }}</h1>
 <p class="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
@@ -23,24 +25,143 @@
 {% endif %}
 
 {% if not done and not (result and not may_answer) %}
-<form method="post" action="/formulare/{{ form.id }}" class="mt-6 space-y-4">
+<form method="post" action="/formulare/{{ form.id }}" class="mt-6 space-y-4" {% if rules and may_answer %}x-data="kcFormShow" @change="apply()" @input="apply()"{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <fieldset {{ "disabled" if not may_answer }}>
   {# ab breiten Fenstern kurze Fragen nebeneinander (C-249, forms.card_widths) #}
   <div class="grid gap-5 xl:grid-cols-6">
   {% set ns = namespace(n=0) %}
   {% for q in questions %}
+  {# erscheint nur, wenn eine Frage davor passend beantwortet ist (C-276); in der Vorschau steht die Bedingung da #}
+  {% set rule = rules.get(q.id) %}
+  {% set hide = rule and may_answer %}
+  {% set rule_note %}{% if rule and not may_answer %}<p class="mb-2 text-xs font-normal text-muted">Erscheint nur, wenn {{ rule_text(rule) }}</p>{% endif %}{% endset %}
   {% if q.kind == "abschnitt" %}
-  <h2 class="heading pt-4 text-xl xl:col-span-6">{{ q.label | t }}</h2>
+  <div class="pt-4 xl:col-span-6" {% if hide %}data-zeigen='{{ rule | tojson }}' hidden{% endif %}>{{ rule_note }}<h2 class="heading text-xl">{{ q.label | t }}</h2></div>
   {% else %}
   {% set ns.n = ns.n + 1 %}
   {% set name = "q" ~ q.id %}
-  <section class="card p-6 {{ card_span[widths[loop.index0]] }}">
+  <section class="card p-6 {{ card_span[widths[loop.index0]] }}" {% if hide %}data-zeigen='{{ rule | tojson }}' hidden{% endif %}>
+    {% if hide %}<fieldset class="min-w-0" data-zeigen-feld disabled>{% endif %}{{ rule_note }}
     {% set label_text %}<span class="mr-2 font-mono text-sm text-link" aria-hidden="true">{{ "%02d" | format(ns.n) }}</span>{{ q.label | t }}{% if q.required %}&nbsp;<span class="text-danger" title="Pflichtfrage">*</span>{% endif %}{% endset %}
     {% if q.kind == "kenntnis" %}
     <h2 class="font-semibold">{{ label_text }}</h2>
     <div class="mt-3 max-h-96 overflow-y-auto rounded-lg border border-line bg-bg px-4 py-3 text-sm whitespace-pre-line [overflow-wrap:anywhere]" tabindex="0">{{ q.body }}</div>
     <label class="mt-4 flex items-start gap-2 font-medium"><input class="mt-1" type="checkbox" name="{{ name }}" value="ja" required> <span>Gelesen und zur Kenntnis genommen</span></label>
+    {% elif q.kind == "person" %}
+    {# eine Person aus dem Verzeichnis, als Vorgabe die eigene; mit „Neue Person möglich“ auch jemand, den es noch nicht gibt #}
+    {% set pk = picks[q.id] %}
+    <div x-data='kcFormPerson({{ q.id }})'>
+      <span class="block font-semibold" id="{{ name }}-frage">{{ label_text }}</span>
+      {% if not pk.ready %}<p class="mt-3 text-sm text-muted">Dieses Verzeichnis ist nicht eingerichtet.</p>
+      {% else %}
+      <datalist id="{{ name }}-liste">{% for p in pk.people %}<option value="{{ p.name }}" label="{{ [p.department, p.email] | select | join(' · ') }}" data-id="{{ p.id }}"></option>{% endfor %}</datalist>
+      {% if q.config.allow_new %}
+      <div class="mt-3 flex flex-wrap gap-2" role="group" aria-labelledby="{{ name }}-frage">
+        {% for value, label in (("", "Vorhandene Person"), ("1", "Neue Person")) %}
+        <label class="chip {{ 'chip-on' if not value }}" :class="{ 'chip-on': neu === '{{ value }}' }"><input class="sr-only" type="radio" name="{{ name }}_neu" value="{{ value }}" x-model="neu" @change="tell()" {{ "checked" if not value }}> {{ label | t }}</label>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <div class="mt-3 max-w-md" x-show="neu !== '1'">
+        <input class="input" id="{{ name }}-name" aria-labelledby="{{ name }}-frage" value="{{ pk.own.name if pk.own }}" maxlength="200" {{ "required" if q.required }} :required="{{ "true" if q.required else "false" }} && neu !== '1'" @change="tell()" data-suggest="{{ name }}-liste" data-suggest-id="{{ name }}" data-suggest-pick autocomplete="off">
+        <input type="hidden" name="{{ name }}" value="{{ pk.own.id if pk.own }}" data-person>
+      </div>
+      {% if q.config.allow_new %}
+      <div class="mt-3 grid max-w-2xl gap-4 sm:grid-cols-2" x-show="neu === '1'" x-cloak>
+        <div><label class="field-label" for="{{ name }}-vorname">Vorname</label>
+          <input class="input" id="{{ name }}-vorname" name="{{ name }}_vorname" maxlength="100" :required="neu === '1'" :disabled="neu !== '1'" autocomplete="off"></div>
+        <div><label class="field-label" for="{{ name }}-nachname">Nachname</label>
+          <input class="input" id="{{ name }}-nachname" name="{{ name }}_nachname" maxlength="100" :required="neu === '1'" :disabled="neu !== '1'" autocomplete="off"></div>
+      </div>
+      {% endif %}
+      {% endif %}
+    </div>
+    {% elif q.kind == "eintraege" and picks[q.id].source == "katalog" %}
+    {# Einträge eines Katalogs (C-266), nach Rubriken; ab 13 Einträgen mit Suche. Führt der Katalog Bilder, Preise,
+       Mengen (C-267, C-268), stehen sie am Eintrag; die Menge nur an gewählten, darunter die Summe. #}
+    {% set pk = picks[q.id] %}
+    <fieldset x-data='kcCatalogPick({{ (pk.catalog.currency if pk.catalog else "") | tojson }})' @change="count()" @input="typed($event)">
+      <legend class="font-semibold">{{ label_text }}<span class="ml-2 text-sm font-normal text-link" x-show="picked" x-cloak><span x-text="picked"></span> gewählt</span></legend>
+      {% if not pk.ready %}
+      <p class="mt-2 text-sm text-muted" role="status">Diesen Katalog gibt es nicht mehr.</p>
+      {% elif not pk.catalog.entries %}
+      <p class="mt-2 text-sm text-muted" role="status">Der Katalog hat keine Einträge.</p>
+      {% else %}
+      {% if pk.catalog.search %}
+      <input class="input mt-3 max-w-md" type="search" data-search placeholder="Eintrag suchen" aria-label="Einträge suchen" autocomplete="off">
+      {% endif %}
+      <div class="mt-3 grid gap-4">
+        {% for section, entries in pk.catalog.sections %}
+        <div data-node {% if section %}role="group" aria-label="{{ section }}"{% endif %}>
+          {% if section %}<p class="text-sm font-semibold text-muted">{{ section }}</p>{% endif %}
+          <div class="mt-1 grid gap-x-4 gap-y-0.5 sm:grid-cols-2 2xl:grid-cols-3">
+            {% for e in entries %}
+            {% set facts = e.fields | selectattr("shown") | list %}
+            <div class="pick" data-text="{{ (e.name ~ ' ' ~ e.category ~ ' ' ~ e.description ~ ' ' ~ facts | map('fieldvalue') | join(' ')) | lower }}">
+              <label class="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+                <input class="pick-box" type="checkbox" name="{{ name }}" value="{{ e.id }}" data-pick {% if e.price_cents is not none %}data-price="{{ e.price_cents }}"{% endif %}>
+                {% if pk.catalog.images %}{# ohne Bild bleibt der Platz, damit die Bezeichnungen untereinander stehen #}
+                <span class="grid h-16 w-16 shrink-0 place-content-center overflow-hidden rounded-lg {{ 'border border-line bg-white' if e.image else 'bg-bg' }}">{% if e.image %}<img class="h-16 w-16 object-contain" src="{{ e.image }}" alt="" loading="lazy" width="64" height="64">{% endif %}</span>{% endif %}
+                <span class="min-w-0"><span class="block [overflow-wrap:anywhere]">{{ e.name }}</span>
+                  {% if e.description %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ e.description }}</span>{% endif %}
+                  {% if facts %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{% for f in facts %}{{ f.name }}: {{ f | fieldvalue }}{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}
+                  {% if e.owner_name %}<span class="block text-xs text-muted">entscheidet: {{ e.owner_name }}</span>{% endif %}</span>
+              </label>
+              {% if e.price_cents is not none or e.max > 1 %}
+              <span class="flex shrink-0 cursor-default flex-col items-end gap-1">
+                {% if e.price_cents is not none %}<span class="whitespace-nowrap font-medium tabular-nums">{{ e.price_cents | money(pk.catalog.currency) }}</span>{% endif %}
+                {% if e.max > 1 %}<input class="input h-8 min-h-8 w-20 text-right text-sm" type="number" name="{{ name }}_m{{ e.id }}" value="1" min="1" max="{{ e.max }}" inputmode="numeric" data-qty hidden disabled aria-label="Menge: {{ e.name }}">{% endif %}
+              </span>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% if pk.catalog.prices %}
+      <p class="mt-3 border-t border-line pt-3 text-right font-medium" aria-live="polite" x-show="total" x-cloak>Summe: <span class="tabular-nums" x-text="total"></span></p>
+      {% endif %}
+      {% endif %}
+    </fieldset>
+    {% elif q.kind == "eintraege" and picks[q.id].source == "liste" %}
+    {% set pk = picks[q.id] %}
+    <fieldset>
+      <legend class="font-semibold">{{ label_text }}</legend>
+      <div class="mt-3 grid gap-x-4 gap-y-0.5 sm:grid-cols-2 2xl:grid-cols-3">
+        {% for o in q.options %}
+        <label class="pick">
+          <input class="pick-box" type="checkbox" name="{{ name }}" value="{{ o }}">
+          <span class="min-w-0"><span class="block [overflow-wrap:anywhere]">{{ o }}</span>
+            {% if pk.owners.get(o) %}<span class="block text-xs text-muted">entscheidet: {{ pk.owners[o].name }}</span>{% endif %}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% elif q.kind == "eintraege" %}
+    {# Gruppen aus dem Verzeichnis: Die Liste hängt an der Person und wird nachgeladen (form_items.html) #}
+    {% set pk = picks[q.id] %}
+    <div x-data='kcFormItems("/formulare/{{ form.id }}/auswahl/{{ q.id }}", {{ pk.person or 0 }})' @kc-person.window="person($event.detail)" @change="count()" @input="search($event)">
+      <span class="block font-semibold">{{ label_text }}<span class="ml-2 text-sm font-normal text-link" x-show="picked" x-cloak><span x-text="picked"></span> gewählt</span></span>
+      {% if not pk.ready %}<p class="mt-3 text-sm text-muted">Dieses Verzeichnis ist nicht eingerichtet.</p>
+      {% else %}
+      {% if pk.like %}
+      <datalist id="{{ name }}-wie-liste">{% for p in pk.people %}<option value="{{ p.name }}" label="{{ [p.department, p.email] | select | join(' · ') }}" data-id="{{ p.id }}"></option>{% endfor %}</datalist>
+      <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Art">
+        {% for key, label in modes %}
+        <label class="chip {{ 'chip-on' if loop.first }}" :class="{ 'chip-on': art === '{{ key }}' }"><input class="sr-only" type="radio" name="{{ name }}_art" value="{{ key }}" x-model="art" @change="load()" {{ "checked" if loop.first }}> {{ label | t }}</label>
+        {% endfor %}
+      </div>
+      <div class="mt-3 max-w-md" x-show="art === 'wie'" x-cloak>
+        <label class="field-label" for="{{ name }}-wie">Rechte wie</label>
+        <input class="input" id="{{ name }}-wie" maxlength="200" @change="later()" data-suggest="{{ name }}-wie-liste" data-suggest-id="{{ name }}_wie" data-suggest-pick autocomplete="off">
+        <input type="hidden" name="{{ name }}_wie" value="" data-wie>
+      </div>
+      {% endif %}
+      <div class="mt-3" x-ref="box" aria-live="polite"></div>
+      {% endif %}
+    </div>
     {% elif q.kind in ("text", "datum") %}
     <label class="block font-semibold" for="{{ name }}">{{ label_text }}</label>
     {% if q.kind == "text" %}<textarea class="input mt-3 min-h-24 py-2" id="{{ name }}" name="{{ name }}" maxlength="4000" {{ "required" if q.required }}></textarea>
@@ -65,6 +186,7 @@
       </div>
     </fieldset>
     {% endif %}
+    {% if hide %}</fieldset>{% endif %}
   </section>
   {% endif %}
   {% endfor %}

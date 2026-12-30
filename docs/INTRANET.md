@@ -586,6 +586,10 @@ fällig ist.
 Das Modul **Berechtigungsanträge** ist zuschaltbar und nach der Installation aus (Verwaltung › Benutzer und Rechte ›
 Module). Beantragt wird die Mitgliedschaft in einer Gruppe: im Active Directory, in Microsoft 365 oder in beidem.
 
+Derselbe Ablauf lässt sich auch ohne dieses Modul als Antragsformular unter „Anträge“ bauen, nach eigenen Vorgaben
+(Abschnitt „Anträge“, „Einen Berechtigungsantrag selbst bauen“); der Abgleich der Gruppen und seine Regeln unter
+Anbindungen › Berechtigungsanträge gelten für beides.
+
 ### Antrag stellen
 
 Der Reiter **Berechtigungsanträge** zeigt „Meine Anträge“ (gestellte und solche, die für einen selbst sind) und
@@ -834,7 +838,37 @@ gerichtet ist. Anträge mit Genehmigung haben ihren eigenen Reiter ([Anträge](#
 
 **Baukasten**: Titel, Einleitung und beliebig viele Fragen. Fragetypen: Auswahl (einfach oder mehrfach, auf
 Wunsch mit „Sonstiges“ und Textfeld), Text, Bewertung 1–5, Ja / Nein, Datum und Abschnitt (Zwischenüberschrift).
-Fragen lassen sich verschieben, duplizieren, löschen und als Pflichtfrage kennzeichnen. Rechts stehen Empfänger,
+Fragen lassen sich verschieben, duplizieren, löschen und als Pflichtfrage kennzeichnen.
+
+**Frage erscheint nur, wenn …**: Ab der zweiten Frage steht an jeder Frage „Erscheint: immer / wenn“. Mit „wenn“
+hängt sie an der Antwort auf eine Frage, die **davor** steht – möglich bei Auswahl (ist, ist nicht), Auswahl
+mehrfach (enthält, enthält nicht), Ja / Nein, Bewertung (ab, unter, ist), Text (ist, ist nicht, enthält) und Datum
+(ab dem, vor dem, ist am – mit einem festen Tag).
+Beispiel: „Kennzeichen“ erscheint, wenn „Verkehrsmittel“ ist „Auto“. Das gilt auch für Abschnitte, und ebenso in
+Antragsformularen.
+
+- Beim Ausfüllen erscheint und verschwindet die Frage sofort. Eine Frage, die nicht erscheint, ist keine Pflicht,
+  und sie hat keine Antwort – auch dann nicht, wenn vorher schon etwas eingetragen war.
+- Hängt eine Frage allein an einer, die selbst nicht erscheint, erscheint sie auch nicht.
+- Verglichen wird ohne Rücksicht auf Groß- und Kleinschreibung. „Sonstiges“ mit eigenem Text ist kein Wert der
+  Auswahl.
+- Im Baukasten hängt die Bedingung an ihrer Frage und wandert beim Verschieben mit. Steht die Frage nicht mehr
+  davor (gelöscht, nach hinten verschoben) oder gibt es die genannte Option nicht mehr, bleibt das Feld leer, und
+  das Formular lässt sich erst wieder speichern, wenn die Bedingung stimmt oder auf „immer“ steht.
+- Die Vorschau zeigt alle Fragen und nennt an jeder ihre Bedingung („Erscheint nur, wenn …“).
+- Mit „+ Bedingung“ bekommt eine Frage bis zu sechs Bedingungen. Ab der zweiten steht daneben die Verknüpfung:
+  **alle Bedingungen** (und) oder **eine der Bedingungen** (oder). Beispiel: „Hotel“ erscheint, wenn
+  „Dienstreise“ ist Ja *und* „Tage“ ab 2; „Hinweis“ erscheint, wenn „Womit“ ist „Auto“ *oder* „Womit“ ist
+  „Flug“. Eine Bedingung auf eine Frage, die selbst nicht erscheint, trifft nicht zu – mit „eine der Bedingungen“
+  kann die Frage über eine andere Bedingung trotzdem erscheinen. Wer die letzte Bedingung entfernt, stellt die
+  Frage zurück auf „immer“.
+- Mit „+ Gruppe“ steht an der Stelle einer Bedingung eine Gruppe aus bis zu sechs Bedingungen mit eigener
+  Verknüpfung. So entsteht „A und (B oder C)“: oben „alle Bedingungen“, in der Gruppe „eine der Bedingungen“ –
+  etwa „Hotel“ erscheint, wenn „Dienstreise“ ist Ja *und* („Tage“ ab 2 *oder* „Womit“ ist „Flug“). Die Vorschau
+  setzt die Gruppe in Klammern. Eine Gruppe in einer Gruppe gibt es nicht.
+- Nach einer Person oder einer Auswahl mit Zuständigen lässt sich nicht fragen.
+
+Rechts stehen Empfänger,
 Frist, Erinnerung, „Anonym auswerten“, „Ergebnis nach dem Antworten zeigen“ und „Als Nachricht auf der Startseite“
 (nur mit dem Recht „Nachrichten erstellen“).
 
@@ -876,43 +910,371 @@ beginnt daraus eine neue Umfrage. Vorlagen sehen alle Redakteure.
 
 ## Anträge
 
-Anträge mit Genehmigung (Urlaub, Beschaffung, Zugriff). Wer Umfragen anlegen darf, legt unter Anträge › „+ Neues
-Antragsformular“ das Formular dazu an, im selben Baukasten wie eine Umfrage; ob etwas Umfrage oder Antragsformular
-ist, steht mit dem Anlegen fest. Ein Antrag lässt sich mehrfach stellen (je Formular höchstens 20 an einem Tag)
-und ist nie anonym. Der Reiter zeigt
-jeder Person „Antrag stellen“ (die Antragsformulare, die an sie gerichtet sind), „Meine Anträge“ mit ihrem Stand
-und „Zu genehmigen“. Wer Antragsformulare anlegt, findet sie unter „Antragsformulare“, Vorlagen unter „Vorlagen“.
+Anträge mit Genehmigung und Umsetzung (Urlaub, Beschaffung, Zugriff, Berechtigungen). Wer Umfragen anlegen darf,
+legt unter Anträge › „+ Neues Antragsformular“ das Formular dazu an, im selben Baukasten wie eine Umfrage; ob etwas
+Umfrage oder Antragsformular ist, steht mit dem Anlegen fest. Ein Antrag lässt sich mehrfach stellen (je Formular
+höchstens 20 an einem Tag) und ist nie anonym. Der Reiter zeigt jeder Person „Antrag stellen“ (die
+Antragsformulare, die an sie gerichtet sind), „Meine Anträge“ mit ihrem Stand, „Zu genehmigen“, „Umzusetzen“ und
+„Zu ergänzen“.
+Wer Antragsformulare anlegt, findet sie unter „Antragsformulare“ und Vorlagen unter „Vorlagen“; wer Kataloge
+pflegen darf (ein eigenes Recht, siehe „Kataloge“ weiter unten), findet sie unter „Kataloge“.
 
-Nach dem Absenden liegt der Antrag bei der Person, die ihn genehmigt; sie bekommt eine Mitteilung, findet ihn unter
-„Zu genehmigen“ und genehmigt oder lehnt ab, wahlweise mit Bemerkung. Die antragstellende Person sieht den Stand
-unter „Meine Anträge“ und bekommt die Entscheidung als Mitteilung.
+Nach dem Absenden geht der Antrag durch seinen Ablauf: Wer am ersten Schritt zuständig ist, bekommt eine
+Mitteilung und findet ihn unter „Zu genehmigen“, „Umzusetzen“ oder „Zu ergänzen“. Die antragstellende Person sieht unter „Meine
+Anträge“, wie es steht und bei wem der Antrag liegt, und bekommt das Ergebnis als Mitteilung. Solange der Antrag
+offen ist, kann sie ihn zurückziehen.
 
-**Wer genehmigt**, legt das Antragsformular im Baukasten unter „Genehmigung“ fest:
+### Ablauf
+
+Den Ablauf legt das Antragsformular im Baukasten im Abschnitt „Ablauf“ fest, unter den Fragen über die ganze
+Breite: bis zu acht Schritte in fester Reihenfolge, jeder als Zeile mit seinen Einstellungen. Ein neues
+Antragsformular beginnt mit einem Schritt (Genehmigung durch die Führungskraft). Vier Arten von Schritten:
+
+- **Genehmigung**: Wer zuständig ist, genehmigt oder lehnt ab, wahlweise mit Bemerkung. Genehmigt geht es an den
+  nächsten Schritt, abgelehnt endet es dort. Mehrere Genehmigungen hintereinander sind möglich (etwa erst die
+  Führungskraft, dann die Geschäftsführung). Statt zu entscheiden, lässt sich die antragstellende Person etwas
+  fragen (siehe „Rückfrage beim Entscheiden“).
+- **Umsetzung**: Wer zuständig ist, erledigt das Genehmigte und meldet es als umgesetzt, wahlweise mit Vermerk.
+  Was sich nicht umsetzen lässt, streicht er mit Begründung.
+- **Kenntnisnahme**: Wer dort eingetragen ist, bekommt eine Mitteilung und sieht den Antrag von da an. Der Antrag
+  wartet nicht, er geht sofort an den nächsten Schritt. Am Anfang des Ablaufs erfährt jemand, dass ein Antrag
+  gestellt wurde; nach einer Genehmigung, dass sie erteilt ist.
+- **Rückfrage**: Der Antrag geht an die antragstellende Person zurück. Sie sieht den Text des Schritts („Was zu
+  ergänzen ist“), trägt ihre Ergänzung ein und sendet sie; damit geht der Antrag an den nächsten Schritt. Die
+  Ergänzung steht am Antrag bei den Antworten. Unter Anträge steht ein solcher Antrag bei „Zu ergänzen“. Gibt es
+  das Konto der antragstellenden Person nicht mehr, wird der Schritt übersprungen.
+
+Der Antrag heißt danach „umgesetzt“ (der Ablauf hat eine Umsetzung), „genehmigt“ (es kam durch, der Ablauf hat
+keine Umsetzung), „abgelehnt“ oder „zurückgezogen“. Der „Verlauf“ am Antrag zeigt, wer wann was getan hat. Zum
+Senden braucht der Ablauf mindestens eine Genehmigung oder eine Umsetzung.
+
+**Zuständig** sind an einem Schritt beliebig viele Einträge (bis zu sechs), auch gemischt – etwa die Führungskraft
+und dazu die Gruppe „Personal“. Der Antrag liegt bei allen, die die Einträge zusammen meinen. Jeder Eintrag ist
+einer von diesen:
 
 - **Führungskraft** (Vorgabe): die nächste vorgesetzte Person mit Genehmigungsrecht, unabhängig von der
   Gesellschaft. Das Genehmigungsrecht steht im Organigramm an der Person (Abteilung öffnen, in der Liste der
   Personen „darf genehmigen“; mit dem Recht „Organigramm bearbeiten“). Gesucht wird vom Nächsten zum Entferntesten:
   die Vorgesetzten laut Verzeichnis, dann die Leitungen der eigenen Abteilung und der Abteilungen darüber, dann die
   Geschäftsführung der Gesellschaft. Es zählt die erste Person mit Genehmigungsrecht und eigenem Konto.
-- **Stelle im Organigramm**: Es genehmigt, wer die genannte Stelle (etwa „Geschäftsführung“) in der Gesellschaft
-  der antragstellenden Person hat – ein Antrag aus der einen Gesellschaft geht nie an die Stelle einer anderen.
-  Als Stelle zählen der Titel an der Leitung einer Gesellschaft (Organigramm › Gesellschaft › Leitung) und die
-  Stelle an der Person; Groß- und Kleinschreibung spielt keine Rolle. Haben mehrere die Stelle, liegt der Antrag
-  bei allen, und es genügt eine Entscheidung. Das Genehmigungsrecht der Führungskräfte braucht es hier nicht.
+- **Stelle im Organigramm**: wer die genannte Stelle (etwa „Geschäftsführung“) in der Gesellschaft der
+  antragstellenden Person hat – ein Antrag aus der einen Gesellschaft geht nie an die Stelle einer anderen. Als
+  Stelle zählen der Titel an der Leitung einer Gesellschaft (Organigramm › Gesellschaft › Leitung) und die Stelle
+  an der Person; Groß- und Kleinschreibung spielt keine Rolle. Das Genehmigungsrecht der Führungskräfte braucht es
+  hier nicht.
 - **Bestimmte Person**: je Gesellschaft ein Konto, dazu eines für „Alle übrigen“ (Gesellschaften ohne Eintrag und
-  Personen, die keiner Gesellschaft zugeordnet sind).
+  Personen, die keiner Gesellschaft zugeordnet sind). Für mehrere Personen mehrere Einträge.
+- **Gruppe**: die Mitglieder einer Gruppe der Anwendung (Benutzer und Rechte › Gruppen), etwa „IT“.
+- **Dateneigentümer** bzw. **Zuständige aus der Auswahl** (Genehmigung und Kenntnisnahme): wer zu den gewählten
+  Einträgen der Frage „Auswahl mit Zuständigen“ im selben Formular gehört. Jeder dort gewählte Eintrag ist eine
+  Position des Antrags, und jede Position geht an ihre eigene Person. Die Wahl heißt nach dem, was die Frage
+  anbietet: **„Dateneigentümer“** bei Gruppen aus dem Verzeichnis, **„Zuständige aus „Welche Software““** bei
+  einer eigenen Liste (mit dem Namen der Frage). Unter der Wahl steht, zu welcher Frage sie gehört. Fehlt eine
+  solche Frage, steht das am Eintrag, und das Formular lässt sich nicht senden. Woher die Dateneigentümer und die
+  Zuständigen kommen, steht unter „Datengrundlage“ weiter unten.
+
+**Zustimmung** (nur Genehmigung): „Eine Zustimmung genügt“ (Vorgabe) – wer zuerst entscheidet, entscheidet. Oder
+„Alle müssen zustimmen“: Der Antrag bleibt am Schritt, bis alle zugestimmt haben, bei denen er liegt; am Antrag
+steht, wer schon zugestimmt hat und wer fehlt. Eine einzige Ablehnung beendet ihn sofort. Ein Administrator
+entscheidet auch hier für alle.
+
+**Schritt gilt** (Genehmigung, Umsetzung und Kenntnisnahme): *immer*, *wenn* oder *sonst*.
+
+- **wenn**: Der Schritt gilt nur, wenn seine Bedingungen zutreffen. Eine Bedingung fragt nach der **Summe des
+  Antrags** oder nach der Position: **Bezeichnung**, **Rubrik**, **Einzelpreis**, **Menge** oder einem **eigenen
+  Feld** des Katalogs, aus dem das Formular fragt (siehe „Kataloge“) – oder nach der **Antwort** auf eine andere
+  Frage des Formulars („Antwort: Dringend“; möglich bei Auswahl einfach und mehrfach, Ja / Nein, Bewertung und
+  Text und Datum) – oder nach der **antragstellenden Person**: ihrer Abteilung, ihrem Standort, ihren Gruppen („ist
+  in“, „ist nicht in“), ihrer Funktion, ihren Vorgesetzten, ihrer Firma. Verglichen wird je nach Art: Beträge und
+  Zahlen mit „ab“ und „unter“ („ab“ schließt den Wert ein), ein Datum mit „ab dem“, „vor dem“ und „ist am“ („ab
+  dem“ schließt den Tag ein), Text mit „ist“, „ist nicht“ und „enthält“ (Groß- und Kleinschreibung zählt nicht),
+  eine Auswahl mit „ist“ und „ist nicht“, eine Auswahl mit mehreren Antworten mit „enthält“ und „enthält nicht“,
+  Ja / Nein mit „ist Ja“ und „ist Nein“.
+  Bei mehreren Bedingungen: „alle Bedingungen“ oder „eine der Bedingungen“. Mit **„+ Gruppe“** steht an der
+  Stelle einer Bedingung eine Gruppe aus bis zu sechs Bedingungen mit eigener Verknüpfung – so entsteht „A und (B
+  oder C)“: oben „alle Bedingungen“, in der Gruppe „eine der Bedingungen“. Eine Gruppe in einer Gruppe gibt es
+  nicht.
+- **sonst**: Der Schritt gilt, wenn der Schritt davor für die Position nicht galt. Mehrere „sonst“ hintereinander
+  bilden eine Kette: Es gilt der erste Schritt, dessen Bedingungen zutreffen – ein „sonst“ kann eigene tragen
+  („sonst, wenn“), das letzte ohne Bedingung fängt den Rest. „Sonst“ braucht davor einen Schritt mit Bedingung.
+
+Beispiele: die Geschäftsleitung genehmigt *wenn* Summe des Antrags ab 1.000 €; die IT setzt um *wenn* „Art“ ist
+„Gerät“, *sonst* der Einkauf; eine Kenntnisnahme an die Ausgabe *wenn* „Leihgabe“ ist Ja; eine zweite Genehmigung
+*wenn* „Antwort: Dringend“ ist Ja; die Geschäftsleitung *wenn* „Antwort: Dringend“ ist Ja *und* (Summe des Antrags
+ab 500 € *oder* Abteilung ist „Vertrieb“); die Personalabteilung *wenn* „Antwort: Beginn“ vor dem 01.02.2027.
+
+- Geprüft wird je Position, in dem Augenblick, in dem sie an den Schritt kommt. Gilt er für sie nicht, geht sie an
+  ihm vorbei zum nächsten; im Verlauf steht „entfällt“ mit dem Schritt und den Positionen. Was schon am Schritt
+  liegt, bleibt dort.
+- Für die Summe zählt, wie sie dann am Antrag steht: Menge × Preis aller Positionen, ohne Abgelehntes und
+  Gestrichenes. Lehnt die Führungskraft in derselben Entscheidung das Notebook ab und genehmigt die Maus, zählt
+  für die Maus nur noch die Maus. Fragt ein Formular aus Katalogen mit verschiedenen Währungen, zählt die größte
+  Summe.
+- Für die eigenen Felder zählt, was beim Absenden am Eintrag stand. Was an einer Position nicht steht (ein leeres
+  Feld, eine Position, die nicht aus dem Katalog kommt), ist leer: „ist nicht“ und „ist Nein“ treffen zu, alles
+  andere nicht.
+- Eine Bedingung mit Summe oder Einzelpreis braucht im Formular einen Katalog mit Preisen, eine mit einem eigenen
+  Feld den Katalog, der es hat – sonst lässt sich das Formular nicht senden. Wird das Feld später am Katalog
+  gelöscht oder werden die Preise ausgeschaltet, trifft die Bedingung nicht mehr zu.
+- Gilt für einen Antrag kein Schritt, ist er mit dem Absenden genehmigt. Eine Position, für die keine Umsetzung
+  galt, endet als genehmigt, nicht als umgesetzt.
+- Eine Antwort gilt für jede Position des Antrags gleich. Eine nicht beantwortete Frage ist leer; „Sonstiges“
+  mit eigenem Text ist kein Wert der Auswahl. Die Bedingung hängt an ihrer Frage: Wird die Frage im Entwurf
+  verschoben oder umbenannt, bleibt sie; wird sie gelöscht, steht an der Bedingung „Frage fehlt im Formular“, und
+  das Formular lässt sich so nicht senden.
+- Abteilung und Standort der antragstellenden Person kommen aus dem Organigramm, sonst aus der Telefonliste
+  (zugeordnet über die E-Mail-Adresse des Kontos, wie bei den Zielgruppen); als Gruppe zählen die Gruppen der
+  Anwendung und die aus Microsoft 365 oder Active Directory. Ist die Abteilung oder der Standort nicht bekannt,
+  ist die Angabe leer („ist nicht“ trifft zu). Es zählt der Stand in dem Augenblick, in dem der Antrag an den
+  Schritt kommt.
+- **Funktion** ist die Stelle der Person im Organigramm (an der Person eingetragen oder aus dem Verzeichnis),
+  **Firma** ihre Gesellschaft (wie sie sich ergibt, steht weiter unten; ohne Gesellschaft der Firmenname aus dem
+  Verzeichnis). **Vorgesetzte** sind alle Vorgesetzten der Person, von der nächsten bis zur Geschäftsführung, in
+  derselben Reihenfolge wie bei „Führungskraft“ – „Vorgesetzte enthält Erika Muster“ trifft also auf alle zu, die
+  irgendwo unter ihr stehen. Steht die Person nicht im Organigramm, kommen Funktion und Firma aus der
+  Telefonliste, Vorgesetzte kennt die Anwendung dann nicht. Der Baukasten schlägt die bekannten Werte vor.
+- Ein **Datum** vergleicht nach Tagen, mit einem festen Tag. Einen Abstand zu heute („in weniger als 14 Tagen“)
+  gibt es nicht.
+- Eine Rückfrage gilt immer.
+
+**Einstellungen je Schritt** (nicht an einer Kenntnisnahme):
+
+- **Bezeichnung**: wie der Schritt am Antrag und im Verlauf heißt; leer heißt er wie seine Art.
+- **Hinweis für Zuständige**: ein Text, den am Antrag sieht, wer an diesem Schritt handelt (etwa „Bitte das Budget
+  prüfen“). An einer Rückfrage ist es der Text, der sagt, was zu ergänzen ist.
+- **Knöpfe**: eigene Beschriftungen statt „Genehmigen“ und „Ablehnen“, „Als umgesetzt melden“ oder „Ergänzung
+  senden“ (etwa „Freigeben“ und „Zurückweisen“).
+- **Erinnerung**: Liegt etwas so viele Tage unbewegt an diesem Schritt (1, 2, 3, 7 oder 14), bekommt eine
+  Mitteilung, bei wem es liegt – danach im selben Abstand wieder. Vorgabe: keine.
+- **Frist**: so viele Tage nach der Ankunft am Schritt (1, 2, 3, 5, 7, 14 oder 30). Am Antrag steht die Frist mit
+  ihrem Datum. Ist sie überschritten, steht dort „überfällig seit“, unter Anträge „Frist überschritten“, und
+  einmal bekommen eine Mitteilung, bei wem der Antrag liegt und wem das Antragsformular gehört. Der Antrag bleibt
+  am Schritt.
+- **Nach der Frist** (nur Genehmigung mit Frist): „nur melden“ (Vorgabe), „genehmigen“ oder „ablehnen“. Mit einer
+  der beiden entscheidet die Anwendung am Tag nach der Frist von selbst: Genehmigt geht es an den
+  nächsten Schritt, abgelehnt endet es. Am Antrag steht die Frist mit „danach von selbst genehmigt“ bzw.
+  „abgelehnt“, an der Entscheidung „automatisch“ und „Frist abgelaufen“; bei wem der Antrag lag, bekommt eine
+  Mitteilung, die antragstellende Person das Ergebnis wie sonst. Das gilt auch, wenn bei „Alle müssen zustimmen“
+  erst ein Teil zugestimmt hat. Solange eine Rückfrage offen ist, wartet die Frist. Die Hintergrundschleife prüft
+  es im Takt der Mitteilungen (`NOTIFY_INTERVAL_MINUTES`) – auch, wenn Mitteilungen abgeschaltet sind.
+- **Ablehnen nur mit Bemerkung** (nur Genehmigung): Eine Ablehnung ohne Bemerkung nimmt die Anwendung nicht an.
+- **Ergebnis geht auch an**: Wer hier steht (Gruppe, bestimmte Person, Stelle, Führungskraft), bekommt eine
+  Mitteilung, sobald der Schritt erledigt ist (genehmigt, abgelehnt, umgesetzt, ergänzt), und sieht den Antrag.
+  Die antragstellende Person erfährt das Ergebnis des Antrags ohnehin.
+
+**Rückfrage beim Entscheiden**: Wer an einer Genehmigung entscheidet, kann stattdessen die antragstellende Person
+etwas fragen – am Antrag mit „Rückfrage stellen“ (die Bemerkung ist die Frage), bei mehreren Positionen je Position
+mit der Wahl „Rückfrage“. Einen eigenen Schritt braucht es dafür nicht. Die Position bleibt an ihrem Schritt und
+liegt solange bei der antragstellenden Person: Sie bekommt eine Mitteilung, findet den Antrag unter „Zu ergänzen“
+(unter „Meine Anträge“ steht „Rückfrage an Sie“), liest die Frage am Antrag und antwortet mit „Ergänzung senden“.
+Danach liegt die Position wieder bei den Zuständigen; wer gefragt hat und bei wem sie liegt, bekommt eine
+Mitteilung; die Frage steht im Verlauf, die Antwort als „Ergänzung“ bei den Antworten. Die Frist des Schritts ruht, solange die
+Rückfrage offen ist, und beginnt mit der Antwort neu; die Erinnerung geht in dieser Zeit an die antragstellende
+Person. Entscheiden lässt sich auch ohne Antwort – die Rückfrage ist damit erledigt. Zum eigenen Antrag fragt
+niemand sich selbst.
 
 Zu welcher Gesellschaft jemand gehört, ergibt sich aus dem Organigramm: aus der Abteilung der Person (oder einer
 darüber), sonst aus der Gesellschaft, die sie leitet, sonst aus dem Firmennamen im Verzeichnis, sonst aus der
 Domain der E-Mail-Adresse (Organigramm › Gesellschaft › Domains). Person im Organigramm und Konto gehören über die
-E-Mail-Adresse zusammen. Wer genehmigt, lässt sich auch am laufenden Antragsformular ändern; das gilt für Anträge,
-die danach gestellt werden.
+E-Mail-Adresse zusammen.
 
 - **Findet sich niemand** (keine Führungskraft mit Genehmigungsrecht, Stelle in der Gesellschaft nicht besetzt,
-  Person keiner Gesellschaft zugeordnet), entscheidet, wem das Antragsformular gehört; ist das die
-  antragstellende Person selbst, ein Administrator. Liegt der Antrag bei jemandem, entscheidet daneben nur ein
-  Administrator; wem das Antragsformular gehört, kann ihn lesen, aber nicht entscheiden. Den eigenen Antrag
-  entscheidet niemand selbst.
+  Gruppe leer, Eintrag ohne Zuständigen), handelt, wem das Antragsformular gehört; ein Administrator kann es
+  immer. Liegt der Antrag bei jemandem, handelt daneben nur ein Administrator; wem das Antragsformular gehört,
+  kann ihn lesen.
+- **Den eigenen Antrag** genehmigt niemand selbst – mit einer Ausnahme: Wem ein Eintrag gehört, der entscheidet
+  darüber auch dann, wenn er ihn selbst beantragt. Umsetzen darf, wer zuständig ist, auch den eigenen.
+- **Nach dem Senden** stehen Zahl und Art der Schritte fest wie die Fragen. Wer zuständig ist und die
+  Einstellungen der Schritte lassen sich weiter ändern; das gilt für alles, was danach an den Schritt kommt.
+- **Wer den Antrag sieht**: wer ihn gestellt hat, wem das Antragsformular gehört, bei wem er liegt oder lag,
+  wer daran gehandelt hat, wer an einer Kenntnisnahme oder unter „Ergebnis geht auch an“ steht, wer am Formular
+  unter „Einsicht in alle Anträge“ steht (siehe „Auswertung, Einsicht und Aufbewahrung“), und Administratoren.
+- **Mitteilungen**: „Antrag zu genehmigen“ (auch: umzusetzen, zu ergänzen, Erinnerung, Frist überschritten),
+  „Antrag entschieden“ (das Ergebnis an die antragstellende Person) und „Antrag zur Kenntnis“ (Kenntnisnahme und
+  „Ergebnis geht auch an“). Die E-Mail zu jeder dieser Arten lässt sich unter Verwaltung › Anbindungen ›
+  Mitteilungen › E-Mail-Vorlagen anpassen.
+
+### Person und Auswahl mit Zuständigen
+
+Zwei Fragearten gibt es nur in Antragsformularen. Mit ihnen lässt sich auch ein Berechtigungsantrag selbst bauen
+(siehe unten).
+
+- **Person**: Der Antrag gilt für eine Person, als Vorgabe für die antragstellende. Zur Wahl stehen die
+  Benutzerkonten der Anwendung oder die Personen aus dem Active Directory bzw. aus Microsoft 365. Mit „Neue
+  Person möglich“ lässt sich auch jemand nennen, den es noch nicht gibt (Vorname und Nachname). Am Antrag stehen
+  Name, Abteilung und Adresse, wie sie beim Absenden galten.
+- **Auswahl mit Zuständigen**: eine Mehrfachauswahl, in der jeder gewählte Eintrag eine eigene Position des
+  Antrags wird. Jede Position geht für sich durch den Ablauf: Die eine ist schon genehmigt und wird umgesetzt,
+  während die andere noch wartet; die eine wird abgelehnt, die andere nicht. Als Einträge dienen
+  - eine **eigene Liste** (bis 200 Einträge, etwa Programme, Geräte, Schlüssel), je Eintrag mit einem Konto, das
+    darüber entscheidet, oder
+  - ein **Katalog**: Einträge mit Rubrik, Beschreibung und Zuständigen, die an einer Stelle gepflegt und in
+    mehreren Antragsformularen verwendet werden (siehe „Kataloge“), oder
+  - die **Gruppen aus dem Active Directory oder aus Microsoft 365**: der Bestand der Berechtigungsgruppen mit
+    seinen Regeln (Bereiche, Anzeigename, nie beantragbar, Begleitgruppen) und den Dateneigentümern als
+    Zuständigen. Zur Wahl steht, was die gewählte Person noch nicht hat; die Liste lädt neu, sobald die Person
+    wechselt. Mit „Wie eine andere Person“ lassen sich stattdessen die Gruppen einer zweiten Person übernehmen.
+    Ein Antrag fasst höchstens 200 Gruppen.
+
+  Die Auswahl aus dem Verzeichnis gehört zur Frage „Person“ desselben Verzeichnisses im Formular; ohne sie gilt
+  sie für die antragstellende Person. Damit ein Eintrag „Dateneigentümer“ oder „Zuständige aus …“ am Schritt etwas
+  zu tun bekommt, braucht das Formular eine solche Auswahl.
+
+**Datengrundlage:** Was sich wählen lässt und wer darüber entscheidet, steht an der Frage „Auswahl mit
+Zuständigen“ unter „Einträge“:
+
+| Einträge | Was zur Wahl steht | Wer entscheidet |
+|---|---|---|
+| Eigene Liste | was im Baukasten an der Frage eingetragen ist | das Konto, das dort neben dem Eintrag gewählt ist |
+| Katalog: … | die eingeschalteten Einträge des Katalogs, nach Rubriken | das Konto am Eintrag, sonst das des Katalogs („Zuständig ohne Angabe am Eintrag“) |
+| Gruppen: Active Directory | die abgeglichenen Gruppen der gewählten Organisationseinheiten | laut „Wer entscheidet“ unter Anbindungen › Berechtigungsanträge: **Verzeichnis** – „Verwaltet von“ der Gruppe; **Dateneigentümer** – der erste Dateneigentümer des Ortes, zu dem die Gruppe über ihren Namen gehört |
+| Gruppen: Microsoft 365 | Teams und Microsoft-365-Gruppen | **Verzeichnis** – der erste Besitzer der Gruppe; **Dateneigentümer** – der erste Dateneigentümer am Ort der Gruppe aus dem Abgleich |
+
+Ein von Hand eingetragener Ort der Dateneigentümer (ein Verzeichnis auf einem Dateiserver) steht nicht selbst zur
+Wahl: Beantragt werden Gruppen. Sein Dateneigentümer entscheidet über die Gruppen aus dem Active Directory, deren
+Name zum Ort gehört („Namensanfang der Gruppen“ am Ort oder einzeln zugeordnet), wenn „Wer entscheidet“ auf
+„Dateneigentümer“ steht.
+
+Für Gruppen aus dem Verzeichnis nennt die Umsetzung die Befehle zum Kopieren (`Add-ADGroupMember` bzw.
+`New-MgGroupMember`); die Anwendung selbst schreibt nicht ins Verzeichnis. Für eine neue Person ordnet, wer
+umsetzt, erst das angelegte Konto zu („Konto zuordnen“, davor bei Bedarf „Verzeichnis neu lesen“); vorher lässt
+sich nichts als umgesetzt melden.
+
+Die Gruppen kommen aus demselben Abgleich wie im Modul „Berechtigungsanträge“: Unter Anbindungen ›
+Berechtigungsanträge müssen der Bereich (Active Directory, Microsoft 365) eingeschaltet und die Gruppen
+abgeglichen sein. Das Modul selbst darf dabei ausgeschaltet sein. Ist der Bereich aus, steht an der Frage „Dieses
+Verzeichnis ist nicht eingerichtet“, und der Antrag geht nicht ab.
+
+### Kataloge
+
+Ein Katalog ist eine Liste von Einträgen mit ihren Zuständigen, die einmal gepflegt und in beliebig vielen
+Antragsformularen verwendet wird: Geräte und Programme der IT, Schlüssel, Büromaterial, die Artikel eines internen
+Shops. Kataloge stehen unter Anträge › „Kataloge“; anlegen und ändern darf sie, wer das Recht **„Kataloge pflegen“**
+hat (Benutzer und Rechte › Rechte, im Modul Anträge; jeder von ihnen jeden Katalog). Es ist ein eigenes Recht neben
+„Antragsformulare erstellen“: So pflegt etwa der Einkauf den Katalog, ohne Formulare zu bauen, und wer Formulare
+baut, wählt die Kataloge dort aus, ohne sie zu ändern. In der Vorgabe haben es die Redakteure; bei einem Update
+bekommt es, wer bisher Antragsformulare erstellen durfte.
+
+- **Katalog**: Name, Beschreibung und „Zuständig ohne Angabe am Eintrag“ – das Konto, das über alle Einträge
+  entscheidet, an denen niemand steht.
+- **Eintrag**: Bezeichnung, Rubrik (optional; gliedert die Auswahl im Antrag), Beschreibung (optional; steht im
+  Antrag unter der Bezeichnung), „Zuständig“ (ein Konto) und der Schalter „Zur Wahl“. Ein ausgeschalteter Eintrag
+  bleibt im Katalog, lässt sich aber nicht mehr beantragen. Die Reihenfolge der Einträge ist die im Antrag; eine
+  Rubrik steht dort, wo ihr erster Eintrag steht. Ein Katalog fasst 500 Einträge.
+- **+ Mehrere einfügen**: je Zeile ein Eintrag, etwa aus einer Tabelle kopiert; die Rubrik gilt für alle.
+- **Im Antragsformular**: unter „+ Frage“ der Knopf „Auswahl aus Katalog“ – er legt eine Frage der Art „Auswahl
+  mit Zuständigen“ an, im Feld „Datengrundlage“ unter der Frage steht der Katalog zur Wahl („Katalog:
+  IT-Ausstattung“). Am Schritt des Ablaufs heißt die Wahl dann „Zuständige aus
+  „<Frage>““. Am gesendeten Formular steht die Datengrundlage jeder Frage unter „Fragen des Formulars“, mit dem
+  Verweis „Katalog öffnen“.
+- **Im Antrag**: die Einträge nach Rubriken zum Ankreuzen, ab 13 Einträgen mit Suchfeld. Jeder gewählte Eintrag ist
+  eine Position und geht an sein Konto. Steht weder am Eintrag noch am Katalog ein Konto (oder ist es nicht mehr
+  aktiv), entscheidet, wem das Antragsformular gehört.
+- **Änderungen am Katalog gelten sofort** in jedem Antragsformular, das ihn verwendet – auch in einem gesendeten,
+  dessen Fragen sonst feststehen. Ein gestellter Antrag behält, was beim Absenden galt (Bezeichnung, Rubrik,
+  Zuständige, Menge und Preis).
+- **Löschen**: Ein Katalog, den ein Antragsformular verwendet, lässt sich nicht löschen; die Seite des Katalogs
+  nennt die Formulare unter „Verwendet in“.
+
+#### Felder der Einträge
+
+Welche Angaben die Einträge eines Katalogs haben, legt der Katalog selbst fest: „+ Feld“ unter „Felder der
+Einträge“, bis zu 15 je Katalog. Ein neuer Katalog hat keine Felder – nur Bezeichnung, Rubrik, Beschreibung und
+Zuständig. Jedes Feld hat einen Namen und eine Art:
+
+- **Text**, **Zahl** (getippt wie gewohnt: `12`, `12,5`, `1.234,5`), **Datum**, **Auswahl** (feste Werte, mit
+  Komma getrennt) oder **Ja / Nein**.
+- **Preis**, **Menge** und **Bild** – die Angaben für einen internen Shop (siehe unten). Jede dieser Arten gibt
+  es je Katalog einmal; ist sie vergeben, steht sie an den anderen Feldern nicht mehr zur Wahl.
+- **Im Antrag zeigen** (bei Text, Zahl, Datum, Auswahl, Ja / Nein): Der Wert steht im Antrag am Eintrag und an der
+  Position („Art: Gerät · Laufzeit in Monaten: 12“). Ausgeschaltet steht das Feld nur im Katalog – für
+  Bedingungen im Ablauf, etwa eine interne Einstufung. Preis, Menge und Bild stehen immer im Antrag.
+
+Wird ein Feld gelöscht, sind seine Werte gelöscht – auch Preise, Höchstmengen und Bilder; wird die Art geändert,
+sind die Werte des Felds geleert. Die Position eines gestellten Antrags behält, was beim Absenden am Eintrag
+stand.
+
+#### Preis, Menge und Bild
+
+- **Preis**: ein Betrag je Eintrag (leer: ohne Preis). Am Feld steht die **Währung** des Katalogs (Vorgabe €).
+  Getippt wird der Betrag wie gewohnt: `12`, `12,5`, `1.234,50`. Ob er netto oder brutto gemeint ist, sagt die
+  Beschreibung des Katalogs oder des Eintrags; gerechnet wird nur Menge × Preis.
+- **Menge**: Im Antrag steht an jedem gewählten Eintrag ein Feld für die Menge. Der Wert am Eintrag ist die
+  Höchstmenge (leer: bis 999; 1: den Eintrag gibt es nur einmal, ohne Feld).
+- **Bild**: ein Bild je Eintrag (PNG, JPEG, GIF, WebP). Die Seite verkleinert es vor dem Hochladen auf höchstens
+  640 Pixel Kante; zum Eintrag gehört es mit dem Speichern. Bilder sieht jedes angemeldete Konto.
+
+Der Name des Felds steht im Katalog über der Angabe („Monatspreis“ statt „Preis“).
+
+Im Antrag stehen Bild und Preis am Eintrag, unter der Auswahl die **Summe** des Gewählten. Am gestellten Antrag
+trägt jede Position Menge, Einzelpreis und Betrag, darunter die Summe – ohne das, was abgelehnt oder gestrichen
+ist. Die Position behält Menge und Preis vom Absenden, auch wenn der Katalog sich danach ändert.
+
+Eine Freigabe nach Betrag stellt der Ablauf des Antragsformulars ein: „Schritt gilt: wenn“ mit der Bedingung
+„Summe des Antrags ab …“ (siehe „Ablauf“).
+
+Mit Feldern der Arten Text, Zahl, Datum, Auswahl oder Ja / Nein steht jeder Eintrag als Karte; die Werte sind
+weitere Felder darin. Auf diese Felder baut der Ablauf Bedingungen: „Schritt gilt: wenn / sonst“ (siehe „Ablauf“) –
+bei einem Datum etwa „Verfügbar bis“ vor dem 01.03.2027.
+
+Was ein Katalog nicht hat: Bestände, Kostenstellen und Budgets, Steuersätze, Staffelpreise und Varianten eines
+Eintrags (Größe, Farbe) – dafür je Variante ein Eintrag.
+
+### Auswertung, Einsicht und Aufbewahrung
+
+Alle drei stellt jedes Antragsformular für sich ein, in der Karte „Gestellte Anträge“ – auch nach dem Senden. In der
+Vorgabe ist die Auswertung aus, Einsicht hat niemand weiter, gelöscht wird nie.
+
+**Alle Anträge.** Die Liste aller Anträge eines Formulars – wer ihn gestellt hat, wann, bei wem er liegt, sein
+Stand, neueste zuerst, nach Stand eingrenzbar – steht hinter „Alle Anträge“ in der Liste der Antragsformulare und
+hinter „Alle Anträge ansehen“ am Formular. Jede Zeile öffnet den Antrag.
+
+**Einsicht in alle Anträge.** Wer hier steht, liest alle Anträge dieses Formulars und seine Auswertung, ohne dass
+das Formular ihm gehört: eine Gruppe, eine Abteilung, ein Standort oder einzelne Benutzer (gewählt wie bei „Senden
+an“, bis zu 20 Einträge). So sieht etwa die IT jeden Zugriffsantrag oder die Personalabteilung jeden Urlaubsantrag.
+Unter Anträge steht das Formular dann im Abschnitt „Einsicht“ mit der Zahl der gestellten und der offenen Anträge.
+Einsicht heißt lesen: Entscheiden und umsetzen kann nur, wer am Schritt zuständig ist; das Formular ändern, die
+Zusammenfassung der Antworten und ihr Export bleiben bei dem, dem es gehört. Wird ein Eintrag entfernt, endet die
+Einsicht sofort. Eine Vorlage nimmt die Einsicht nicht mit.
+
+**Auswertung mit Jahresbericht.** Eingeschaltet steht am Formular und in der Liste der Antragsformulare der Knopf
+„Auswertung“. Die Seite zeigt ein Kalenderjahr: Zahl der Anträge, Dauer bis zur Entscheidung und bis zur Umsetzung
+(Median ab dem Antrag), Anträge je Monat, Anteil der Genehmigungen, Stand der Anträge und die Anträge nach
+Abteilung; dazu eine Tabelle je Monat. **Drucken / PDF** macht daraus den Jahresbericht. Sehen kann sie, wem das
+Formular gehört, wer dort Einsicht hat, und jeder Administrator. Zur Lesart:
+
+- Ein Antrag zählt in dem Jahr und Monat, in dem er gestellt wurde, mit seinem Stand von heute.
+- Hat das Formular eine Auswahl (Katalog, Gruppen), zählt die Seite auch die Positionen und nennt die häufigsten
+  Einträge – nach Menge. Mit Preisen steht die Summe dabei, ohne Abgelehntes, Gestrichenes und Zurückgezogenes.
+- Die Abteilung ist die der antragstellenden Person, wie sie heute eingetragen ist.
+- Gelöschte Anträge fehlen. Wer Jahresberichte länger braucht, als das Formular Anträge aufbewahrt, druckt sie
+  rechtzeitig; die Seite nennt die Frist.
+
+**Abgeschlossene löschen.** Nie (Vorgabe) oder nach 3 oder 6 Monaten, 1, 2, 3, 5 oder 10 Jahren. Gelöscht wird
+ein Antrag, der nicht mehr offen ist und an dem so lange nichts geschah – mit Antworten, Positionen und Verlauf.
+Offene Anträge bleiben, gleich wie alt. Es löscht die Wartung (**Verwaltung › Wartung**, „Optimieren“, in der
+Vorgabe einmal am Tag); das Protokoll nennt je Formular die Zahl. Eine kürzere Frist wirkt beim nächsten Lauf auch
+auf Anträge, die schon länger abgeschlossen sind.
+
+### Einen Berechtigungsantrag selbst bauen
+
+Ein Antragsformular mit drei Fragen und zwei Schritten bildet den Ablauf des Moduls „Berechtigungsanträge“ nach:
+
+1. Frage „Für wen“ – Art „Person“, Verzeichnis „Active Directory“ (oder „Microsoft 365“), „Neue Person möglich“.
+2. Frage „Welche Gruppen“ – Art „Auswahl mit Zuständigen“, Einträge „Gruppen: Active Directory“, „Wie eine andere
+   Person“ anbieten.
+3. Frage „Begründung“ – Art „Text“. Weitere Angaben (Eintrittsdatum, Abteilung, Kenntnisnahme) als weitere Fragen.
+4. Ablauf: Genehmigung durch „Dateneigentümer“ (so heißt die Wahl, sobald es die Frage mit Gruppen gibt), danach
+   Umsetzung durch die Gruppe „IT“.
+
+Für Active Directory und Microsoft 365 zusammen braucht es zwei Antragsformulare oder je Verzeichnis ein Paar aus
+Person und Auswahl. Auswertung mit Jahresbericht und das Löschen alter Anträge schaltet das Antragsformular
+selbst ein, und unter „Einsicht in alle Anträge“ steht dort, wer – wie im Modul die IT – alle Anträge sieht und
+auswertet (siehe „Auswertung, Einsicht und Aufbewahrung“). Umsetzen kann im Antragsformular, wer am Schritt
+„Umsetzung“ zuständig ist.
+
+### Weiteres
+
 - **Kenntnisnahme**: Die Frageart „Kenntnisnahme“ stellt einen Text ins Formular (Nutzungsbedingungen, Belehrung),
   den die Person mit „Gelesen und zur Kenntnis genommen“ bestätigt; ohne die Bestätigung geht das Formular nicht
   ab. Am Antrag steht die Bestätigung samt Text, wie er beim Absenden galt; die Fragen und damit der Text stehen fest,
@@ -922,8 +1284,9 @@ die danach gestellt werden.
 ausschalten oder im Testbetrieb führen, und jedes hat sein Recht zum Erstellen („Umfragen erstellen und
 veröffentlichen“, „Antragsformulare erstellen und veröffentlichen“). Ist eines aus, fehlen sein Reiter, seine
 Formulare (auch über einen alten Verweis), seine Treffer in der Suche und bei den Umfragen die Felder der Startseite;
-Formulare und Antworten bleiben gespeichert. Der Reiter „Berechtigungsanträge“ ist etwas
-anderes: Dort geht es um Mitgliedschaften in Gruppen des Verzeichnisses.
+Formulare und Antworten bleiben gespeichert. Der Reiter „Berechtigungsanträge“ ist ein
+eigenes Modul mit festem Ablauf für Mitgliedschaften in Gruppen des Verzeichnisses; derselbe Ablauf lässt sich
+auch als Antragsformular bauen (oben, „Einen Berechtigungsantrag selbst bauen“).
 
 Nicht enthalten: Datei-Upload als Fragetyp, Ablage der Antworten auf einem Laufwerk (die Freigaben sind nur
 lesend eingebunden) und die KI-Funktionen aus dem Entwurf (Fragen vorschlagen, Freitexte zusammenfassen).

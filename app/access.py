@@ -28,6 +28,7 @@ RIGHTS = (
     ("spaces.manage", "bereiche", "Bereiche anlegen und verwalten (Name, Rechte, Löschen)"),
     ("forms.create", "umfragen", "Umfragen erstellen und veröffentlichen"),
     ("requests.create", "antraege", "Antragsformulare erstellen und veröffentlichen"),
+    ("catalogs.edit", "antraege", "Kataloge pflegen"),
     ("phones.edit", "telefonliste", "Telefonliste bearbeiten"),
     ("phones.export", "telefonliste", "Telefonliste drucken und exportieren"),
     ("owners.edit", "dateneigentuemer", "Dateneigentümer eintragen und bearbeiten"),

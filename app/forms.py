@@ -1,7 +1,8 @@
 """Formulare: Umfragen und Anträge an Benutzer, Abteilungen, Standorte oder Gruppen.
 
-Ein Formular ist entweder eine Umfrage (Reiter „Umfragen“) oder, mit Genehmigung, ein Antragsformular (Reiter
-„Anträge“, app/approvals.py); was es ist, steht mit dem Anlegen fest. Beide entstehen im selben Baukasten.
+Ein Formular ist entweder eine Umfrage (Reiter „Umfragen“) oder ein Antragsformular mit einem Ablauf aus
+Genehmigung und Umsetzung (Reiter „Anträge“, app/flows.py); was es ist, steht mit dem Anlegen fest. Beide entstehen
+im selben Baukasten.
 
 Ein Formular entsteht als Entwurf, wird gesendet (läuft) und endet von Hand oder mit der Frist. Fragen lassen sich
 nur im Entwurf ändern. Empfänger bekommen eine Mitteilung (und damit eine E-Mail, wenn der Versand eingerichtet
@@ -19,12 +20,32 @@ from datetime import date, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import audience, charts, csvsafe
+from app import audience, catalogs, charts, conditions, csvsafe
+from app.digits import is_number
 from app.notify import add_notification
 
 KINDS = (("auswahl", "Auswahl (einfach)"), ("mehrfach", "Auswahl (mehrfach)"), ("text", "Text"),
          ("bewertung", "Bewertung 1–5"), ("janein", "Ja / Nein"), ("datum", "Datum"), ("abschnitt", "Abschnitt"),
-         ("kenntnis", "Kenntnisnahme"))
+         ("kenntnis", "Kenntnisnahme"), ("person", "Person"), ("eintraege", "Auswahl mit Zuständigen"))
+# Nur in Antragsformularen (C-260): eine Person aus einem Verzeichnis, und eine Auswahl, in der jeder Eintrag eine
+# zuständige Person hat. Ihre Antworten liest app/formpicks.py; im Antrag steht der Name bzw. die Liste der Einträge.
+PICK_KINDS = ("person", "eintraege")
+# Eine Frage kann davon abhängen, wie Fragen davor beantwortet sind (C-276, C-277): Sie erscheint nur dann. An der
+# Frage steht config.show = {match, conditions: [{on: Stelle der anderen Frage im Formular, op, value}]}.
+# Vergleichen lassen sich die Antworten auf Fragen dieser Arten (auch die Schritte eines Ablaufs fragen danach,
+# app/flows.py); je Art diese Vergleiche:
+COMPARABLE = ("auswahl", "mehrfach", "janein", "bewertung", "text", "datum")
+SHOW_OPS = {"auswahl": ("ist", "nicht"), "mehrfach": ("enthaelt", "nicht"), "janein": ("ja", "nein"),
+            "bewertung": ("ab", "unter", "ist"), "text": ("ist", "nicht", "enthaelt"), "datum": ("ab", "unter", "ist")}
+SHOW_OP_LABELS = {"ist": "ist", "nicht": "ist nicht", "enthaelt": "enthält", "ab": "ab", "unter": "unter",
+                  "ja": "ist Ja", "nein": "ist Nein"}
+DATE_OP_LABELS = {"ab": "ab dem", "unter": "vor dem", "ist": "ist am"}  # so heißen die Vergleiche bei einem Datum
+SHOW_VALUE = 200
+# Bedingungen je Frage (C-277), verknüpft mit „alle“ oder „eine“; ein Eintrag kann eine Gruppe aus bis zu so
+# vielen Bedingungen sein, mit eigener Verknüpfung (C-284)
+SHOW_MAX = 6
+PERSON_SOURCES = (("konten", "Benutzerkonten"), ("ad", "Active Directory"), ("m365", "Microsoft 365"))
+ITEM_SOURCES = (("liste", "Eigene Liste"), ("ad", "Gruppen: Active Directory"), ("m365", "Gruppen: Microsoft 365"))
 BODY_MAX = 8000  # Text einer Kenntnisnahme
 KIND_LABELS = dict(KINDS)
 STATUS_LABELS = {"entwurf": "Entwurf", "laeuft": "Läuft", "beendet": "Beendet"}
@@ -37,7 +58,8 @@ RUNNING = "f.status = 'laeuft' AND NOT f.is_template AND (f.deadline IS NULL OR 
 OTHER = "Sonstiges"
 PAGE, SURVEYS, REQUESTS = "/formulare", "/umfragen", "/antraege"
 BAR_KINDS = ("auswahl", "mehrfach", "janein", "bewertung")
-LONG_KINDS = ("abschnitt", "text", "kenntnis")  # brauchen auf der Seite die ganze Breite
+LONG_KINDS = ("abschnitt", "text", "kenntnis", "person", "eintraege")  # brauchen auf der Seite die ganze Breite
+OPTIONS = {False: 30, True: 200}  # so viele Optionen fasst eine Auswahl; True: Auswahl mit Zuständigen
 COURSE_DAYS = 180  # so viele Tage zeigt der Verlauf des Rücklaufs höchstens
 QUICK_KINDS = ("auswahl", "mehrfach", "janein")  # was sich auf der Startseite mit einem Klick beantworten lässt
 # Wer ein Formular (Alias f) kennt: Administratoren, wer es angelegt hat, und seine Empfänger. Die Parameter liefert
@@ -64,8 +86,12 @@ class FormError(ValueError):
 
 # --- Fragen -------------------------------------------------------------------------------------------
 
-def clean_questions(raw: str) -> list[dict]:
-    """Fragen aus dem Baukasten (JSON) prüfen."""
+def _owner(value) -> int | None:
+    return int(value) if is_number(str(value)) and int(value) > 0 else None
+
+
+def clean_questions(raw: str, *, approval: bool = False) -> list[dict]:
+    """Fragen aus dem Baukasten (JSON) prüfen. approval: ein Antragsformular, nur dort gibt es PICK_KINDS."""
     try:
         items = json.loads(raw or "[]")
     except ValueError:
@@ -80,25 +106,168 @@ def clean_questions(raw: str) -> list[dict]:
         if not label:
             raise FormError("Jede Frage braucht einen Text.")
         kind = item["kind"]
-        options = []
+        if kind in PICK_KINDS and not approval:
+            raise FormError(f"„{label}“: Diese Frageart gibt es nur in Antragsformularen.")
+        options, config = [], {}
+        raw_options = item.get("options") if isinstance(item.get("options"), list) else []
+        cleaned = [" ".join(str(o).split())[:120] for o in raw_options[:OPTIONS[kind == "eintraege"]]]
+        if kind == "person":
+            source = item.get("source") if item.get("source") in dict(PERSON_SOURCES) else "konten"
+            config = {"source": source, "allow_new": bool(item.get("allow_new"))}
+        elif kind == "eintraege" and item.get("source") in ("ad", "m365"):
+            config = {"source": item["source"], "like": bool(item.get("like"))}
+        elif kind == "eintraege" and catalogs.from_builder(item.get("source")):
+            # ein Katalog (C-266): Die Einträge stehen dort, nicht an der Frage
+            config = {"source": catalogs.SOURCE, "catalog_id": catalogs.from_builder(item["source"])}
+        elif kind == "eintraege":
+            # je Eintrag das Konto, das über ihn entscheidet (owners, in der Reihenfolge der Einträge)
+            owners = item.get("owners") if isinstance(item.get("owners"), list) else []
+            pairs = dict(reversed([(o, _owner(owners[i]) if i < len(owners) else None)
+                                   for i, o in enumerate(cleaned) if o]))
+            options = [o for o in dict.fromkeys(cleaned) if o]
+            config = {"source": "liste", "owners": {o: pairs[o] for o in options if pairs[o]}}
         if kind in ("auswahl", "mehrfach"):
-            raw_options = item.get("options") if isinstance(item.get("options"), list) else []
-            options = list(dict.fromkeys(o for o in (" ".join(str(o).split())[:120] for o in raw_options[:30]) if o))
+            options = list(dict.fromkeys(o for o in cleaned if o))
+        if kind in ("auswahl", "mehrfach") or config.get("source") == "liste":
             if not options:
                 raise FormError(f"„{label}“ braucht mindestens eine Option.")
         body = str(item.get("body", "")).replace("\r\n", "\n").strip()[:BODY_MAX] if kind == "kenntnis" else ""
         if kind == "kenntnis" and not body:
             raise FormError(f"„{label}“ braucht den Text, der zur Kenntnis zu nehmen ist.")
-        questions.append({"kind": kind, "label": label, "options": options, "body": body,
+        if isinstance(item.get("show"), dict):
+            config = {**config, "show": _show(item["show"], label, questions)}
+        questions.append({"kind": kind, "label": label, "options": options, "body": body, "config": config,
                           # eine Kenntnisnahme ist immer Pflicht: Ohne sie geht das Formular nicht ab
                           "required": kind == "kenntnis" or (bool(item.get("required")) and kind != "abschnitt"),
                           "other": bool(item.get("other")) and kind in ("auswahl", "mehrfach")})
     return questions
 
 
+def _show(raw: dict, label: str, before: list[dict]) -> dict:
+    """Die Bedingungen, unter denen eine Frage erscheint, prüfen. before: die Fragen, die davor stehen."""
+    listed = raw.get("conditions") if isinstance(raw.get("conditions"), list) else [raw]
+    if not listed:
+        raise FormError(f"„{label}“: Bitte die Bedingung fürs Anzeigen angeben.")
+    if len(listed) > SHOW_MAX:
+        raise FormError(f"„{label}“: Fürs Anzeigen gibt es höchstens {SHOW_MAX} Bedingungen.")
+    found = []
+    for entry in listed:
+        entry = entry if isinstance(entry, dict) else {}
+        if isinstance(entry.get("conditions"), list):  # eine Gruppe: „… und (B oder C)“
+            if not 1 <= len(entry["conditions"]) <= SHOW_MAX:
+                raise FormError(f"„{label}“: Eine Gruppe hat eine bis {SHOW_MAX} Bedingungen.")
+            found.append({"match": "eine" if entry.get("match") == "eine" else "alle",
+                          "conditions": [_show_one(c if isinstance(c, dict) else {}, label, before)
+                                         for c in entry["conditions"]]})
+        else:
+            found.append(_show_one(entry, label, before))
+    return {"match": "eine" if raw.get("match") == "eine" else "alle", "conditions": found}
+
+
+def _show_one(raw: dict, label: str, before: list[dict]) -> dict:
+    place = raw.get("on")
+    if not isinstance(place, int) or isinstance(place, bool) or not 1 <= place <= len(before) \
+            or before[place - 1]["kind"] not in COMPARABLE:
+        raise FormError(f"„{label}“: Die Bedingung fürs Anzeigen braucht eine Frage, die davor steht.")
+    asked, op = before[place - 1], raw.get("op")
+    value = " ".join(str(raw.get("value", "")).split())[:SHOW_VALUE]
+    if op not in SHOW_OPS[asked["kind"]] or (not value and asked["kind"] != "janein"):
+        raise FormError(f"„{label}“: Bitte die Bedingung fürs Anzeigen angeben.")
+    if asked["kind"] == "janein":
+        value = ""
+    elif asked["kind"] == "bewertung":
+        if value not in ("1", "2", "3", "4", "5"):
+            raise FormError(f"„{label}“: Bitte die Bedingung fürs Anzeigen angeben.")
+    elif asked["kind"] == "datum":
+        if conditions.day(value) is None:
+            raise FormError(f"„{label}“: Die Bedingung fürs Anzeigen braucht ein Datum.")
+        value = conditions.day(value).isoformat()
+    elif asked["kind"] != "text":
+        # so, wie die Option heißt: Der Vergleich beim Ausfüllen achtet nicht auf Groß und Klein
+        value = next((o for o in asked["options"] if conditions.same(o, value, numeric=False)), "")
+        if not value:
+            raise FormError(f"„{label}“: Die Bedingung fürs Anzeigen nennt eine Option, die „{asked['label']}“ nicht hat.")
+    return {"on": place, "op": op, "value": value}
+
+
+def show_of(q: dict) -> dict | None:
+    """Wann die Frage erscheint: {match, conditions}; None: immer."""
+    show = (q.get("config") or {}).get("show")
+    if not show:
+        return None
+    # 0.162.0 kannte eine einzige Bedingung und schrieb sie ohne Liste
+    return show if "conditions" in show else {"match": "alle", "conditions": [show]}
+
+
+def show_rules(questions: list[dict]) -> dict[int, dict]:
+    """Je Frage mit Bedingungen, was die Seite zum Ausfüllen braucht: match und je Bedingung (rules) das Feld der
+    anderen Frage (q), ihre Art und ihr Text, Vergleich und Wert (say: wie er dasteht). Eine Gruppe steht als
+    {match, rules} in der Liste."""
+    found = {}
+    for place, q in enumerate(questions, 1):
+        rules = []
+        for entry in (show_of(q) or {}).get("conditions", ()):
+            if "conditions" in entry:
+                inner = [r for c in entry["conditions"] if (r := _rule(questions, place, c))]
+                if inner:
+                    rules.append({"match": entry["match"], "rules": inner})
+            elif rule := _rule(questions, place, entry):
+                rules.append(rule)
+        if rules:
+            found[q["id"]] = {"match": show_of(q)["match"], "rules": rules}
+    return found
+
+
+def _rule(questions: list[dict], place: int, c: dict) -> dict | None:
+    """Eine Bedingung für die Seite zum Ausfüllen; None: Sie nennt keine Frage, die davor steht."""
+    if not 1 <= c["on"] < place:
+        return None
+    asked = questions[c["on"] - 1]
+    said = ("enthält nicht" if (asked["kind"], c["op"]) == ("mehrfach", "nicht")
+            else DATE_OP_LABELS[c["op"]] if asked["kind"] == "datum" else SHOW_OP_LABELS[c["op"]])
+    return {"q": f"q{asked['id']}", "kind": asked["kind"], "label": asked["label"], "op": c["op"],
+            "value": c["value"], "text": said,
+            "say": catalogs.date_text(c["value"]) if asked["kind"] == "datum" else c["value"]}
+
+
+def shown(questions: list[dict], form) -> list[dict]:
+    """Die Fragen, die bei diesen Eingaben erscheinen. Eine Frage, deren Bedingungen nicht zutreffen (alle oder
+    eine davon, je nach Verknüpfung), zählt nicht: Sie ist keine Pflicht, und was für sie mitkommt, bleibt liegen.
+    Eine Bedingung auf eine Frage, die selbst nicht erscheint, trifft nicht zu."""
+    rules, hidden, found = show_rules(questions), set(), []
+    by_name = {f"q{q['id']}": q for q in questions}
+    def holds(r: dict) -> bool:
+        return r["q"] not in hidden and conditions.met(_plain(by_name[r["q"]], form), r["op"], r["value"],
+                                                       numeric=False)
+
+    for q in questions:
+        if rule := rules.get(q["id"]):
+            listed = [{"match": r["match"], "conditions": r["rules"]} if "rules" in r else r for r in rule["rules"]]
+            if not conditions.together(listed, rule["match"], holds):
+                hidden.add(f"q{q['id']}")
+                continue
+        found.append(q)
+    return found
+
+
+def for_builder(questions: list[dict]) -> list[dict]:
+    """Fragen, wie der Baukasten sie liest: die Einstellungen aus config stehen flach an der Frage."""
+    found = []
+    for q in questions:
+        config = q.get("config") or {}
+        owners = config.get("owners") or {}
+        found.append({**{k: q[k] for k in ("kind", "label", "required", "other", "options", "body")},
+                      "source": f"{catalogs.PREFIX}{config.get('catalog_id')}" if config.get("source") == catalogs.SOURCE
+                      else config.get("source", ""), "allow_new": bool(config.get("allow_new")),
+                      "like": bool(config.get("like")), "owners": [str(owners.get(o) or "") for o in q["options"]],
+                      "show": show_of(q)})
+    return found
+
+
 async def questions_of(conn: AsyncConnection, form_id: int) -> list[dict]:
     rows = (await conn.execute(text(
-        "SELECT id, kind, label, required, other, options, body FROM form_questions WHERE form_id = :f ORDER BY position, id"),
+        "SELECT id, kind, label, required, other, options, body, config FROM form_questions WHERE form_id = :f "
+        "ORDER BY position, id"),
         {"f": form_id})).mappings().all()
     return [dict(r) for r in rows]
 
@@ -107,26 +276,39 @@ async def replace_questions(conn: AsyncConnection, form_id: int, questions: list
     await conn.execute(text("DELETE FROM form_questions WHERE form_id = :f"), {"f": form_id})
     for position, q in enumerate(questions, 1):
         await conn.execute(text(
-            "INSERT INTO form_questions (form_id, position, kind, label, required, other, options, body) "
-            "VALUES (:f, :p, :k, :l, :r, :o, cast(:opt AS jsonb), :b)"),
+            "INSERT INTO form_questions (form_id, position, kind, label, required, other, options, body, config) "
+            "VALUES (:f, :p, :k, :l, :r, :o, cast(:opt AS jsonb), :b, cast(:c AS jsonb))"),
             {"f": form_id, "p": position, "k": q["kind"], "l": q["label"], "r": q["required"], "o": q["other"],
-             "opt": json.dumps(q["options"]), "b": q.get("body", "")})
+             "opt": json.dumps(q["options"]), "b": q.get("body", ""), "c": json.dumps(q.get("config") or {})})
 
 
 async def copy_form(conn: AsyncConnection, form_id: int, owner_id: int, *, template: bool) -> int:
     """Formular samt Fragen kopieren: als Vorlage ablegen oder aus einer Vorlage ein neues beginnen."""
     new_id = (await conn.execute(text(
-        "INSERT INTO forms (title, description, anonymous, approval, show_results, approver_kind, approver_position, "
-        "is_template, owner_id) SELECT title, description, anonymous, approval, show_results, approver_kind, "
-        "approver_position, :t, :o FROM forms WHERE id = :f RETURNING id"),
+        "INSERT INTO forms (title, description, anonymous, approval, show_results, keep_months, report, is_template, "
+        "owner_id) SELECT title, description, anonymous, approval, show_results, keep_months, report, :t, :o "
+        "FROM forms WHERE id = :f RETURNING id"),
         {"f": form_id, "t": template, "o": owner_id})).scalar_one()
     await conn.execute(text(
-        "INSERT INTO form_questions (form_id, position, kind, label, required, other, options, body) "
-        "SELECT :n, position, kind, label, required, other, options, body FROM form_questions WHERE form_id = :f"),
-        {"n": new_id, "f": form_id})
-    await conn.execute(text("INSERT INTO form_approvers (form_id, company_id, user_id) "
-                            "SELECT :n, company_id, user_id FROM form_approvers WHERE form_id = :f"),
-                       {"n": new_id, "f": form_id})
+        "INSERT INTO form_questions (form_id, position, kind, label, required, other, options, body, config) "
+        "SELECT :n, position, kind, label, required, other, options, body, config FROM form_questions "
+        "WHERE form_id = :f ORDER BY position, id"), {"n": new_id, "f": form_id})
+    # der Ablauf: Schritte mit ihren Einstellungen, wer zuständig ist und wer je Gesellschaft eingetragen ist
+    columns = ("position, kind, title, hint, need, button_ok, button_no, note_required, remind_days, due_days, "
+               "due_action, applies, match, conditions")
+    await conn.execute(text(f"INSERT INTO form_steps (form_id, {columns}) SELECT :n, {columns} FROM form_steps "
+                            "WHERE form_id = :f"), {"n": new_id, "f": form_id})
+    await conn.execute(text(
+        "INSERT INTO form_step_parties (step_id, position, role, who, who_value) "
+        "SELECT t.id, p.position, p.role, p.who, p.who_value FROM form_step_parties p "
+        "JOIN form_steps s ON s.id = p.step_id AND s.form_id = :f "
+        "JOIN form_steps t ON t.form_id = :n AND t.position = s.position ORDER BY p.id"), {"n": new_id, "f": form_id})
+    await conn.execute(text(
+        "INSERT INTO form_approvers (form_id, party_id, company_id, user_id) SELECT :n, q.id, a.company_id, a.user_id "
+        "FROM form_approvers a JOIN form_step_parties p ON p.id = a.party_id JOIN form_steps s ON s.id = p.step_id "
+        "JOIN form_steps t ON t.form_id = :n AND t.position = s.position "
+        "JOIN form_step_parties q ON q.step_id = t.id AND q.role = p.role AND q.position = p.position "
+        "WHERE a.form_id = :f"), {"n": new_id, "f": form_id})
     return new_id
 
 
@@ -217,45 +399,51 @@ async def send_due_reminders(conn: AsyncConnection, today: date) -> int:
 
 # --- Antworten ----------------------------------------------------------------------------------------
 
+def _plain(q: dict, form) -> object:
+    """Die Antwort auf eine Frage der Arten COMPARABLE, wie sie im Formular steht; None: nicht beantwortet."""
+    name = f"q{q['id']}"
+    other = " ".join(str(form.get(f"{name}_sonstiges", "")).split())[:300]
+    if q["kind"] == "mehrfach":
+        picked = [str(v) for v in form.getlist(name)]
+        chosen = [o for o in q["options"] if o in picked]
+        if q["other"] and OTHER in picked and other:
+            chosen.append(f"{OTHER}: {other}")
+        return chosen or None
+    raw = str(form.get(name, ""))
+    if q["kind"] == "auswahl":
+        if raw in q["options"]:
+            return raw
+        return f"{OTHER}: {other}" if q["other"] and raw == OTHER and other else None
+    if q["kind"] == "bewertung":
+        return int(raw) if raw in ("1", "2", "3", "4", "5") else None
+    if q["kind"] == "janein":
+        return raw if raw in ("ja", "nein") else None
+    if q["kind"] == "datum":
+        found = conditions.day(raw)
+        return found.isoformat() if found else None
+    return raw.strip()[:4000] or None
+
+
 def read_answers(questions: list[dict], form) -> dict[int, object]:
     """Antworten aus dem abgesendeten Formular lesen und prüfen. Schlüssel: Nummer der Frage."""
     answers: dict[int, object] = {}
     for q in questions:
-        if q["kind"] == "abschnitt":
+        if q["kind"] == "abschnitt" or q["kind"] in PICK_KINDS:
             continue
         name = f"q{q['id']}"
-        other = " ".join(str(form.get(f"{name}_sonstiges", "")).split())[:300]
         value: object = None
-        if q["kind"] == "mehrfach":
-            picked = [str(v) for v in form.getlist(name)]
-            chosen = [o for o in q["options"] if o in picked]
-            if q["other"] and OTHER in picked and other:
-                chosen.append(f"{OTHER}: {other}")
-            value = chosen or None
-        elif q["kind"] == "auswahl":
-            raw = str(form.get(name, ""))
-            if raw in q["options"]:
-                value = raw
-            elif q["other"] and raw == OTHER and other:
-                value = f"{OTHER}: {other}"
-        elif q["kind"] == "bewertung":
-            raw = str(form.get(name, ""))
-            value = int(raw) if raw in ("1", "2", "3", "4", "5") else None
-        elif q["kind"] == "janein":
-            raw = str(form.get(name, ""))
-            value = raw if raw in ("ja", "nein") else None
-        elif q["kind"] == "kenntnis":
-            if str(form.get(name, "")) != "ja":
-                raise FormError(f"Bitte bestätigen: „{q['label']}“.")
-            value = "ja"
-        elif q["kind"] == "datum":
+        if q["kind"] == "datum":
             raw = str(form.get(name, ""))
             try:
                 value = date.fromisoformat(raw).isoformat() if raw else None
             except ValueError:
                 raise FormError(f"„{q['label']}“: kein gültiges Datum.") from None
-        else:
-            value = str(form.get(name, "")).strip()[:4000] or None
+        elif q["kind"] in COMPARABLE:
+            value = _plain(q, form)
+        elif q["kind"] == "kenntnis":
+            if str(form.get(name, "")) != "ja":
+                raise FormError(f"Bitte bestätigen: „{q['label']}“.")
+            value = "ja"
         if value is None:
             if q["required"]:
                 raise FormError(f"Bitte beantworten: „{q['label']}“.")
@@ -378,6 +566,8 @@ def summarize(questions: list[dict], responses: list[dict]) -> list[dict]:
             pass  # die Zahl der Bestätigungen steht an der Frage
         elif q["kind"] == "datum":
             entry["texts"] = [f"{v[8:10]}.{v[5:7]}.{v[:4]}" for v in sorted(values)]
+        elif q["kind"] == "eintraege":
+            entry["texts"] = [", ".join(v) if isinstance(v, list) else str(v) for v in values]
         else:
             entry["texts"] = values
         result.append(entry)

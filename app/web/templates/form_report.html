@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% from "_survey.html" import ring %}
+{% block title %}Auswertung – {{ form.title }}{% endblock %}
+{# Auswertung der Anträge eines Antragsformulars (C-280, app/flowreport.py), gebaut wie die der Berechtigungsanträge
+   (permreq_report.html): Kennzahlen, Anträge je Monat als Säulen, Anteil der Genehmigungen als Ring, Stand, die
+   häufigsten Einträge und Abteilungen als Balken, darunter jede Zahl als Tabelle. „Drucken / PDF“ macht daraus den
+   Jahresbericht (Regeln unter .pr-print in input.css). r.picks: Das Formular hat eine Auswahl – nur dann gibt es
+   Positionen neben den Anträgen. #}
+{% macro bars(rows, empty_label="") %}
+<dl class="mt-3 grid grid-cols-[minmax(4rem,min(18rem,45%))_minmax(0,1fr)_2.5rem] items-center gap-x-3 gap-y-2 text-sm">
+  {% for b in rows %}
+  <dt class="[overflow-wrap:anywhere]">{{ b.label or empty_label }}</dt>
+  <dd class="bar-track" aria-hidden="true"><span class="bar-fill min-w-1" style="width: {{ b.width }}%"></span></dd>
+  <dd class="text-right font-mono">{{ b.count | thousands }}</dd>
+  {% endfor %}
+</dl>
+{% endmacro %}
+{% block content %}
+<p class="text-sm print:hidden"><a class="text-link hover:underline" href="/formulare/{{ form.id }}/{{ 'bearbeiten' if owns else 'antraege' }}">← {{ form.title }}</a></p>
+<div class="mt-2 flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
+  <h1 class="page-title [overflow-wrap:anywhere]"><span class="print:hidden">Auswertung</span><span class="hidden print:inline">{{ form.title }}</span></h1>
+  <button type="button" class="btn btn-quiet print:hidden" x-data @click="window.print()">Drucken / PDF</button>
+</div>
+{# Kopf des Berichts auf Papier #}
+<p class="pr-print mt-2 hidden text-sm text-muted print:block"><span>Jahresbericht</span> {{ year }} · <span>erstellt am</span> {{ printed | dt }}</p>
+<div class="mt-6 flex flex-wrap items-center gap-2.5 print:hidden" role="group" aria-label="Jahr">
+  {% for y in years %}
+  <a class="chip {{ 'chip-on' if y == year }}" href="/formulare/{{ form.id }}/auswertung?jahr={{ y }}" {% if y == year %}aria-current="page"{% endif %}>{{ y }}</a>
+  {% endfor %}
+</div>
+{% if keeps %}<p class="mt-3 text-sm text-muted"><span>Abgeschlossene Anträge werden gelöscht:</span> {{ keeps | t }}. <span>Sie fehlen dann hier.</span></p>{% endif %}
+
+{% if not r.requests %}
+<p class="card mt-6 p-6 text-muted">Keine Anträge in diesem Jahr.</p>
+{% else %}
+<div class="pr-tiles mt-6 grid gap-5 sm:grid-cols-2 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none print:mt-4 print:grid-flow-col print:auto-cols-fr print:grid-cols-none print:gap-3">
+  <div class="card p-5"><p class="label-quiet text-xs">Anträge</p><p class="pr-figure">{{ r.requests | thousands }}</p><p class="text-xs text-muted">{{ r.open | thousands }} <span>offen</span></p></div>
+  {% if r.picks %}<div class="card p-5"><p class="label-quiet text-xs">Positionen</p><p class="pr-figure">{{ r["items"] | thousands }}</p><p class="text-xs text-muted">Ø {{ r.per_request }} <span>je Antrag</span></p></div>{% endif %}
+  {% if r.sums %}<div class="card p-5"><p class="label-quiet text-xs">Summe</p>{% for currency, cents in r.sums %}<p class="pr-figure">{{ cents | money(currency) }}</p>{% endfor %}<p class="text-xs text-muted">ohne Abgelehntes und Gestrichenes</p></div>{% endif %}
+  <div class="card p-5"><p class="label-quiet text-xs">Bis zur Entscheidung</p><p class="pr-figure">{{ r.to_decision[0] }}{% if r.to_decision[1] %}<span class="pr-unit">{{ r.to_decision[1] | t }}</span>{% endif %}</p><p class="text-xs text-muted">Median ab dem Antrag</p></div>
+  {% if r.implemented %}<div class="card p-5"><p class="label-quiet text-xs">Bis zur Umsetzung</p><p class="pr-figure">{{ r.to_done[0] }}{% if r.to_done[1] %}<span class="pr-unit">{{ r.to_done[1] | t }}</span>{% endif %}</p><p class="text-xs text-muted">Median ab dem Antrag</p></div>{% endif %}
+</div>
+
+<div class="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] print:grid-cols-[1.7fr_1fr] print:gap-3">
+  <section class="pr-card card flex flex-col p-6" aria-labelledby="fr-monate">
+    <h2 id="fr-monate" class="font-semibold">Anträge je Monat</h2>
+    <div class="mon mt-4" role="img" aria-label="Anträge je Monat als Säulen; die Zahlen stehen in der Tabelle „Nach Monat“">
+      <div class="mon-plot" aria-hidden="true">
+        {% for m in r.months %}
+        <div class="mon-col" style="--h: {{ m.height }}%">
+          {% if m.requests %}
+          <span class="mon-n">{{ m.requests }}</span><span class="mon-bar"></span>
+          <div class="chart-tip mon-tip {{ 'mon-tip-end' if loop.index > 6 }}">
+            <p class="chart-tip-head">{{ m.label | t }} {{ year }}</p>
+            <dl class="chart-tip-rows">
+              <dt>Anträge</dt><dd>{{ m.requests }}</dd>
+              {% if r.picks %}<dt>Positionen</dt><dd>{{ m["items"] }}</dd>{% endif %}
+              <dt>Genehmigt</dt><dd>{{ m.granted }}</dd>
+              <dt>Abgelehnt</dt><dd>{{ m.rejected }}</dd>
+            </dl>
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="mon-axis" aria-hidden="true">{% for m in r.months %}<span>{{ m.label | t }}</span>{% endfor %}</div>
+    </div>
+  </section>
+
+  <section class="pr-card card p-6" aria-labelledby="fr-entscheid">
+    <h2 id="fr-entscheid" class="font-semibold">Entscheidungen</h2>
+    {% if r.decided %}
+    <div class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+      {{ ring(r.approved_share, "genehmigt" | t) }}
+      <dl class="grid grid-cols-[auto_auto] items-baseline gap-x-4 gap-y-1.5 text-sm">
+        <dt class="flex items-center gap-2"><span class="share-key" aria-hidden="true"></span>Genehmigt</dt><dd class="text-right font-mono">{{ r.approved | thousands }}</dd>
+        <dt class="flex items-center gap-2"><span class="share-key share-key-rest" aria-hidden="true"></span>Abgelehnt</dt><dd class="text-right font-mono">{{ r.rejected | thousands }}</dd>
+      </dl>
+    </div>
+    {% else %}
+    <p class="mt-3 text-sm text-muted">Noch nichts entschieden.</p>
+    {% endif %}
+    {% if r.outcomes %}
+    <h3 class="mt-6 text-sm font-medium text-muted">{{ "Stand der Positionen" if r.picks else "Stand der Anträge" }}</h3>
+    <dl class="mt-3 grid grid-cols-[minmax(4rem,auto)_minmax(3rem,1fr)_2.5rem] items-center gap-x-3 gap-y-2 text-sm">
+      {% for o in r.outcomes %}
+      <dt>{{ o.label | t }}</dt>
+      <dd class="bar-track" aria-hidden="true"><span class="bar-fill min-w-1" style="width: {{ o.width }}%"></span></dd>
+      <dd class="text-right font-mono">{{ o.count | thousands }}</dd>
+      {% endfor %}
+    </dl>
+    {% endif %}
+  </section>
+</div>
+
+<div class="mt-5 grid gap-5 {{ 'xl:grid-cols-2 print:grid-cols-2' if r.picks }} print:gap-3">
+  {% if r.picks %}
+  <section class="pr-card card p-6" aria-labelledby="fr-eintraege">
+    <h2 id="fr-eintraege" class="font-semibold">Häufigste Einträge</h2>
+    {{ bars(r.top_entries) }}
+  </section>
+  {% endif %}
+  <section class="pr-card card p-6" aria-labelledby="fr-abteilungen">
+    <h2 id="fr-abteilungen" class="font-semibold">Anträge nach Abteilung</h2>
+    {{ bars(r.departments, "Ohne Abteilung" | t) }}
+  </section>
+</div>
+
+<h2 id="fr-tabelle" class="heading pr-head mt-10 text-2xl">Nach Monat</h2>
+<section class="pr-sheet card mt-4 overflow-x-auto" aria-labelledby="fr-tabelle">
+  <table class="data-table">
+    <thead><tr><th>Monat</th><th class="text-right">Anträge</th>{% if r.picks %}<th class="text-right">Positionen</th>{% endif %}<th class="text-right">Genehmigt</th><th class="text-right">Abgelehnt</th><th class="text-right">Gestrichen oder zurückgezogen</th><th class="text-right">Offen</th></tr></thead>
+    <tbody>
+      {% for m in r.months %}
+      <tr class="{{ 'text-muted' if not m.requests }}">
+        <td>{{ m.label | t }}</td>
+        <td class="text-right font-mono">{{ m.requests | thousands }}</td>
+        {% if r.picks %}<td class="text-right font-mono">{{ m["items"] | thousands }}</td>{% endif %}
+        {% for key in ("granted", "rejected", "other", "open") %}<td class="text-right font-mono">{{ m[key] | thousands }}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr class="font-semibold">
+        <td>Gesamt</td>
+        <td class="text-right font-mono">{{ r.requests | thousands }}</td>
+        {% if r.picks %}<td class="text-right font-mono">{{ r["items"] | thousands }}</td>{% endif %}
+        {% for key in ("granted", "rejected", "other", "open") %}<td class="text-right font-mono">{{ r.months | sum(attribute=key) | thousands }}</td>{% endfor %}
+      </tr>
+    </tfoot>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

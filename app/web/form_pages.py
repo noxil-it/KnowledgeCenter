@@ -1,18 +1,18 @@
 """Umfragen und Anträge: die Listen der beiden Reiter, Baukasten, Ausfüllen, Auswertung (app/forms.py)."""
 
 import logging
-from datetime import date
-from urllib.parse import quote
+from datetime import date, datetime
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy import text
 
-from app import approvals, audience, forms, productindex
+from app import approvals, audience, catalogs, flowreport, flows, formpicks, forms, permgroups, productindex, syncjobs
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.digits import is_number
-from app.web.common import redirect, render
+from app.web.common import IntOrZero, redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.forms")
@@ -58,6 +58,18 @@ async def _owned(conn, form_id: int, user: User):
     return form
 
 
+async def _insight(conn, form_id: int, user: User):
+    """Ein Antragsformular für alle, die seine Anträge lesen dürfen: wem es gehört, Administratoren und wer dort
+    unter „Einsicht“ steht (C-287). Dazu, ob die Person es auch bearbeiten darf."""
+    form = await _form(conn, form_id, user)
+    if not form["approval"] or form["is_template"]:
+        raise HTTPException(404, "Diese Seite gibt es nicht.")
+    owns = _owns(form, user)
+    if not owns and not await flows.has_insight(conn, form_id, user.id):
+        raise Forbidden("Dieses Formular gehört jemand anderem.")
+    return form, owns
+
+
 def _tab(form) -> str:
     """Welcher Reiter der Seitenleiste zu diesem Formular gehört."""
     return "requests" if form["approval"] else "forms"
@@ -66,7 +78,7 @@ def _tab(form) -> str:
 async def _own_forms(conn, user: User, *, requests: bool, templates: bool) -> list[dict]:
     """Die eigenen Umfragen oder Antragsformulare (Administratoren: alle) oder die Vorlagen dieser Art."""
     rows = (await conn.execute(text(
-        "SELECT f.id, f.title, f.status, f.deadline, f.anonymous, u.display_name AS owner, "
+        "SELECT f.id, f.title, f.status, f.deadline, f.anonymous, f.report, u.display_name AS owner, "
         "(SELECT count(*) FROM form_done d WHERE d.form_id = f.id) AS done, "
         "(SELECT count(*) FROM form_responses r WHERE r.form_id = f.id) AS filed "
         "FROM forms f LEFT JOIN users u ON u.id = f.owner_id WHERE f.is_template = :t AND f.approval = :r "
@@ -103,16 +115,23 @@ async def forms_page(request: Request, ansicht: str = "", user: User = READER,
 @router.get(forms.REQUESTS)
 async def requests_page(request: Request, ansicht: str = "", user: User = READER,
                         session: Session = Depends(current_session)):
-    can_write = user.can(REQUEST_RIGHT)
+    # Antragsformulare und Kataloge sind zwei Rechte (C-281): Jede Ansicht gibt es mit ihrem
+    can_write, can_catalogs = user.can(REQUEST_RIGHT), user.can(catalogs.RIGHT)
     async with request.app.state.engine.connect() as conn:
-        view = ansicht if ansicht in ("formulare", "vorlagen") and can_write else "antraege"
+        allowed = (("formulare", "vorlagen") if can_write else ()) + (("kataloge",) if can_catalogs else ())
+        view = ansicht if ansicht in allowed else "antraege"
         applications = await forms.applications_for(conn, user.id)
-        to_decide = await approvals.pending_for(conn, user)
-        mine = await approvals.mine(conn, user.id)
-        rows = await _own_forms(conn, user, requests=True, templates=view == "vorlagen") if view != "antraege" else []
+        to_decide = await flows.pending_for(conn, user)
+        mine = await flows.mine(conn, user.id)
+        insight = await flows.insight_forms(conn, user.id) if view == "antraege" else []
+        rows = await _own_forms(conn, user, requests=True, templates=view == "vorlagen") \
+            if view in ("formulare", "vorlagen") else []
+        listed = await catalogs.listing(conn) if view == "kataloge" else []
     return render(request, "requests.html", {
-        "view": view, "rows": rows, "can_write": can_write, "applications": applications, "to_decide": to_decide,
-        "requests": mine, "status_labels": forms.STATUS_LABELS}, session=session, active="requests")
+        "view": view, "rows": rows, "catalogs": listed, "can_write": can_write, "can_catalogs": can_catalogs,
+        "applications": applications, "to_decide": to_decide, "insight": insight,
+        "requests": mine, "status_labels": forms.STATUS_LABELS, "states": dict(flows.STATES)},
+        session=session, active="requests")
 
 
 async def _create(request: Request, vorlage: str, user: User, *, requests: bool):
@@ -127,6 +146,8 @@ async def _create(request: Request, vorlage: str, user: User, *, requests: bool)
                                                "RETURNING id"),
                                           {"t": "Neues Antragsformular" if requests else "Neue Umfrage", "u": user.id,
                                            "r": requests})).scalar_one()
+            if requests:  # Vorgabe für den Ablauf: Die Führungskraft genehmigt
+                await flows.save_steps(conn, form_id, flows.default_steps(), draft=True)
     return redirect(f"{PAGE}/{form_id}/bearbeiten")
 
 
@@ -143,45 +164,51 @@ async def create_request_form(request: Request, vorlage: str = Form(""), user: U
 
 # --- Baukasten ----------------------------------------------------------------------------------------
 
-async def _approval_setup(conn, form_id: int) -> dict:
-    """Was der Baukasten eines Antragsformulars zur Genehmigung zeigt: Arten, bekannte Stellen, die Gesellschaften
-    und wer je Gesellschaft eingetragen ist (Schlüssel 0: alle übrigen)."""
+async def _flow_setup(conn, settings, form_id: int, questions: list[dict]) -> dict:
+    """Was der Baukasten eines Antragsformulars zum Ablauf zeigt: die Schritte, wer zuständig sein kann, bekannte
+    Stellen, die Gesellschaften – und welche Verzeichnisse für die Fragen „Person“ und „Auswahl mit Zuständigen“
+    eingerichtet sind (dazu die, die das Formular schon nutzt)."""
     companies = (await conn.execute(text(
         "SELECT id, name FROM org_companies WHERE NOT hidden AND NOT is_group ORDER BY position, lower(name)"))).all()
-    chosen = {r.company_id or 0: r.user_id for r in await conn.execute(text(
-        "SELECT company_id, user_id FROM form_approvers WHERE form_id = :f"), {"f": form_id})}
-    return {"approver_kinds": approvals.KINDS, "positions": await approvals.positions(conn),
-            "companies": [{"id": c.id, "name": c.name} for c in companies], "approvers": chosen}
+    used = {formpicks.source_of(q) for q in questions}
+    on = {*permgroups.areas(settings), *used}
+    def parties(entries: list[dict]) -> list[dict]:
+        return [{"who": p["who"], "who_value": p["who_value"], "people": {str(c): str(u) for c, u in p["people"].items()}}
+                for p in entries]
+
+    settings_of = ("kind", "title", "hint", "need", "button_ok", "button_no", "note_required", "remind_days", "due_days",
+                   "due_action", "applies", "match")
+    return {"steps": [{k: s[k] for k in settings_of} | {
+                          "parties": parties(s["parties"]), "inform": parties(s["inform"]),
+                          "conditions": flows.for_builder(s["conditions"])}
+                      for s in await flows.steps_of(conn, form_id)],
+            "applies": flows.APPLIES, "matches": flows.MATCHES, "subjects": flows.SUBJECTS,
+            "operators": flows.OPERATORS, "conditional": flows.CONDITIONAL,
+            "step_kinds": flows.STEP_KINDS, "who_labels": dict(approvals.KINDS), "who_for": flows.WHO_FOR,
+            "info_who": flows.INFO_WHO, "needs": flows.NEEDS, "usual_buttons": flows.BUTTONS,
+            "positions": await approvals.positions(conn), "remind_choices": flows.REMIND_DAYS,
+            "due_choices": flows.DUE_DAYS, "due_actions": flows.DUE_ACTIONS,
+            "companies": [{"id": c.id, "name": c.name} for c in companies],
+            "person_sources": [(k, v) for k, v in forms.PERSON_SOURCES if k == "konten" or k in on],
+            "item_sources": [(k, v) for k, v in forms.ITEM_SOURCES if k == "liste" or k in on]}
 
 
-async def _save_approval(conn, request: Request, form_id: int, kind: str, position: str) -> None:
-    """Wer genehmigt, aus dem Baukasten: Art, Stelle und je Gesellschaft das Konto (Felder approver_c<Nummer>,
-    approver_c0 für alle übrigen). Unbekannte Gesellschaften und Konten fallen weg."""
-    if kind not in approvals.KIND_KEYS:
-        return
-    await conn.execute(text("UPDATE forms SET approver_kind = :k, approver_position = :p WHERE id = :f"),
-                       {"k": kind, "p": " ".join(position.split())[:200], "f": form_id})
-    data = await request.form()
-    companies = set((await conn.execute(text("SELECT id FROM org_companies WHERE NOT hidden"))).scalars())
-    await conn.execute(text("DELETE FROM form_approvers WHERE form_id = :f"), {"f": form_id})
-    for key, value in data.items():
-        number = key.removeprefix("approver_c")
-        if not key.startswith("approver_c") or not is_number(number) or not is_number(str(value)):
-            continue
-        if int(number) and int(number) not in companies:
-            continue
-        await conn.execute(text(
-            "INSERT INTO form_approvers (form_id, company_id, user_id) SELECT :f, :c, id FROM users "
-            "WHERE id = :u AND active ON CONFLICT DO NOTHING"),
-            {"f": form_id, "c": int(number) or None, "u": int(value)})
-
-
-def _approval_problem(form, chosen: int) -> str:
-    if form["approver_kind"] == "position" and not form["approver_position"]:
-        return "Bitte die Stelle nennen, die genehmigt."
-    if form["approver_kind"] == "person" and not chosen:
-        return "Bitte eintragen, wer genehmigt."
-    return ""
+def _fixed(questions: list[dict], listed: list[dict]) -> list[dict]:
+    """Die Fragen eines gesendeten Formulars zum Nachlesen (C-270): label, kind (wie die Art heißt) und, wo eine
+    Frage aus einer Datengrundlage fragt, basis (wie sie heißt) oder catalog (id, name)."""
+    kinds, names = dict(forms.KINDS), {c["id"]: c for c in listed}
+    sources = dict(forms.PERSON_SOURCES) | dict(forms.ITEM_SOURCES)
+    found = []
+    for q in questions:
+        config = q.get("config") or {}
+        entry = {"label": q["label"], "kind": kinds.get(q["kind"], q["kind"]), "basis": "", "catalog": None}
+        if config.get("source") == catalogs.SOURCE:
+            entry["catalog"] = names.get(config.get("catalog_id"))
+            entry["basis"] = "" if entry["catalog"] else "Diesen Katalog gibt es nicht mehr"
+        elif q["kind"] in forms.PICK_KINDS:
+            entry["basis"] = sources.get(config.get("source"), "")
+        found.append(entry)
+    return found
 
 
 @router.get(PAGE + "/{form_id}/bearbeiten")
@@ -195,13 +222,24 @@ async def edit_page(request: Request, form_id: int, user: User = EDITOR, session
         total = len(await forms.recipient_ids(conn, form_id))
         done = (await conn.execute(text("SELECT count(*) FROM form_done WHERE form_id = :f"),
                                    {"f": form_id})).scalar_one()
-        approval = await _approval_setup(conn, form_id) if form["approval"] else {}
+        flow = await _flow_setup(conn, request.app.state.settings, form_id, questions) if form["approval"] else {}
+        listed = await catalogs.names(conn) if form["approval"] else []
+        if form["approval"]:  # wonach Bedingungen zur Person fragen können (C-283)
+            choices = {**choices, **await approvals.about_choices(conn)}
+        viewers = await flows.viewers_of(conn, form_id) if form["approval"] else []
     return render(request, "form_edit.html", {
-        "form": form, "questions": [{k: q[k] for k in ("kind", "label", "required", "other", "options", "body")}
-                                    for q in questions], **approval,
-        "recipients": recipients, "choices": choices, "kinds": forms.KINDS, "audience_kinds": audience.KINDS,
+        "form": form, "questions": forms.for_builder(questions), **flow, "catalogs": listed,
+        "show_matches": flows.MATCHES, "show_max": forms.SHOW_MAX,
+        "fixed": _fixed(questions, listed) if form["status"] != "entwurf" else [],
+        # je Katalog, wonach eine Bedingung im Ablauf fragen kann: seine Währung (nur mit Preisen hat ein Antrag
+        # eine Summe, C-269) und seine eigenen Felder (C-273)
+        "priced": {str(c["id"]): {"name": c["name"], "currency": c["currency"] if c["with_prices"] else None,
+                                  "fields": c["fields"]} for c in listed},
+        "recipients": recipients, "choices": choices, "audience_kinds": audience.KINDS,
+        "kinds": [k for k in forms.KINDS if form["approval"] or k[0] not in forms.PICK_KINDS],
         "total": total, "done": done, "status_labels": forms.STATUS_LABELS, "can_news": user.can("news.write"),
-        "home": forms.home(form),
+        "home": forms.home(form), "keep_months": flows.KEEP_MONTHS, "can_catalogs": user.can(catalogs.RIGHT),
+        "viewers": viewers, "viewer_kinds": flows.VIEWER_KINDS,
     }, session=session, active=_tab(form))
 
 
@@ -209,8 +247,9 @@ async def edit_page(request: Request, form_id: int, user: User = EDITOR, session
 async def save_form(request: Request, form_id: int, title: str = Form(""), description: str = Form(""),
                     questions: str = Form("[]"), recipients: str = Form("[]"), deadline: str = Form(""),
                     remind_days: int = Form(0), anonymous: str = Form(""), as_news: str = Form(""),
-                    show_results: str = Form(""), approver_kind: str = Form(""), approver_position: str = Form(""),
-                    aktion: str = Form("speichern"), user: User = EDITOR):
+                    show_results: str = Form(""), steps: str = Form(""), keep_months: int = Form(0),
+                    report: str = Form(""), viewers: str | None = Form(None), aktion: str = Form("speichern"),
+                    user: User = EDITOR):
     back = f"{PAGE}/{form_id}/bearbeiten"
     try:
         due = date.fromisoformat(deadline) if deadline else None
@@ -223,8 +262,21 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
         try:
             if not title.strip():
                 raise forms.FormError("Bitte einen Titel angeben.")
-            asked = forms.clean_questions(questions) if draft else []
+            asked = forms.clean_questions(questions, approval=form["approval"]) if draft else []
+            wanted = {q["config"]["catalog_id"]: q["label"] for q in asked if q["config"].get("source") == catalogs.SOURCE}
+            for missing in sorted(set(wanted) - await catalogs.known(conn, list(wanted))):
+                raise forms.FormError(f"„{wanted[missing]}“: Diesen Katalog gibt es nicht mehr.")
             targets = audience.clean(recipients) if draft else []
+            # Einsicht (C-287): nur an einem Antragsformular, auch am gesendeten; ohne das Feld bleibt sie
+            insight = flows.clean_viewers(viewers) if viewers is not None and form["approval"] and not form["is_template"] else None
+            flow = await flows.checked_steps(conn, form_id, steps, draft=draft) if form["approval"] and steps else None
+            # am gesendeten Formular gleich prüfen (im Entwurf beim Senden): Eine Bedingung, die nie zutreffen kann
+            # (Summe ohne Preise, Feld eines fremden Katalogs), ließe den Schritt für jeden Antrag entfallen
+            if flow and not draft:
+                fixed = await forms.questions_of(conn, form_id)
+                if found := flows.condition_problem(flow, priced=await catalogs.priced(conn, fixed),
+                                                    fields=await catalogs.field_ids(conn, fixed), questions=fixed):
+                    raise forms.FormError(found)
         except ValueError as exc:
             return redirect(back, error=str(exc))
         await conn.execute(text(
@@ -232,6 +284,12 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
             "reminded = reminded AND deadline IS NOT DISTINCT FROM :due AND remind_days = :r WHERE id = :f"),
             {"t": title.strip()[:200], "d": description.strip()[:2000], "due": due,
              "r": max(0, min(30, remind_days)), "f": form_id})
+        if form["approval"]:  # Aufbewahrung und Auswertung (C-279, C-280): auch am gesendeten Formular änderbar
+            await conn.execute(text("UPDATE forms SET keep_months = :k, report = :r WHERE id = :f"),
+                               {"k": keep_months if keep_months in dict(flows.KEEP_MONTHS) else 0,
+                                "r": report == "on", "f": form_id})
+            if insight is not None:
+                await flows.save_viewers(conn, form_id, insight)
         if draft:
             await conn.execute(text("UPDATE forms SET anonymous = :a, as_news = :n, show_results = :s WHERE id = :f"),
                                # die Nachricht zum Formular setzt das Recht „Nachrichten erstellen“ voraus (C-39);
@@ -244,8 +302,8 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
             for kind, value in targets:
                 await conn.execute(text("INSERT INTO form_recipients (form_id, kind, value) VALUES (:f, :k, :v)"),
                                    {"f": form_id, "k": kind, "v": value})
-        if form["approval"]:  # wer genehmigt, lässt sich auch am laufenden Antragsformular ändern
-            await _save_approval(conn, request, form_id, approver_kind, approver_position)
+        if flow is not None:  # wer zuständig ist, lässt sich auch am laufenden Antragsformular ändern
+            await flows.save_steps(conn, form_id, flow, draft=draft)
         if not send or form["is_template"]:
             productindex.kick(request.app)  # Suche und KI kennen die Änderung gleich
             return redirect(back, ok="Gespeichert.")
@@ -255,9 +313,9 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
                    "Bitte mindestens einen Empfänger wählen." if not targets else
                    "Die Frist liegt in der Vergangenheit." if due and due < date.today() else "")
         if not problem and form["approval"]:
-            chosen = (await conn.execute(text("SELECT count(*) FROM form_approvers WHERE form_id = :f"),
-                                         {"f": form_id})).scalar_one()
-            problem = _approval_problem(await _form(conn, form_id, user), chosen)
+            problem = flows.problem(await flows.steps_of(conn, form_id), asked,
+                                    priced=await catalogs.priced(conn, asked),
+                                    fields=await catalogs.field_ids(conn, asked))
         if problem:
             return redirect(back, error=f"Gespeichert, aber nicht gesendet: {problem}")
         await conn.execute(text("UPDATE forms SET status = 'laeuft', sent_at = now() WHERE id = :f"), {"f": form_id})
@@ -279,38 +337,174 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
 
 # --- Anträge und Genehmigungen (vor /{form_id}/{action}: sonst griffe jene Route zuerst) ------------------------------------------------------------------------
 
-async def _request(conn, response_id: int, user: User) -> dict:
-    row = await approvals.get(conn, response_id)
-    if row is None or not approvals.may_see(row, user):
+async def _request(conn, response_id: int, user: User, *, lock: bool = False) -> dict:
+    row = await flows.get(conn, response_id, lock=lock)
+    if row is None or not flows.access(row, user)["view"]:
         raise HTTPException(404, "Diesen Antrag gibt es nicht.")
     return row
+
+
+def _back(response_id: int) -> str:
+    return f"{PAGE}/antrag/{response_id}"
 
 
 @router.get(PAGE + "/antrag/{response_id:int}")
 async def request_page(request: Request, response_id: int, user: User = READER,
                        session: Session = Depends(current_session)):
+    settings = request.app.state.settings
     async with request.app.state.engine.connect() as conn:
         row = await _request(conn, response_id, user)
+        rights = flows.access(row, user)
         questions = await forms.questions_of(conn, row["form_id"])
         answers = dict((await conn.execute(text(
             "SELECT question_id, value FROM form_answers WHERE response_id = :r"), {"r": response_id})).all())
+        for q in questions:  # ein Datum steht da wie sonst auf den Seiten: TT.MM.JJJJ
+            if q["kind"] == "datum" and answers.get(q["id"]):
+                answers[q["id"]] = catalogs.date_text(answers[q["id"]])
+        # wer umsetzt, ordnet einer neuen Person das angelegte Konto zu, solange der Antrag offen ist
+        new = [p for p in row["people"].values() if p["is_new"] and p["source"] in permgroups.AREA_LABELS]
+        assignable = bool(new) and row["approval"] == "offen" and (bool(rights["do"]) or user.has("admin"))
+        accounts = {p["question_id"]: await permgroups.people(conn, settings, p["source"]) for p in new} if assignable else {}
+    # woran die Person gerade handelt: die Schritte ihrer Positionen, je mit Hinweis und Knöpfen
+    mine = rights["decide"] | rights["do"] | rights["answer"]  # nicht reply: Dort gilt der Hinweis den Zuständigen
+    acting = {i["step"]["id"]: i["step"] for i in row["items"] if i["id"] in mine}
     return render(request, "form_request.html", {
-        "r": row, "questions": questions, "answers": answers, "other": forms.OTHER,
-        "may_decide": approvals.may_decide(row, user) and row["approval"] == "offen"}, session=session, active="requests")
+        "acting": list(acting.values()), "buttons": flows.buttons,
+        "step_of": {kind: next((s for s in acting.values() if s["kind"] == kind), None)
+                    for kind, _label in flows.STEP_KINDS},
+        "additions": [e for e in row["events"] if e["action"] == "ergaenzt"],
+        "r": row, "questions": questions, "answers": answers, "other": forms.OTHER, "rights": rights,
+        "single": len(row["items"]) == 1 and row["items"][0]["question_id"] is None,
+        "states": dict(flows.STATES), "item_states": dict(flows.ITEM_STATES), "actions": flows.ACTIONS,
+        "step_label": flows.step_label, "commands": flows.commands(row, rights["do"]),
+        "needs_account": flows.needs_account(row), "assignable": assignable, "accounts": accounts,
+        "after_due": {"genehmigen": "danach von selbst genehmigt", "ablehnen": "danach von selbst abgelehnt"},
+        "auto": flows.AUTO, "auto_by": flows.AUTO_BY,
+        "may_decide": bool(rights["decide"])}, session=session, active="requests", fresh=True)
 
 
 @router.post(PAGE + "/antrag/{response_id:int}", dependencies=[Depends(csrf_protect)])
-async def decide_request(request: Request, response_id: int, entscheidung: str = Form(""), note: str = Form(""),
-                         user: User = READER):
-    if entscheidung not in ("genehmigen", "ablehnen"):
-        return redirect(f"{PAGE}/antrag/{response_id}", error="Bitte genehmigen oder ablehnen.")
-    async with request.app.state.engine.begin() as conn:
-        await _request(conn, response_id, user)
-        done = await approvals.decide(conn, response_id, user, entscheidung == "genehmigen", note)
+async def decide_request(request: Request, response_id: int, user: User = READER):
+    """Entscheiden. Ein Antrag als Ganzes: entscheidung (genehmigen, ablehnen) und note. Mit Positionen je Position
+    e_<Nr> (ja, nein) und b_<Nr> (Bemerkung); alle (genehmigen, ablehnen) entscheidet alles auf einmal, worüber die
+    Person entscheiden darf."""
+    form = await request.form()
+    picked = str(form.get("entscheidung") or form.get("alle") or "")
+    whole = {"genehmigen": True, "ablehnen": False}.get(picked)
+    asked, done = 0, None
+    try:
+        # ein Fehler nimmt alles zurück: auch die Rückfrage, wenn die Entscheidung daneben nicht geht
+        async with request.app.state.engine.begin() as conn:
+            row = await _request(conn, response_id, user)
+            choices = {i["id"]: (answer, str(form.get(f"b_{i['id']}", ""))) for i in row["items"]
+                       if (answer := {"ja": True, "nein": False}.get(str(form.get(f"e_{i['id']}", "")))) is not None}
+            # Rückfrage statt Entscheidung (C-285): für den Antrag als Ganzes oder je Position; die Bemerkung ist
+            # die Frage
+            questions = {i["id"]: str(form.get(f"b_{i['id']}", "")) for i in row["items"]
+                         if str(form.get(f"e_{i['id']}", "")) == "frage"}
+            if picked == "rueckfrage" or (questions and whole is None):
+                asked = await flows.ask(conn, response_id, user, questions,
+                                        everything=str(form.get("note", "")) if picked == "rueckfrage" else None)
+                if asked is None:
+                    raise forms.FormError("Zu diesem Antrag können Sie nichts (mehr) fragen.")
+            elif whole is None and not choices:
+                raise forms.FormError("Bitte genehmigen oder ablehnen.")
+            if whole is not None or choices:
+                done = await flows.decide(conn, response_id, user, choices,
+                                          everything=None if whole is None else (whole, str(form.get("note", ""))))
+    except forms.FormError as exc:
+        return redirect(_back(response_id), error=str(exc))
+    if asked and done is None:
+        log.info("Rückfrage zum Antrag", extra={"by": user.id, "response_id": response_id, "positionen": asked})
+        return redirect(_back(response_id), ok="Rückfrage gestellt.")
     if done is None:
-        return redirect(f"{PAGE}/antrag/{response_id}", error="Diesen Antrag können Sie nicht (mehr) entscheiden.")
+        return redirect(_back(response_id), error="Diesen Antrag können Sie nicht (mehr) entscheiden.")
     log.info("Antrag entschieden", extra={"by": user.id, "response_id": response_id, "stand": done["approval"]})
+    if done["zugestimmt"] and not done["genehmigt"] and not done["abgelehnt"]:
+        return redirect(_back(response_id), ok="Zugestimmt. Es fehlen noch weitere Zustimmungen.")
+    if len(done["items"]) > 1:
+        return redirect(_back(response_id), ok=f"Entschieden: {done['genehmigt'] + done['zugestimmt']} genehmigt, "
+                                               f"{done['abgelehnt']} abgelehnt.")
+    if done["approval"] == "offen":
+        return redirect(forms.REQUESTS, ok="Genehmigt. Der Antrag geht an den nächsten Schritt.")
     return redirect(forms.REQUESTS, ok=f"Antrag {done['approval']}.")
+
+
+@router.post(PAGE + "/antrag/{response_id:int}/umgesetzt", dependencies=[Depends(csrf_protect)])
+async def done_request(request: Request, response_id: int, note: str = Form(""), user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        try:
+            count = await flows.mark_done(conn, response_id, user, note)
+        except forms.FormError as exc:
+            return redirect(_back(response_id), error=str(exc))
+    if count is None:
+        raise HTTPException(404, "Diesen Antrag gibt es nicht.")
+    log.info("Antrag umgesetzt", extra={"by": user.id, "response_id": response_id, "positionen": count})
+    return redirect(_back(response_id), ok="Als umgesetzt gemeldet.")
+
+
+@router.post(PAGE + "/antrag/{response_id:int}/ergaenzen", dependencies=[Depends(csrf_protect)])
+async def answer_request(request: Request, response_id: int, note: str = Form(""), user: User = READER):
+    """Rückfrage: Die antragstellende Person ergänzt ihren Antrag, er geht an den nächsten Schritt."""
+    async with request.app.state.engine.begin() as conn:
+        try:
+            count = await flows.answer(conn, response_id, user, note)
+        except forms.FormError as exc:
+            return redirect(_back(response_id), error=str(exc))
+    if count is None:
+        raise HTTPException(404, "Diesen Antrag gibt es nicht.")
+    log.info("Antrag ergänzt", extra={"by": user.id, "response_id": response_id, "positionen": count})
+    return redirect(_back(response_id), ok="Ergänzung gesendet.")
+
+
+@router.post(PAGE + "/antrag/{response_id:int}/streichen", dependencies=[Depends(csrf_protect)])
+async def strike_item(request: Request, response_id: int, item: IntOrZero = Form(0), note: str = Form(""),
+                      user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        try:
+            label = await flows.strike(conn, response_id, item, user, note)
+        except forms.FormError as exc:
+            return redirect(_back(response_id), error=str(exc))
+    if label is None:
+        raise HTTPException(404, "Diesen Antrag gibt es nicht.")
+    return redirect(_back(response_id), ok=f"„{label}“ gestrichen.")
+
+
+@router.post(PAGE + "/antrag/{response_id:int}/zurueckziehen", dependencies=[Depends(csrf_protect)])
+async def withdraw_request(request: Request, response_id: int, user: User = READER):
+    async with request.app.state.engine.begin() as conn:
+        try:
+            done = await flows.withdraw(conn, response_id, user)
+        except forms.FormError as exc:
+            return redirect(_back(response_id), error=str(exc))
+    if done is None:
+        raise HTTPException(404, "Diesen Antrag gibt es nicht.")
+    return redirect(_back(response_id), ok="Antrag zurückgezogen.")
+
+
+@router.post(PAGE + "/antrag/{response_id:int}/konto", dependencies=[Depends(csrf_protect)])
+async def assign_account(request: Request, response_id: int, frage: IntOrZero = Form(0), konto: IntOrZero = Form(0),
+                         abgleich: str = Form(""), user: User = READER):
+    """Neue Person: das angelegte Konto zuordnen. abgleich=1 liest vorher das Verzeichnis neu, damit ein eben
+    angelegtes Konto in der Liste steht."""
+    async with request.app.state.engine.connect() as conn:
+        row = await _request(conn, response_id, user)
+        rights = flows.access(row, user)
+    if abgleich == "1":
+        if not (rights["do"] or user.has("admin")):
+            raise HTTPException(404, "Diesen Antrag gibt es nicht.")
+        done = await syncjobs.run(request.app, permgroups.JOB)
+        if done.status != "ok":
+            return redirect(_back(response_id), error=f"Abgleich fehlgeschlagen: {done.error}")
+        return redirect(_back(response_id), ok="Verzeichnis neu gelesen.")
+    async with request.app.state.engine.begin() as conn:
+        try:
+            name = await flows.assign(conn, request.app.state.settings, response_id, frage, user, konto)
+        except forms.FormError as exc:
+            return redirect(_back(response_id), error=str(exc))
+    if name is None:
+        raise HTTPException(404, "Diesen Antrag gibt es nicht.")
+    return redirect(_back(response_id), ok=f"Konto „{name}“ zugeordnet.")
 
 
 @router.post(PAGE + "/{form_id}/{action}", dependencies=[Depends(csrf_protect)])
@@ -358,35 +552,125 @@ async def fill_page(request: Request, form_id: int, user: User = READER, session
         if not (_owns(form, user) or (state["is_recipient"] and form["status"] != "entwurf" and not form["is_template"])):
             raise HTTPException(404, "Dieses Formular gibt es nicht.")
         questions = await forms.questions_of(conn, form_id)
+        picks = await formpicks.prepare(conn, request.app.state.settings, questions, user) if form["approval"] else {}
         # das Ergebnis für Teilnehmende: nach der eigenen Antwort, oder wenn die Umfrage vorbei ist
         result = await forms.shared_result(conn, form) if form["show_results"] and not form["approval"] \
             and state["is_recipient"] and not state["may_answer"] and form["status"] != "entwurf" else None
     return render(request, "form_fill.html", {
         "form": form, "questions": questions, "widths": forms.card_widths(questions), "owns": _owns(form, user),
-        "other": forms.OTHER, "result": result,
+        "other": forms.OTHER, "result": result, "picks": picks, "modes": formpicks.MODES,
+        "rules": forms.show_rules(questions),
         "home": forms.home(form), "minimum": forms.ANONYMOUS_MIN, **state}, session=session, active=_tab(form))
+
+
+def _tree(groups: list[dict], settings) -> dict:
+    """Gruppen aus dem Active Directory als Baum ihrer Organisationseinheiten: name, count (alle Gruppen darunter),
+    groups (unmittelbar darin) und children."""
+    base_list = permgroups.bases(settings)
+    root = {"name": "", "count": 0, "groups": [], "nodes": {}}
+    for group in groups:
+        node = root
+        node["count"] += 1
+        for name in permgroups.units_below(group["dn"], base_list):
+            node = node["nodes"].setdefault(name.lower(), {"name": name, "count": 0, "groups": [], "nodes": {}})
+            node["count"] += 1
+        node["groups"].append(group)
+
+    def done(node: dict) -> dict:
+        return {"name": node["name"], "count": node["count"], "groups": node["groups"],
+                "children": [done(child) for child in sorted(node["nodes"].values(), key=lambda n: n["name"].lower())]}
+
+    return done(root)
+
+
+@router.get(PAGE + "/{form_id}/auswahl/{question_id:int}")
+async def items_fragment(request: Request, form_id: int, question_id: int, person: IntOrZero = 0, neu: str = "",
+                         art: str = "", wie: IntOrZero = 0, user: User = READER,
+                         session: Session = Depends(current_session)):
+    """Die Gruppen aus dem Verzeichnis, die sich in einer „Auswahl mit Zuständigen“ für die gewählte Person wählen
+    lassen – als Stück der Seite, das sie nachlädt, sobald die Person feststeht oder wechselt. person: ihre Nummer
+    aus der Liste (0: die antragstellende); neu=1: Es gibt sie noch nicht, ihr fehlt jede Gruppe; art=wie und wie:
+    stattdessen die Gruppen dieser zweiten Person."""
+    app, settings = request.app, request.app.state.settings
+    context: dict = {"problem": "", "groups": [], "tree": None, "sections": [], "total": 0, "held": 0, "like": None}
+    async with app.state.engine.connect() as conn:
+        form = await _form(conn, form_id, user)
+        state = await _fill_state(conn, form, user)
+        if not form["approval"] or not (_owns(form, user) or (state["is_recipient"] and form["status"] != "entwurf")):
+            raise HTTPException(404, "Dieses Formular gibt es nicht.")
+        questions = await forms.questions_of(conn, form_id)
+        question = next((q for q in questions if q["id"] == question_id and q["kind"] == "eintraege"
+                         and formpicks.source_of(q) in formpicks.DIRECTORY), None)
+        if question is None or not formpicks.available(settings, question):
+            raise HTTPException(404, "Diese Auswahl gibt es nicht.")
+        source = formpicks.source_of(question)
+        everyone = await formpicks.people(conn, settings, source)
+        chosen = {"new": True} if neu == "1" else next((p for p in everyone if p["id"] == person), None) if person \
+            else await formpicks.own(conn, user, source, everyone)
+    like = next((p for p in everyone if p["id"] == wie), None) if art == "wie" and question["config"].get("like") else None
+    if chosen is None:
+        context["problem"] = "Bitte erst die Person wählen." if person or formpicks.person_question(questions, question) \
+            else "Sie stehen nicht im Verzeichnis."
+    elif art == "wie" and like is None:
+        context["problem"] = "Bitte wählen, wessen Rechte die Person bekommen soll."
+    elif like is not None and like["id"] == chosen.get("id"):
+        context["problem"] = "Das ist dieselbe Person."
+    else:
+        try:
+            offered = await formpicks.offer(app, question, chosen, like)
+        except forms.FormError as exc:
+            context["problem"] = str(exc)
+        else:
+            groups = offered["groups"]
+            context.update(groups=groups, total=len(groups), held=offered["held"], like=like,
+                           tree=_tree(groups, settings) if source == "ad" else None,
+                           sections=[(section, [g for g in groups if g["section"] == section])
+                                     for section in dict.fromkeys(g["section"] for g in groups)] if source != "ad" else [])
+    return render(request, "form_items.html", {**context, "name": f"q{question_id}"}, session=session, fresh=True)
 
 
 @router.post(PAGE + "/{form_id}", dependencies=[Depends(csrf_protect)])
 async def submit_form(request: Request, form_id: int, user: User = READER):
     data = await request.form()
-    async with request.app.state.engine.begin() as conn:
+    app = request.app
+
+    def closed():
+        return redirect("/" if data.get("zurueck") == "start" else f"{PAGE}/{form_id}",
+                        error="Dieses Formular nimmt von Ihnen keine Antwort mehr an.")
+
+    async with app.state.engine.connect() as conn:
         form = await _form(conn, form_id, user)
         state = await _fill_state(conn, form, user)
         if not state["is_recipient"] or form["status"] == "entwurf":
             raise HTTPException(404, "Dieses Formular gibt es nicht.")
         if not state["may_answer"]:
-            return redirect("/" if data.get("zurueck") == "start" else f"{PAGE}/{form_id}",
-                            error="Dieses Formular nimmt von Ihnen keine Antwort mehr an.")
+            return closed()
+        questions = await forms.questions_of(conn, form_id)
+    try:
+        # nur die Fragen, die bei diesen Antworten erscheinen (C-276)
+        asked = forms.shown(questions, data)
+        answers = forms.read_answers(asked, data)
+        # Person und Auswahl mit Zuständigen: fragt das Verzeichnis, deshalb vor der Transaktion
+        picks = await formpicks.read(app, asked, data, user) if form["approval"] else formpicks.Picks()
+    except forms.FormError as exc:
+        return redirect(f"{PAGE}/{form_id}", error=str(exc))
+    async with app.state.engine.begin() as conn:
+        form = await _form(conn, form_id, user)
+        if not (await _fill_state(conn, form, user))["may_answer"]:
+            return closed()
         try:
-            answers = forms.read_answers(await forms.questions_of(conn, form_id), data)
-            response_id = await forms.store_response(conn, form, user.id, answers)
+            response_id = await forms.store_response(conn, form, user.id, {**answers, **picks.answers})
         except forms.FormError as exc:
             return redirect(f"{PAGE}/{form_id}", error=str(exc))
         if form["approval"]:
-            at = await approvals.submitted(conn, form, response_id, user)
-            return redirect(f"{PAGE}/antrag/{response_id}", ok=f"Antrag gestellt. Er liegt bei {at} zur Genehmigung.",
-                            new_id=response_id)
+            at, kind = await flows.submitted(conn, form, response_id, user, picks.items, picks.people)
+            # wozu er dort liegt, sagt die Art des Schritts (B-86); ohne „bei wem“ und ohne Art: Kein Schritt galt
+            # für ihn, er ist schon durch
+            purpose = {"genehmigung": " zur Genehmigung", "umsetzung": " zur Umsetzung"}.get(kind, "")
+            done = (f"Antrag gestellt. Er liegt bei {at}{purpose}." if at else
+                    "Antrag gestellt. Bitte ergänzen Sie ihn noch." if kind == "rueckfrage" else
+                    "Antrag gestellt. Eine Genehmigung war nicht nötig.")
+            return redirect(f"{PAGE}/antrag/{response_id}", ok=done, new_id=response_id)
     # von der Startseite dorthin zurück; zeigt die Umfrage ihr Ergebnis, dann zu ihm
     back = "/" if data.get("zurueck") == "start" else f"{PAGE}/{form_id}" if form["show_results"] else forms.SURVEYS
     return redirect(back, ok="Danke, Ihre Antwort ist gespeichert.")
@@ -416,6 +700,43 @@ async def results_page(request: Request, form_id: int, user: User = EDITOR,
         "course": forms.course(result["form"], result["responses"], result["total"], date.today()),
         "minimum": forms.ANONYMOUS_MIN, "status_labels": forms.STATUS_LABELS},
         session=session, active=_tab(result["form"]))
+
+
+@router.get(PAGE + "/{form_id}/antraege")
+async def filed_page(request: Request, form_id: int, stand: str = "", vor: IntOrZero = 0, user: User = READER,
+                     session: Session = Depends(current_session)):
+    """Alle Anträge eines Antragsformulars (C-287), neueste zuerst: für den Eigentümer, Administratoren und alle
+    unter „Einsicht“."""
+    state = stand if stand in dict(flows.STATES) else ""
+    async with request.app.state.engine.connect() as conn:
+        form, owns = await _insight(conn, form_id, user)
+        rows = await flows.filed(conn, form_id, state=state, before=vor, limit=flows.FILED_PAGE + 1)
+        counts = await flows.filed_counts(conn, form_id)
+    more = ""
+    if len(rows) > flows.FILED_PAGE:
+        rows = rows[:flows.FILED_PAGE]
+        more = f"{PAGE}/{form_id}/antraege?{urlencode({'stand': state, 'vor': rows[-1]['id']})}"
+    return render(request, "form_filed.html", {
+        "form": form, "owns": owns, "rows": rows, "counts": counts, "state": state, "more": more,
+        "states": flows.STATES}, session=session, active="requests")
+
+
+@router.get(PAGE + "/{form_id}/auswertung")
+async def report_page(request: Request, form_id: int, jahr: IntOrZero = 0, user: User = READER,
+                      session: Session = Depends(current_session)):
+    """Auswertung der Anträge eines Jahres (C-280), wenn das Formular sie führt: Kennzahlen, Diagramme, Tabelle;
+    „Drucken / PDF“ macht daraus den Jahresbericht. Für den Eigentümer, Administratoren und alle unter „Einsicht“."""
+    async with request.app.state.engine.connect() as conn:
+        form, owns = await _insight(conn, form_id, user)
+        if not form["report"]:
+            raise HTTPException(404, "Diese Seite gibt es nicht.")
+        years = await flowreport.years(conn, form_id, date.today())
+        year = jahr if jahr in years else years[0]
+        report = await flowreport.report(conn, form_id, year)
+    return render(request, "form_report.html", {
+        "form": form, "owns": owns, "r": report, "years": years, "year": year, "printed": datetime.now().astimezone(),
+        "keeps": dict(flows.KEEP_MONTHS).get(form["keep_months"], "") if form["keep_months"] else ""},
+        session=session, active="requests", fresh=True)
 
 
 @router.get(PAGE + "/{form_id}/antworten.csv")

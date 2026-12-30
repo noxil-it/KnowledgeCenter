@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Anträge – {{ form.title }}{% endblock %}
+{# Alle Anträge eines Antragsformulars (C-287): für den Eigentümer, Administratoren und alle unter „Einsicht“ #}
+{% set badges = {"offen": "badge-slide", "genehmigt": "badge-sheet", "umgesetzt": "badge-sheet", "abgelehnt": "badge-pdf", "zurueckgezogen": "badge-off"} %}
+{% block content %}
+<p class="text-sm"><a class="text-link hover:underline" href="/antraege{{ '?ansicht=formulare' if owns }}">← Anträge</a></p>
+<div class="mt-2 flex flex-wrap items-center gap-3">
+  <h1 class="page-title mr-auto [overflow-wrap:anywhere]">{{ form.title }}</h1>
+  {% if form.report %}<a class="btn btn-quiet" href="/formulare/{{ form.id }}/auswertung">Auswertung</a>{% endif %}
+  {% if owns %}<a class="btn btn-quiet" href="/formulare/{{ form.id }}/bearbeiten">Bearbeiten</a>{% endif %}
+</div>
+<div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Stand">
+  <a class="chip {{ 'chip-on' if not state }}" href="/formulare/{{ form.id }}/antraege" {% if not state %}aria-current="page"{% endif %}>Alle<span class="ml-1.5 tabular-nums text-muted">{{ counts[""] }}</span></a>
+  {% for key, label in states if counts[key] or state == key %}
+  <a class="chip {{ 'chip-on' if state == key }}" href="/formulare/{{ form.id }}/antraege?stand={{ key }}" {% if state == key %}aria-current="page"{% endif %}>{{ label | t | capitalize }}<span class="ml-1.5 tabular-nums text-muted">{{ counts[key] }}</span></a>
+  {% endfor %}
+</div>
+<section class="card relative mt-4 overflow-x-auto" aria-label="Alle Anträge">
+  {% if rows %}
+  <table class="data-table">
+    <thead><tr><th>Antrag von</th><th>Gestellt</th><th>Liegt bei</th><th>Stand</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="font-semibold [overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/antrag/{{ r.id }}">{{ r.requester or "Konto gelöscht" }}</a></td>
+        <td class="whitespace-nowrap">{{ r.created_at | dt }}</td>
+        <td class="[overflow-wrap:anywhere]">{% if r.approval == "offen" %}{{ r.approver or (r.requester if r.asked) or "–" }}{% else %}{{ r.decider or "–" }}{% endif %}</td>
+        <td><span class="badge {{ badges[r.approval] }}">{{ dict(states)[r.approval] | t }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty p-6">{{ "Keine Anträge mit diesem Stand." if state else "Noch keine Anträge." }}</p>
+  {% endif %}
+</section>
+{% if more %}<p class="mt-4"><a class="btn btn-quiet btn-small" href="{{ more }}">Ältere Anträge</a></p>{% endif %}
+{% endblock %}

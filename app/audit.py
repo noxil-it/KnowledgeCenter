@@ -79,6 +79,7 @@ EVENTS = {
     "berechtigungsantrag.gestrichen": "Gruppe aus Berechtigungsantrag gestrichen",
     "berechtigungsantrag.zurueckgezogen": "Berechtigungsantrag zurückgezogen",
     "berechtigungsantrag.geloescht": "Abgeschlossene Berechtigungsanträge gelöscht",
+    "antrag.geloescht": "Abgeschlossene Anträge gelöscht",
     "brett.seite": "Seite des Schwarzen Bretts gespeichert",
     "brett.seite_geloescht": "Seite des Schwarzen Bretts gelöscht",
     "brett.anzeige": "Anzeige des Schwarzen Bretts ohne Anmeldung geändert",

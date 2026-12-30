@@ -1123,6 +1123,33 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 })();
 
+// Vergleich einer Antwort mit dem Wert einer Bedingung, wie app/conditions.py (met, ohne Zahlenvergleich bei
+// „ist“): ohne Groß und Klein, ohne doppelte Leerzeichen; leer erfüllt nur „ist nicht“ und „ist Nein“
+const KC_ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+// Der Wert eines Datumsfelds für den Server (JJJJ-MM-TT): Das eigene Datumsfeld (C-206) zeigt TT.MM.JJJJ und führt
+// ihn in einem versteckten Feld gleich dahinter; ohne Umstellung trägt ihn das Feld selbst.
+function kcDateValue(input) {
+  const next = input.nextElementSibling;
+  return next && next.type === "hidden" ? next.value : input.value;
+}
+
+function kcMet(actual, op, value) {
+  const fold = (text) => String(text ?? "").toUpperCase().toLowerCase();
+  const norm = (text) => fold(text).split(/\s+/).filter(Boolean).join(" ");
+  if (op === "ja" || op === "nein") return (actual === "ja") === (op === "ja");
+  if (Array.isArray(actual)) {
+    return ["ist", "nicht", "enthaelt"].includes(op) && actual.some((v) => norm(v) === norm(value)) === (op !== "nicht");
+  }
+  if (op === "ab" || op === "unter") {
+    // ein Datum (JJJJ-MM-TT) vergleicht nach Tagen: So geschrieben ordnen sie sich wie Text
+    if (KC_ISO_DAY.test(actual) && KC_ISO_DAY.test(value)) return (actual >= value) === (op === "ab");
+    return actual !== "" && !Number.isNaN(Number(actual)) && (Number(actual) >= Number(value)) === (op === "ab");
+  }
+  if (op === "enthaelt") return fold(actual).includes(fold(value));
+  return (norm(actual) === norm(value)) === (op === "ist");
+}
+
 document.addEventListener("alpine:init", () => {
   // Verwaltung: Verbindung mit den eingegebenen Werten prüfen, ohne zu speichern
   // Verwaltung › Übersicht: Stand der verbundenen Dienste nachladen (die Seite wartet nicht auf die Prüfungen);
@@ -1881,6 +1908,328 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Antrag stellen, Frageart „Person“ (C-260): meldet der Seite, wer gewählt ist (kc-person), damit eine Auswahl aus
+  // dem Verzeichnis darunter die Gruppen dieser Person lädt. neu: "1" für eine Person, die es noch nicht gibt.
+  Alpine.data("kcFormPerson", (question) => ({
+    neu: "",
+    init() {
+      this.tell();
+    },
+    tell() {
+      // erst danach: Die Vorschlagsliste trägt die Nummer der Person nach change ein
+      setTimeout(() => {
+        const field = this.$root.querySelector("input[data-person]");
+        window.dispatchEvent(new CustomEvent("kc-person", {
+          detail: { question, id: field ? field.value : "", neu: this.neu },
+        }));
+      }, 0);
+    },
+  }));
+
+  // Antrag stellen, „Auswahl mit Zuständigen“ aus dem Verzeichnis (C-260): lädt die Gruppen, die sich für die Person
+  // wählen lassen, als Stück der Seite (url) und lädt neu, wenn die Person oder die Art wechselt. question: Nummer
+  // der Frage „Person“, auf die sich die Auswahl bezieht (0: die antragstellende Person). Suche und Zähler wie in
+  // kcGroupPick.
+  Alpine.data("kcFormItems", (url, question) => ({
+    art: "einzeln",
+    picked: 0,
+    who: { id: "", neu: "" },
+    turn: 0,
+    init() {
+      if (!question) this.load();
+    },
+    person(detail) {
+      if (!question || detail.question !== question) return;
+      this.who = { id: detail.id, neu: detail.neu };
+      this.load();
+    },
+    later() {
+      setTimeout(() => this.load(), 0);
+    },
+    async load() {
+      const box = this.$refs.box;
+      if (!box) return;
+      const wie = this.$root.querySelector("input[data-wie]");
+      const params = new URLSearchParams({
+        person: this.who.id, neu: this.who.neu, art: this.art, wie: wie ? wie.value : "",
+      });
+      const turn = ++this.turn;
+      let html = "";
+      try {
+        const response = await fetch(`${url}?${params}`, { credentials: "same-origin" });
+        if (response.ok) html = await response.text();
+      } catch (error) {
+        html = "";
+      }
+      if (turn !== this.turn) return; // inzwischen wurde neu gewählt
+      if (html) box.innerHTML = html;
+      else box.textContent = kcText("Die Auswahl ließ sich nicht laden.");
+      this.count();
+    },
+    search(event) {
+      if (!event.target.matches("[data-search]")) return;
+      const needle = event.target.value.trim().toLowerCase();
+      for (const label of this.$root.querySelectorAll("label[data-text]")) {
+        label.style.display = !needle || label.dataset.text.includes(needle) ? "" : "none";
+      }
+      for (const node of this.$root.querySelectorAll("[data-node]")) {
+        const hit = [...node.querySelectorAll("label[data-text]")].some((label) => label.style.display !== "none");
+        node.style.display = hit ? "" : "none";
+        if (node.tagName !== "DETAILS") continue;
+        if (needle) {
+          if (node.dataset.was === undefined) node.dataset.was = node.open ? "1" : "";
+          node.open = true;
+        } else if (node.dataset.was !== undefined) {
+          node.open = node.dataset.was === "1";
+          delete node.dataset.was;
+        }
+      }
+    },
+    count() {
+      this.picked = this.$root.querySelectorAll("input[data-pick]:checked").length;
+      for (const node of this.$root.querySelectorAll("details[data-node]")) {
+        const mark = node.querySelector(":scope > summary [data-picked]");
+        const n = node.querySelectorAll("input[data-pick]:checked").length;
+        mark.hidden = !n;
+        mark.querySelector("[data-n]").textContent = n;
+      }
+    },
+  }));
+
+  // Antrag stellen, „Auswahl mit Zuständigen“ aus einem Katalog (C-266): Suche über die Einträge und Zähler der
+  // gewählten. Die Einträge stehen fertig auf der Seite; eine Rubrik ohne Treffer verschwindet mit.
+  // Führt der Katalog Preise und Mengen (C-267): Das Feld für die Menge (data-qty) steht nur an gewählten
+  // Einträgen; total ist die Summe aus Menge × Preis (data-price, in Cent) über alles Gewählte, leer ohne Preis.
+  Alpine.data("kcCatalogPick", (currency = "") => ({
+    picked: 0,
+    total: "",
+    init() {
+      this.count();  // nach „Zurück“ stehen die Haken noch
+    },
+    count() {
+      let picked = 0;
+      let cents = 0;
+      let priced = false;
+      for (const row of this.$root.querySelectorAll("[data-text]")) {
+        const box = row.querySelector("input[data-pick]");
+        const amount = row.querySelector("input[data-qty]");
+        if (amount) {
+          amount.hidden = !box.checked;
+          amount.disabled = !box.checked;
+        }
+        if (!box.checked) continue;
+        picked += 1;
+        if (box.dataset.price === undefined) continue;
+        const most = amount ? Number(amount.max) : 1;
+        const wanted = amount ? Math.min(Math.max(Math.floor(Number(amount.value)) || 1, 1), most) : 1;
+        cents += wanted * Number(box.dataset.price);
+        priced = true;
+      }
+      this.picked = picked;
+      const number = new Intl.NumberFormat(document.documentElement.lang || "de",
+        { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      this.total = priced ? `${number.format(cents / 100)}\u00a0${currency}`.trim() : "";
+    },
+    typed(event) {
+      if (event.target.matches("[data-qty]")) this.count();
+      if (!event.target.matches("[data-search]")) return;
+      const needle = event.target.value.trim().toLowerCase();
+      for (const row of this.$root.querySelectorAll("[data-text]")) {
+        row.style.display = !needle || row.dataset.text.includes(needle) ? "" : "none";
+      }
+      for (const node of this.$root.querySelectorAll("[data-node]")) {
+        node.style.display = [...node.querySelectorAll("[data-text]")].some((row) => row.style.display !== "none") ? "" : "none";
+      }
+    },
+  }));
+
+  // Katalog pflegen (C-266): die Einträge als Zeilen. entries: {id, name, category, description, owner, active,
+  // price (wie getippt), max (Höchstmenge, leer: ohne eigene), image (Nummer des Bilds)}, users: {id, name} der
+  // Konten zur Wahl, limit: so viele Einträge fasst ein Katalog, shop: {prices, quantities, images} – was der Katalog
+  // führt (C-267, C-268), catalog: seine Nummer. Die Liste der Konten steht nur an der Zeile, deren Feld „Zuständig“
+  // gerade offen ist (open): Sonst trüge jede Zeile alle Konten.
+  Alpine.data("kcCatalog", (entries, users, limit, kinds = { all: [], once: [], names: {} }, catalog = 0, fields = []) => ({
+    entries: [],
+    // die Felder des Katalogs (C-272): key nennt das Feld in den Werten der Einträge (f<Nummer>, neu: n<Zähler>).
+    // Preis, Menge und Bild sind Felder eigener Art (C-278, kinds.once): je höchstens eines, ihre Werte stehen in
+    // eigenen Angaben des Eintrags (price, max, image)
+    fields: fields.map((f) => ({ ...f })),
+    users,
+    limit,
+    problem: "",
+    serial: 0,
+    open: null,
+    pasting: false,
+    pasted: "",
+    pastedCategory: "",
+    init() {
+      this.entries = entries.map((e) => this.prepared(e));
+    },
+    prepared(e) {
+      return { id: null, name: "", category: "", description: "", owner: "", active: true, price: "", max: "", image: null,
+        busy: false, ...e, values: { ...(e.values || {}) }, key: ++this.serial };
+    },
+    has(kind) {
+      return this.fields.some((f) => f.kind === kind);
+    },
+    get prices() {
+      return this.has("preis");
+    },
+    get quantities() {
+      return this.has("menge");
+    },
+    get images() {
+      return this.has("bild");
+    },
+    once(f) {
+      return kinds.once.includes(f.kind);
+    },
+    // die eigenen Felder: Ihre Werte stehen als weitere Felder an jedem Eintrag
+    get ownFields() {
+      return this.fields.filter((f) => !this.once(f));
+    },
+    // die Arten, die dieses Feld haben kann: Preis, Menge und Bild nur, solange kein anderes Feld sie hat
+    kindsFor(f) {
+      return kinds.all.filter(([key]) => !kinds.once.includes(key) || key === f.kind || !this.has(key));
+    },
+    // wie die Angabe am Eintrag heißt: wie ihr Feld
+    nameOf(kind) {
+      const found = this.fields.find((f) => f.kind === kind);
+      return (found && found.name.trim()) || kinds.names[kind] || "";
+    },
+    addField() {
+      this.fields.push({ id: null, key: `n${++this.serial}`, name: "", kind: "text", options: "", shown: true });
+      this.$nextTick(() => {
+        const names = this.$root.querySelectorAll("[data-feld]");
+        if (names.length) names[names.length - 1].focus();
+      });
+    },
+    moveField(index, step) {
+      const target = index + step;
+      if (target < 0 || target >= this.fields.length) return;
+      const [f] = this.fields.splice(index, 1);
+      this.fields.splice(target, 0, f);
+    },
+    // eine andere Art: Die bisherigen Werte passen nicht mehr. Preis, Menge und Bild stehen immer im Antrag und
+    // heißen ohne eigenen Namen wie ihre Art
+    resetField(f) {
+      for (const e of this.entries) delete e.values[f.key];
+      if (!this.once(f)) return;
+      f.options = "";
+      f.shown = true;
+      if (!f.name.trim()) f.name = kinds.names[f.kind];
+    },
+    optionsOf(f) {
+      return [...new Set(String(f.options).split(/[,;\n]/).map((o) => o.replace(/\s+/g, " ").trim()).filter(Boolean))];
+    },
+    get fieldsJson() {
+      return JSON.stringify(this.fields.map(({ id, key, name, kind, options, shown }) => ({ id, key, name, kind, options, shown })));
+    },
+    // mit zwei oder drei zugeschalteten Spalten braucht eine Zeile mehr Breite, bevor alles in einer Reihe steht
+    get roomy() {
+      return this.prices + this.quantities + this.images >= 2;
+    },
+    // die Spalten einer Zeile, wenn sie in einer Reihe stehen: nur, was der Katalog führt
+    get cols() {
+      return [this.images ? "5rem" : "", "minmax(0,1.3fr)", "minmax(0,0.9fr)", "minmax(0,1.5fr)", this.prices ? "6.5rem" : "",
+        this.quantities ? "6rem" : "", "minmax(0,1.1fr)", "4.5rem", "7rem"].filter(Boolean).join(" ");
+    },
+    // Ein Bild steht in der Auswahl klein: Vor dem Hochladen wird es auf höchstens 640 Pixel Kante verkleinert.
+    // Geht das nicht (Browser, Bildart), geht die Datei, wie sie ist; zu große weist der Server ab.
+    async shrink(file) {
+      if (file.type === "image/gif" || typeof createImageBitmap !== "function") return file;
+      try {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+        const draw = (kind, quality, background) => new Promise((resolve) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+          const context = canvas.getContext("2d");
+          if (background) {
+            context.fillStyle = background;
+            context.fillRect(0, 0, canvas.width, canvas.height);
+          }
+          context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob(resolve, kind, quality);
+        });
+        // WebP behält durchsichtige Flächen; kann der Browser es nicht schreiben, kommt PNG zurück – ist das zu groß, JPEG
+        let blob = await draw("image/webp", 0.88, "");
+        if (!blob || blob.size > 900 * 1024) blob = await draw("image/jpeg", 0.86, "#fff");
+        return blob || file;
+      } catch (error) {
+        return file;
+      }
+    },
+    async upload(e, event) {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (!file || e.busy) return;
+      e.busy = true;
+      this.problem = "";
+      try {
+        const body = new FormData();
+        body.append("bild", await this.shrink(file), file.name);
+        const response = await fetch(`/antraege/kataloge/${catalog}/bild`, {
+          method: "POST", body,
+          headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content, Accept: "application/json" },
+        });
+        const answer = await response.json().catch(() => ({}));
+        if (response.ok && answer.id) e.image = answer.id;
+        else this.problem = typeof answer.error === "string" && answer.error ? answer.error : kcText("Das Bild ließ sich nicht hochladen.");
+      } catch (error) {
+        this.problem = kcText("Das Bild ließ sich nicht hochladen.");
+      }
+      e.busy = false;
+    },
+    get full() {
+      return this.entries.length >= this.limit;
+    },
+    // Rubriken, die es im Katalog schon gibt: Vorschläge am Feld „Rubrik“
+    get categories() {
+      return [...new Set(this.entries.map((e) => e.category.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    },
+    ownerName(e) {
+      const found = this.users.find((u) => u.id === e.owner);
+      return found ? found.name : "";
+    },
+    add() {
+      if (this.full) return;
+      // die Rubrik des letzten Eintrags gilt meist auch für den nächsten
+      const last = this.entries[this.entries.length - 1];
+      this.entries.push(this.prepared({ category: last ? last.category : "" }));
+      if (document.activeElement) document.activeElement.blur();
+      this.$nextTick(() => {
+        const fields = this.$root.querySelectorAll("[data-eintrag]");
+        if (fields.length) fields[fields.length - 1].focus();
+      });
+    },
+    move(index, step) {
+      const target = index + step;
+      if (target < 0 || target >= this.entries.length) return;
+      const [e] = this.entries.splice(index, 1);
+      this.entries.splice(target, 0, e);
+    },
+    // je Zeile des eingefügten Texts ein Eintrag; was es in der Rubrik schon gibt, kommt nicht doppelt
+    paste() {
+      const category = this.pastedCategory.trim();
+      const known = new Set(this.entries.map((e) => `${e.name.trim().toLowerCase()}|${e.category.trim().toLowerCase()}`));
+      for (const line of this.pasted.split("\n")) {
+        const name = line.replace(/\s+/g, " ").trim();
+        const mark = `${name.toLowerCase()}|${category.toLowerCase()}`;
+        if (!name || known.has(mark) || this.full) continue;
+        known.add(mark);
+        this.entries.push(this.prepared({ name, category }));
+      }
+      this.pasted = "";
+      this.pasting = false;
+    },
+    get entriesJson() {
+      return JSON.stringify(this.entries.map(({ id, name, category, description, owner, active, price, max, image, values }) => (
+        { id, name, category, description, owner, active, price, max, image, values })));
+    },
+  }));
+
   // Paare in zwei Feldern je Zeile (Anbindungen › Berechtigungsanträge › Anzeigename). raw: gespeicherte Zeilen
   // „von => nach“. Wer mehrere Zeilen einfügt (so geschrieben oder zwei Spalten aus einer Tabelle), bekommt je
   // Zeile ein Paar.
@@ -2419,8 +2768,68 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
-  Alpine.data("kcFormBuilder", (questions, recipients, choices, kindLabels) => ({
+  // steps: der Ablauf eines Antragsformulars (C-259, C-261–C-264), je Schritt kind, title, seine Einstellungen,
+  // parties (zuständig) und inform (erfährt das Ergebnis), jeder Eintrag mit who, who_value und people
+  // ({Gesellschaft: Konto}, "0": alle übrigen). Fragen der Arten „Person“ und „Auswahl mit Zuständigen“ (C-260)
+  // tragen source, allow_new, like; in einer eigenen Liste hat jede Option ihr zuständiges Konto (owner).
+  // priced: die Kataloge mit Preisen, {Nummer: Währung} – nur mit ihnen kann ein Schritt ab einer Summe gelten (C-269).
+  // Fragen, die nur erscheinen, wenn Fragen davor passend beantwortet sind (C-276, C-277). An der Frage steht
+  // data-zeigen = {match, rules: [{q: Feld der anderen Frage, kind, op, value}]}; ihre Felder liegen in einem <fieldset
+  // data-zeigen-feld>, das mit ausgeschaltet wird: So gehen sie nicht mit und sind keine Pflicht. Der Server
+  // rechnet genauso (forms.shown).
+  Alpine.data("kcFormShow", () => ({
+    init() {
+      this.apply();
+    },
+    answer(rule) {
+      // eine Frage, die selbst nicht erscheint, ist nicht beantwortet
+      const fields = [...this.$root.querySelectorAll(`[name="${rule.q}"]`)].filter((f) => !f.matches(":disabled"));
+      if (rule.kind === "text" || rule.kind === "datum") return fields.length ? fields[0].value.trim() : "";
+      const picked = fields.filter((f) => f.checked).map((f) => f.value);
+      return rule.kind === "mehrfach" ? picked : picked[0] || "";
+    },
+    apply() {
+      for (const box of this.$root.querySelectorAll("[data-zeigen]")) {
+        // eine Gruppe ({match, rules}) zählt wie eine Bedingung, mit ihrer eigenen Verknüpfung (C-284)
+        const holds = (set) => {
+          const met = set.rules.map((rule) => {
+            if (rule.rules) return holds(rule);
+            // eine Bedingung auf eine Frage, die selbst nicht erscheint, trifft nicht zu
+            const asked = this.$root.querySelector(`[name="${rule.q}"]`);
+            const gone = asked && asked.closest("[data-zeigen]") && asked.closest("[data-zeigen]").hidden;
+            return !gone && kcMet(this.answer(rule), rule.op, rule.value);
+          });
+          return set.match === "eine" ? met.some(Boolean) : met.every(Boolean);
+        };
+        const shown = holds(JSON.parse(box.dataset.zeigen));
+        if (box.hidden !== shown) continue;
+        const inner = box.querySelector("[data-zeigen-feld]");
+        if (inner) inner.disabled = !shown;
+        box.hidden = !shown;
+      }
+    },
+  }));
+
+  // Einsicht je Antragsformular (C-287): Einträge wie bei „Senden an“; choices kommt aus dem Baukasten darüber
+  Alpine.data("kcViewers", (entries, kindLabels) => ({
+    entries,
+    kind: "gruppe",
+    value: "",
+    add() {
+      const value = String(this.value).trim();
+      if (!value || this.entries.some((r) => r.kind === this.kind && r.value === value)) return;
+      const user = this.kind === "benutzer" ? this.choices.benutzer.find((u) => u.id === value) : null;
+      this.entries.push({ kind: this.kind, value, label: `${kindLabels[this.kind]}: ${user ? user.name : value}` });
+      this.value = "";
+    },
+    get json() {
+      return JSON.stringify(this.entries.map(({ kind, value }) => ({ kind, value })));
+    },
+  }));
+
+  Alpine.data("kcFormBuilder", (questions, recipients, choices, kindLabels, steps = [], priced = {}) => ({
     questions: [],
+    steps: [],
     recipients,
     choices,
     kind: "alle",
@@ -2428,26 +2837,75 @@ document.addEventListener("alpine:init", () => {
     serial: 0,
     init() {
       this.questions = questions.map((q) => this.prepared(q));
+      // „erscheint, wenn“ (C-276, C-277): Gespeichert ist die Stelle der anderen Frage; hier hängt jede Bedingung
+      // an der Frage selbst (k<key>) und wandert mit
+      this.questions.forEach((q, index) => {
+        const show = questions[index].show;
+        if (!show) return;
+        q.shows = "wenn";
+        q.show_match = show.match;
+        const one = (c) => {
+          const asked = this.questions[c.on - 1];
+          return { on: asked ? `k${asked.key}` : "", op: c.op, value: c.value, key: ++this.serial };
+        };
+        // ein Eintrag mit conditions ist eine Gruppe (C-284)
+        q.show_rules = show.conditions.map((c) => (c.conditions
+          ? { group: true, match: c.match, conditions: c.conditions.map(one), key: ++this.serial } : one(c)));
+      });
+      this.steps = steps.map((s) => ({
+        ...s,
+        remind_days: String(s.remind_days || 0),
+        due_days: String(s.due_days || 0),
+        due_action: s.due_action || "",
+        applies: s.applies || "immer",
+        match: s.match || "alle",
+        // frage:<Stelle> wird frage:k<key>: So bleibt die Bedingung an ihrer Frage, wenn Fragen wandern (C-274);
+        // ein Eintrag mit conditions ist eine Gruppe (C-284)
+        conditions: (s.conditions || []).map((c) => (c.conditions
+          ? { group: true, match: c.match, key: ++this.serial,
+            conditions: c.conditions.map((g) => ({ ...g, on: this.askedOn(g.on), key: ++this.serial })) }
+          : { ...c, on: this.askedOn(c.on), key: ++this.serial })),
+        parties: (s.parties || []).map((p) => this.party(p)),
+        inform: (s.inform || []).map((p) => this.party(p)),
+        key: ++this.serial,
+      }));
+    },
+    party(p) {
+      return { who: p.who, who_value: p.who_value || "", people: { ...(p.people || {}) }, key: ++this.serial };
     },
     prepared(q) {
-      return { body: "", ...q, key: ++this.serial, options: q.options.map((text) => ({ text })) };
+      const owners = q.owners || [];
+      return {
+        body: "", source: "", allow_new: false, like: false, shows: "immer", show_match: "alle",
+        ...q, key: ++this.serial,
+        // beim Duplizieren eigene Zeilen: Sonst teilten sich beide Fragen dieselben Bedingungen
+        show_rules: (q.show_rules || []).map((c) => ({ ...c, key: ++this.serial,
+          ...(c.group ? { conditions: c.conditions.map((g) => ({ ...g, key: ++this.serial })) } : {}) })),
+        options: q.options.map((text, i) => ({ text, owner: owners[i] || "" })),
+      };
     },
     hasOptions(q) {
-      return q.kind === "auswahl" || q.kind === "mehrfach";
+      return q.kind === "auswahl" || q.kind === "mehrfach" || (q.kind === "eintraege" && q.source === "liste");
     },
-    add(kind) {
-      const options = kind === "auswahl" || kind === "mehrfach" ? ["", ""] : [];
-      this.questions.push(this.prepared({ kind, label: "", required: false, other: false, options }));
+    // preset: die Datengrundlage, mit der eine „Auswahl mit Zuständigen“ beginnt (katalog:<Nummer>, C-271)
+    add(kind, preset = "") {
+      const source = preset || (kind === "person" ? "konten" : kind === "eintraege" ? "liste" : "");
+      const listed = kind === "auswahl" || kind === "mehrfach" || (kind === "eintraege" && source === "liste");
+      const options = listed ? ["", ""] : [];
+      this.questions.push(this.prepared({ kind, label: "", required: false, other: false, options, source }));
       // der Knopf gibt den Fokus sofort ab: Sonst legt ein Leerzeichen beim Lostippen noch eine Frage an
       if (document.activeElement) document.activeElement.blur();
       this.$nextTick(() => {
-        const fields = this.$root.querySelectorAll("[data-frage]");
+        // nur die Felder der Fragen: Auch Knöpfe mit Rückfrage tragen data-frage („Löschen“), B-85
+        const fields = this.$root.querySelectorAll("input[data-frage]");
         if (fields.length) fields[fields.length - 1].focus();
       });
     },
     copy(index) {
       const q = this.questions[index];
-      this.questions.splice(index + 1, 0, this.prepared({ ...q, options: q.options.map((o) => o.text) }));
+      this.questions.splice(index + 1, 0, this.prepared({
+        ...q, options: q.options.map((o) => o.text), owners: q.options.map((o) => o.owner),
+      }));
     },
     move(index, step) {
       const target = index + step;
@@ -2456,10 +2914,239 @@ document.addEventListener("alpine:init", () => {
       this.questions.splice(target, 0, q);
     },
     setKind(q) {
-      if (this.hasOptions(q) && !q.options.length) q.options = [{ text: "" }, { text: "" }];
+      if (q.kind === "person" && !["konten", "ad", "m365"].includes(q.source)) q.source = "konten";
+      // ein Katalog steht als katalog:<Nummer> da (C-266)
+      if (q.kind === "eintraege" && !["liste", "ad", "m365"].includes(q.source) && !q.source.startsWith("katalog:")) q.source = "liste";
+      if (this.hasOptions(q) && !q.options.length) q.options = [{ text: "", owner: "" }, { text: "", owner: "" }];
+    },
+    addStep(kind) {
+      // die Vorgabe, wer zuständig ist; eine Rückfrage geht immer an die antragstellende Person
+      const who = { genehmigung: "fuehrungskraft", umsetzung: "gruppe", kenntnisnahme: "gruppe" }[kind];
+      this.steps.push({
+        kind, title: "", hint: "", need: "einer", button_ok: "", button_no: "", note_required: false,
+        remind_days: "0", due_days: "0", due_action: "", applies: "immer", match: "alle", conditions: [],
+        parties: who ? [this.party({ who })] : [], inform: [],
+        key: ++this.serial,
+      });
+    },
+    // noch ein Eintrag „Zuständig“ (z) oder „Ergebnis geht auch an“ (i)
+    addParty(step, list) {
+      (list === "i" ? step.inform : step.parties).push(this.party({ who: "gruppe" }));
+    },
+    moveStep(index, step) {
+      const target = index + step;
+      if (target < 0 || target >= this.steps.length) return;
+      const [s] = this.steps.splice(index, 1);
+      this.steps.splice(target, 0, s);
+    },
+    // die Fragen „Auswahl mit Zuständigen“: Von ihren Einträgen kommen die „Zuständigen aus der Auswahl“
+    get entryQuestions() {
+      return this.questions.filter((q) => q.kind === "eintraege");
+    },
+    // die Namen dieser Fragen: „Welche Software“, „Welche Gruppen“ – directory: nur die mit Gruppen aus dem
+    // Verzeichnis (über sie entscheiden die Dateneigentümer), sonst nur die mit eigener Liste oder Katalog
+    entryNames(directory) {
+      return this.entryQuestions.filter((q) => ["ad", "m365"].includes(q.source) === directory)
+        .map((q) => `„${q.label.trim() || kcText("Frage")}“`).join(", ");
+    },
+    // wie die Wahl am Schritt heißt: „Dateneigentümer“ für Gruppen aus dem Verzeichnis, für eine eigene Liste
+    // oder einen Katalog „Zuständige aus „Welche Software““ (C-265)
+    get entryLabel() {
+      const listed = this.entryNames(false) ? `${kcText("Zuständige aus")} ${this.entryNames(false)}` : "";
+      if (this.entryNames(true)) return listed ? `${kcText("Dateneigentümer")}, ${listed}` : kcText("Dateneigentümer");
+      return listed || kcText("Zuständige aus der Auswahl");
+    },
+    // die Währung der Summe eines Antrags: die der Kataloge mit Preisen, aus denen das Formular fragt; leer bei
+    // mehreren Währungen, null ohne einen solchen Katalog (dann hat kein Antrag eine Summe)
+    get sumCurrency() {
+      const found = this.usedCatalogs.map((id) => priced[id].currency).filter((currency) => currency !== null);
+      if (!found.length) return null;
+      return new Set(found).size === 1 ? found[0] : "";
+    },
+    // die Kataloge, aus denen das Formular fragt (ihre Nummern)
+    get usedCatalogs() {
+      return [...new Set(this.questions
+        .filter((q) => q.kind === "eintraege" && String(q.source).startsWith("katalog:"))
+        .map((q) => q.source.slice(8)))].filter((id) => priced[id]);
+    },
+    // wonach eine Bedingung am Schritt fragen kann (C-273): die Summe des Antrags, die Angaben eines Eintrags und
+    // die eigenen Felder der Kataloge des Formulars. art: betrag, zahl, text, auswahl, mehrfach, janein, datum
+    get subjects() {
+      const used = this.usedCatalogs;
+      const found = [{ on: "summe", label: kcText("Summe des Antrags"), art: "betrag" }];
+      if (this.entryQuestions.length) found.push({ on: "eintrag", label: kcText("Bezeichnung"), art: "text" });
+      if (used.length) found.push({ on: "rubrik", label: kcText("Rubrik"), art: "text" });
+      if (this.sumCurrency !== null) found.push({ on: "preis", label: kcText("Einzelpreis"), art: "betrag" });
+      if (used.length) found.push({ on: "menge", label: kcText("Menge"), art: "zahl" });
+      for (const id of used) {
+        for (const f of priced[id].fields) {
+          found.push({ on: `feld:${f.id}`, label: used.length > 1 ? `${f.name} (${priced[id].name})` : f.name,
+            art: f.kind, options: f.options });
+        }
+      }
+      // die antragstellende Person: Abteilung, Standort, Gruppen (C-275), Funktion, Vorgesetzte, Firma (C-283);
+      // ohne bekannte Werte als Text. Bei Gruppen und Vorgesetzten zählt, ob der Wert darunter ist
+      const who = kcText("Antragstellende Person");
+      for (const [key, label, many] of [["abteilung", kcText("Abteilung"), false], ["standort", kcText("Standort"), false],
+        ["gruppe", kcText("Gruppe"), true], ["funktion", kcText("Funktion"), false],
+        ["vorgesetzte", kcText("Vorgesetzte"), true], ["firma", kcText("Firma"), false]]) {
+        const options = choices[key] || [];
+        found.push({ on: `person:${key}`, label: `${who}: ${label}`, options,
+          art: !options.length && key !== "gruppe" ? "text" : many ? "mehrfach" : "auswahl" });
+      }
+      // die Antworten auf andere Fragen des Formulars (C-274)
+      const arts = { auswahl: "auswahl", mehrfach: "mehrfach", janein: "janein", bewertung: "zahl", text: "text",
+        datum: "datum" };
+      for (const q of this.questions) {
+        if (!arts[q.kind] || !q.label.trim()) continue;
+        found.push({ on: `frage:k${q.key}`, label: `${kcText("Antwort")}: ${q.label.trim()}`, art: arts[q.kind],
+          options: (q.options || []).map((o) => o.text.trim()).filter(Boolean) });
+      }
+      return found;
+    },
+    askedOn(on) {
+      const q = String(on).startsWith("frage:") ? this.questions[Number(on.slice(6)) - 1] : null;
+      return q ? `frage:k${q.key}` : on;
+    },
+    // so wird sie gespeichert: mit der Stelle der Frage im Formular (0: Die Frage gibt es nicht mehr)
+    storedOn(on) {
+      if (!String(on).startsWith("frage:k")) return on;
+      return `frage:${this.questions.findIndex((q) => `frage:k${q.key}` === on) + 1}`;
+    },
+    // fragt eine Bedingung nach etwas, das das Formular nicht (mehr) hat, bleibt sie sichtbar stehen
+    subject(c) {
+      if (String(c.on).startsWith("frage:") && !this.subjects.some((x) => x.on === c.on)) {
+        return { on: c.on, art: "text", label: kcText("Frage fehlt im Formular"), missing: true };
+      }
+      return this.subjects.find((x) => x.on === c.on) || { on: c.on, art: c.on === "preis" ? "betrag" : "text",
+        label: { eintrag: kcText("Bezeichnung"), rubrik: kcText("Rubrik"), preis: kcText("Einzelpreis"),
+          menge: kcText("Menge") }[c.on] || kcText("Feld fehlt im Formular"),
+        missing: true };
+    },
+    subjectsFor(c) {
+      return this.subject(c).missing ? [this.subject(c), ...this.subjects] : this.subjects;
+    },
+    opsOf(c) {
+      return { betrag: ["ab", "unter"], zahl: ["ab", "unter", "ist"], text: ["ist", "nicht", "enthaelt"],
+        auswahl: ["ist", "nicht"], mehrfach: ["enthaelt", "nicht"], janein: ["ja", "nein"],
+        datum: ["ab", "unter", "ist"] }[this.subject(c).art];
+    },
+    opLabel(op, c) {
+      if (c && c.on === "person:gruppe") return op === "nicht" ? kcText("ist nicht in") : kcText("ist in");
+      const art = c ? c.art || this.subject(c).art : "";
+      if (art === "datum") return { ab: kcText("ab dem"), unter: kcText("vor dem"), ist: kcText("ist am") }[op];
+      if (op === "nicht" && art === "mehrfach") return kcText("enthält nicht");
+      return { ist: kcText("ist"), nicht: kcText("ist nicht"), enthaelt: kcText("enthält"), ab: kcText("ab"),
+        unter: kcText("unter"), ja: kcText("ist Ja"), nein: kcText("ist Nein") }[op];
+    },
+    // nach der Wahl, wonach gefragt wird: Vergleich und Wert passen zur Art
+    pickSubject(c) {
+      if (!this.opsOf(c).includes(c.op)) c.op = this.opsOf(c)[0];
+      // von Datum zu Datum bleibt der Tag stehen: Das Feld zeigt ihn weiter
+      if (!(this.subject(c).art === "datum" && KC_ISO_DAY.test(c.value))) c.value = "";
+    },
+    // noch eine Bedingung: am Schritt oder in einer Gruppe (beide tragen conditions)
+    addCondition(s) {
+      const all = this.subjects;
+      const first = all.find((x) => x.on.startsWith("feld:")) || all.find((x) => x.on === "rubrik") || all[0];
+      const c = { on: first.on, op: "", value: "", key: ++this.serial };
+      this.pickSubject(c);
+      s.conditions.push(c);
+    },
+    // eine Gruppe von Bedingungen mit eigener Verknüpfung (C-284): „… und (B oder C)“
+    addGroup(s) {
+      const group = { group: true, match: s.match === "eine" ? "alle" : "eine", conditions: [], key: ++this.serial };
+      this.addCondition(group);
+      this.addCondition(group);
+      s.conditions.push(group);
+    },
+    // eine Bedingung aus einer Gruppe nehmen; die leere Gruppe geht mit
+    dropIn(list, group, position) {
+      group.conditions.splice(position, 1);
+      if (!group.conditions.length) list.splice(list.indexOf(group), 1);
+    },
+    // alle einzelnen Bedingungen einer Liste, auch die in Gruppen
+    leaves(list) {
+      return list.flatMap((c) => (c.group ? c.conditions : [c]));
+    },
+    // „wenn“ beginnt mit einer Bedingung
+    applied(s) {
+      if (s.applies === "wenn" && !s.conditions.length) this.addCondition(s);
+    },
+    needsPrices(s) {
+      return s.applies !== "immer" && this.sumCurrency === null && this.leaves(s.conditions).some((c) => ["summe", "preis"].includes(c.on));
+    },
+    get stepsJson() {
+      const clean = (list) => list.map(({ who, who_value, people }) => ({ who, who_value, people }));
+      const one = ({ on, op, value }) => ({ on: this.storedOn(on), op, value });
+      return JSON.stringify(this.steps.map((s) => ({
+        kind: s.kind, title: s.title, hint: s.hint, need: s.need, button_ok: s.button_ok, button_no: s.button_no,
+        note_required: s.note_required, remind_days: s.remind_days, due_days: s.due_days, due_action: s.due_action,
+        applies: s.applies, match: s.match,
+        conditions: s.conditions.map((c) => (c.group ? { match: c.match, conditions: c.conditions.map(one) } : one(c))),
+        parties: clean(s.parties), inform: clean(s.inform),
+      })));
     },
     number(index) {
       return this.questions.slice(0, index + 1).filter((q) => q.kind !== "abschnitt").length;
+    },
+    // wovon abhängen kann, ob die Frage an dieser Stelle erscheint (C-276): die Antworten auf die Fragen davor.
+    // Je Frage bis zu sechs Bedingungen (show_rules), verknüpft über show_match (C-277)
+    showSubjects(index) {
+      const arts = { auswahl: "auswahl", mehrfach: "mehrfach", janein: "janein", bewertung: "wert", text: "text",
+        datum: "datum" };
+      return this.questions.slice(0, index).filter((q) => arts[q.kind] && q.label.trim()).map((q) => ({
+        on: `k${q.key}`, label: q.label.trim(), art: arts[q.kind],
+        options: q.kind === "bewertung" ? ["1", "2", "3", "4", "5"] : (q.options || []).map((o) => o.text.trim()).filter(Boolean),
+      }));
+    },
+    showSubject(c, index) {
+      return this.showSubjects(index).find((x) => x.on === c.on) || { on: "", art: "text", options: [] };
+    },
+    showOps(c, index) {
+      return { auswahl: ["ist", "nicht"], mehrfach: ["enthaelt", "nicht"], janein: ["ja", "nein"],
+        wert: ["ab", "unter", "ist"], text: ["ist", "nicht", "enthaelt"],
+        datum: ["ab", "unter", "ist"] }[this.showSubject(c, index).art];
+    },
+    showOpLabel(op, c, index) {
+      return this.opLabel(op, { on: "", art: this.showSubject(c, index).art });
+    },
+    // nach der Wahl der Frage: Vergleich und Wert passen zu ihrer Art
+    pickShow(c, index) {
+      c.op = this.showOps(c, index)[0];
+      if (!(this.showSubject(c, index).art === "datum" && KC_ISO_DAY.test(c.value))) c.value = "";
+    },
+    // noch eine Bedingung, an der Frage oder in einer ihrer Gruppen; als Vorgabe die Frage direkt davor
+    addShow(q, index, group = null) {
+      const c = { on: (this.showSubjects(index).at(-1) || { on: "" }).on, op: "", value: "", key: ++this.serial };
+      this.pickShow(c, index);
+      (group ? group.conditions : q.show_rules).push(c);
+    },
+    // eine Gruppe von Bedingungen mit eigener Verknüpfung (C-284)
+    addShowGroup(q, index) {
+      const group = { group: true, match: q.show_match === "eine" ? "alle" : "eine", conditions: [], key: ++this.serial };
+      this.addShow(q, index, group);
+      this.addShow(q, index, group);
+      q.show_rules.push(group);
+    },
+    dropShowIn(q, group, position) {
+      group.conditions.splice(position, 1);
+      if (!group.conditions.length) this.dropShow(q, q.show_rules.indexOf(group));
+    },
+    // „wenn“ beginnt mit einer Bedingung
+    showToggled(q, index) {
+      if (q.shows === "wenn" && !q.show_rules.length) this.addShow(q, index);
+    },
+    // ohne Bedingung erscheint die Frage wieder immer
+    dropShow(q, position) {
+      q.show_rules.splice(position, 1);
+      if (!q.show_rules.length) q.shows = "immer";
+    },
+    storedShow(q) {
+      if (q.shows !== "wenn") return null;
+      const one = (c) => ({ on: this.questions.findIndex((x) => `k${x.key}` === c.on) + 1, op: c.op, value: c.value });
+      return { match: q.show_match,
+        conditions: q.show_rules.map((c) => (c.group ? { match: c.match, conditions: c.conditions.map(one) } : one(c))) };
     },
     get questionsJson() {
       return JSON.stringify(
@@ -2470,6 +3157,11 @@ document.addEventListener("alpine:init", () => {
           other: q.other,
           options: this.hasOptions(q) ? q.options.map((o) => o.text) : [],
           body: q.kind === "kenntnis" ? q.body : "",
+          source: q.source,
+          allow_new: q.allow_new,
+          like: q.like,
+          owners: q.kind === "eintraege" && this.hasOptions(q) ? q.options.map((o) => o.owner) : [],
+          show: this.storedShow(q),
         })),
       );
     },

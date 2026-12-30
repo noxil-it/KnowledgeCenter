@@ -1,0 +1,251 @@
+"""Fragearten „Person“ und „Auswahl mit Zuständigen“ in Antragsformularen (C-260).
+
+**Person**: eine Person aus einem Verzeichnis – den Benutzerkonten der Anwendung oder, für Berechtigungen, den
+Personen aus dem Active Directory bzw. aus Microsoft 365 (app/permgroups.py). Vorgabe ist die antragstellende
+Person selbst. Mit „Neue Person möglich“ lässt sich stattdessen jemand nennen, den es noch nicht gibt (Vorname,
+Nachname); das Konto ordnet später zu, wer den Antrag umsetzt (app/flows.py).
+
+**Auswahl mit Zuständigen**: Einträge zum Ankreuzen, jeder mit einer Person, die über ihn entscheidet. Jeder
+gewählte Eintrag wird eine Position des Antrags.
+
+- Eigene Liste: Die Einträge und ihre Zuständigen stehen im Antragsformular.
+- Katalog (app/catalogs.py, C-266): Die Einträge und ihre Zuständigen stehen in einem Katalog, der einmal gepflegt
+  und in beliebig vielen Antragsformularen verwendet wird. Zur Wahl steht der Katalog von jetzt. Führt er Preise und
+  Mengen (C-267), trägt jede Position Menge, Einzelpreis und Währung von jetzt (Feld q<Nr>_m<Eintrag>).
+- Gruppen aus dem Active Directory oder aus Microsoft 365: der Katalog der Berechtigungsgruppen mit seinen Regeln
+  und Eigentümern (app/permgroups.py). Zur Wahl steht, was die Person noch nicht hat. Die Person ist die aus der
+  Frage „Person“ desselben Verzeichnisses davor, sonst die antragstellende. Mit „Wie eine andere Person“ stehen
+  stattdessen die Gruppen einer zweiten Person zur Wahl, angekreuzt. Begleitgruppen kommen von selbst dazu.
+"""
+
+from dataclasses import dataclass, field
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app import audience, catalogs, permgroups, permreq
+from app.auth.service import User
+from app.config import Settings
+from app.digits import is_number
+from app.forms import PICK_KINDS, FormError
+
+DIRECTORY = tuple(permgroups.AREA_LABELS)  # Quellen, die aus dem Verzeichnis kommen
+MODES = (("einzeln", "Einzelne Rechte"), ("wie", "Wie eine andere Person"))
+
+
+@dataclass
+class Picks:
+    """Was die Fragen dieser Arten ergeben haben: answers (wie es im Antrag steht), people und items für
+    flows.submitted."""
+    answers: dict[int, object] = field(default_factory=dict)
+    people: list[dict] = field(default_factory=list)
+    items: list[dict] = field(default_factory=list)
+
+
+def source_of(question: dict) -> str:
+    return (question.get("config") or {}).get("source", "")
+
+
+def available(settings: Settings, question: dict) -> bool:
+    """Die Quelle der Frage ist eingerichtet (ein Verzeichnis nur, wenn sein Bereich eingeschaltet ist)."""
+    source = source_of(question)
+    return source not in DIRECTORY or source in permgroups.areas(settings)
+
+
+def person_question(questions: list[dict], question: dict) -> dict | None:
+    """Die Frage „Person“, auf die sich eine Auswahl aus dem Verzeichnis bezieht: die letzte davor mit demselben
+    Verzeichnis."""
+    found = None
+    for q in questions:
+        if q["id"] == question["id"]:
+            break
+        if q["kind"] == "person" and source_of(q) == source_of(question):
+            found = q
+    return found
+
+
+async def people(conn: AsyncConnection, settings: Settings, source: str) -> list[dict]:
+    """Die Personen einer Quelle in einer Form: id, name, email, login, title, department, dn, external_key."""
+    if source in DIRECTORY:
+        return await permgroups.people(conn, settings, source)
+    return [{**r, "title": "", "dn": "", "external_key": str(r["id"]), "area": "konten"} for r in (await conn.execute(text(
+        f"SELECT prof.id, prof.display_name AS name, CASE WHEN u.email_self THEN '' ELSE coalesce(u.email, '') END AS email, "
+        f"u.username AS login, prof.dep AS department FROM ({audience.PROFILES}) prof JOIN users u ON u.id = prof.id "
+        "WHERE prof.human ORDER BY lower(prof.plain_name), prof.id"))).mappings()]
+
+
+async def own(conn: AsyncConnection, user: User, source: str, everyone: list[dict]) -> dict | None:
+    """Der Eintrag der Person selbst in dieser Quelle."""
+    if source not in DIRECTORY:
+        return next((p for p in everyone if p["id"] == user.id), None)
+    mine = await permreq.addresses_of(conn, user.id)
+    return next((p for p in everyone if {p["email"].lower(), p["login"].lower()} & mine), None)
+
+
+def _by_id(everyone: list[dict], raw) -> dict | None:
+    return next((p for p in everyone if p["id"] == int(raw)), None) if is_number(str(raw)) else None
+
+
+def _read_person(question: dict, data, everyone: list[dict]) -> dict | None:
+    """Die Person aus den Feldern der Frage: q<Nr> (Nummer aus der Liste) oder, neu, q<Nr>_vorname und _nachname."""
+    name = f"q{question['id']}"
+    if question["config"].get("allow_new") and str(data.get(f"{name}_neu", "")) == "1":
+        try:
+            return permreq.new_person(str(data.get(f"{name}_vorname", "")), str(data.get(f"{name}_nachname", "")))
+        except permreq.PermReqError as exc:
+            raise FormError(f"„{question['label']}“: {exc}") from None
+    return _by_id(everyone, data.get(name, ""))
+
+
+async def offer(app, question: dict, person: dict | None, like: dict | None) -> dict:
+    """Was sich in einer Auswahl aus dem Verzeichnis für diese Person wählen lässt (permreq.offer): groups, open,
+    held. like: die Person, deren Gruppen übernommen werden sollen. Die Mitgliedschaften kommen frisch aus dem
+    Verzeichnis."""
+    settings, area = app.state.settings, source_of(question)
+    try:
+        held = await permgroups.memberships(app, area, person, nested=True) if person and not person.get("new") else set()
+        theirs = await permgroups.memberships(app, area, like, nested=False) if like else None
+    except permgroups.PermGroupError as exc:
+        raise FormError(str(exc)) from None
+    async with app.state.engine.connect() as conn:
+        return await permreq.offer(conn, settings, area, held, theirs)
+
+
+def _directory_items(question: dict, offered: dict, chosen_ids: list[int], settings: Settings) -> list[dict]:
+    """Die gewählten Gruppen als Positionen, dahinter ihre Begleitgruppen."""
+    by_id = {g["id"]: g for g in offered["groups"]}
+    chosen = [by_id[i] for i in dict.fromkeys(chosen_ids) if i in by_id]
+    if len(chosen) > permreq.MAX_GROUPS:
+        raise FormError(f"Ein Antrag fasst höchstens {permreq.MAX_GROUPS} Gruppen.")
+    rule = permgroups.rules(settings)
+
+    def entry(group: dict, owner: dict, follows: list[str]) -> dict:
+        return {"question_id": question["id"], "key": f"{question['id']}:{group['id']}", "label": group["display"],
+                "raw_name": group["name"], "detail": group["section"], "source": group["area"],
+                "external_key": group["external_key"], "dn": group["dn"], "owner_name": owner["owner_name"] or "",
+                "owner_email": (owner["owner_email"] or "").strip(), "owner_id": None, "follows": follows}
+
+    found = [entry(group, group, []) for group in chosen]
+    for group in permgroups.companions(chosen, offered["open"], rule):
+        mains = [c for c in chosen if permgroups.companions([c], [group], rule)]
+        found.append(entry(group, mains[0], [f"{question['id']}:{c['id']}" for c in mains]))
+    return found
+
+
+async def list_owners(conn: AsyncConnection, question: dict) -> dict[str, dict]:
+    """Eigene Liste: je Eintrag das Konto, das entscheidet ({Eintrag: {id, name}}); nur aktive Konten."""
+    owners = (question.get("config") or {}).get("owners") or {}
+    ids = sorted({int(u) for u in owners.values() if u})
+    names = {r.id: r.display_name for r in await conn.execute(text(
+        "SELECT id, display_name FROM users WHERE id = ANY(:u) AND active"), {"u": ids})} if ids else {}
+    return {option: {"id": owners[option], "name": names[owners[option]]} for option in question["options"]
+            if owners.get(option) in names}
+
+
+async def read(app, questions: list[dict], data, user: User) -> Picks:
+    """Die Antworten auf die Fragen dieser Arten aus dem abgesendeten Formular lesen und prüfen (FormError)."""
+    settings = app.state.settings
+    picks = Picks()
+    chosen: dict[int, dict | None] = {}  # je Frage „Person“ die gewählte
+    lists: dict[str, list[dict]] = {}
+    for q in questions:
+        if q["kind"] not in PICK_KINDS:
+            continue
+        source, name = source_of(q), f"q{q['id']}"
+        if not available(settings, q):
+            raise FormError(f"„{q['label']}“: Dieses Verzeichnis ist nicht eingerichtet.")
+        if q["kind"] == "person" or source in DIRECTORY:
+            if source not in lists:
+                async with app.state.engine.connect() as conn:
+                    lists[source] = await people(conn, settings, source)
+        if q["kind"] == "person":
+            person = _read_person(q, data, lists[source])
+            chosen[q["id"]] = person
+            if person is None:
+                if q["required"]:
+                    raise FormError(f"Bitte beantworten: „{q['label']}“.")
+                continue
+            picks.answers[q["id"]] = person["name"]
+            picks.people.append({**person, "question_id": q["id"], "source": source})
+            continue
+        if source == catalogs.SOURCE:
+            async with app.state.engine.connect() as conn:
+                catalog = await catalogs.offered(conn, q["config"].get("catalog_id"))
+            if catalog is None:
+                raise FormError(f"„{q['label']}“: Diesen Katalog gibt es nicht mehr.")
+            wanted = {int(v) for v in data.getlist(name) if is_number(str(v))}
+            items = []
+            for e in catalog["entries"]:
+                if e["id"] not in wanted:
+                    continue
+                amount = str(data.get(f"{name}_m{e['id']}", "") or "1").strip()
+                if not is_number(amount) or not 1 <= int(amount) <= e["max"]:
+                    raise FormError(f"„{q['label']}“: Von „{e['name']}“ gibt es höchstens {e['max']}." if e["max"] > 1
+                                    else f"„{q['label']}“: „{e['name']}“ gibt es nur einmal.")
+                items.append({"question_id": q["id"], "key": f"{q['id']}:k{e['id']}", "label": e["name"],
+                              "detail": e["category"], "source": catalogs.SOURCE, "external_key": str(e["id"]),
+                              "owner_id": e["owner_id"], "owner_name": e["owner_name"], "quantity": int(amount),
+                              "price_cents": e["price_cents"], "fields": e["fields"],
+                              "currency": catalog["currency"] if e["price_cents"] is not None else ""})
+        elif source == "liste":
+            async with app.state.engine.connect() as conn:
+                owners = await list_owners(conn, q)
+            wanted = {str(v) for v in data.getlist(name)}
+            items = [{"question_id": q["id"], "key": f"{q['id']}:{n}", "label": option,
+                      "owner_id": owners.get(option, {}).get("id"), "owner_name": owners.get(option, {}).get("name", "")}
+                     for n, option in enumerate(q["options"]) if option in wanted]
+        else:
+            asked = person_question(questions, q)
+            if asked is not None:
+                person = chosen.get(asked["id"])
+            else:
+                async with app.state.engine.connect() as conn:
+                    person = await own(conn, user, source, lists[source])
+            if person is None:
+                raise FormError(f"„{q['label']}“: Bitte erst die Person wählen." if asked is not None else
+                                f"„{q['label']}“: Sie stehen nicht im Verzeichnis.")
+            like = None
+            if q["config"].get("like") and str(data.get(f"{name}_art", "")) == "wie":
+                like = _by_id(lists[source], data.get(f"{name}_wie", ""))
+                if like is None or (not person.get("new") and like["id"] == person["id"]):
+                    raise FormError(f"„{q['label']}“: Bitte aus der Liste wählen, wessen Rechte die Person bekommen soll.")
+            offered = await offer(app, q, person, like)
+            items = _directory_items(q, offered, [int(v) for v in data.getlist(name) if is_number(str(v))], settings)
+        mains = [i for i in items if not i.get("follows")]
+        if not mains:
+            if q["required"]:
+                raise FormError(f"Bitte beantworten: „{q['label']}“.")
+            continue
+        picks.answers[q["id"]] = [f"{i['quantity']} × {i['label']}" if i.get("quantity", 1) > 1 else i["label"]
+                                  for i in mains]
+        picks.items.extend(items)
+    return picks
+
+
+async def prepare(conn: AsyncConnection, settings: Settings, questions: list[dict], user: User) -> dict[int, dict]:
+    """Was die Seite zum Ausfüllen je Frage dieser Arten braucht: people (Liste zur Wahl), own (Vorgabe), owners
+    (eigene Liste), catalog (Katalog, catalogs.offered), ready (Quelle eingerichtet, Katalog vorhanden), person (Nummer der Frage „Person“, auf die sich die Auswahl
+    bezieht) und own_id (ohne solche Frage: die antragstellende Person im Verzeichnis)."""
+    found: dict[int, dict] = {}
+    lists: dict[str, list[dict]] = {}
+    for q in questions:
+        if q["kind"] not in PICK_KINDS:
+            continue
+        source = source_of(q)
+        entry = {"ready": available(settings, q), "source": source, "people": [], "own": None, "owners": {},
+                 "person": None, "like": bool(q["config"].get("like"))}
+        if entry["ready"] and (q["kind"] == "person" or source in DIRECTORY):
+            if source not in lists:
+                lists[source] = await people(conn, settings, source)
+            entry["people"] = lists[source]
+            entry["own"] = await own(conn, user, source, lists[source])
+        if q["kind"] == "eintraege" and source == catalogs.SOURCE:
+            entry["catalog"] = await catalogs.offered(conn, q["config"].get("catalog_id"))
+            entry["ready"] = entry["catalog"] is not None
+        elif q["kind"] == "eintraege" and source == "liste":
+            entry["owners"] = await list_owners(conn, q)
+        elif q["kind"] == "eintraege":
+            asked = person_question(questions, q)
+            entry["person"] = asked["id"] if asked else None
+        found[q["id"]] = entry
+    return found

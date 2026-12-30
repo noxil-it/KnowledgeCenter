@@ -2,21 +2,81 @@
 {% block title %}{{ form.title }}{% endblock %}
 {% set draft = form.status == "entwurf" %}
 {% block content %}
+{# Eine Bedingung in den Listen „erscheint, wenn“ (show_row) und „Schritt gilt“ (step_row): wonach, Vergleich, Wert.
+   c: wie die Bedingung im Skript heißt (c: an der Frage oder am Schritt, g: in einer Gruppe, C-284); n: ihre Nummer
+   zum Vorlesen. Ein Datum (C-282) steht im eigenen Datumsfeld; seinen Wert liest kcDateValue. #}
+{% macro show_row(c, n) %}
+<select class="input" x-model="{{ c }}.on" required @change="pickShow({{ c }}, index)" :aria-label="'Bedingung ' + {{ n }} + ': Frage'">
+  <option value="">–</option>
+  <template x-for="o in showSubjects(index)" :key="o.on"><option :value="o.on" x-text="o.label" :selected="o.on === {{ c }}.on"></option></template>
+</select>
+<select class="input" x-model="{{ c }}.op" required :aria-label="'Bedingung ' + {{ n }} + ': Vergleich'">
+  <template x-for="o in showOps({{ c }}, index)" :key="o"><option :value="o" x-text="showOpLabel(o, {{ c }}, index)" :selected="o === {{ c }}.op"></option></template>
+</select>
+{# Ja / Nein hat keinen Wert: Schmal entfällt die leere Zeile, breit bleibt die Spalte #}
+<span class="min-w-0" :class="{ 'max-sm:hidden': showSubject({{ c }}, index).art === 'janein' }">
+  <template x-if="['auswahl', 'mehrfach', 'wert'].includes(showSubject({{ c }}, index).art)">
+    <select class="input" x-model="{{ c }}.value" required :aria-label="'Bedingung ' + {{ n }} + ': Wert'">
+      <option value="">–</option>
+      <template x-for="o in showSubject({{ c }}, index).options" :key="o"><option :value="o" x-text="o" :selected="o === {{ c }}.value"></option></template>
+    </select>
+  </template>
+  <template x-if="showSubject({{ c }}, index).art === 'text'">
+    <input class="input" type="text" x-model="{{ c }}.value" maxlength="200" required :aria-label="'Bedingung ' + {{ n }} + ': Wert'">
+  </template>
+  <template x-if="showSubject({{ c }}, index).art === 'datum'">
+    <input class="input" type="date" required x-init="$el.value = {{ c }}.value" @change="{{ c }}.value = kcDateValue($el)" :aria-label="'Bedingung ' + {{ n }} + ': Datum'">
+  </template>
+</span>
+{% endmacro %}
+{% macro step_row(c, n) %}
+<select class="input" x-model="{{ c }}.on" @change="pickSubject({{ c }})" :aria-label="'Bedingung ' + {{ n }} + ': wonach'">
+  <template x-for="o in subjectsFor({{ c }})" :key="o.on"><option :value="o.on" x-text="o.label" :selected="o.on === {{ c }}.on"></option></template>
+</select>
+<select class="input" x-model="{{ c }}.op" :aria-label="'Bedingung ' + {{ n }} + ': Vergleich'">
+  <template x-for="o in opsOf({{ c }})" :key="o"><option :value="o" x-text="opLabel(o, {{ c }})" :selected="o === {{ c }}.op"></option></template>
+</select>
+<span class="flex min-w-0 items-center gap-2">
+  <template x-if="['auswahl', 'mehrfach'].includes(subject({{ c }}).art)">
+    <select class="input" x-model="{{ c }}.value" :aria-label="'Bedingung ' + {{ n }} + ': Wert'">
+      <option value="">–</option>
+      <template x-for="o in subject({{ c }}).options" :key="o"><option :value="o" x-text="o" :selected="o === {{ c }}.value"></option></template>
+    </select>
+  </template>
+  <template x-if="subject({{ c }}).art === 'datum'">
+    <input class="input" type="date" x-init="$el.value = {{ c }}.value" @change="{{ c }}.value = kcDateValue($el)" :aria-label="'Bedingung ' + {{ n }} + ': Datum'">
+  </template>
+  <template x-if="!['auswahl', 'mehrfach', 'janein', 'datum'].includes(subject({{ c }}).art)">
+    <input class="input" type="text" x-model="{{ c }}.value" maxlength="200" :inputmode="subject({{ c }}).art === 'betrag' || ['ab', 'unter'].includes({{ c }}.op) ? 'decimal' : 'text'" :placeholder="subject({{ c }}).art === 'betrag' ? '1.000,00' : ''" :aria-label="'Bedingung ' + {{ n }} + ': Wert'">
+  </template>
+  <span class="text-sm text-muted" x-show="subject({{ c }}).art === 'betrag' && sumCurrency" x-text="sumCurrency || ''"></span>
+</span>
+{% endmacro %}
+{# Kopf einer Gruppe: ihre Verknüpfung, und sie ganz entfernen (drop: was der Knopf tut) #}
+{% macro group_head(options, drop) %}
+<div class="flex flex-wrap items-center gap-2">
+  <span class="text-sm font-medium">Gruppe</span>
+  <select class="input w-auto text-base sm:max-w-xs" x-model="c.match" :aria-label="'Bedingung ' + (ci + 1) + ': Verknüpfung der Gruppe'">
+    {% for key, label in options %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
+  </select>
+  <button type="button" class="btn btn-quiet btn-small ml-auto" aria-label="Gruppe entfernen" @click="{{ drop }}">×</button>
+</div>
+{% endmacro %}
 <p class="text-sm"><a class="text-link hover:underline" href="{{ home }}?ansicht={{ 'vorlagen' if form.is_template else 'formulare' if form.approval else 'meine' }}">← {{ "Anträge" if form.approval else "Umfragen" }}</a></p>
 <div class="mt-2 flex flex-wrap items-center gap-3">
   <h1 class="page-title mr-auto [overflow-wrap:anywhere]">{{ form.title }}</h1>
-  {% if form.approval %}<span class="badge" title="Was hiermit gestellt wird, geht zur Genehmigung an die vorgesetzte Person.">Antrag mit Genehmigung</span>{% endif %}
+  {% if form.approval %}<span class="badge">Antrag mit Genehmigung</span>{% endif %}
   <span class="badge {{ 'badge-sheet' if form.status == 'laeuft' else 'badge-slide' if draft else '' }}">{{ ("Vorlage" if form.is_template else status_labels[form.status]) | t }}</span>
 </div>
 {% if not draft %}<p class="mt-2 text-muted">gesendet {{ form.sent_at | date }}{% if not form.approval %} · {{ done }} von {{ total }} beantwortet{% endif %}{% if form.anonymous %} · anonym{% endif %}</p>{% endif %}
 
 <form method="post" action="/formulare/{{ form.id }}/bearbeiten" class="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]" autocomplete="off"
-      x-data='kcFormBuilder({{ questions | tojson }}, {{ recipients | tojson }}, {{ choices | tojson }}, {{ dict(audience_kinds) | tojson }})'>
+      x-data='kcFormBuilder({{ questions | tojson }}, {{ recipients | tojson }}, {{ choices | tojson }}, {{ dict(audience_kinds) | tojson }}, {{ (steps or []) | tojson }}, {{ priced | tojson }})'>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="questions" :value="questionsJson">
   <input type="hidden" name="recipients" :value="recipientsJson">
 
-  <div class="space-y-5">
+  <div class="space-y-5 xl:col-start-1 xl:row-start-1">
     <section class="card space-y-4 p-6">
       <div>
         <label class="field-label" for="f-titel">Titel</label>
@@ -37,7 +97,7 @@
             <label class="sr-only" :for="'q-label-' + q.key" x-text="q.kind === 'abschnitt' ? 'Überschrift' : 'Frage'"></label>
             <input class="input" type="text" data-frage :id="'q-label-' + q.key" x-model="q.label" maxlength="300" required :placeholder="q.kind === 'abschnitt' ? 'Überschrift des Abschnitts' : q.kind === 'kenntnis' ? 'Überschrift, z. B. Nutzungsbedingungen' : 'Frage'">
           </div>
-          <div class="w-full sm:w-52">
+          <div class="w-full sm:w-64">
             <label class="sr-only" :for="'q-kind-' + q.key">Typ</label>
             <select class="input" :id="'q-kind-' + q.key" x-model="q.kind" @change="setKind(q)">
               {% for key, label in kinds %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
@@ -48,18 +108,97 @@
           <label class="sr-only" :for="'q-body-' + q.key">Text zur Kenntnisnahme</label>
           <textarea class="input min-h-40 py-2" :id="'q-body-' + q.key" x-model="q.body" maxlength="8000" :required="q.kind === 'kenntnis'" placeholder="Text, den die Person vor dem Absenden bestätigt"></textarea>
         </div>
+        {% if form.approval %}
+        <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3 sm:pl-12" x-show="q.kind === 'person'">
+          <div class="w-full sm:w-64">
+            <label class="sr-only" :for="'q-quelle-' + q.key">Verzeichnis</label>
+            <select class="input" :id="'q-quelle-' + q.key" x-model="q.source" :disabled="q.kind !== 'person'">
+              {% for key, label in person_sources %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
+            </select>
+          </div>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="q.allow_new"> Neue Person möglich</label>
+        </div>
+        <div class="mt-3 flex flex-wrap items-end gap-x-5 gap-y-3 sm:pl-12" x-show="q.kind === 'eintraege'">
+          <div class="w-full sm:w-64">
+            <label class="field-label" :for="'q-liste-' + q.key">Datengrundlage</label>
+            <select class="input" :id="'q-liste-' + q.key" x-model="q.source" @change="setKind(q)" :disabled="q.kind !== 'eintraege'">
+              {% for key, label in item_sources %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
+              {% for c in catalogs %}<option value="katalog:{{ c.id }}">Katalog: {{ c.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <label class="flex min-h-11 items-center gap-2 text-sm" x-show="q.source === 'ad' || q.source === 'm365'"><input type="checkbox" x-model="q.like"> „Wie eine andere Person“ anbieten</label>
+          {% if can_catalogs %}
+          <a class="flex min-h-11 items-center text-sm text-link hover:underline" x-show="q.source.startsWith('katalog:')" :href="'/antraege/kataloge/' + q.source.slice(8)" target="_blank" rel="noopener">Katalog öffnen</a>
+          <a class="flex min-h-11 items-center text-sm text-link hover:underline" x-show="!q.source.startsWith('katalog:')" href="/antraege?ansicht=kataloge" target="_blank" rel="noopener">Kataloge pflegen</a>
+          {% endif %}
+        </div>
+        {% endif %}
         <div class="mt-3 space-y-2 sm:pl-12" x-show="hasOptions(q)">
           <template x-for="(o, i) in q.options" :key="i">
-            <div class="flex items-center gap-2">
-              <input class="input" type="text" x-model="o.text" maxlength="120" required :aria-label="'Option ' + (i + 1)" :placeholder="'Option ' + (i + 1)">
+            <div class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+              <input class="input min-w-0 flex-1 basis-48" type="text" x-model="o.text" maxlength="120" :required="hasOptions(q)" :aria-label="'Option ' + (i + 1)" :placeholder="'Option ' + (i + 1)">
+              {% if form.approval %}
+              <select class="input min-w-0 flex-1 basis-48" x-model="o.owner" x-show="q.kind === 'eintraege'" :aria-label="'Zuständig für Option ' + (i + 1)">
+                <option value="">Zuständig: –</option>
+                {% for u in choices.benutzer %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}
+              </select>
+              {% endif %}
               <button type="button" class="btn btn-quiet btn-small" :aria-label="'Option ' + (i + 1) + ' entfernen'" @click="q.options.splice(i, 1)">×</button>
             </div>
           </template>
-          <button type="button" class="text-sm text-link hover:underline" @click="q.options.push({ text: '' })">+ Option hinzufügen</button>
+          <button type="button" class="text-sm text-link hover:underline" @click="q.options.push({ text: '', owner: '' })">+ Option hinzufügen</button>
         </div>
         <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm sm:pl-12">
           <label class="flex items-center gap-2" x-show="q.kind !== 'abschnitt' && q.kind !== 'kenntnis'"><input type="checkbox" x-model="q.required"> Pflichtfrage</label>
-          <label class="flex items-center gap-2" x-show="hasOptions(q)"><input type="checkbox" x-model="q.other"> „Sonstiges“ mit Textfeld</label>
+          <label class="flex items-center gap-2" x-show="q.kind === 'auswahl' || q.kind === 'mehrfach'"><input type="checkbox" x-model="q.other"> „Sonstiges“ mit Textfeld</label>
+          {# erscheint nur, wenn Fragen davor passend beantwortet sind (C-276, C-277) #}
+          <span class="flex flex-wrap items-center gap-2" x-show="showSubjects(index).length || q.shows === 'wenn'">
+            <span :id="'q-zeigt-' + q.key">Erscheint</span>
+            <span class="flex gap-2" role="radiogroup" :aria-labelledby="'q-zeigt-' + q.key">
+              {% for key, label in (("immer", "immer"), ("wenn", "wenn")) %}
+              <label class="chip" :class="{ 'chip-on': q.shows === '{{ key }}' }"><input class="sr-only" type="radio" :name="'q-zeigt-' + q.key" value="{{ key }}" x-model="q.shows" @change="showToggled(q, index)"> {{ label | t }}</label>
+              {% endfor %}
+            </span>
+            <select class="input w-auto text-base sm:max-w-xs" x-show="q.shows === 'wenn' && q.show_rules.length > 1" x-model="q.show_match" aria-label="Verknüpfung der Bedingungen">
+              {% for key, label in show_matches %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
+            </select>
+          </span>
+          {# die Bedingungen stehen in eigenen Zeilen unter der Wahl, die Knöpfe rücken darunter #}
+          <template x-if="q.shows === 'wenn'">
+          <div class="basis-full text-base xl:max-w-4xl">
+            <ul class="space-y-2" aria-label="Erscheint, wenn">
+              <template x-for="(c, ci) in q.show_rules" :key="c.key">
+                <li>
+                  <template x-if="!c.group">
+                    <div class="grid items-center gap-2 sm:grid-cols-[minmax(0,1.3fr)_9rem_minmax(0,1.3fr)_auto]">
+                      {{ show_row("c", "(ci + 1)") }}
+                      <button type="button" class="btn btn-quiet btn-small justify-self-end" aria-label="Bedingung entfernen" @click="dropShow(q, ci)">×</button>
+                    </div>
+                  </template>
+                  {# eine Gruppe mit eigener Verknüpfung: „… und (B oder C)“ (C-284) #}
+                  <template x-if="c.group">
+                    <div class="space-y-2 rounded-lg border border-line bg-bg p-3" role="group" :aria-label="'Bedingung ' + (ci + 1) + ': Gruppe'">
+                      {{ group_head(show_matches, "dropShow(q, ci)") }}
+                      <ul class="space-y-2">
+                        <template x-for="(g, gi) in c.conditions" :key="g.key">
+                          <li class="grid items-center gap-2 sm:grid-cols-[minmax(0,1.3fr)_9rem_minmax(0,1.3fr)_auto]">
+                            {{ show_row("g", "(ci + 1) + '.' + (gi + 1)") }}
+                            <button type="button" class="btn btn-quiet btn-small justify-self-end" aria-label="Bedingung entfernen" @click="dropShowIn(q, c, gi)">×</button>
+                          </li>
+                        </template>
+                      </ul>
+                      <button type="button" class="text-sm text-link hover:underline" x-show="c.conditions.length < {{ show_max }}" @click="addShow(q, index, c)">+ Bedingung</button>
+                    </div>
+                  </template>
+                </li>
+              </template>
+            </ul>
+            <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm" x-show="q.show_rules.length < {{ show_max }}">
+              <button type="button" class="text-link hover:underline" @click="addShow(q, index)">+ Bedingung</button>
+              <button type="button" class="text-link hover:underline" @click="addShowGroup(q, index)">+ Gruppe</button>
+            </div>
+          </div>
+          </template>
           <span class="ml-auto flex gap-1">
             <button type="button" class="btn btn-quiet btn-small" aria-label="Nach oben" @click="move(index, -1)" :disabled="index === 0">↑</button>
             <button type="button" class="btn btn-quiet btn-small" aria-label="Nach unten" @click="move(index, 1)" :disabled="index === questions.length - 1">↓</button>
@@ -72,19 +211,226 @@
     <section class="card flex flex-wrap items-center gap-2 border-dashed p-6" aria-label="Frage hinzufügen">
       <span class="label-quiet mr-1 text-xs">+ Frage</span>
       {% for key, label in kinds %}<button type="button" class="btn btn-quiet btn-small" @click="add('{{ key }}')">{{ label | t }}</button>{% endfor %}
+      {# dieselbe Frageart, gleich mit einem Katalog als Datengrundlage (dem ersten; an der Frage wählbar) – C-271 #}
+      {% if form.approval %}<button type="button" class="btn btn-quiet btn-small" @click="add('eintraege', '{{ 'katalog:%d' % catalogs[0].id if catalogs else '' }}')">Auswahl aus Katalog</button>{% endif %}
     </section>
     {% else %}
-    <section class="card p-6">
-      <p class="text-muted">Die Fragen stehen fest, seit {{ "das Antragsformular" if form.approval else "die Umfrage" }} gesendet ist.</p>
+    {# gesendet: die Fragen zum Nachlesen, je mit ihrer Datengrundlage (C-270) #}
+    <section class="card p-6" aria-labelledby="f-fragen">
+      <h2 id="f-fragen" class="heading text-lg">Fragen des Formulars</h2>
+      {% if fixed %}
+      <ol class="mt-3 divide-y divide-line border-y border-line">
+        {% for q in fixed %}
+        <li class="grid gap-x-6 gap-y-1 py-3 md:grid-cols-2">
+          <span class="font-medium [overflow-wrap:anywhere]">{{ q.label }}</span>
+          <span class="text-sm [overflow-wrap:anywhere]">
+            <span class="text-muted">{{ q.kind | t }}</span>
+            {% if q.catalog %}<span class="mt-0.5 block"><span class="text-muted">Datengrundlage:</span> Katalog: {{ q.catalog.name }}{% if can_catalogs %} · <a class="text-link hover:underline" href="/antraege/kataloge/{{ q.catalog.id }}">Katalog öffnen</a>{% endif %}</span>
+            {% elif q.basis %}<span class="mt-0.5 block"><span class="text-muted">Datengrundlage:</span> {{ q.basis | t }}</span>{% endif %}
+          </span>
+        </li>
+        {% endfor %}
+      </ol>
+      {% endif %}
+      <p class="mt-3 text-sm text-muted">Die Fragen stehen fest, seit {{ "das Antragsformular" if form.approval else "die Umfrage" }} gesendet ist.</p>
       <div class="mt-3 flex flex-wrap gap-2">
         <a class="btn btn-quiet" href="/formulare/{{ form.id }}">Vorschau</a>
         <a class="btn btn-quiet" href="/formulare/{{ form.id }}/antworten">Antworten · {{ done }}</a>
+        {% if form.approval and form.report %}<a class="btn btn-quiet" href="/formulare/{{ form.id }}/auswertung">Auswertung</a>{% endif %}
       </div>
     </section>
     {% endif %}
   </div>
 
-  <aside class="space-y-5" aria-label="Senden">
+  {% if form.approval %}
+  {# Ablauf (C-259, C-261–C-264): Schritte in fester Reihenfolge, unter den Fragen über die ganze Breite. Am gesendeten
+     Formular stehen Zahl und Art der Schritte fest; wer zuständig ist und die Einstellungen bleiben änderbar. #}
+  {% macro party_rows(list, prefix, choices_by_kind, add_label) %}
+  <template x-for="(p, pi) in {{ list }}" :key="p.key">
+    <div class="flex items-start gap-2" role="group" :aria-label="'Eintrag ' + (pi + 1)">
+      <div class="flex min-w-0 flex-1 flex-wrap gap-2">
+        <div class="min-w-0 flex-1 basis-44">
+          {% for kind, keys in choices_by_kind %}
+          {% if kind %}<template x-if="s.kind === '{{ kind }}'">{% endif %}
+            <select class="input" x-model="p.who" @change="p.who_value = ''" aria-label="Wer">
+              {% for key in keys %}<option value="{{ key }}" {% if key == "eintrag" %}x-text="entryLabel"{% endif %}>{{ who_labels[key] | t }}</option>{% endfor %}
+            </select>
+          {% if kind %}</template>{% endif %}
+          {% endfor %}
+        </div>
+        <template x-if="p.who === 'position'">
+          <div class="min-w-0 flex-1 basis-40"><input class="input" type="text" x-model="p.who_value" maxlength="200" data-suggest="f-stellen" placeholder="z. B. Geschäftsführung" aria-label="Stelle" :id="'{{ prefix }}-stelle-' + p.key"></div>
+        </template>
+        <template x-if="p.who === 'gruppe'">
+          <div class="min-w-0 flex-1 basis-40"><input class="input" type="text" x-model="p.who_value" maxlength="200" data-suggest="f-gruppen" placeholder="z. B. IT" aria-label="Gruppe" :id="'{{ prefix }}-gruppe-' + p.key"></div>
+        </template>
+        <template x-if="p.who === 'person'">
+          <div class="min-w-0 flex-1 basis-40 space-y-2">
+            {% for c in companies + [{"id": 0, "name": "Alle übrigen" if companies else "Konto"}] %}
+            <div>
+              {% if companies %}<label class="mb-1 block text-xs text-muted" :for="'{{ prefix }}-person-{{ c.id }}-' + p.key">{{ c.name if c.id else (c.name | t) }}</label>{% endif %}
+              <select class="input" :id="'{{ prefix }}-person-{{ c.id }}-' + p.key" x-model="p.people['{{ c.id }}']" {% if not companies %}aria-label="Konto"{% endif %}>
+                <option value="">{{ "–" if companies else "Konto wählen" }}</option>
+                {% for u in choices.benutzer %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}
+              </select>
+            </div>
+            {% endfor %}
+          </div>
+        </template>
+        <p class="w-full text-xs text-muted" x-show="p.who === 'fuehrungskraft'">Nächste vorgesetzte Person mit Genehmigungsrecht laut Organigramm.</p>
+        <p class="w-full text-xs text-muted" x-show="p.who === 'position'">Wer die Stelle in der Gesellschaft der antragstellenden Person hat.</p>
+        <p class="w-full text-xs text-muted [overflow-wrap:anywhere]" x-show="p.who === 'eintrag' && entryNames(true)"><span class="font-medium after:content-[':']" x-text="entryNames(true)"></span> Über jede Gruppe entscheidet ihr Dateneigentümer.</p>
+        <p class="w-full text-xs text-muted [overflow-wrap:anywhere]" x-show="p.who === 'eintrag' && entryNames(false)"><span class="font-medium after:content-[':']" x-text="entryNames(false)"></span> Jede Position geht an die Person, die an ihrem Eintrag als zuständig steht.</p>
+        <p class="w-full text-xs text-danger" x-show="p.who === 'eintrag' && !entryQuestions.length">Dafür fehlt eine Frage der Art „Auswahl mit Zuständigen“.</p>
+      </div>
+      <button type="button" class="btn btn-quiet btn-small mt-1.5 shrink-0" aria-label="Eintrag entfernen" @click="{{ list }}.splice(pi, 1)">×</button>
+    </div>
+  </template>
+  <button type="button" class="text-sm text-link hover:underline" x-show="{{ list }}.length < 6" @click="addParty(s, '{{ prefix }}')">{{ add_label }}</button>
+  {% endmacro %}
+  <section class="card p-6 xl:col-span-2 xl:row-start-2" aria-labelledby="f-ablauf">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h2 id="f-ablauf" class="heading text-lg">Ablauf</h2>
+      <p class="text-sm text-muted">Jeder Antrag durchläuft die Schritte in dieser Reihenfolge.</p>
+    </div>
+    <input type="hidden" name="steps" :value="stepsJson">
+    <datalist id="f-stellen">{% for p in positions %}<option value="{{ p }}"></option>{% endfor %}</datalist>
+    <datalist id="f-gruppen">{% for g in choices.gruppe %}<option value="{{ g }}"></option>{% endfor %}</datalist>
+    <ol class="mt-4 space-y-3">
+      <template x-for="(s, index) in steps" :key="s.key">
+        <li class="@container rounded-lg border border-line bg-bg p-4" :aria-label="'Schritt ' + (index + 1)" role="group">
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="step-no static shrink-0" aria-hidden="true" x-text="String(index + 1).padStart(2, '0')"></span>
+            {% for key, label in step_kinds %}<span class="font-semibold" x-show="s.kind === '{{ key }}'">{{ label | t }}</span>{% endfor %}
+            <div class="min-w-0 flex-1 basis-56 sm:max-w-md">
+              <label class="sr-only" :for="'s-titel-' + s.key">Bezeichnung des Schritts</label>
+              <input class="input" type="text" :id="'s-titel-' + s.key" x-model="s.title" maxlength="80" placeholder="Bezeichnung (optional)">
+            </div>
+            {% if draft %}
+            <span class="ml-auto flex gap-1">
+              <button type="button" class="btn btn-quiet btn-small" aria-label="Schritt nach oben" @click="moveStep(index, -1)" :disabled="index === 0">↑</button>
+              <button type="button" class="btn btn-quiet btn-small" aria-label="Schritt nach unten" @click="moveStep(index, 1)" :disabled="index === steps.length - 1">↓</button>
+              <button type="button" class="btn btn-quiet btn-small text-danger" aria-label="Schritt entfernen" @click="steps.splice(index, 1)">×</button>
+            </span>
+            {% endif %}
+          </div>
+          <div class="mt-4 grid gap-x-6 gap-y-5 @2xl:grid-cols-2 @[60rem]:grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,1.2fr)]">
+            <div class="space-y-2">
+              <p class="field-label"><span x-show="s.kind !== 'kenntnisnahme'">Zuständig</span><span x-show="s.kind === 'kenntnisnahme'">Zur Kenntnis an</span></p>
+              <p class="text-sm text-muted" x-show="s.kind === 'rueckfrage'">Geht zurück an die antragstellende Person.</p>
+              <div class="space-y-2" x-show="s.kind !== 'rueckfrage'">
+                {{ party_rows("s.parties", "z", who_for.items() | list, "+ Zuständige hinzufügen") }}
+              </div>
+              <div class="pt-1" x-show="s.kind === 'genehmigung'">
+                <label class="sr-only" :for="'s-need-' + s.key">Zustimmung</label>
+                <select class="input sm:max-w-xs" :id="'s-need-' + s.key" x-model="s.need">
+                  {% for key, label in needs %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
+                </select>
+              </div>
+            </div>
+            <p class="text-sm text-muted @2xl:pt-7 @[60rem]:col-span-3" x-show="s.kind === 'kenntnisnahme'">Der Antrag wartet hier nicht.</p>
+            <div class="space-y-3" x-show="s.kind !== 'kenntnisnahme'">
+              <div>
+                <label class="field-label" :for="'s-hinweis-' + s.key"><span x-show="s.kind !== 'rueckfrage'">Hinweis für Zuständige</span><span x-show="s.kind === 'rueckfrage'">Was zu ergänzen ist</span></label>
+                <textarea class="input min-h-11 py-2" rows="2" :id="'s-hinweis-' + s.key" x-model="s.hint" maxlength="500"></textarea>
+              </div>
+              <div>
+                <label class="field-label" :for="'s-knopf-' + s.key">Knöpfe</label>
+                <div class="flex flex-wrap gap-2">
+                  <input class="input min-w-0 flex-1 basis-32" type="text" :id="'s-knopf-' + s.key" x-model="s.button_ok" maxlength="40" :placeholder="({ {% for kind, pair in usual_buttons.items() %}{{ kind }}: '{{ pair[0] | t }}', {% endfor %} })[s.kind]">
+                  <input class="input min-w-0 flex-1 basis-32" type="text" x-model="s.button_no" maxlength="40" placeholder="{{ usual_buttons.genehmigung[1] | t }}" x-show="s.kind === 'genehmigung'" aria-label="Knopf zum Ablehnen">
+                </div>
+              </div>
+            </div>
+            <div class="space-y-3" x-show="s.kind !== 'kenntnisnahme'">
+              <div>
+                <label class="field-label" :for="'s-erinnern-' + s.key">Erinnerung</label>
+                <select class="input" :id="'s-erinnern-' + s.key" x-model="s.remind_days">
+                  {% for days, label in ((0, "keine"), (1, "nach 1 Tag"), (2, "nach 2 Tagen"), (3, "nach 3 Tagen"), (7, "nach 1 Woche"), (14, "nach 2 Wochen")) %}<option value="{{ days }}">{{ label | t }}</option>{% endfor %}
+                </select>
+              </div>
+              <div>
+                <label class="field-label" :for="'s-frist-' + s.key">Frist</label>
+                <select class="input" :id="'s-frist-' + s.key" x-model="s.due_days">
+                  {% for days, label in ((0, "keine"), (1, "1 Tag"), (2, "2 Tage"), (3, "3 Tage"), (5, "5 Tage"), (7, "1 Woche"), (14, "2 Wochen"), (30, "30 Tage")) %}<option value="{{ days }}">{{ label | t }}</option>{% endfor %}
+                </select>
+              </div>
+              {# was nach Ablauf der Frist von selbst geschieht (C-286) #}
+              <div x-show="s.kind === 'genehmigung' && s.due_days !== '0'">
+                <label class="field-label" :for="'s-danach-' + s.key">Nach der Frist</label>
+                <select class="input" :id="'s-danach-' + s.key" x-model="s.due_action">
+                  {% for key, label in due_actions %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
+                </select>
+              </div>
+              <label class="flex items-center gap-2 text-sm" x-show="s.kind === 'genehmigung'"><input type="checkbox" x-model="s.note_required"> Ablehnen nur mit Bemerkung</label>
+            </div>
+            <div class="space-y-2" x-show="s.kind !== 'kenntnisnahme'">
+              <p class="field-label">Ergebnis geht auch an</p>
+              {{ party_rows("s.inform", "i", [(none, info_who)], "+ hinzufügen") }}
+            </div>
+          </div>
+          {# wann der Schritt gilt (C-269, C-273): immer, nur wenn Bedingungen zutreffen, oder sonst – wenn der Schritt
+             davor für die Position nicht galt. Eine Rückfrage gilt immer. #}
+          <div class="mt-4 border-t border-line pt-4" x-show="s.kind !== 'rueckfrage'">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span class="text-sm font-medium" :id="'s-gilt-' + s.key">Schritt gilt</span>
+              <span class="flex flex-wrap gap-2" role="radiogroup" :aria-labelledby="'s-gilt-' + s.key">
+                {% for key, label in applies %}
+                <label class="chip" :class="{ 'chip-on': s.applies === '{{ key }}' }" {% if key == "sonst" %}x-show="index > 0 || s.applies === 'sonst'"{% endif %}><input class="sr-only" type="radio" :name="'s-gilt-' + s.key" value="{{ key }}" x-model="s.applies" @change="applied(s)"> {{ label | t }}</label>
+                {% endfor %}
+              </span>
+              <span class="text-sm text-muted" x-show="s.applies === 'sonst'">wenn der Schritt davor nicht gilt</span>
+              <select class="input w-auto sm:max-w-xs" x-show="s.applies !== 'immer' && s.conditions.length > 1" x-model="s.match" aria-label="Verknüpfung der Bedingungen">
+                {% for key, label in matches %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
+              </select>
+            </div>
+            <ul class="mt-3 space-y-2 xl:max-w-4xl" x-show="s.applies !== 'immer' && s.conditions.length" aria-label="Bedingungen">
+              <template x-for="(c, ci) in s.conditions" :key="c.key">
+                <li>
+                  <template x-if="!c.group">
+                    <div class="grid items-center gap-2 sm:grid-cols-[minmax(0,1.3fr)_9rem_minmax(0,1.3fr)_auto]">
+                      {{ step_row("c", "(ci + 1)") }}
+                      <button type="button" class="btn btn-quiet btn-small justify-self-end" aria-label="Bedingung entfernen" @click="s.conditions.splice(ci, 1)">×</button>
+                    </div>
+                  </template>
+                  {# eine Gruppe mit eigener Verknüpfung: „… und (B oder C)“ (C-284) #}
+                  <template x-if="c.group">
+                    <div class="space-y-2 rounded-lg border border-line bg-bg p-3" role="group" :aria-label="'Bedingung ' + (ci + 1) + ': Gruppe'">
+                      {{ group_head(matches, "s.conditions.splice(ci, 1)") }}
+                      <ul class="space-y-2">
+                        <template x-for="(g, gi) in c.conditions" :key="g.key">
+                          <li class="grid items-center gap-2 sm:grid-cols-[minmax(0,1.3fr)_9rem_minmax(0,1.3fr)_auto]">
+                            {{ step_row("g", "(ci + 1) + '.' + (gi + 1)") }}
+                            <button type="button" class="btn btn-quiet btn-small justify-self-end" aria-label="Bedingung entfernen" @click="dropIn(s.conditions, c, gi)">×</button>
+                          </li>
+                        </template>
+                      </ul>
+                      <button type="button" class="text-sm text-link hover:underline" x-show="c.conditions.length < 6" @click="addCondition(c)">+ Bedingung</button>
+                    </div>
+                  </template>
+                </li>
+              </template>
+            </ul>
+            <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm" x-show="s.applies !== 'immer' && s.conditions.length < 6">
+              <button type="button" class="text-link hover:underline" @click="addCondition(s)">+ Bedingung</button>
+              <button type="button" class="text-link hover:underline" @click="addGroup(s)">+ Gruppe</button>
+            </div>
+            <p class="mt-1 text-xs text-danger" x-show="needsPrices(s)">Braucht einen Katalog mit Preisen.</p>
+          </div>
+        </li>
+      </template>
+    </ol>
+    <p class="mt-4 text-sm text-muted" x-show="!steps.length">Noch kein Schritt.</p>
+    {% if draft %}
+    <div class="mt-4 flex flex-wrap items-center gap-2" x-show="steps.length < 8">
+      <span class="label-quiet mr-1 text-xs">+ Schritt</span>
+      {% for key, label in step_kinds %}<button type="button" class="btn btn-quiet btn-small" @click="addStep('{{ key }}')">{{ label | t }}</button>{% endfor %}
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <aside class="space-y-5 xl:col-start-2 xl:row-start-1" aria-label="Senden">
     {% if not form.is_template %}
     <section class="card space-y-4 p-6">
       <h2 class="heading text-lg">Senden an</h2>
@@ -113,42 +459,12 @@
         <div x-show="kind !== 'benutzer' && kind !== 'alle'" x-cloak>
           <label class="sr-only" for="f-wert">Name</label>
           <input class="input" id="f-wert" type="text" x-model="value" data-suggest="f-werte" maxlength="200" :placeholder="kind === 'gruppe' ? 'Gruppe aus dem Verzeichnis' : kind === 'standort' ? 'Standort' : 'Abteilung'" @keydown.enter.prevent="addRecipient()">
-          <datalist id="f-werte"><template x-for="c in (choices[kind] || [])" :key="c"><option :value="c"></option></template></datalist>
+          <datalist id="f-werte"><template x-for="c in (kind === 'benutzer' ? [] : choices[kind] || [])" :key="c"><option :value="c"></option></template></datalist>
         </div>
         <button type="button" class="btn btn-quiet w-full" @click="addRecipient()">Hinzufügen</button>
       </div>
       {% endif %}
     </section>
-
-    {% if form.approval %}
-    <section class="card space-y-4 p-6" x-data="{ art: '{{ form.approver_kind }}' }">
-      <h2 class="heading text-lg">Genehmigung</h2>
-      <div>
-        <label class="field-label" for="f-genehmigt">Wer genehmigt</label>
-        <select class="input" id="f-genehmigt" name="approver_kind" x-model="art">
-          {% for key, label in approver_kinds %}<option value="{{ key }}" {{ "selected" if form.approver_kind == key }}>{{ label | t }}</option>{% endfor %}
-        </select>
-      </div>
-      <p class="text-sm text-muted" x-show="art === 'fuehrungskraft'">Die nächste vorgesetzte Person mit Genehmigungsrecht laut Organigramm.</p>
-      <div x-show="art === 'position'" x-cloak>
-        <label class="field-label" for="f-stelle">Stelle</label>
-        <input class="input" id="f-stelle" name="approver_position" type="text" value="{{ form.approver_position }}" maxlength="200" data-suggest="f-stellen" placeholder="z. B. Geschäftsführung">
-        <datalist id="f-stellen">{% for p in positions %}<option value="{{ p }}"></option>{% endfor %}</datalist>
-        <p class="mt-2 text-sm text-muted">Es genehmigt, wer diese Stelle in der Gesellschaft der antragstellenden Person hat.</p>
-      </div>
-      <div class="space-y-3" x-show="art === 'person'" x-cloak>
-        {% for c in companies + [{"id": 0, "name": "Alle übrigen" if companies else "Genehmigt von"}] %}
-        <div>
-          <label class="field-label" for="f-person-{{ c.id }}">{{ c.name if c.id else (c.name | t) }}</label>
-          <select class="input" id="f-person-{{ c.id }}" name="approver_c{{ c.id }}">
-            <option value="">–</option>
-            {% for u in choices.benutzer %}<option value="{{ u.id }}" {{ "selected" if approvers.get(c.id) | string == u.id }}>{{ u.name }}</option>{% endfor %}
-          </select>
-        </div>
-        {% endfor %}
-      </div>
-    </section>
-    {% endif %}
 
     <section class="card space-y-4 p-6">
       <h2 class="heading text-lg">Zustellung</h2>
@@ -156,6 +472,7 @@
         <label class="field-label" for="f-frist">Frist (optional)</label>
         <input class="input" id="f-frist" name="deadline" type="date" value="{{ form.deadline.isoformat() if form.deadline }}">
       </div>
+      {% if not form.approval %}
       <div>
         <label class="field-label" for="f-erinnern">Erinnerung</label>
         <select class="input" id="f-erinnern" name="remind_days">
@@ -164,11 +481,58 @@
           {% endfor %}
         </select>
       </div>
-      {% if not form.approval %}
       <label class="flex items-center gap-2"><input type="checkbox" name="anonymous" {{ "checked" if form.anonymous }} {{ "disabled" if not draft }}> Anonym auswerten</label>
       <label class="flex items-center gap-2" title="Wer geantwortet hat, sieht die Balken der Auswahlfragen – keine Texte, keine Namen."><input type="checkbox" name="show_results" {{ "checked" if form.show_results }} {{ "disabled" if not draft }}> Ergebnis nach dem Antworten zeigen</label>
       {% endif %}
       {% if can_news %}<label class="flex items-center gap-2"><input type="checkbox" name="as_news" {{ "checked" if form.as_news }} {{ "disabled" if not draft }}> Als Nachricht auf der Startseite</label>{% endif %}
+    </section>
+    {% endif %}
+
+    {% if form.approval %}
+    {# je Antragsformular (C-279, C-280): Auswertung mit Jahresbericht und Löschfrist; auch nach dem Senden änderbar #}
+    <section class="card space-y-4 p-6" aria-labelledby="f-gestellt">
+      <h2 id="f-gestellt" class="heading text-lg">Gestellte Anträge</h2>
+      <label class="flex items-center gap-2"><input class="switch" type="checkbox" name="report" {{ "checked" if form.report }}> Auswertung mit Jahresbericht</label>
+      <div>
+        <label class="field-label" for="f-loeschen">Abgeschlossene löschen</label>
+        <select class="input" id="f-loeschen" name="keep_months">
+          {% for months, label in keep_months %}<option value="{{ months }}" {{ "selected" if form.keep_months == months }}>{{ label | t }}</option>{% endfor %}
+        </select>
+      </div>
+      {% if not form.is_template %}
+      {# Einsicht (C-287): wer neben dem Eigentümer alle Anträge und die Auswertung sieht; auch nach dem Senden #}
+      <div class="space-y-2" x-data='kcViewers({{ viewers | tojson }}, {{ dict(viewer_kinds) | tojson }})'>
+        <input type="hidden" name="viewers" :value="json">
+        <p class="field-label" id="f-einsicht">Einsicht in alle Anträge</p>
+        <ul class="space-y-2" aria-labelledby="f-einsicht">
+          <template x-for="(r, i) in entries" :key="r.kind + r.value">
+            <li class="flex items-center gap-2 rounded-lg border border-line bg-bg px-3 py-2 text-sm">
+              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]" x-text="r.label"></span>
+              <button type="button" class="text-muted hover:text-danger" :aria-label="r.label + ' entfernen'" @click="entries.splice(i, 1)">×</button>
+            </li>
+          </template>
+          <li class="text-sm text-muted" x-show="!entries.length">Niemand weiter.</li>
+        </ul>
+        <label class="sr-only" for="f-einsicht-art">Art der Einsicht</label>
+        <select class="input" id="f-einsicht-art" x-model="kind" @change="value = ''">
+          {% for key, label in viewer_kinds %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
+        </select>
+        <div x-show="kind === 'benutzer'" x-cloak>
+          <label class="sr-only" for="f-einsicht-benutzer">Benutzer</label>
+          <select class="input" id="f-einsicht-benutzer" x-model="value">
+            <option value="">Benutzer wählen</option>
+            <template x-for="u in choices.benutzer" :key="u.id"><option :value="u.id" x-text="u.name"></option></template>
+          </select>
+        </div>
+        <div x-show="kind !== 'benutzer'" x-cloak>
+          <label class="sr-only" for="f-einsicht-wert">Name</label>
+          <input class="input" id="f-einsicht-wert" type="text" x-model="value" data-suggest="f-einsicht-werte" maxlength="200" :placeholder="kind === 'gruppe' ? 'Gruppe aus dem Verzeichnis' : kind === 'standort' ? 'Standort' : 'Abteilung'" @keydown.enter.prevent="add()">
+          <datalist id="f-einsicht-werte"><template x-for="c in (kind === 'benutzer' ? [] : choices[kind] || [])" :key="c"><option :value="c"></option></template></datalist>
+        </div>
+        <button type="button" class="btn btn-quiet w-full" @click="add()">Hinzufügen</button>
+        {% if not draft %}<a class="block text-sm text-link hover:underline" href="/formulare/{{ form.id }}/antraege">Alle Anträge ansehen</a>{% endif %}
+      </div>
+      {% endif %}
     </section>
     {% endif %}
 

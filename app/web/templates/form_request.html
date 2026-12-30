@@ -1,15 +1,31 @@
 {% extends "base.html" %}
 {% block title %}Antrag: {{ r.title }}{% endblock %}
+{% set badges = {"offen": "badge-slide", "genehmigt": "badge-sheet", "umgesetzt": "badge-sheet", "abgelehnt": "badge-pdf", "zurueckgezogen": "badge-off"} %}
+{% set item_badges = {"ausstehend": "badge-off", "genehmigt": "badge-process", "abgelehnt": "badge-slide", "umgesetzt": "badge-sheet", "gestrichen": "badge-off", "zurueckgezogen": "badge-off"} %}
 {% block content %}
 <p class="text-sm"><a class="text-link hover:underline" href="/antraege">← Anträge</a></p>
 <h1 class="page-title mt-2 [overflow-wrap:anywhere]">{{ r.title }}</h1>
 <p class="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
   <span>Antrag von {{ r.requester or "–" }} · {{ r.created_at | dt }}</span>
-  <span class="badge {{ 'badge-sheet' if r.approval == 'genehmigt' else 'badge-pdf' if r.approval == 'abgelehnt' else 'badge-slide' }}">{{ r.approval }}</span>
+  <span class="badge {{ badges[r.approval] }}">{{ states[r.approval] | t }}</span>
   {% if r.approval == "offen" %}<span>· liegt bei {{ r.approver or "dem Eigentümer des Formulars" }}</span>
-  {% else %}<span>· {{ r.decider or "–" }}, {{ r.decided_at | dt }}</span>{% endif %}
+  {% else %}<span>· {% if r.decider %}{{ r.decider }}, {% endif %}{{ r.decided_at | dt }}</span>{% endif %}
 </p>
-{% if r.decision_note %}<p class="notice mt-4 border-line" role="status">{{ r.decision_note }}</p>{% endif %}
+{% if single %}
+{% set i = r["items"][0] %}
+{% if i.step and (i.agreed_names or i.due or r.steps | length > 1) %}
+<p class="mt-1 flex flex-wrap gap-x-2 text-sm text-muted">
+  <span>{{ step_label(i.step) | t }}</span>
+  {% if i.agreed_names %}<span>· zugestimmt: {{ i.agreed_names }}</span>{% endif %}
+  {% if i.due %}<span class="{{ 'text-danger' if i.overdue }}">· {{ "überfällig seit" if i.overdue else "Frist" }} {{ i.due.strftime("%d.%m.%Y") }}{% if i.step.due_action %}, {{ after_due[i.step.due_action] | t }}{% endif %}</span>{% endif %}
+</p>
+{% endif %}
+{# offene Rückfrage an die antragstellende Person (C-285) #}
+{% if i.asked %}
+<p class="notice mt-4 border-line whitespace-pre-line [overflow-wrap:anywhere]" role="status"><span class="font-medium">Rückfrage von {{ i.query_by_name or "–" }} · {{ i.query_at | dt }}:</span> {{ i.query }}</p>
+{% endif %}
+{% endif %}
+{% if r.decision_note %}<p class="notice mt-4 border-line" role="status">{{ r.decision_note | t if r.decision_note == auto else r.decision_note }}</p>{% endif %}
 
 <dl class="card mt-6 divide-y divide-line">
   {% for q in questions if q.kind != "abschnitt" %}
@@ -20,21 +36,179 @@
     <dd>{% if value == "ja" %}{% with still=true %}{% include "_tick.html" %}{% endwith %} Gelesen und zur Kenntnis genommen{% else %}–{% endif %}
       <details class="mt-2 text-sm"><summary class="cursor-pointer text-link hover:underline">Text anzeigen</summary>
         <div class="mt-2 rounded-lg border border-line bg-bg px-4 py-3 whitespace-pre-line [overflow-wrap:anywhere]">{{ q.body }}</div></details></dd>
+    {% elif q.kind == "person" and r.people.get(q.id) %}
+    {% set p = r.people[q.id] %}
+    <dd><span class="font-medium [overflow-wrap:anywhere]">{{ p.name }}</span>{% if p.title or p.department %} · {{ [p.title, p.department] | select | join(" · ") }}{% endif %}
+      {% if p.is_new %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">Neue Person{% if p.source != "konten" %} · {% if not p.external_key %}Konto noch nicht zugeordnet{% else %}Konto: {{ p.login or p.email or p.external_key }} · {{ p.account_by_name }} · {{ p.account_at | dt }}{% endif %}{% endif %}</span>
+      {% elif p.email %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ p.email }}</span>{% endif %}</dd>
     {% else %}
     <dd class="whitespace-pre-line [overflow-wrap:anywhere]">{% if value is none or value == "" or value == [] %}–{% elif value is sameas true %}Ja{% elif value is sameas false %}Nein{% elif value is iterable and value is not string %}{{ value | join(", ") }}{% else %}{{ value }}{% endif %}</dd>
     {% endif %}
   </div>
   {% endfor %}
+  {# was die antragstellende Person an einer Rückfrage ergänzt hat #}
+  {% for e in additions %}
+  <div class="grid gap-x-6 gap-y-1 px-6 py-4 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+    <dt class="text-sm text-muted md:pt-0.5">Ergänzung{% if e.step_title and e.step_title != "Rückfrage" %} · {{ e.step_title }}{% endif %}</dt>
+    <dd class="whitespace-pre-line [overflow-wrap:anywhere]">{{ e.note }}<span class="mt-1 block text-xs text-muted">{{ e.user_name or "–" }} · {{ e.at | dt }}</span></dd>
+  </div>
+  {% endfor %}
 </dl>
 
-{% if may_decide %}
+{# Hinweis des Schritts für alle, die dort gerade handeln #}
+{% for s in acting if s.hint %}
+<p class="notice mt-6 border-line whitespace-pre-line [overflow-wrap:anywhere]" role="note"><span class="font-medium">{{ step_label(s) | t }}:</span> {{ s.hint }}</p>
+{% endfor %}
+
+{% if not single %}
+{# Positionen: Jede durchläuft den Ablauf für sich #}
+<form method="post" action="/formulare/antrag/{{ r.id }}" class="card mt-6 overflow-x-auto" aria-label="Positionen">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <table class="data-table">
+    <thead><tr><th>Position</th>{% if r.priced %}<th class="text-right">Betrag</th>{% endif %}<th>Liegt bei</th><th>Stand</th><th>{{ "Entscheidung" if rights.decide else "Bemerkung" }}</th></tr></thead>
+    <tbody>
+      {% for i in r["items"] %}
+      <tr>
+        <td class="min-w-56 {{ 'pl-8' if i.follows }}">
+          <span class="block font-medium [overflow-wrap:anywhere]">{% if i.quantity > 1 %}{{ i.quantity }} × {% endif %}{{ i.label }}</span>
+          {% if i.raw_name and i.raw_name != i.label %}<span class="block font-mono text-xs text-muted [overflow-wrap:anywhere]">{{ i.raw_name }}</span>{% endif %}
+          {% if i.follows %}<span class="block text-xs text-muted">wird mit beantragt</span>
+          {% elif i.detail %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ i.detail }}</span>{% endif %}
+          {% set facts = i.fields | selectattr("shown") | list %}
+          {% if facts %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{% for f in facts %}{{ f.name }}: {{ f | fieldvalue }}{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}
+        </td>
+        {% if r.priced %}
+        <td class="text-right text-sm whitespace-nowrap tabular-nums {{ 'text-muted line-through' if i.state in ('abgelehnt', 'gestrichen') }}">
+          {% if i.total is not none %}{{ i.total | money(i.currency) }}
+          {% if i.quantity > 1 %}<span class="block text-xs text-muted">je {{ i.price_cents | money(i.currency) }}</span>{% endif %}{% endif %}
+        </td>
+        {% endif %}
+        <td class="text-sm">{% if i.follows or not i.step %}<span class="text-muted">–</span>{% else %}{{ i.at or "Eigentümer des Formulars" }}{% if not i.at and i.owner_name %}<span class="block text-xs text-muted">{{ i.owner_name }}: kein Konto</span>{% endif %}<span class="block text-xs text-muted">{{ step_label(i.step) | t }}</span>{% if i.agreed_names %}<span class="block text-xs text-muted">zugestimmt: {{ i.agreed_names }}</span>{% endif %}{% if i.due %}<span class="block text-xs {{ 'text-danger' if i.overdue else 'text-muted' }}">{{ "überfällig seit" if i.overdue else "Frist" }} {{ i.due.strftime("%d.%m.%Y") }}{% if i.step.due_action %}, {{ after_due[i.step.due_action] | t }}{% endif %}</span>{% endif %}{% endif %}</td>
+        <td class="text-sm">
+          <span class="badge {{ item_badges[i.state] }}">{{ item_states[i.state] | t }}</span>
+          {% if i.decided_at %}<span class="mt-1 block text-xs text-muted">{{ i.decided_by_name | t if i.decided_by_name == auto_by else i.decided_by_name }} · {{ i.decided_at | dt }}</span>{% endif %}
+          {% if i.done_at %}<span class="block text-xs text-muted">{{ i.done_by_name }} · {{ i.done_at | dt }}</span>{% endif %}
+        </td>
+        <td class="min-w-64 text-sm">
+          {% if i.id in rights.decide %}
+          {% set ok, no = buttons(i.step) %}
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label class="flex items-center gap-1.5"><input type="radio" name="e_{{ i.id }}" value="ja"> {{ ok | t }}</label>
+            <label class="flex items-center gap-1.5"><input type="radio" name="e_{{ i.id }}" value="nein"> {{ no | t }}</label>
+            {% if i.id in rights.ask %}<label class="flex items-center gap-1.5"><input type="radio" name="e_{{ i.id }}" value="frage"> Rückfrage</label>{% endif %}
+            <label class="sr-only" for="b-{{ i.id }}">Bemerkung zu {{ i.label }}</label>
+            <input class="input h-9 min-h-9 w-48 flex-1 text-sm" id="b-{{ i.id }}" name="b_{{ i.id }}" maxlength="500" placeholder="{{ 'Bemerkung (beim Ablehnen Pflicht)' if i.step.note_required else 'Bemerkung oder Rückfrage' if i.id in rights.ask else 'Bemerkung' }}">
+          </div>
+          {% else %}
+          {% if i.note %}<span class="block [overflow-wrap:anywhere]">{{ i.note | t if i.note == auto else i.note }}</span>{% endif %}
+          {% if i.done_note %}<span class="block text-muted [overflow-wrap:anywhere]">{{ i.done_note }}</span>{% endif %}
+          {% endif %}
+          {% if i.asked %}<span class="mt-1 block text-xs text-muted whitespace-pre-line [overflow-wrap:anywhere]"><span class="font-medium">Rückfrage von {{ i.query_by_name or "–" }} · {{ i.query_at | dt }}:</span> {{ i.query }}</span>{% endif %}
+          {% if i.id in rights.do %}
+          <details class="mt-1 text-xs">
+            <summary class="cursor-pointer text-link">Streichen</summary>
+            <div class="mt-1 flex flex-wrap items-center gap-2">
+              <label class="sr-only" for="s-{{ i.id }}">Vermerk zu {{ i.label }}</label>
+              <input class="input h-9 min-h-9 w-48 flex-1 text-sm" id="s-{{ i.id }}" name="note" maxlength="500" placeholder="Vermerk" form="streichen-{{ i.id }}">
+              <button type="submit" class="btn btn-remove btn-small" form="streichen-{{ i.id }}">Streichen</button>
+            </div>
+          </details>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% if r.priced %}
+    <tfoot><tr class="border-t border-line font-medium"><td>Summe</td><td class="text-right whitespace-nowrap tabular-nums">{% for currency, cents in r.sums %}<span class="block">{{ cents | money(currency) }}</span>{% else %}–{% endfor %}</td><td colspan="3"></td></tr></tfoot>
+    {% endif %}
+  </table>
+  {% if rights.decide %}
+  <div class="flex flex-wrap gap-2 border-t border-line p-4">
+    <button type="submit" class="btn btn-primary">Entscheidung speichern</button>
+    <button type="submit" class="btn btn-quiet" name="alle" value="genehmigen">Alle genehmigen</button>
+    <button type="submit" class="btn btn-quiet" name="alle" value="ablehnen">Alle ablehnen</button>
+  </div>
+  {% endif %}
+</form>
+{% for i in r["items"] if i.id in rights.do %}
+<form method="post" action="/formulare/antrag/{{ r.id }}/streichen" id="streichen-{{ i.id }}" class="hidden">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="item" value="{{ i.id }}">
+</form>
+{% endfor %}
+{% elif may_decide %}
 <form method="post" action="/formulare/antrag/{{ r.id }}" class="card mt-6 space-y-4 p-6">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <div><label class="field-label" for="a-notiz">Bemerkung (optional)</label><input class="input" id="a-notiz" name="note" maxlength="500"></div>
+  {% set ok, no = buttons(step_of.genehmigung) %}
+  <div><label class="field-label" for="a-notiz">{{ "Bemerkung (beim Ablehnen Pflicht)" if step_of.genehmigung.note_required else "Bemerkung oder Rückfrage" if rights.ask else "Bemerkung (optional)" }}</label><input class="input" id="a-notiz" name="note" maxlength="500"></div>
   <div class="flex flex-wrap gap-2">
-    <button type="submit" name="entscheidung" value="genehmigen" class="btn btn-primary">Genehmigen</button>
-    <button type="submit" name="entscheidung" value="ablehnen" class="btn btn-danger">Ablehnen</button>
+    <button type="submit" name="entscheidung" value="genehmigen" class="btn btn-primary">{{ ok | t }}</button>
+    <button type="submit" name="entscheidung" value="ablehnen" class="btn btn-danger">{{ no | t }}</button>
+    {# statt zu entscheiden: die antragstellende Person etwas fragen; die Bemerkung ist die Frage (C-285) #}
+    {% if rights.ask %}<button type="submit" name="entscheidung" value="rueckfrage" class="btn btn-quiet">Rückfrage stellen</button>{% endif %}
   </div>
+</form>
+{% endif %}
+
+{% if assignable %}
+{% for p in r.people.values() if p.question_id in accounts %}
+<datalist id="a-konten-{{ p.question_id }}">{% for a in accounts[p.question_id] %}<option value="{{ a.name }}" label="{{ [a.login, a.department, a.email] | select | join(' · ') }}" data-id="{{ a.id }}"></option>{% endfor %}</datalist>
+<details class="card mt-6 p-6" aria-label="Konto" {{ "open" if not p.external_key }}>
+  <summary class="cursor-pointer text-lg font-semibold">{{ "Konto zuordnen" if not p.external_key else "Konto ändern" }}: {{ p.name }}</summary>
+  <form method="post" action="/formulare/antrag/{{ r.id }}/konto" class="mt-3 flex flex-wrap items-end gap-2" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="frage" value="{{ p.question_id }}">
+    <div class="min-w-0 flex-1 sm:max-w-md"><label class="field-label" for="a-konto-{{ p.question_id }}">Angelegtes Konto</label>
+      <input class="input" id="a-konto-{{ p.question_id }}" name="konto_name" maxlength="200" required data-suggest="a-konten-{{ p.question_id }}" data-suggest-id="konto" data-suggest-pick>
+      <input type="hidden" name="konto" value=""></div>
+    <button type="submit" class="btn btn-primary">Zuordnen</button>
+    <button type="submit" class="btn btn-quiet" name="abgleich" value="1" formnovalidate>Verzeichnis neu lesen</button>
+  </form>
+</details>
+{% endfor %}
+{% endif %}
+
+{% if rights.do %}
+<section class="card mt-6 p-6" aria-label="Umsetzung" x-data="{ copied: false }">
+  <h2 class="text-lg font-semibold">Umsetzung</h2>
+  {% if commands %}
+  <pre class="mt-3 overflow-x-auto rounded-lg border border-line p-3 font-mono text-xs" id="a-befehl">{{ commands | join("\n") }}</pre>
+  {% endif %}
+  <form method="post" action="/formulare/antrag/{{ r.id }}/umgesetzt" class="mt-4 flex flex-wrap items-end gap-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if commands %}
+    <button type="button" class="btn btn-quiet" @click="navigator.clipboard.writeText(document.getElementById('a-befehl').textContent).then(() => { copied = true })">Befehl kopieren</button>
+    <span class="self-center text-sm text-muted" x-show="copied" x-cloak role="status">kopiert</span>
+    {% endif %}
+    <div class="min-w-0 flex-1 basis-64"><label class="field-label" for="a-vermerk">Vermerk (optional)</label><input class="input" id="a-vermerk" name="note" maxlength="500"></div>
+    <button type="submit" class="btn btn-primary">{{ buttons(step_of.umsetzung)[0] | t }}</button>
+  </form>
+</section>
+{% endif %}
+
+{% if rights.answer or rights.reply %}
+{# Rückfrage: Die antragstellende Person ergänzt, der Antrag geht weiter #}
+<form method="post" action="/formulare/antrag/{{ r.id }}/ergaenzen" class="card mt-6 space-y-4 p-6" aria-label="Ergänzung">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div><label class="field-label" for="a-ergaenzung">Ergänzung</label><textarea class="input min-h-28 py-2" id="a-ergaenzung" name="note" maxlength="2000" required></textarea></div>
+  <button type="submit" class="btn btn-primary">{{ (buttons(step_of.rueckfrage)[0] or "Ergänzung senden") | t }}</button>
+</form>
+{% endif %}
+
+<section class="card mt-6 p-6" aria-labelledby="a-verlauf">
+  <h2 id="a-verlauf" class="text-lg font-semibold">Verlauf</h2>
+  <ol class="mt-3 space-y-2 text-sm">
+    {% for e in r.events %}
+    <li class="grid gap-x-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
+      <span class="text-muted">{{ e.at | dt }}</span>
+      <span class="[overflow-wrap:anywhere]"><span class="font-medium">{{ actions[e.action] | t }}</span>{% if e.step_title %} ({{ e.step_title | t }}){% endif %}{% if e.limit %} · erst ab {{ e.limit[0] | money(e.limit[1]) }}{% elif e.action == "entfaellt" %} · Bedingung nicht erfüllt{% elif e.action != "kenntnis" %} · {{ e.user_name or (auto_by | t if e.note == auto else "–") }}{% endif %}{% if e.labels %}<span class="block text-muted">{{ e.labels | join(", ") }}</span>{% endif %}{% if e.note and e.action not in ("ergaenzt", "entfaellt") %}<span class="block text-muted whitespace-pre-line">{{ e.note | t if e.note == auto else e.note }}</span>{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+{% if rights.withdraw %}
+<form method="post" action="/formulare/antrag/{{ r.id }}/zurueckziehen" class="mt-6">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="btn btn-danger" data-halten data-frage="Antrag zurückziehen?">Antrag zurückziehen</button>
 </form>
 {% endif %}
 {% endblock %}

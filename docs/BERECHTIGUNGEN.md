@@ -107,6 +107,7 @@ Abteilung dem Abgleich. Die Gruppe Administratoren lässt sich über eine Abteil
 | Bereiche | Bereiche anlegen und verwalten (Name, Lesen/Bearbeiten, Löschen), und zwar die Bereiche, die man bearbeiten darf; wer anlegt, darf seinen Bereich bearbeiten | nur Administratoren |
 | Umfragen | Umfragen erstellen und veröffentlichen; Antworten sieht nur, wem sie gehören | Redakteure |
 | Anträge | Antragsformulare erstellen und veröffentlichen; Antworten sieht nur, wem sie gehören | Redakteure |
+| Anträge | Kataloge pflegen (die Datengrundlage der „Auswahl mit Zuständigen“, etwa ein interner Shop) | Redakteure |
 | Telefonliste | Telefonliste bearbeiten (Einträge von Hand) | Redakteure |
 | Telefonliste | Telefonliste drucken und exportieren (Drucken / PDF, vCard) | Leser (alle) |
 | Dateneigentümer | Dateneigentümer eintragen und bearbeiten (Orte von Hand, weitere Eigentümer, Ausblenden) | nur Administratoren |

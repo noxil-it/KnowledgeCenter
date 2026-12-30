@@ -20,6 +20,7 @@ from app import (
     accounts,
     acks,
     actions,
+    flows,
     forms,
     i18n,
     intake,
@@ -70,6 +71,7 @@ from app.web.audit_pages import router as audit_router
 from app.web.auth_pages import router as auth_router
 from app.web.board_pages import public as board_public_router
 from app.web.board_pages import router as board_router
+from app.web.catalog_pages import router as catalog_router
 from app.web.common import STATIC_DIR, render, user_language
 from app.web.design_pages import router as design_router
 from app.web.files_pages import router as files_router
@@ -120,11 +122,19 @@ async def due_reminders(app: FastAPI, licensed, today: date) -> int:
             conn, today=today, notice_days=settings.review_notice_days, repeat_days=settings.review_overdue_repeat_days)
         created += await remind_secret_expiry(conn, settings, today)
         created += await forms.send_due_reminders(conn, today)
+        created += await flows.send_due_reminders(conn, today)
         created += await acks.send_due_reminders(conn, today)
         created += await actions.send_due_reminders(conn, today)
         created += await recert.send_due_reminders(conn, settings.owners_recert_months, today)
         created += await permreq.send_due_reminders(conn, settings, today)
     return created
+
+
+async def overdue_decisions(app: FastAPI, today: date) -> int:
+    """Genehmigungen, deren Frist von selbst entscheidet (C-286); liefert ihre Zahl. Das ist keine Mitteilung: Es
+    geschieht auch, wenn Mitteilungen abgeschaltet sind."""
+    async with app.state.engine.begin() as conn:
+        return await flows.decide_overdue(conn, today)
 
 
 async def release_news(app: FastAPI) -> int:
@@ -161,6 +171,7 @@ async def notifier_loop(app: FastAPI) -> None:
             if not licensed.valid:  # ohne Lizenz arbeitet auch im Hintergrund nichts
                 await asyncio.sleep(60)
                 continue
+            await overdue_decisions(app, date.today())  # vor den Meldungen „Frist überschritten“
             created = await due_reminders(app, licensed, date.today())
             mails = await deliver_pending_mails(app.state.engine, app.state.mailer, settings)
             await teams.deliver_pending(app)  # auch Wiederholungen und Karten der fälligen Überprüfungen
@@ -380,6 +391,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(phone_router)
     app.include_router(topic_router)
     app.include_router(form_router)
+    app.include_router(catalog_router)
     app.include_router(space_router)
     app.include_router(it_router)
     app.include_router(news_router)
