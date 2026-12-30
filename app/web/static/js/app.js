@@ -1910,9 +1910,20 @@ document.addEventListener("alpine:init", () => {
 
   // Antrag stellen, Frageart „Person“ (C-260): meldet der Seite, wer gewählt ist (kc-person), damit eine Auswahl aus
   // dem Verzeichnis darunter die Gruppen dieser Person lädt. neu: "1" für eine Person, die es noch nicht gibt.
-  Alpine.data("kcFormPerson", (question) => ({
+  // bereich: das Verzeichnis, wenn es erst im Antrag gewählt wird (C-294; leer: steht an der Frage fest); owns: je
+  // Verzeichnis die antragstellende Person als Vorgabe ({id, name}). Mit dem Verzeichnis wechselt die Liste.
+  Alpine.data("kcFormPerson", (question, bereich = "", owns = {}) => ({
     neu: "",
+    bereich,
     init() {
+      this.tell();
+    },
+    area() {
+      const own = owns[this.bereich] || { id: "", name: "" };
+      const name = this.$root.querySelector("input[data-suggest]");
+      const field = this.$root.querySelector("input[data-person]");
+      if (name) name.value = own.name;
+      if (field) field.value = own.id;
       this.tell();
     },
     tell() {
@@ -1920,7 +1931,7 @@ document.addEventListener("alpine:init", () => {
       setTimeout(() => {
         const field = this.$root.querySelector("input[data-person]");
         window.dispatchEvent(new CustomEvent("kc-person", {
-          detail: { question, id: field ? field.value : "", neu: this.neu },
+          detail: { question, id: field ? field.value : "", neu: this.neu, bereich: this.bereich },
         }));
       }, 0);
     },
@@ -1933,14 +1944,18 @@ document.addEventListener("alpine:init", () => {
   Alpine.data("kcFormItems", (url, question) => ({
     art: "einzeln",
     picked: 0,
-    who: { id: "", neu: "" },
+    who: { id: "", neu: "", bereich: "" },
     turn: 0,
     init() {
       if (!question) this.load();
     },
     person(detail) {
       if (!question || detail.question !== question) return;
-      this.who = { id: detail.id, neu: detail.neu };
+      // mit dem Verzeichnis wechselt auch, wessen Rechte sich übernehmen lassen (C-294)
+      if (detail.bereich !== this.who.bereich) {
+        for (const field of this.$root.querySelectorAll("input[data-wie], input[data-wie-name]")) field.value = "";
+      }
+      this.who = { id: detail.id, neu: detail.neu, bereich: detail.bereich || "" };
       this.load();
     },
     later() {
@@ -1951,7 +1966,7 @@ document.addEventListener("alpine:init", () => {
       if (!box) return;
       const wie = this.$root.querySelector("input[data-wie]");
       const params = new URLSearchParams({
-        person: this.who.id, neu: this.who.neu, art: this.art, wie: wie ? wie.value : "",
+        person: this.who.id, neu: this.who.neu, art: this.art, wie: wie ? wie.value : "", bereich: this.who.bereich,
       });
       const turn = ++this.turn;
       let html = "";
@@ -2783,6 +2798,10 @@ document.addEventListener("alpine:init", () => {
     },
     answer(rule) {
       // eine Frage, die selbst nicht erscheint, ist nicht beantwortet
+      if (rule.kind === "person") { // ob eine neue Person genannt ist (C-293)
+        const neu = this.$root.querySelector(`[name="${rule.q}_neu"]:checked:not(:disabled)`);
+        return neu && neu.value === "1" ? "ja" : "nein";
+      }
       const fields = [...this.$root.querySelectorAll(`[name="${rule.q}"]`)].filter((f) => !f.matches(":disabled"));
       if (rule.kind === "text" || rule.kind === "datum") return fields.length ? fields[0].value.trim() : "";
       const picked = fields.filter((f) => f.checked).map((f) => f.value);
@@ -2878,7 +2897,7 @@ document.addEventListener("alpine:init", () => {
     prepared(q) {
       const owners = q.owners || [];
       return {
-        body: "", source: "", allow_new: false, like: false, shows: "immer", show_match: "alle",
+        body: "", source: "", allow_new: false, informed: false, like: false, shows: "immer", show_match: "alle",
         ...q, key: ++this.serial,
         // beim Duplizieren eigene Zeilen: Sonst teilten sich beide Fragen dieselben Bedingungen
         show_rules: (q.show_rules || []).map((c) => ({ ...c, key: ++this.serial,
@@ -2916,9 +2935,10 @@ document.addEventListener("alpine:init", () => {
       this.questions.splice(target, 0, q);
     },
     setKind(q) {
-      if (q.kind === "person" && !["konten", "ad", "m365"].includes(q.source)) q.source = "konten";
+      // „verzeichnis“: Active Directory oder Microsoft 365, die Wahl fällt im Antrag (C-294)
+      if (q.kind === "person" && !["konten", "ad", "m365", "verzeichnis"].includes(q.source)) q.source = "konten";
       // ein Katalog steht als katalog:<Nummer> da (C-266)
-      if (q.kind === "eintraege" && !["liste", "ad", "m365"].includes(q.source) && !q.source.startsWith("katalog:")) q.source = "liste";
+      if (q.kind === "eintraege" && !["liste", "ad", "m365", "verzeichnis"].includes(q.source) && !q.source.startsWith("katalog:")) q.source = "liste";
       if (this.hasOptions(q) && !q.options.length) q.options = [{ text: "", owner: "" }, { text: "", owner: "" }];
     },
     addStep(kind) {
@@ -2927,6 +2947,7 @@ document.addEventListener("alpine:init", () => {
       this.steps.push({
         kind, title: "", hint: "", need: "einer", button_ok: "", button_no: "", note_required: false,
         remind_days: "0", due_days: "0", due_action: "", applies: "immer", match: "alle", conditions: [], stages: [],
+        can_withdraw: false,
         parties: who ? [this.party({ who })] : [], inform: [],
         key: ++this.serial,
       });
@@ -2948,7 +2969,7 @@ document.addEventListener("alpine:init", () => {
     // die Namen dieser Fragen: „Welche Software“, „Welche Gruppen“ – directory: nur die mit Gruppen aus dem
     // Verzeichnis (über sie entscheiden die Dateneigentümer), sonst nur die mit eigener Liste oder Katalog
     entryNames(directory) {
-      return this.entryQuestions.filter((q) => ["ad", "m365"].includes(q.source) === directory)
+      return this.entryQuestions.filter((q) => ["ad", "m365", "verzeichnis"].includes(q.source) === directory)
         .map((q) => `„${q.label.trim() || kcText("Frage")}“`).join(", ");
     },
     // wie die Wahl am Schritt heißt: „Dateneigentümer“ für Gruppen aus dem Verzeichnis, für eine eigene Liste
@@ -2997,10 +3018,11 @@ document.addEventListener("alpine:init", () => {
           art: !options.length && key !== "gruppe" ? "text" : many ? "mehrfach" : "auswahl" });
       }
       // die Antworten auf andere Fragen des Formulars (C-274)
+      // … und auf eine Frage „Person“, die eine neue Person nennen kann: ob sie neu ist (C-293)
       const arts = { auswahl: "auswahl", mehrfach: "mehrfach", janein: "janein", bewertung: "zahl", text: "text",
-        datum: "datum" };
+        datum: "datum", person: "neu" };
       for (const q of this.questions) {
-        if (!arts[q.kind] || !q.label.trim()) continue;
+        if (!arts[q.kind] || !q.label.trim() || (q.kind === "person" && !q.allow_new)) continue;
         found.push({ on: `frage:k${q.key}`, label: `${kcText("Antwort")}: ${q.label.trim()}`, art: arts[q.kind],
           options: (q.options || []).map((o) => o.text.trim()).filter(Boolean) });
       }
@@ -3030,13 +3052,14 @@ document.addEventListener("alpine:init", () => {
     },
     opsOf(c) {
       return { betrag: ["ab", "unter"], zahl: ["ab", "unter", "ist"], text: ["ist", "nicht", "enthaelt"],
-        auswahl: ["ist", "nicht"], mehrfach: ["enthaelt", "nicht"], janein: ["ja", "nein"],
+        auswahl: ["ist", "nicht"], mehrfach: ["enthaelt", "nicht"], janein: ["ja", "nein"], neu: ["ja", "nein"],
         datum: ["ab", "unter", "ist"] }[this.subject(c).art];
     },
     opLabel(op, c) {
       if (c && c.on === "person:gruppe") return op === "nicht" ? kcText("ist nicht in") : kcText("ist in");
       const art = c ? c.art || this.subject(c).art : "";
       if (art === "datum") return { ab: kcText("ab dem"), unter: kcText("vor dem"), ist: kcText("ist am") }[op];
+      if (art === "neu") return { ja: kcText("ist eine neue Person"), nein: kcText("ist keine neue Person") }[op];
       if (op === "nicht" && art === "mehrfach") return kcText("enthält nicht");
       return { ist: kcText("ist"), nicht: kcText("ist nicht"), enthaelt: kcText("enthält"), ab: kcText("ab"),
         unter: kcText("unter"), ja: kcText("ist Ja"), nein: kcText("ist Nein") }[op];
@@ -3084,7 +3107,7 @@ document.addEventListener("alpine:init", () => {
       return JSON.stringify(this.steps.map((s) => ({
         kind: s.kind, title: s.title, hint: s.hint, need: s.need, button_ok: s.button_ok, button_no: s.button_no,
         note_required: s.note_required, remind_days: s.remind_days, due_days: s.due_days, due_action: s.due_action,
-        applies: s.applies, match: s.match,
+        applies: s.applies, match: s.match, can_withdraw: !!s.can_withdraw,
         stages: s.stages.map(({ name, ready, notice }) => ({ name, ready, notice })),
         conditions: s.conditions.map((c) => (c.group ? { match: c.match, conditions: c.conditions.map(one) } : one(c))),
         parties: clean(s.parties), inform: clean(s.inform),
@@ -3097,8 +3120,9 @@ document.addEventListener("alpine:init", () => {
     // Je Frage bis zu sechs Bedingungen (show_rules), verknüpft über show_match (C-277)
     showSubjects(index) {
       const arts = { auswahl: "auswahl", mehrfach: "mehrfach", janein: "janein", bewertung: "wert", text: "text",
-        datum: "datum" };
-      return this.questions.slice(0, index).filter((q) => arts[q.kind] && q.label.trim()).map((q) => ({
+        datum: "datum", person: "neu" };
+      const asks = (q) => arts[q.kind] && q.label.trim() && (q.kind !== "person" || q.allow_new);
+      return this.questions.slice(0, index).filter(asks).map((q) => ({
         on: `k${q.key}`, label: q.label.trim(), art: arts[q.kind],
         options: q.kind === "bewertung" ? ["1", "2", "3", "4", "5"] : (q.options || []).map((o) => o.text.trim()).filter(Boolean),
       }));
@@ -3108,7 +3132,7 @@ document.addEventListener("alpine:init", () => {
     },
     showOps(c, index) {
       return { auswahl: ["ist", "nicht"], mehrfach: ["enthaelt", "nicht"], janein: ["ja", "nein"],
-        wert: ["ab", "unter", "ist"], text: ["ist", "nicht", "enthaelt"],
+        wert: ["ab", "unter", "ist"], text: ["ist", "nicht", "enthaelt"], neu: ["ja", "nein"],
         datum: ["ab", "unter", "ist"] }[this.showSubject(c, index).art];
     },
     showOpLabel(op, c, index) {
@@ -3162,6 +3186,7 @@ document.addEventListener("alpine:init", () => {
           body: q.kind === "kenntnis" ? q.body : "",
           source: q.source,
           allow_new: q.allow_new,
+          informed: q.informed,
           like: q.like,
           owners: q.kind === "eintraege" && this.hasOptions(q) ? q.options.map((o) => o.owner) : [],
           show: this.storedShow(q),

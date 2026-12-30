@@ -172,12 +172,14 @@ async def _flow_setup(conn, settings, form_id: int, questions: list[dict]) -> di
         "SELECT id, name FROM org_companies WHERE NOT hidden AND NOT is_group ORDER BY position, lower(name)"))).all()
     used = {formpicks.source_of(q) for q in questions}
     on = {*permgroups.areas(settings), *used}
+    if len(permgroups.areas(settings)) > 1:  # beide eingerichtet: Die Wahl kann im Antrag fallen (C-294)
+        on.add(forms.EITHER)
     def parties(entries: list[dict]) -> list[dict]:
         return [{"who": p["who"], "who_value": p["who_value"], "people": {str(c): str(u) for c, u in p["people"].items()}}
                 for p in entries]
 
     settings_of = ("kind", "title", "hint", "need", "button_ok", "button_no", "note_required", "remind_days", "due_days",
-                   "due_action", "applies", "match", "stages")
+                   "due_action", "applies", "match", "stages", "can_withdraw")
     return {"steps": [{k: s[k] for k in settings_of} | {
                           "parties": parties(s["parties"]), "inform": parties(s["inform"]),
                           "conditions": flows.for_builder(s["conditions"])}
@@ -195,18 +197,21 @@ async def _flow_setup(conn, settings, form_id: int, questions: list[dict]) -> di
 
 def _fixed(questions: list[dict], listed: list[dict]) -> list[dict]:
     """Die Fragen eines gesendeten Formulars zum Nachlesen (C-270): label, kind (wie die Art heißt) und, wo eine
-    Frage aus einer Datengrundlage fragt, basis (wie sie heißt) oder catalog (id, name)."""
+    Frage aus einer Datengrundlage fragt, basis (wie sie heißt) oder catalog (id, name); notes: was an einer Frage
+    „Person“ eingeschaltet ist."""
     kinds, names = dict(forms.KINDS), {c["id"]: c for c in listed}
-    sources = dict(forms.PERSON_SOURCES) | dict(forms.ITEM_SOURCES)
+    sources = {"person": dict(forms.PERSON_SOURCES), "eintraege": dict(forms.ITEM_SOURCES)}
     found = []
     for q in questions:
         config = q.get("config") or {}
-        entry = {"label": q["label"], "kind": kinds.get(q["kind"], q["kind"]), "basis": "", "catalog": None}
+        entry = {"label": q["label"], "kind": kinds.get(q["kind"], q["kind"]), "basis": "", "catalog": None,
+                 "notes": [text for key, text in (("allow_new", "Neue Person möglich"), ("informed", "Sieht den Antrag"))
+                           if q["kind"] == "person" and config.get(key)]}
         if config.get("source") == catalogs.SOURCE:
             entry["catalog"] = names.get(config.get("catalog_id"))
             entry["basis"] = "" if entry["catalog"] else "Diesen Katalog gibt es nicht mehr"
         elif q["kind"] in forms.PICK_KINDS:
-            entry["basis"] = sources.get(config.get("source"), "")
+            entry["basis"] = sources.get(q["kind"], {}).get(config.get("source"), "")
         found.append(entry)
     return found
 
@@ -248,7 +253,8 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
                     questions: str = Form("[]"), recipients: str = Form("[]"), deadline: str = Form(""),
                     remind_days: int = Form(0), anonymous: str = Form(""), as_news: str = Form(""),
                     show_results: str = Form(""), steps: str = Form(""), keep_months: int = Form(0),
-                    report: str = Form(""), viewers: str | None = Form(None), aktion: str = Form("speichern"),
+                    report: str = Form(""), audited: str = Form(""), viewers: str | None = Form(None),
+                    aktion: str = Form("speichern"),
                     user: User = EDITOR):
     back = f"{PAGE}/{form_id}/bearbeiten"
     try:
@@ -284,10 +290,10 @@ async def save_form(request: Request, form_id: int, title: str = Form(""), descr
             "reminded = reminded AND deadline IS NOT DISTINCT FROM :due AND remind_days = :r WHERE id = :f"),
             {"t": title.strip()[:200], "d": description.strip()[:2000], "due": due,
              "r": max(0, min(30, remind_days)), "f": form_id})
-        if form["approval"]:  # Aufbewahrung und Auswertung (C-279, C-280): auch am gesendeten Formular änderbar
-            await conn.execute(text("UPDATE forms SET keep_months = :k, report = :r WHERE id = :f"),
+        if form["approval"]:  # Aufbewahrung, Auswertung, Protokoll (C-279, C-280, C-295): auch am gesendeten Formular
+            await conn.execute(text("UPDATE forms SET keep_months = :k, report = :r, audited = :a WHERE id = :f"),
                                {"k": keep_months if keep_months in dict(flows.KEEP_MONTHS) else 0,
-                                "r": report == "on", "f": form_id})
+                                "r": report == "on", "a": audited == "on", "f": form_id})
             if insight is not None:
                 await flows.save_viewers(conn, form_id, insight)
         if draft:
@@ -361,9 +367,10 @@ async def request_page(request: Request, response_id: int, user: User = READER,
         for q in questions:  # ein Datum steht da wie sonst auf den Seiten: TT.MM.JJJJ
             if q["kind"] == "datum" and answers.get(q["id"]):
                 answers[q["id"]] = catalogs.date_text(answers[q["id"]])
-        # wer umsetzt, ordnet einer neuen Person das angelegte Konto zu, solange der Antrag offen ist
+        # wer umsetzt oder umsetzen wird, ordnet einer neuen Person das angelegte Konto zu, solange der Antrag offen
+        # ist (C-293)
         new = [p for p in row["people"].values() if p["is_new"] and p["source"] in permgroups.AREA_LABELS]
-        assignable = bool(new) and row["approval"] == "offen" and (bool(rights["do"]) or user.has("admin"))
+        assignable = bool(new) and await flows.may_assign(conn, row, user)
         accounts = {p["question_id"]: await permgroups.people(conn, settings, p["source"]) for p in new} if assignable else {}
     # woran die Person gerade handelt: die Schritte ihrer Positionen, je mit Hinweis und Knöpfen
     mine = rights["decide"] | rights["do"] | rights["answer"]  # nicht reply: Dort gilt der Hinweis den Zuständigen
@@ -390,7 +397,7 @@ async def request_page(request: Request, response_id: int, user: User = READER,
         "step_label": flows.step_label, "commands": flows.commands(row, rights["do"]),
         "needs_account": flows.needs_account(row), "assignable": assignable, "accounts": accounts,
         "after_due": {"genehmigen": "danach von selbst genehmigt", "ablehnen": "danach von selbst abgelehnt"},
-        "auto": flows.AUTO, "auto_by": flows.AUTO_BY,
+        "auto": flows.AUTO, "auto_by": flows.AUTO_BY, "area_labels": permgroups.AREA_LABELS,
         "may_decide": bool(rights["decide"])}, session=session, active="requests", fresh=True)
 
 
@@ -561,9 +568,9 @@ async def assign_account(request: Request, response_id: int, frage: IntOrZero = 
     angelegtes Konto in der Liste steht."""
     async with request.app.state.engine.connect() as conn:
         row = await _request(conn, response_id, user)
-        rights = flows.access(row, user)
+        allowed = await flows.may_assign(conn, row, user)
     if abgleich == "1":
-        if not (rights["do"] or user.has("admin")):
+        if not allowed:
             raise HTTPException(404, "Diesen Antrag gibt es nicht.")
         done = await syncjobs.run(request.app, permgroups.JOB)
         if done.status != "ok":
@@ -657,12 +664,13 @@ def _tree(groups: list[dict], settings) -> dict:
 
 @router.get(PAGE + "/{form_id}/auswahl/{question_id:int}")
 async def items_fragment(request: Request, form_id: int, question_id: int, person: IntOrZero = 0, neu: str = "",
-                         art: str = "", wie: IntOrZero = 0, user: User = READER,
+                         art: str = "", wie: IntOrZero = 0, bereich: str = "", user: User = READER,
                          session: Session = Depends(current_session)):
     """Die Gruppen aus dem Verzeichnis, die sich in einer „Auswahl mit Zuständigen“ für die gewählte Person wählen
     lassen – als Stück der Seite, das sie nachlädt, sobald die Person feststeht oder wechselt. person: ihre Nummer
     aus der Liste (0: die antragstellende); neu=1: Es gibt sie noch nicht, ihr fehlt jede Gruppe; art=wie und wie:
-    stattdessen die Gruppen dieser zweiten Person."""
+    stattdessen die Gruppen dieser zweiten Person; bereich: das Verzeichnis, wenn es erst im Antrag gewählt wird
+    (C-294)."""
     app, settings = request.app, request.app.state.settings
     context: dict = {"problem": "", "groups": [], "tree": None, "sections": [], "total": 0, "held": 0, "like": None}
     async with app.state.engine.connect() as conn:
@@ -672,10 +680,15 @@ async def items_fragment(request: Request, form_id: int, question_id: int, perso
             raise HTTPException(404, "Dieses Formular gibt es nicht.")
         questions = await forms.questions_of(conn, form_id)
         question = next((q for q in questions if q["id"] == question_id and q["kind"] == "eintraege"
-                         and formpicks.source_of(q) in formpicks.DIRECTORY), None)
+                         and formpicks.source_of(q) in formpicks.CHOSEN), None)
         if question is None or not formpicks.available(settings, question):
             raise HTTPException(404, "Diese Auswahl gibt es nicht.")
         source = formpicks.source_of(question)
+        if source == forms.EITHER:
+            on = permgroups.areas(settings)
+            source = on[0] if len(on) == 1 else bereich if bereich in on else ""
+            if not source:
+                raise HTTPException(404, "Diese Auswahl gibt es nicht.")
         everyone = await formpicks.people(conn, settings, source)
         chosen = {"new": True} if neu == "1" else next((p for p in everyone if p["id"] == person), None) if person \
             else await formpicks.own(conn, user, source, everyone)
@@ -689,7 +702,7 @@ async def items_fragment(request: Request, form_id: int, question_id: int, perso
         context["problem"] = "Das ist dieselbe Person."
     else:
         try:
-            offered = await formpicks.offer(app, question, chosen, like)
+            offered = await formpicks.offer(app, question, chosen, like, source)
         except forms.FormError as exc:
             context["problem"] = str(exc)
         else:
@@ -774,23 +787,41 @@ async def results_page(request: Request, form_id: int, user: User = EDITOR,
         session=session, active=_tab(result["form"]))
 
 
+def _filed_state(stand: str) -> str:
+    """Die Ansicht der Liste aller Anträge: ein Stand oder „umsetzen“ (Genehmigtes wartet auf die Umsetzung)."""
+    return stand if stand in dict(flows.STATES) or stand == flows.WAITING else ""
+
+
 @router.get(PAGE + "/{form_id}/antraege")
-async def filed_page(request: Request, form_id: int, stand: str = "", vor: IntOrZero = 0, user: User = READER,
-                     session: Session = Depends(current_session)):
+async def filed_page(request: Request, form_id: int, stand: str = "", q: str = "", vor: IntOrZero = 0,
+                     user: User = READER, session: Session = Depends(current_session)):
     """Alle Anträge eines Antragsformulars (C-287), neueste zuerst: für den Eigentümer, Administratoren und alle
-    unter „Einsicht“."""
-    state = stand if stand in dict(flows.STATES) else ""
+    unter „Einsicht“. q sucht nach Person und Position, stand=umsetzen zeigt, was auf die Umsetzung wartet (C-297)."""
+    state, query = _filed_state(stand), q.strip()[:100]
     async with request.app.state.engine.connect() as conn:
         form, owns = await _insight(conn, form_id, user)
-        rows = await flows.filed(conn, form_id, state=state, before=vor, limit=flows.FILED_PAGE + 1)
-        counts = await flows.filed_counts(conn, form_id)
+        rows = await flows.filed(conn, form_id, state=state, before=vor, limit=flows.FILED_PAGE + 1, query=query)
+        counts = await flows.filed_counts(conn, form_id, query)
     more = ""
     if len(rows) > flows.FILED_PAGE:
         rows = rows[:flows.FILED_PAGE]
-        more = f"{PAGE}/{form_id}/antraege?{urlencode({'stand': state, 'vor': rows[-1]['id']})}"
+        more = f"{PAGE}/{form_id}/antraege?{urlencode({'stand': state, **({'q': query} if query else {}), 'vor': rows[-1]['id']})}"
     return render(request, "form_filed.html", {
-        "form": form, "owns": owns, "rows": rows, "counts": counts, "state": state, "more": more,
-        "states": flows.STATES}, session=session, active="requests")
+        "form": form, "owns": owns, "rows": rows, "counts": counts, "state": state, "more": more, "q": query,
+        "filter": urlencode({k: v for k, v in (("stand", state), ("q", query)) if v}),
+        "states": flows.STATES, "waiting": flows.WAITING}, session=session, active="requests")
+
+
+@router.get(PAGE + "/{form_id}/antraege.csv")
+async def filed_csv(request: Request, form_id: int, stand: str = "", q: str = "", user: User = READER):
+    """Die Anträge eines Formulars als CSV, eine Zeile je Position, mit den Filtern der Seite (C-297)."""
+    async with request.app.state.engine.connect() as conn:
+        form, _owns = await _insight(conn, form_id, user)
+        content = await flows.export_csv(conn, form_id, await forms.questions_of(conn, form_id),
+                                         state=_filed_state(stand), query=q.strip()[:100])
+    name = quote(form["title"].replace("/", "-")[:80] + " – Anträge.csv")
+    return Response(content, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
 
 
 @router.get(PAGE + "/{form_id}/auswertung")

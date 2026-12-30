@@ -51,11 +51,30 @@
     {% elif q.kind == "person" %}
     {# eine Person aus dem Verzeichnis, als Vorgabe die eigene; mit „Neue Person möglich“ auch jemand, den es noch nicht gibt #}
     {% set pk = picks[q.id] %}
-    <div x-data='kcFormPerson({{ q.id }})'>
+    {# either: Das Verzeichnis (Active Directory oder Microsoft 365) fällt erst im Antrag (C-294); je Verzeichnis
+       eine Liste, die Wahl stellt das Feld um #}
+    {% set either = pk.areas | length > 0 %}
+    {% set own = pk.areas[0].own if either else pk.own %}
+    {% set owns = {} %}
+    {% for a in pk.areas if a.own %}{% set _ = owns.update({a.key: {"id": a.own.id | string, "name": a.own.name}}) %}{% endfor %}
+    <div x-data='kcFormPerson({{ q.id }}, {{ (pk.areas[0].key if either else "") | tojson }}, {{ owns | tojson }})'>
       <span class="block font-semibold" id="{{ name }}-frage">{{ label_text }}</span>
       {% if not pk.ready %}<p class="mt-3 text-sm text-muted">Dieses Verzeichnis ist nicht eingerichtet.</p>
       {% else %}
+      {% if either %}
+      {% for a in pk.areas %}
+      <datalist id="{{ name }}-liste-{{ a.key }}">{% for p in a.people %}<option value="{{ p.name }}" label="{{ [p.department, p.email] | select | join(' · ') }}" data-id="{{ p.id }}"></option>{% endfor %}</datalist>
+      {% endfor %}
+      {% if pk.areas | length > 1 %}
+      <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Verzeichnis">
+        {% for a in pk.areas %}
+        <label class="chip {{ 'chip-on' if loop.first }}" :class="{ 'chip-on': bereich === '{{ a.key }}' }"><input class="sr-only" type="radio" name="{{ name }}_bereich" value="{{ a.key }}" x-model="bereich" @change="area()" {{ "checked" if loop.first }}> {{ a.label }}</label>
+        {% endfor %}
+      </div>
+      {% else %}<input type="hidden" name="{{ name }}_bereich" value="{{ pk.areas[0].key }}">{% endif %}
+      {% else %}
       <datalist id="{{ name }}-liste">{% for p in pk.people %}<option value="{{ p.name }}" label="{{ [p.department, p.email] | select | join(' · ') }}" data-id="{{ p.id }}"></option>{% endfor %}</datalist>
+      {% endif %}
       {% if q.config.allow_new %}
       <div class="mt-3 flex flex-wrap gap-2" role="group" aria-labelledby="{{ name }}-frage">
         {% for value, label in (("", "Vorhandene Person"), ("1", "Neue Person")) %}
@@ -64,8 +83,8 @@
       </div>
       {% endif %}
       <div class="mt-3 max-w-md" x-show="neu !== '1'">
-        <input class="input" id="{{ name }}-name" aria-labelledby="{{ name }}-frage" value="{{ pk.own.name if pk.own }}" maxlength="200" {{ "required" if q.required }} :required="{{ "true" if q.required else "false" }} && neu !== '1'" @change="tell()" data-suggest="{{ name }}-liste" data-suggest-id="{{ name }}" data-suggest-pick autocomplete="off">
-        <input type="hidden" name="{{ name }}" value="{{ pk.own.id if pk.own }}" data-person>
+        <input class="input" id="{{ name }}-name" aria-labelledby="{{ name }}-frage" value="{{ own.name if own }}" maxlength="200" {{ "required" if q.required }} :required="{{ "true" if q.required else "false" }} && neu !== '1'" @change="tell()" data-suggest="{{ name }}-liste{{ ('-' ~ pk.areas[0].key) if either }}" {% if either %}:data-suggest="'{{ name }}-liste-' + bereich"{% endif %} data-suggest-id="{{ name }}" data-suggest-pick autocomplete="off">
+        <input type="hidden" name="{{ name }}" value="{{ own.id if own }}" data-person>
       </div>
       {% if q.config.allow_new %}
       <div class="mt-3 grid max-w-2xl gap-4 sm:grid-cols-2" x-show="neu === '1'" x-cloak>
@@ -147,7 +166,11 @@
       {% if not pk.ready %}<p class="mt-3 text-sm text-muted">Dieses Verzeichnis ist nicht eingerichtet.</p>
       {% else %}
       {% if pk.like %}
+      {% for a in pk.areas %}
+      <datalist id="{{ name }}-wie-liste-{{ a.key }}">{% for p in a.people %}<option value="{{ p.name }}" label="{{ [p.department, p.email] | select | join(' · ') }}" data-id="{{ p.id }}"></option>{% endfor %}</datalist>
+      {% else %}
       <datalist id="{{ name }}-wie-liste">{% for p in pk.people %}<option value="{{ p.name }}" label="{{ [p.department, p.email] | select | join(' · ') }}" data-id="{{ p.id }}"></option>{% endfor %}</datalist>
+      {% endfor %}
       <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Art">
         {% for key, label in modes %}
         <label class="chip {{ 'chip-on' if loop.first }}" :class="{ 'chip-on': art === '{{ key }}' }"><input class="sr-only" type="radio" name="{{ name }}_art" value="{{ key }}" x-model="art" @change="load()" {{ "checked" if loop.first }}> {{ label | t }}</label>
@@ -155,7 +178,7 @@
       </div>
       <div class="mt-3 max-w-md" x-show="art === 'wie'" x-cloak>
         <label class="field-label" for="{{ name }}-wie">Rechte wie</label>
-        <input class="input" id="{{ name }}-wie" maxlength="200" @change="later()" data-suggest="{{ name }}-wie-liste" data-suggest-id="{{ name }}_wie" data-suggest-pick autocomplete="off">
+        <input class="input" id="{{ name }}-wie" maxlength="200" @change="later()" data-suggest="{{ name }}-wie-liste" {% if pk.areas %}:data-suggest="'{{ name }}-wie-liste-' + who.bereich"{% endif %} data-suggest-id="{{ name }}_wie" data-suggest-pick data-wie-name autocomplete="off">
         <input type="hidden" name="{{ name }}_wie" value="" data-wie>
       </div>
       {% endif %}

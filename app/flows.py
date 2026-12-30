@@ -19,7 +19,8 @@ eine genügt) oder sonst – wenn der Schritt davor für diese Position nicht ga
 folgenden „sonst“; auch „sonst“ kann eigene Bedingungen tragen). Eine Bedingung (conditions: on, op, value) fragt
 nach der Summe des Antrags oder nach der Position: Bezeichnung, Rubrik, Einzelpreis, Menge oder einem eigenen Feld
 ihres Katalogs (feld:<Nummer>, app/catalogs.py) – oder nach der Antwort auf eine andere Frage des Formulars
-(frage:<Stelle der Frage im Formular>, C-274) oder nach der antragstellenden Person: ihrer Abteilung, ihrem
+(frage:<Stelle der Frage im Formular>, C-274; bei einer Frage „Person“: ob sie eine neue Person nennt, C-293) oder
+nach der antragstellenden Person: ihrer Abteilung, ihrem
 Standort, ihren Gruppen (person:…, C-275; woher sie kommen: app/audience.py), ihrer Funktion, ihren Vorgesetzten,
 ihrer Firma (C-283; app/approvals.py, about). Antwort und Person gelten für jede Position des Antrags gleich.
 Ein Eintrag der Liste kann eine Gruppe sein ({match, conditions}, C-284): „A und (B oder C)“. Ein Datum (Feld
@@ -51,8 +52,21 @@ Frist mit Entscheidung (C-286): Eine Genehmigung kann sagen, was nach Ablauf ihr
 
 Die Anwendung schreibt nicht ins Verzeichnis: Für Gruppen aus dem Active Directory und aus Microsoft 365 nennt die
 Umsetzung die Befehle zum Kopieren (commands).
+
+Betroffene Person (C-292): Sagt eine Frage „Person“ „Sieht den Antrag“ (form_response_people.informed), sieht die
+dort genannte Person den Antrag unter ihren Anträgen und erfährt, was auch die antragstellende zum Ergebnis erfährt.
+Ihr Konto ergibt sich jedes Mal neu (_CONCERNED): So gilt es auch für eine neue Person, sobald ihr Konto zugeordnet
+ist und sie sich angemeldet hat.
+
+Zurückziehen (C-296) darf, wer den Antrag gestellt hat, wem das Formular gehört, ein Administrator – und wer an
+einer Umsetzung zuständig ist, die es erlaubt (form_steps.can_withdraw), solange dort etwas liegt.
+
+Protokoll der Verwaltung (C-295): Führt das Formular es (forms.audited), steht dort, wer einen Antrag gestellt,
+entschieden, umgesetzt, gestrichen oder zurückgezogen und wer ein Konto zugeordnet hat (antrag.*).
 """
 
+import csv
+import io
 import json
 import logging
 from dataclasses import dataclass, field
@@ -61,11 +75,11 @@ from datetime import date, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import approvals, audience, audit, catalogs, conditions, permgroups, permreq
+from app import approvals, audience, audit, catalogs, conditions, csvsafe, permgroups, permreq
 from app.auth.service import User
 from app.config import Settings
 from app.digits import is_number
-from app.forms import COMPARABLE, FormError
+from app.forms import PICK_KINDS, FormError, comparable
 from app.notify import add_notification, muted
 
 log = logging.getLogger("kc.flows")
@@ -92,7 +106,6 @@ PERSON = (("person:abteilung", "Abteilung"), ("person:standort", "Standort"), ("
           ("person:funktion", "Funktion"), ("person:vorgesetzte", "Vorgesetzte"), ("person:firma", "Firma"))
 ABOUT = ("funktion", "vorgesetzte", "firma")  # diese Angaben kommen aus dem Organigramm (approvals.about, C-283)
 MONEY = ("summe", "preis")  # der Wert ist ein Betrag in Cent
-ANSWERS = COMPARABLE  # nach Antworten auf solche Fragen lässt sich fragen
 MAX_CONDITIONS = 6
 CONDITION_VALUE = 200
 NEEDS = (("einer", "Eine Zustimmung genügt"), ("alle", "Alle müssen zustimmen"))
@@ -122,12 +135,14 @@ DUE_ACTIONS = (("", "nur melden"), ("genehmigen", "genehmigen"), ("ablehnen", "a
 VIEWER_KINDS = tuple(kind for kind in audience.KINDS if kind[0] != "alle")
 VIEWER_MAX = 20
 FILED_PAGE = 50  # Anträge je Seite in der Liste eines Formulars
+WAITING = "umsetzen"  # Ansicht dieser Liste: Genehmigtes wartet auf die Umsetzung (C-297)
+CSV_MAX = 50_000  # so viele Positionen fasst der Export
 AUTO, AUTO_BY = "Frist abgelaufen", "automatisch"  # Bemerkung und „wer“ an einer solchen Entscheidung
 # Arten der Mitteilungen (app/mailtemplates.py): etwas zu tun, das Ergebnis, zur Kenntnis
 NEW, DECIDED, KNOWN = "antrag_neu", "antrag_entschieden", "antrag_kenntnis"
 READY = "antrag_bereit"  # Mitteilung zu einem Zustand, auf Knopfdruck (C-288, C-290)
 _STEP_COLUMNS = ("kind, title, hint, need, button_ok, button_no, note_required, remind_days, due_days, due_action, "
-                 "applies, match")
+                 "applies, match, can_withdraw")
 
 
 def link(response_id: int) -> str:
@@ -275,6 +290,8 @@ def clean_steps(raw: str) -> list[dict]:
             "remind_days": _days(entry.get("remind_days"), REMIND_DAYS) if waits else 0,
             "due_days": _days(entry.get("due_days"), DUE_DAYS) if waits else 0,
             "due_action": "", "applies": "immer", "match": "alle", "conditions": [],
+            # wer hier zuständig ist, darf den ganzen Antrag zurückziehen (C-296)
+            "can_withdraw": bool(entry.get("can_withdraw")) and kind == "umsetzung",
             "stages": _stages(entry.get("stages"), number) if kind == "umsetzung" else []})
         if approves and steps[-1]["due_days"] and entry.get("due_action") in ("genehmigen", "ablehnen"):
             steps[-1]["due_action"] = entry["due_action"]
@@ -376,7 +393,7 @@ def condition_problem(steps: list[dict], *, priced: bool = True, fields: set[int
     """Was an den Bedingungen des Ablaufs nicht aufgeht; leer: nichts. priced: Das Formular fragt aus einem Katalog
     mit Preisen. fields: die eigenen Felder der Kataloge des Formulars. questions: seine Fragen in ihrer Reihenfolge
     (je None: nicht geprüft)."""
-    kinds = [q["kind"] for q in questions] if questions is not None else None
+    asked = [comparable(q) for q in questions] if questions is not None else None
     for number, step in enumerate(steps, 1):
         name = f"Schritt {number} ({step_label(step)})"
         if step["applies"] == "wenn" and not step["conditions"]:
@@ -388,9 +405,9 @@ def condition_problem(steps: list[dict], *, priced: bool = True, fields: set[int
                 return f"{name}: {NO_PRICES}"
             if fields is not None and condition["on"].startswith("feld:") and int(condition["on"][5:]) not in fields:
                 return f"{name}: {NO_FIELD}"
-            if kinds is not None and condition["on"].startswith("frage:"):
+            if asked is not None and condition["on"].startswith("frage:"):
                 place = int(condition["on"][6:])
-                if not 1 <= place <= len(kinds) or kinds[place - 1] not in ANSWERS:
+                if not 1 <= place <= len(asked) or not asked[place - 1]:
                     return f"{name}: {NO_QUESTION}"
     return ""
 
@@ -472,12 +489,22 @@ def notice_of(item: dict) -> str | None:
     return next((s.get("notice") or s["name"] for s in step["stages"] if s["ready"] and s["name"] == item["stage"]), None)
 
 
+# die Konten der Personen, die den Antrag sehen (C-292): bei Benutzerkonten das gewählte, bei Personen aus dem
+# Verzeichnis das Konto zu ihrer Adresse oder ihrem Anmeldenamen (permreq.account_is)
+_CONCERNED = ("SELECT o.id FROM form_response_people p JOIN users o ON o.active AND ("
+              "(p.source = 'konten' AND p.external_key = o.id::text) OR (p.source <> 'konten' AND ("
+              f"(p.email <> '' AND {permreq.account_is('lower(p.email)')}) OR "
+              f"(p.login <> '' AND {permreq.account_is('lower(p.login)')})))) "
+              "WHERE p.response_id = :r AND p.informed")
+
+
 async def get(conn: AsyncConnection, response_id: int, *, lock: bool = False) -> dict | None:
-    """Der Antrag mit Positionen (je mit ihrem Schritt, bei wem sie liegt und ihrer Frist), Personen und Verlauf.
+    """Der Antrag mit Positionen (je mit ihrem Schritt, bei wem sie liegt und ihrer Frist), Personen und Verlauf;
+    concerned: die Konten der Personen, die ihn sehen, weil er für sie gestellt ist (C-292).
     lock: für eine Änderung; ein zweiter Klick wartet, bis der erste fertig ist."""
     row = (await conn.execute(text(
         "SELECT r.id, r.form_id, r.user_id, r.created_at, r.approval, r.decided_at, r.decision_note, r.held_by, f.title, "
-        "f.owner_id, u.display_name AS requester, d.display_name AS decider FROM form_responses r "
+        "f.owner_id, f.audited, u.display_name AS requester, d.display_name AS decider FROM form_responses r "
         "JOIN forms f ON f.id = r.form_id LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users d ON d.id = r.decided_by "
         "WHERE r.approval IS NOT NULL AND r.id = :r" + (" FOR UPDATE OF r" if lock else "")),
         {"r": response_id})).mappings().one_or_none()
@@ -524,7 +551,8 @@ async def get(conn: AsyncConnection, response_id: int, *, lock: bool = False) ->
         approver=", ".join([*(n for u, n in names.items() if u in still), *back]),
         people={p["question_id"]: dict(p) for p in (await conn.execute(text(
             "SELECT * FROM form_response_people WHERE response_id = :r"), {"r": response_id})).mappings()},
-        events=events, viewers=await viewer_ids(conn, found["form_id"]))
+        events=events, viewers=await viewer_ids(conn, found["form_id"]),
+        concerned=set((await conn.execute(text(_CONCERNED), {"r": response_id})).scalars()))
     return found
 
 
@@ -548,18 +576,22 @@ def access(row: dict, user: User) -> dict:
     """Was die Person an diesem Antrag darf. decide: Positionen, über die sie entscheidet; do: Positionen, die sie
     umsetzt; answer: Positionen, die sie ergänzt (Schritt Rückfrage); ask: Positionen, zu denen sie die
     antragstellende Person etwas fragen kann, statt zu entscheiden (C-285); reply: Positionen, an denen eine solche
-    Rückfrage an sie offen ist; view: sehen (wer ihn gestellt hat, wem das Formular gehört, bei wem er liegt oder
-    lag, wer von ihm erfahren hat, wer am Formular Einsicht hat)."""
+    Rückfrage an sie offen ist; view: sehen (wer ihn gestellt hat, für wen er gestellt ist – concerned, C-292 –, wem
+    das Formular gehört, bei wem er liegt oder lag, wer von ihm erfahren hat, wer am Formular Einsicht hat);
+    withdraw: zurückziehen (C-296)."""
     mine = [i for i in row["items"] if row["approval"] == "offen" and may_act(row, i, user)]
     at = {kind: {i["id"] for i in mine if i["step"]["kind"] == kind} for kind in ("genehmigung", "umsetzung", "rueckfrage")}
     own = row["user_id"] == user.id
     asked = {i["id"] for i in row["items"] if row["approval"] == "offen" and i["asked"] and not i["follows"]}
     took_part = user.id in row["held_by"] or any(e["user_id"] == user.id for e in row["events"])
+    concerned = user.id in row.get("concerned", ())
+    manages = own or user.has("admin") or user.id == row["owner_id"] or any(
+        i["step"]["kind"] == "umsetzung" and i["step"].get("can_withdraw") for i in mine)
     return {"view": (own or user.id == row["owner_id"] or user.has("admin") or bool(mine) or took_part
-                     or user.id in row["viewers"]),
-            "own": own, "decide": at["genehmigung"], "do": at["umsetzung"], "answer": at["rueckfrage"],
+                     or user.id in row["viewers"] or concerned),
+            "own": own, "concerned": concerned and not own, "decide": at["genehmigung"], "do": at["umsetzung"], "answer": at["rueckfrage"],
             "ask": set() if own or not row["user_id"] else at["genehmigung"] - asked, "reply": asked if own else set(),
-            "withdraw": row["approval"] == "offen" and (own or user.has("admin"))}
+            "withdraw": row["approval"] == "offen" and manages}
 
 
 _PENDING = (
@@ -638,42 +670,124 @@ async def insight_forms(conn: AsyncConnection, user_id: int) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def _filed_where(state: str, query: str) -> tuple[str, dict]:
+    """Bedingungen der Liste eines Formulars (auf form_responses r, users u): state ein Stand oder WAITING, query
+    sucht in antragstellender Person, den Personen des Antrags und seinen Positionen (Bezeichnung, Name im
+    Verzeichnis, wer zuständig ist; C-297)."""
+    where, params = ["r.approval IS NOT NULL"], {}
+    if state == WAITING:
+        where.append("r.approval = 'offen' AND EXISTS (SELECT 1 FROM form_items i JOIN form_steps s ON s.id = i.step_id "
+                     "WHERE i.response_id = r.id AND i.state = 'genehmigt' AND s.kind = 'umsetzung')")
+    elif state in dict(STATES):
+        where.append("r.approval = :s")
+        params["s"] = state
+    if query.strip():
+        where.append("(u.display_name ILIKE :q OR EXISTS (SELECT 1 FROM form_response_people p WHERE p.response_id = r.id "
+                     "AND p.name ILIKE :q) OR EXISTS (SELECT 1 FROM form_items i WHERE i.response_id = r.id "
+                     "AND (i.label ILIKE :q OR i.raw_name ILIKE :q OR i.owner_name ILIKE :q)))")
+        params["q"] = "%" + query.strip()[:100].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    return " AND ".join(where), params
+
+
 async def filed(conn: AsyncConnection, form_id: int, *, state: str = "", before: int = 0,
-                limit: int = FILED_PAGE) -> list[dict]:
-    """Die Anträge eines Formulars, neueste zuerst; state: nur dieser Stand; before: nur ältere als dieser Antrag
-    (zum Blättern). approver: bei wem er liegt; asked: Eine Rückfrage an die antragstellende Person ist offen."""
+                limit: int = FILED_PAGE, query: str = "") -> list[dict]:
+    """Die Anträge eines Formulars, neueste zuerst; state: nur dieser Stand (WAITING: Genehmigtes wartet auf die
+    Umsetzung); query: Suche (_filed_where); before: nur ältere als dieser Antrag (zum Blättern). approver: bei wem er
+    liegt; asked: Eine Rückfrage an die antragstellende Person ist offen; people: für wen er gestellt ist, je name,
+    new (neue Person) und open (ihr fehlt noch das Konto)."""
+    where, params = _filed_where(state, query)
     rows = (await conn.execute(text(
         "SELECT r.id, r.created_at, r.approval, r.decided_at, u.display_name AS requester, d.display_name AS decider, "
         "(SELECT string_agg(DISTINCT x.display_name, ', ') FROM form_items i JOIN form_item_assignees a ON a.item_id = i.id "
         "AND a.agreed_at IS NULL JOIN users x ON x.id = a.user_id WHERE i.response_id = r.id "
         "AND i.step_id IS NOT NULL AND i.query = '') AS approver, "
-        "EXISTS (SELECT 1 FROM form_items i WHERE i.response_id = r.id AND i.step_id IS NOT NULL AND i.query <> '') AS asked "
+        "EXISTS (SELECT 1 FROM form_items i WHERE i.response_id = r.id AND i.step_id IS NOT NULL AND i.query <> '') AS asked, "
+        "(SELECT coalesce(jsonb_agg(jsonb_build_object('name', p.name, 'new', p.is_new, 'open', p.is_new "
+        "AND p.external_key = '' AND p.source <> 'konten') ORDER BY p.question_id), '[]') FROM form_response_people p "
+        "WHERE p.response_id = r.id) AS people "
         "FROM form_responses r LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users d ON d.id = r.decided_by "
-        "WHERE r.form_id = :f AND r.approval IS NOT NULL AND (:s = '' OR r.approval = :s) "
-        "AND (:b = 0 OR r.id < :b) ORDER BY r.id DESC LIMIT :l"),
-        {"f": form_id, "s": state if state in dict(STATES) else "", "b": before, "l": limit})).mappings().all()
+        f"WHERE r.form_id = :f AND {where} AND (:b = 0 OR r.id < :b) ORDER BY r.id DESC LIMIT :l"),
+        {**params, "f": form_id, "b": before, "l": limit})).mappings().all()
     return [dict(r) for r in rows]
 
 
-async def filed_counts(conn: AsyncConnection, form_id: int) -> dict[str, int]:
-    """Zahl der Anträge eines Formulars je Stand; unter "" alle."""
+async def filed_counts(conn: AsyncConnection, form_id: int, query: str = "") -> dict[str, int]:
+    """Zahl der Anträge eines Formulars je Stand, bei einer Suche die der Treffer; unter "" alle, unter WAITING die,
+    an denen Genehmigtes auf die Umsetzung wartet."""
+    where, params = _filed_where("", query)
     counts = {r.approval: r.n for r in await conn.execute(text(
-        "SELECT approval, count(*) AS n FROM form_responses WHERE form_id = :f AND approval IS NOT NULL "
-        "GROUP BY approval"), {"f": form_id})}
-    return {"": sum(counts.values()), **{key: counts.get(key, 0) for key, _ in STATES}}
+        "SELECT r.approval, count(*) AS n FROM form_responses r LEFT JOIN users u ON u.id = r.user_id "
+        f"WHERE r.form_id = :f AND {where} GROUP BY r.approval"), {**params, "f": form_id})}
+    where, params = _filed_where(WAITING, query)
+    waiting = (await conn.execute(text(
+        "SELECT count(*) FROM form_responses r LEFT JOIN users u ON u.id = r.user_id "
+        f"WHERE r.form_id = :f AND {where}"), {**params, "f": form_id})).scalar_one()
+    return {"": sum(counts.values()), **{key: counts.get(key, 0) for key, _ in STATES}, WAITING: waiting}
+
+
+CSV_HEAD = ("Antrag", "Gestellt", "Antrag von", "Für", "Neue Person", "Stand des Antrags", "Position", "Angabe", "Menge",
+            "Einzelpreis", "Währung", "Zuständig", "Stand", "Schritt", "Zustand", "Entschieden von", "Entschieden am",
+            "Bemerkung", "Umgesetzt oder gestrichen von", "am", "Vermerk")
+
+
+async def export_csv(conn: AsyncConnection, form_id: int, questions: list[dict], *, state: str = "",
+                     query: str = "") -> str:
+    """Die Anträge eines Formulars als CSV für Excel (Semikolon), eine Zeile je Position (C-297) mit Stand,
+    Entscheidung und Vermerk; dahinter die Antworten des Antrags, in jeder seiner Zeilen. state, query: wie in der
+    Liste (filed)."""
+    where, params = _filed_where(state, query)
+    rows = (await conn.execute(text(
+        "SELECT r.id, r.created_at, r.approval, u.display_name AS requester, i.label, i.detail, i.quantity, "
+        "i.price_cents, i.currency, i.owner_name, i.state, i.stage, i.decided_by_name, i.decided_at, i.note, "
+        "i.done_by_name, i.done_at, i.done_note, i.follows <> '{}' AS follows, s.kind, s.title AS step_title, "
+        "(SELECT coalesce(string_agg(p.name, ', ' ORDER BY p.question_id), '') FROM form_response_people p "
+        "WHERE p.response_id = r.id) AS people, "
+        "EXISTS (SELECT 1 FROM form_response_people p WHERE p.response_id = r.id AND p.is_new) AS new, "
+        "(SELECT coalesce(jsonb_object_agg(a.question_id::text, a.value), '{}') FROM form_answers a "
+        "WHERE a.response_id = r.id) AS answers "
+        "FROM form_responses r JOIN form_items i ON i.response_id = r.id LEFT JOIN form_steps s ON s.id = i.step_id "
+        f"LEFT JOIN users u ON u.id = r.user_id WHERE r.form_id = :f AND {where} "
+        "ORDER BY r.id DESC, coalesce(i.follows[1], i.id), i.follows <> '{}', i.id LIMIT :l"),
+        {**params, "f": form_id, "l": CSV_MAX})).mappings().all()
+    asked = [q for q in questions if q["kind"] != "abschnitt" and q["kind"] not in PICK_KINDS]
+    labels, states, cell = dict(ITEM_STATES), dict(STATES), csvsafe.cell
+
+    def when(value) -> str:
+        return value.astimezone().strftime("%d.%m.%Y %H:%M") if value else ""
+
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter=";", lineterminator="\r\n")
+    writer.writerow([*CSV_HEAD, *[cell(q["label"]) for q in asked]])
+    for r in rows:
+        step = (r["step_title"] or dict(STEP_KINDS)[r["kind"]]) if r["kind"] else ""
+        priced = r["price_cents"] is not None
+        writer.writerow([
+            r["id"], when(r["created_at"]), cell(r["requester"] or ""), cell(r["people"]), "ja" if r["new"] else "",
+            states[r["approval"]], cell(r["label"]), cell("wird mit beantragt" if r["follows"] else r["detail"]),
+            r["quantity"], catalogs.price_field(r["price_cents"]) if priced else "", r["currency"] if priced else "",
+            cell(r["owner_name"]), labels[r["state"]], cell(step), cell(r["stage"]), cell(r["decided_by_name"]),
+            when(r["decided_at"]), cell(r["note"]), cell(r["done_by_name"]), when(r["done_at"]), cell(r["done_note"]),
+            *[cell(r["answers"].get(str(q["id"]))) for q in asked]])
+    return "\ufeff" + out.getvalue()
 
 
 async def mine(conn: AsyncConnection, user_id: int, limit: int = 30) -> list[dict]:
-    """Die eigenen Anträge, neueste zuerst; approver: bei wem sie liegen."""
+    """Die eigenen Anträge, neueste zuerst – auch die, die für diese Person gestellt sind und die sie sehen darf
+    (own: selbst gestellt; requester: von wem, C-292); approver: bei wem sie liegen."""
     rows = (await conn.execute(text(
-        "SELECT r.id, r.created_at, r.approval, f.title, d.display_name AS decider, "
+        "SELECT r.id, r.created_at, r.approval, f.title, d.display_name AS decider, u.display_name AS requester, "
+        "r.user_id IS NOT DISTINCT FROM :u AS own, "
         "(SELECT string_agg(DISTINCT x.display_name, ', ') FROM form_items i JOIN form_item_assignees a ON a.item_id = i.id "
         "AND a.agreed_at IS NULL JOIN users x ON x.id = a.user_id WHERE i.response_id = r.id "
         "AND i.step_id IS NOT NULL AND i.query = '') AS approver, "
         "EXISTS (SELECT 1 FROM form_items i WHERE i.response_id = r.id AND i.step_id IS NOT NULL AND i.query <> '') AS asked "
         "FROM form_responses r JOIN forms f ON f.id = r.form_id LEFT JOIN users d ON d.id = r.decided_by "
-        "WHERE r.approval IS NOT NULL AND r.user_id = :u ORDER BY r.id DESC LIMIT :l"),
-        {"u": user_id, "l": limit})).mappings().all()
+        "LEFT JOIN users u ON u.id = r.user_id "
+        "WHERE r.approval IS NOT NULL AND (r.user_id = :u OR r.id IN (SELECT p.response_id FROM form_response_people p "
+        "WHERE p.informed AND ((p.source = 'konten' AND p.external_key = :k) OR (p.source <> 'konten' "
+        "AND (lower(p.email) = ANY(:e) OR lower(p.login) = ANY(:e)))))) ORDER BY r.id DESC LIMIT :l"),
+        {"u": user_id, "k": str(user_id), "e": sorted(await permreq.addresses_of(conn, user_id)),
+         "l": limit})).mappings().all()
     return [dict(r) for r in rows]
 
 
@@ -695,7 +809,8 @@ class _Run:
     """Ein Durchgang durch den Ablauf (Antrag gestellt, entschieden, umgesetzt, ergänzt). Merkt sich, wer dabei neu
     etwas zu tun bekommt oder etwas erfährt, und meldet es am Ende je Person einmal (tell)."""
     conn: AsyncConnection
-    row: dict  # der Antrag: id, form_id, user_id, title, owner_id, items (alle Positionen, für die Summe)
+    # der Antrag: id, form_id, user_id, title, owner_id, audited, items (alle Positionen, für die Summe), people
+    row: dict
     steps: list[dict]
     todo: dict[int, set[str]] = field(default_factory=dict)  # Konto -> {"genehmigung", "umsetzung", "rueckfrage"}
     seen: dict[int, tuple[dict, set[int]]] = field(default_factory=dict)  # Kenntnisnahme: Schritt -> Konten
@@ -774,6 +889,10 @@ class _Run:
             self.answers = {r.position: r.value for r in await self.conn.execute(text(
                 "SELECT q.position, a.value FROM form_answers a JOIN form_questions q ON q.id = a.question_id "
                 "WHERE a.response_id = :r"), {"r": self.row["id"]})} if asked else {}
+            if asked:  # an einer Frage „Person“ zählt, ob sie eine neue Person nennt (C-293)
+                self.answers.update({r.position: "ja" if r.is_new else "nein" for r in await self.conn.execute(text(
+                    "SELECT q.position, p.is_new FROM form_response_people p JOIN form_questions q "
+                    "ON q.id = p.question_id WHERE p.response_id = :r"), {"r": self.row["id"]})})
         if self.person is None:
             asked = any(on.startswith("person:") for on in wanted)
             found = (await self.conn.execute(text(
@@ -834,6 +953,13 @@ class _Run:
             {"r": self.row["id"], "u": user.id if user else None, "n": user.display_name if user else "",
              "a": action, "s": step_label(step), "note": note.strip()[:limit], "l": list(labels)})
 
+    async def record(self, event: str, user: "User | _Deadline | None", **detail) -> None:
+        """Fürs Protokoll der Verwaltung (C-295), wenn das Formular es führt: antrag.<event>, Ziel ist das Formular,
+        dabei die Nummer des Antrags. Ohne Person (Frist) steht dort das System."""
+        if self.row.get("audited"):
+            await audit.record(self.conn, f"antrag.{event}", user if user is not None and user.id else None,
+                               self.row["title"], antrag=self.row["id"], **detail)
+
     async def settle(self, items: list[dict]) -> str:
         """Nach jeder Änderung: Begleitgruppen folgen ihren Positionen, und der Stand des Antrags ergibt sich aus
         seinen Positionen. Liefert ihn."""
@@ -876,16 +1002,19 @@ class _Run:
         for step, note, labels in self.spared.values():
             await self.note(None, "entfaellt", step, note, labels if several else ())
         requester = self.row["requester"] or actor.display_name
+        about = f"Von {requester}.{for_whom(self.row)}"
         for user_id, kinds in self.todo.items():
             if user_id == skip:
                 continue
             what = next(text for kind, text in (("genehmigung", "zu genehmigen"), ("umsetzung", "umzusetzen"),
                                                 ("rueckfrage", "zu ergänzen")) if kind in kinds)
             await add_notification(self.conn, user_id, NEW, f"Antrag {what}: {self.row['title']}",
-                                   f"Von {requester}.", link(self.row["id"]))
+                                   about, link(self.row["id"]))
             told.append(user_id)
-        # zur Kenntnis: je Schritt ein Eintrag im Verlauf mit den Namen
+        # zur Kenntnis: je Schritt ein Eintrag im Verlauf mit den Namen. Trägt der Schritt eine eigene Bezeichnung,
+        # ist sie der Betreff der Mitteilung (C-293: „Neues Konto anlegen: …“)
         known: dict[int, list[str]] = {}
+        subjects: dict[int, str] = {}
         for step, users in self.seen.values():
             names = list((await self.conn.execute(text(
                 "SELECT display_name FROM users WHERE id = ANY(:u) ORDER BY lower(plain_name)"),
@@ -893,7 +1022,9 @@ class _Run:
             if names:
                 await self.note(None, "kenntnis", step, ", ".join(names), limit=2000)
             for user_id in users:
-                known.setdefault(user_id, []).append(f"Von {requester}.")
+                known.setdefault(user_id, []).append(about)
+                if step["title"]:
+                    subjects.setdefault(user_id, step["title"])
         # das Ergebnis eines Schritts an alle, die dort unter „Informieren“ stehen
         many = len(self.row.get("items") or ()) > 1
         for step, outcome, item in self.results:
@@ -908,7 +1039,8 @@ class _Run:
             if user_id in (skip, self.row["user_id"]) or user_id in told:
                 continue
             body = "\n".join(dict.fromkeys(lines))
-            await add_notification(self.conn, user_id, KNOWN, f"Antrag zur Kenntnis: {self.row['title']}",
+            await add_notification(self.conn, user_id, KNOWN,
+                                   f"{subjects.get(user_id) or 'Antrag zur Kenntnis'}: {self.row['title']}",
                                    body, link(self.row["id"]))
         await self._hold(known)
         self.todo, self.seen, self.results, self.spared = {}, {}, [], {}
@@ -923,15 +1055,17 @@ async def submitted(conn: AsyncConnection, form, response_id: int, user: User, i
     verschiedener Art liegen). Beides leer: Er ist schon durch (kein Schritt galt für ihn). An einer Rückfrage liegt
     er bei der antragstellenden Person selbst – dann ohne „bei wem“."""
     row = {"id": response_id, "form_id": form["id"], "user_id": user.id, "title": form["title"],
-           "owner_id": form["owner_id"], "requester": user.display_name}
+           "owner_id": form["owner_id"], "requester": user.display_name, "audited": form.get("audited"),
+           "people": {p["question_id"]: {"name": p["name"], "is_new": bool(p.get("new"))} for p in people}}
     run = _Run(conn, row, await steps_of(conn, form["id"]))
     for person in people:
         await conn.execute(text(
             "INSERT INTO form_response_people (response_id, question_id, source, is_new, name, email, login, "
-            "external_key, dn, title, department) VALUES (:r, :q, :s, :new, :n, :e, :l, :k, :dn, :t, :d)"),
+            "external_key, dn, title, department, informed) VALUES (:r, :q, :s, :new, :n, :e, :l, :k, :dn, :t, :d, :i)"),
             {"r": response_id, "q": person["question_id"], "s": person["source"], "new": bool(person.get("new")),
              "n": person["name"], "e": person["email"], "l": person["login"], "k": person["external_key"],
-             "dn": person["dn"], "t": person["title"], "d": person["department"]})
+             "dn": person["dn"], "t": person["title"], "d": person["department"],
+             "i": bool(person.get("informed"))})
     entries = list(items) or [{"question_id": None, "label": form["title"]}]
     ids: dict[str, int] = {}
     stored = []
@@ -960,6 +1094,9 @@ async def submitted(conn: AsyncConnection, form, response_id: int, user: User, i
         if not item["follows"]:
             await run.enter(item, first)
     await run.note(user, "gestellt")
+    await run.record("gestellt", user, fuer=[p["name"] for p in people],
+                     neue_person=any(p.get("new") for p in people) or None,
+                     positionen=[_amount(i) for i in stored][:AUDIT_LABELS] if items else None)
     state = await run.settle(stored)
     told = await run.tell(user, skip=user.id)
     if state != "offen":  # kein Schritt galt für diesen Antrag (Summe, Bedingungen): schon durch
@@ -976,20 +1113,36 @@ async def submitted(conn: AsyncConnection, form, response_id: int, user: User, i
     return " oder ".join(names), kind
 
 
+def for_whom(row: dict) -> str:
+    """„ Für …“ hinter „Von …“ in einer Mitteilung: die Personen aus den Fragen „Person“ des Antrags, wenn sie nicht
+    die antragstellende selbst sind; eine neue ist so benannt (C-293). Leer: niemand sonst."""
+    names = [f"{p['name']} (neue Person)" if p["is_new"] else p["name"] for p in (row.get("people") or {}).values()
+             if p["is_new"] or p["name"] != row.get("requester")]
+    return f" Für {', '.join(names)}." if names else ""
+
+
+def _audience(row: dict, actor_id: int | None) -> list[int]:
+    """Wer zum Ergebnis eines Antrags etwas erfährt: wer ihn gestellt hat und für wen er gestellt ist (concerned,
+    C-292) – ohne die Person, die gerade handelt."""
+    return sorted({row["user_id"], *row.get("concerned", ())} - {None, actor_id})
+
+
 async def _closed(run: _Run, user: User, items: list[dict], note: str = "") -> None:
-    """Der Antrag ist eben zu Ende gegangen: Wer ihn gestellt hat, erfährt das Ergebnis."""
+    """Der Antrag ist eben zu Ende gegangen: Wer ihn gestellt hat und für wen er gestellt ist, erfährt das Ergebnis."""
     row = run.row
     await run.conn.execute(text("UPDATE form_responses SET decided_by = :u, decided_at = now(), decision_note = :n "
                                 "WHERE id = :r"), {"u": user.id, "n": note.strip()[:500], "r": row["id"]})
-    if not row["user_id"] or row["user_id"] == user.id:
+    told = _audience(row, user.id)
+    if not told:
         return
     labels = dict(ITEM_STATES)
     mains = [i for i in items if not i["follows"]]
     lines = [f"{i['label']}: {labels[i['state']]}" for i in mains] if len(mains) > 1 else []
     by = f"Von {user.display_name}. " if user.id else ""  # ohne Person: Die Frist hat entschieden (C-286)
     body = "\n".join([(by + note.strip()[:300]).strip(), *lines])
-    await add_notification(run.conn, row["user_id"], DECIDED, f"Antrag {dict(STATES)[row['approval']]}: {row['title']}",
-                           body, link(row["id"]))
+    for user_id in told:
+        await add_notification(run.conn, user_id, DECIDED, f"Antrag {dict(STATES)[row['approval']]}: {row['title']}",
+                               body, link(row["id"]))
 
 
 async def decide(conn: AsyncConnection, response_id: int, user: User, choices: dict[int, tuple[bool, str]] | None,
@@ -1042,6 +1195,8 @@ async def decide(conn: AsyncConnection, response_id: int, user: User, choices: d
         if items:
             await run.note(user, outcome, steps[outcome], note,
                            [i["label"] for i in items] if len(row["items"]) > 1 else ())
+    await run.record("entschieden", user, bemerkung=note,
+                     **{outcome: [i["label"] for i in items][:AUDIT_LABELS] for outcome, items in done.items()})
     state = await run.settle(row["items"])
     await run.tell(user, skip=user.id)
     if state != "offen":
@@ -1157,17 +1312,20 @@ async def mark_done(conn: AsyncConnection, response_id: int, user: User, note: s
         run.results.append((item["step"], "umgesetzt", item))
         await run.enter(item, run.after(item["step"]))
     await run.note(user, "umgesetzt", step, note, [i["label"] for i in todo] if len(row["items"]) > 1 else ())
+    await run.record("umgesetzt", user, positionen=[_amount(i) for i in todo][:AUDIT_LABELS], vermerk=note.strip()[:500])
     state = await run.settle(row["items"])
     await run.tell(user, skip=user.id)
     if state != "offen":
         await _closed(run, user, row["items"], note)
-    elif row["user_id"] and row["user_id"] != user.id:  # der Rest läuft noch: Zwischenstand
-        await add_notification(conn, row["user_id"], DECIDED, f"Antrag teilweise umgesetzt: {row['title']}",
-                               "Umgesetzt: " + ", ".join(i["label"] for i in todo) + ".", link(response_id))
+    else:  # der Rest läuft noch: Zwischenstand
+        for user_id in _audience(row, user.id):
+            await add_notification(conn, user_id, DECIDED, f"Antrag teilweise umgesetzt: {row['title']}",
+                                   "Umgesetzt: " + ", ".join(i["label"] for i in todo) + ".", link(response_id))
     return len(todo)
 
 
 PICK_FIRST = "Bitte erst die Positionen wählen."
+AUDIT_LABELS = 50  # so viele Positionen nennt ein Eintrag im Protokoll der Verwaltung höchstens
 
 
 def _amount(item: dict) -> str:
@@ -1206,10 +1364,10 @@ async def set_stages(conn: AsyncConnection, response_id: int, user: User, wanted
 
 
 async def tell_ready(conn: AsyncConnection, response_id: int, user: User, note: str = "") -> list[str] | None:
-    """Mitteilung auf Knopfdruck (C-288): Die antragstellende Person erfährt, was bei dieser Person zur Umsetzung
-    liegt, in einem Zustand mit Mitteilung steht und noch nicht gemeldet ist – je Betreff eine Mitteilung (C-290:
-    den Betreff nennt der Zustand, etwa „Zur Abholung bereit“); note steht dabei. Von selbst geht sie nie hinaus.
-    Liefert die gemeldeten Positionen; None: Antrag unbekannt."""
+    """Mitteilung auf Knopfdruck (C-288): Die antragstellende Person – und für wen der Antrag gestellt ist (C-292) –
+    erfährt, was bei dieser Person zur Umsetzung liegt, in einem Zustand mit Mitteilung steht und noch nicht gemeldet
+    ist – je Betreff eine Mitteilung (C-290: den Betreff nennt der Zustand, etwa „Zur Abholung bereit“); note steht
+    dabei. Von selbst geht sie nie hinaus. Liefert die gemeldeten Positionen; None: Antrag unbekannt."""
     row = await get(conn, response_id, lock=True)
     if row is None or not (rights := access(row, user))["view"]:
         return None
@@ -1218,7 +1376,9 @@ async def tell_ready(conn: AsyncConnection, response_id: int, user: User, note: 
         raise FormError("Es gibt nichts Neues mitzuteilen.")
     if muted():
         raise FormError("Mitteilungen sind abgeschaltet.")
-    if not (await conn.execute(text("SELECT 1 FROM users WHERE id = :u AND active"), {"u": row["user_id"] or 0})).first():
+    targets = list((await conn.execute(text("SELECT id FROM users WHERE id = ANY(:u) AND active ORDER BY id"), {
+        "u": sorted({row["user_id"] or 0, *row["concerned"]})})).scalars())
+    if not targets:
         raise FormError("Die antragstellende Person hat kein aktives Konto mehr.")
     note = note.strip()[:500]
     await conn.execute(text("UPDATE form_items SET told_at = now() WHERE id = ANY(:i)"), {"i": [i["id"] for i in ready]})
@@ -1231,7 +1391,8 @@ async def tell_ready(conn: AsyncConnection, response_id: int, user: User, note: 
         labels = [_amount(i) for i in items]
         await run.note(user, "bereit", items[0]["step"], "\n".join(filter(None, (subject, note))), labels if several else ())
         body = "\n".join(filter(None, (", ".join(labels) + "." if several else "", note, f"Von {user.display_name}.")))
-        await add_notification(conn, row["user_id"], READY, f"{subject}: {row['title']}", body, link(response_id))
+        for user_id in targets:
+            await add_notification(conn, user_id, READY, f"{subject}: {row['title']}", body, link(response_id))
     return [_amount(i) for i in ready]
 
 
@@ -1250,19 +1411,26 @@ async def strike(conn: AsyncConnection, response_id: int, item_id: int, user: Us
                        {"by": user.display_name, "n": note.strip()[:500], "i": item_id})
     await run.end(item, "gestrichen")
     await run.note(user, "gestrichen", step, note, [item["label"]])
+    await run.record("gestrichen", user, position=item["label"], vermerk=note.strip()[:500])
     if await run.settle(row["items"]) != "offen":
         await _closed(run, user, row["items"], note)
     return item["label"]
 
 
 async def withdraw(conn: AsyncConnection, response_id: int, user: User) -> bool | None:
-    """Antrag zurückziehen: wer ihn gestellt hat, oder ein Administrator. Was unterwegs ist, wird zurückgezogen;
-    Umgesetztes und Abgelehntes bleibt stehen. Bei wem etwas lag, erfährt es. None: unbekannt oder nicht erlaubt."""
+    """Antrag zurückziehen: wer ihn gestellt hat, wem das Formular gehört, ein Administrator – oder wer an einer
+    Umsetzung zuständig ist, die es erlaubt, solange dort etwas liegt (C-296; access). Was unterwegs ist, wird
+    zurückgezogen; Umgesetztes und Abgelehntes bleibt stehen. Bei wem etwas lag, wer ihn gestellt hat und für wen er
+    gestellt ist, erfährt es. None: unbekannt oder nicht erlaubt."""
     row = await get(conn, response_id, lock=True)
-    if row is None or not (row["user_id"] == user.id or user.has("admin")):
+    if row is None or not (rights := access(row, user))["view"]:
         return None
     if row["approval"] != "offen":
+        if not (rights["own"] or user.has("admin") or user.id == row["owner_id"]):
+            return None
         raise FormError("Dieser Antrag ist schon abgeschlossen.")
+    if not rights["withdraw"]:
+        return None
     run = _Run(conn, row, row["steps"])
     waiting = {u for i in row["items"] if is_open(i) for u in i["assignees"]}
     if any(is_open(i) and not i["assignees"] and not i["follows"] for i in row["items"]) and row["owner_id"]:
@@ -1271,27 +1439,46 @@ async def withdraw(conn: AsyncConnection, response_id: int, user: User) -> bool 
         if is_open(item):
             await run.end(item, "zurueckgezogen")
     await run.note(user, "zurueckgezogen")
+    await run.record("zurueckgezogen", user)
     await conn.execute(text("UPDATE form_responses SET approval = 'zurueckgezogen', decided_by = :u, decided_at = now() "
                             "WHERE id = :r"), {"u": user.id, "r": response_id})
-    for user_id in sorted(waiting - {user.id}):
+    for user_id in sorted((waiting - {user.id}) | set(_audience(row, user.id))):
         await add_notification(conn, user_id, DECIDED, f"Antrag zurückgezogen: {row['title']}",
-                               f"Von {user.display_name}.", link(response_id))
-    if row["user_id"] and row["user_id"] != user.id:
-        await add_notification(conn, row["user_id"], DECIDED, f"Antrag zurückgezogen: {row['title']}",
                                f"Von {user.display_name}.", link(response_id))
     return True
 
 
+async def implementers(conn: AsyncConnection, row: dict) -> set[int]:
+    """Wer an einer Umsetzung dieses Antragsformulars zuständig ist (ohne „Zuständige aus der Auswahl“). Sieht so
+    jemand den Antrag – etwa über eine Kenntnisnahme davor –, ordnet er einer neuen Person ihr Konto schon zu,
+    während die Entscheidungen noch laufen (C-293)."""
+    found: set[int] = set()
+    for step in row["steps"]:
+        for party in step["parties"] if step["kind"] == "umsetzung" else ():
+            if party["who"] != "eintrag":
+                found.update(await approvals.approvers_for(conn, party, row["user_id"] or 0, include_self=True))
+    return found
+
+
+async def may_assign(conn: AsyncConnection, row: dict, user: User) -> bool:
+    """Darf diese Person einer neuen Person des Antrags ihr Konto zuordnen? Wer an ihm umsetzt oder umsetzen wird
+    (implementers) und Administratoren, solange er offen ist."""
+    rights = access(row, user)
+    return row["approval"] == "offen" and rights["view"] and (
+        bool(rights["do"]) or user.has("admin") or user.id in await implementers(conn, row))
+
+
 async def assign(conn: AsyncConnection, settings: Settings, response_id: int, question_id: int, user: User,
                  person_id: int) -> str | None:
-    """Der neuen Person aus einer Frage das Konto zuordnen, das angelegt wurde (aus dem Verzeichnis der Frage).
-    Darf, wer an diesem Antrag umsetzt, solange er offen ist. Liefert den Namen des Kontos; None: unbekannt."""
+    """Der neuen Person aus einer Frage das Konto zuordnen, das angelegt wurde (aus ihrem Verzeichnis). Darf, wer
+    an diesem Antrag umsetzt oder umsetzen wird (may_assign), solange er offen ist. Liefert den Namen des Kontos;
+    None: unbekannt."""
     row = await get(conn, response_id, lock=True)
-    if row is None or not (rights := access(row, user))["view"]:
+    if row is None or not access(row, user)["view"]:
         return None
     person = row["people"].get(question_id)
     if person is None or not person["is_new"] or person["source"] not in permgroups.AREA_LABELS \
-            or row["approval"] != "offen" or not (rights["do"] or user.has("admin")):
+            or not await may_assign(conn, row, user):
         raise FormError("Diesem Antrag lässt sich kein Konto zuordnen.")
     account = await permgroups.person(conn, settings, person["source"], person_id) if person_id else None
     if account is None:
@@ -1301,7 +1488,9 @@ async def assign(conn: AsyncConnection, settings: Settings, response_id: int, qu
         "account_at = now() WHERE response_id = :r AND question_id = :q"),
         {"k": account["external_key"], "e": account["email"], "l": account["login"], "dn": account["dn"],
          "by": user.display_name, "r": response_id, "q": question_id})
-    await _Run(conn, row, row["steps"]).note(user, "konto", None, account["login"] or account["email"] or account["name"])
+    run = _Run(conn, row, row["steps"])
+    await run.note(user, "konto", None, account["login"] or account["email"] or account["name"])
+    await run.record("konto", user, person=person["name"], konto=account["login"] or account["email"] or account["name"])
     return account["name"]
 
 
@@ -1413,6 +1602,7 @@ async def decide_overdue(conn: AsyncConnection, today: date) -> int:
                 await run.end(item, "abgelehnt")
         for (outcome, _step), (step, items) in done.items():
             await run.note(None, outcome, step, AUTO, [i["label"] for i in items] if several else ())
+            await run.record("entschieden", None, bemerkung=AUTO, **{outcome: [i["label"] for i in items][:AUDIT_LABELS]})
         state = await run.settle(row["items"])
         await run.tell(clock)
         for user_id, lines in held.items():

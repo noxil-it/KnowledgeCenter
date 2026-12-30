@@ -2023,6 +2023,18 @@ TEXTS = {
     'Eigene Liste': 'Own list',
     'Gruppen: Active Directory': 'Groups: Active Directory',
     'Gruppen: Microsoft 365': 'Groups: Microsoft 365',
+    # Anträge: betroffene Person, Wahl des Verzeichnisses, Protokoll, Zurückziehen, Suche (C-292–C-297)
+    'Active Directory oder Microsoft 365': 'Active Directory or Microsoft 365',
+    'Gruppen: Active Directory oder Microsoft 365': 'Groups: Active Directory or Microsoft 365',
+    'Sieht den Antrag': 'Sees the request',
+    'Darf den Antrag zurückziehen': 'May withdraw the request',
+    'Im Protokoll der Verwaltung festhalten': 'Record in the administration log',
+    'Anträge durchsuchen': 'Search requests',
+    'CSV': 'CSV',
+    'Keine Treffer.': 'No hits.',
+    'Konto fehlt': 'Account missing',
+    'Person oder Position': 'Person or item',
+    'gestellt von': 'submitted by',
     'Konto zugeordnet': 'Account assigned',
     'gestellt': 'submitted',
     # Rückfragen vor dem Absenden (data-frage, C-195)

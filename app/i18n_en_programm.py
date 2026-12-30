@@ -876,6 +876,9 @@ AUDIT_KEYS = {'von': 'by',
     'vergeben_an': 'granted_to', 'verschluesselt': 'encrypted', 'verzeichnisgruppe': 'directory_group',
     'verzeichnisgruppen': 'directory_groups', 'vorher': 'before', 'weg': 'path', 'wieder_geoeffnet': 'reopened',
     'zugang': 'access',
+    # Anträge im Protokoll der Verwaltung (C-295)
+    'antrag': 'request', 'fuer': 'for', 'neue_person': 'new_person', 'person': 'person', 'position': 'item',
+    'positionen': 'items', 'vermerk': 'remark',
 }
 
 # Texte, die das Skript der Seiten selbst einsetzt (app/web/static/js/app.js, Funktion kcText)
@@ -930,6 +933,7 @@ JS = (
     'Antragstellende Person', 'Abteilung', 'Standort', 'Gruppe', 'ist in', 'ist nicht in',
     'ist', 'ist nicht', 'enthält', 'ab', 'unter', 'ist Ja', 'ist Nein',
     'Funktion', 'Vorgesetzte', 'Firma', 'ab dem', 'vor dem', 'ist am',
+    'ist eine neue Person', 'ist keine neue Person',
 )
 TEXTS.update({
     'Datum wählen': 'Choose date',
@@ -1269,3 +1273,14 @@ PATTERNS += (
     ('Den Zustand „{}“ gibt es an diesem Schritt nicht.', 'This step has no status “{}”.'),
     ('Schritt {}: Ein Schritt hat höchstens {} Zustände.', 'Step {}: a step has at most {} statuses.'),
 )
+
+# Anträge: betroffene Person, neue Person, Wahl des Verzeichnisses, Protokoll, Zurückziehen, Suche (C-292–C-297)
+TEXTS.update({
+    'ist eine neue Person': 'is a new person', 'ist keine neue Person': 'is not a new person',
+    'Bitte das Verzeichnis wählen.': 'Please choose the directory.',
+    'Diese Datengrundlage braucht davor eine Frage „Person“ mit „Active Directory oder Microsoft 365“.':
+        'This data source needs a question “Person” with “Active Directory or Microsoft 365” before it.',
+    'Antrag gestellt': 'Request filed', 'Antrag entschieden': 'Request decided',
+    'Konto einem Antrag zugeordnet': 'Account assigned to a request', 'Antrag umgesetzt': 'Request carried out',
+    'Position aus Antrag gestrichen': 'Item struck from a request', 'Antrag zurückgezogen': 'Request withdrawn',
+})

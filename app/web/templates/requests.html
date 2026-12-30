@@ -57,9 +57,11 @@
     <tbody>
       {% for r in requests %}
       <tr>
-        <td class="font-semibold [overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/antrag/{{ r.id }}">{{ r.title }}</a></td>
+        <td class="font-semibold [overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/antrag/{{ r.id }}">{{ r.title }}</a>
+          {# für mich gestellt (C-292) #}
+          {% if not r.own %}<span class="block text-xs font-normal text-muted">gestellt von {{ r.requester or "–" }}</span>{% endif %}</td>
         <td class="whitespace-nowrap">{{ r.created_at | dt }}</td>
-        <td>{% if r.approval == "offen" and r.asked %}<span class="badge badge-slide">Rückfrage an Sie</span>{% else %}{{ (r.decider if r.approval != "offen" else r.approver) or "–" }}{% endif %}</td>
+        <td>{% if r.approval == "offen" and r.asked and r.own %}<span class="badge badge-slide">Rückfrage an Sie</span>{% else %}{{ (r.decider if r.approval != "offen" else r.approver) or "–" }}{% endif %}</td>
         <td><span class="badge {{ 'badge-sheet' if r.approval in ('genehmigt', 'umgesetzt') else 'badge-pdf' if r.approval == 'abgelehnt' else 'badge-off' if r.approval == 'zurueckgezogen' else 'badge-slide' }}">{{ states[r.approval] | t }}</span></td>
       </tr>
       {% endfor %}

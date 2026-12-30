@@ -36,16 +36,23 @@ PICK_KINDS = ("person", "eintraege")
 # app/flows.py); je Art diese Vergleiche:
 COMPARABLE = ("auswahl", "mehrfach", "janein", "bewertung", "text", "datum")
 SHOW_OPS = {"auswahl": ("ist", "nicht"), "mehrfach": ("enthaelt", "nicht"), "janein": ("ja", "nein"),
-            "bewertung": ("ab", "unter", "ist"), "text": ("ist", "nicht", "enthaelt"), "datum": ("ab", "unter", "ist")}
+            "bewertung": ("ab", "unter", "ist"), "text": ("ist", "nicht", "enthaelt"), "datum": ("ab", "unter", "ist"),
+            "person": ("ja", "nein")}
 SHOW_OP_LABELS = {"ist": "ist", "nicht": "ist nicht", "enthaelt": "enthält", "ab": "ab", "unter": "unter",
                   "ja": "ist Ja", "nein": "ist Nein"}
 DATE_OP_LABELS = {"ab": "ab dem", "unter": "vor dem", "ist": "ist am"}  # so heißen die Vergleiche bei einem Datum
+# … und bei einer Frage „Person“ mit „Neue Person möglich“ (C-293): Sie lässt sich fragen, ob die Person neu ist
+NEW_OP_LABELS = {"ja": "ist eine neue Person", "nein": "ist keine neue Person"}
 SHOW_VALUE = 200
 # Bedingungen je Frage (C-277), verknüpft mit „alle“ oder „eine“; ein Eintrag kann eine Gruppe aus bis zu so
 # vielen Bedingungen sein, mit eigener Verknüpfung (C-284)
 SHOW_MAX = 6
-PERSON_SOURCES = (("konten", "Benutzerkonten"), ("ad", "Active Directory"), ("m365", "Microsoft 365"))
-ITEM_SOURCES = (("liste", "Eigene Liste"), ("ad", "Gruppen: Active Directory"), ("m365", "Gruppen: Microsoft 365"))
+# „verzeichnis“ (C-294): Active Directory oder Microsoft 365 – welches, wählt die Person im Antrag
+EITHER = "verzeichnis"
+PERSON_SOURCES = (("konten", "Benutzerkonten"), ("ad", "Active Directory"), ("m365", "Microsoft 365"),
+                  (EITHER, "Active Directory oder Microsoft 365"))
+ITEM_SOURCES = (("liste", "Eigene Liste"), ("ad", "Gruppen: Active Directory"), ("m365", "Gruppen: Microsoft 365"),
+                (EITHER, "Gruppen: Active Directory oder Microsoft 365"))
 BODY_MAX = 8000  # Text einer Kenntnisnahme
 KIND_LABELS = dict(KINDS)
 STATUS_LABELS = {"entwurf": "Entwurf", "laeuft": "Läuft", "beendet": "Beendet"}
@@ -90,6 +97,12 @@ def _owner(value) -> int | None:
     return int(value) if is_number(str(value)) and int(value) > 0 else None
 
 
+def comparable(q: dict) -> bool:
+    """Nach der Antwort auf diese Frage lässt sich fragen (Bedingung an einer Frage oder an einem Schritt): die Arten
+    COMPARABLE und eine Frage „Person“, die auch eine neue Person nennen kann – ob sie neu ist (C-293)."""
+    return q["kind"] in COMPARABLE or (q["kind"] == "person" and bool((q.get("config") or {}).get("allow_new")))
+
+
 def clean_questions(raw: str, *, approval: bool = False) -> list[dict]:
     """Fragen aus dem Baukasten (JSON) prüfen. approval: ein Antragsformular, nur dort gibt es PICK_KINDS."""
     try:
@@ -113,9 +126,15 @@ def clean_questions(raw: str, *, approval: bool = False) -> list[dict]:
         cleaned = [" ".join(str(o).split())[:120] for o in raw_options[:OPTIONS[kind == "eintraege"]]]
         if kind == "person":
             source = item.get("source") if item.get("source") in dict(PERSON_SOURCES) else "konten"
-            config = {"source": source, "allow_new": bool(item.get("allow_new"))}
-        elif kind == "eintraege" and item.get("source") in ("ad", "m365"):
+            # informed (C-292): Die Person sieht den Antrag und erfährt das Ergebnis
+            config = {"source": source, "allow_new": bool(item.get("allow_new")), "informed": bool(item.get("informed"))}
+        elif kind == "eintraege" and item.get("source") in ("ad", "m365", EITHER):
             config = {"source": item["source"], "like": bool(item.get("like"))}
+            # welches Verzeichnis, wählt die Person an der Frage „Person“ davor (C-294)
+            if item["source"] == EITHER and not any(q["kind"] == "person" and q["config"].get("source") == EITHER
+                                                    for q in questions):
+                raise FormError(f"„{label}“: Diese Datengrundlage braucht davor eine Frage „Person“ mit "
+                                "„Active Directory oder Microsoft 365“.")
         elif kind == "eintraege" and catalogs.from_builder(item.get("source")):
             # ein Katalog (C-266): Die Einträge stehen dort, nicht an der Frage
             config = {"source": catalogs.SOURCE, "catalog_id": catalogs.from_builder(item["source"])}
@@ -167,13 +186,13 @@ def _show(raw: dict, label: str, before: list[dict]) -> dict:
 def _show_one(raw: dict, label: str, before: list[dict]) -> dict:
     place = raw.get("on")
     if not isinstance(place, int) or isinstance(place, bool) or not 1 <= place <= len(before) \
-            or before[place - 1]["kind"] not in COMPARABLE:
+            or not comparable(before[place - 1]):
         raise FormError(f"„{label}“: Die Bedingung fürs Anzeigen braucht eine Frage, die davor steht.")
     asked, op = before[place - 1], raw.get("op")
     value = " ".join(str(raw.get("value", "")).split())[:SHOW_VALUE]
-    if op not in SHOW_OPS[asked["kind"]] or (not value and asked["kind"] != "janein"):
+    if op not in SHOW_OPS[asked["kind"]] or (not value and asked["kind"] not in ("janein", "person")):
         raise FormError(f"„{label}“: Bitte die Bedingung fürs Anzeigen angeben.")
-    if asked["kind"] == "janein":
+    if asked["kind"] in ("janein", "person"):
         value = ""
     elif asked["kind"] == "bewertung":
         if value not in ("1", "2", "3", "4", "5"):
@@ -224,7 +243,8 @@ def _rule(questions: list[dict], place: int, c: dict) -> dict | None:
         return None
     asked = questions[c["on"] - 1]
     said = ("enthält nicht" if (asked["kind"], c["op"]) == ("mehrfach", "nicht")
-            else DATE_OP_LABELS[c["op"]] if asked["kind"] == "datum" else SHOW_OP_LABELS[c["op"]])
+            else DATE_OP_LABELS[c["op"]] if asked["kind"] == "datum"
+            else NEW_OP_LABELS[c["op"]] if asked["kind"] == "person" else SHOW_OP_LABELS[c["op"]])
     return {"q": f"q{asked['id']}", "kind": asked["kind"], "label": asked["label"], "op": c["op"],
             "value": c["value"], "text": said,
             "say": catalogs.date_text(c["value"]) if asked["kind"] == "datum" else c["value"]}
@@ -259,7 +279,7 @@ def for_builder(questions: list[dict]) -> list[dict]:
         found.append({**{k: q[k] for k in ("kind", "label", "required", "other", "options", "body")},
                       "source": f"{catalogs.PREFIX}{config.get('catalog_id')}" if config.get("source") == catalogs.SOURCE
                       else config.get("source", ""), "allow_new": bool(config.get("allow_new")),
-                      "like": bool(config.get("like")), "owners": [str(owners.get(o) or "") for o in q["options"]],
+                      "informed": bool(config.get("informed")), "like": bool(config.get("like")), "owners": [str(owners.get(o) or "") for o in q["options"]],
                       "show": show_of(q)})
     return found
 
@@ -285,8 +305,9 @@ async def replace_questions(conn: AsyncConnection, form_id: int, questions: list
 async def copy_form(conn: AsyncConnection, form_id: int, owner_id: int, *, template: bool) -> int:
     """Formular samt Fragen kopieren: als Vorlage ablegen oder aus einer Vorlage ein neues beginnen."""
     new_id = (await conn.execute(text(
-        "INSERT INTO forms (title, description, anonymous, approval, show_results, keep_months, report, is_template, "
-        "owner_id) SELECT title, description, anonymous, approval, show_results, keep_months, report, :t, :o "
+        "INSERT INTO forms (title, description, anonymous, approval, show_results, keep_months, report, audited, "
+        "is_template, owner_id) SELECT title, description, anonymous, approval, show_results, keep_months, report, "
+        "audited, :t, :o "
         "FROM forms WHERE id = :f RETURNING id"),
         {"f": form_id, "t": template, "o": owner_id})).scalar_one()
     await conn.execute(text(
@@ -295,7 +316,7 @@ async def copy_form(conn: AsyncConnection, form_id: int, owner_id: int, *, templ
         "WHERE form_id = :f ORDER BY position, id"), {"n": new_id, "f": form_id})
     # der Ablauf: Schritte mit ihren Einstellungen, wer zuständig ist und wer je Gesellschaft eingetragen ist
     columns = ("position, kind, title, hint, need, button_ok, button_no, note_required, remind_days, due_days, "
-               "due_action, applies, match, conditions, stages")
+               "due_action, applies, match, conditions, stages, can_withdraw")
     await conn.execute(text(f"INSERT INTO form_steps (form_id, {columns}) SELECT :n, {columns} FROM form_steps "
                             "WHERE form_id = :f"), {"n": new_id, "f": form_id})
     await conn.execute(text(
@@ -400,8 +421,11 @@ async def send_due_reminders(conn: AsyncConnection, today: date) -> int:
 # --- Antworten ----------------------------------------------------------------------------------------
 
 def _plain(q: dict, form) -> object:
-    """Die Antwort auf eine Frage der Arten COMPARABLE, wie sie im Formular steht; None: nicht beantwortet."""
+    """Die Antwort auf eine Frage, nach der sich fragen lässt (comparable), wie sie im Formular steht; None: nicht
+    beantwortet. Eine Frage „Person“: ja, wenn sie eine neue Person nennt, sonst nein."""
     name = f"q{q['id']}"
+    if q["kind"] == "person":  # ob die Person neu ist (C-293)
+        return "ja" if (q.get("config") or {}).get("allow_new") and str(form.get(f"{name}_neu", "")) == "1" else "nein"
     other = " ".join(str(form.get(f"{name}_sonstiges", "")).split())[:300]
     if q["kind"] == "mehrfach":
         picked = [str(v) for v in form.getlist(name)]

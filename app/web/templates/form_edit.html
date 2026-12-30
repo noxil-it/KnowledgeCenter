@@ -10,11 +10,12 @@
   <option value="">–</option>
   <template x-for="o in showSubjects(index)" :key="o.on"><option :value="o.on" x-text="o.label" :selected="o.on === {{ c }}.on"></option></template>
 </select>
-<select class="input" x-model="{{ c }}.op" required :aria-label="'Bedingung ' + {{ n }} + ': Vergleich'">
+<select class="input" x-model="{{ c }}.op" required :class="{ 'sm:col-span-2': showSubject({{ c }}, index).art === 'neu' }" :aria-label="'Bedingung ' + {{ n }} + ': Vergleich'">
   <template x-for="o in showOps({{ c }}, index)" :key="o"><option :value="o" x-text="showOpLabel(o, {{ c }}, index)" :selected="o === {{ c }}.op"></option></template>
 </select>
-{# Ja / Nein hat keinen Wert: Schmal entfällt die leere Zeile, breit bleibt die Spalte #}
-<span class="min-w-0" :class="{ 'max-sm:hidden': showSubject({{ c }}, index).art === 'janein' }">
+{# Ja / Nein hat keinen Wert: Schmal entfällt die leere Zeile, breit bleibt die Spalte. „Neue Person“ (C-293)
+   hat auch keinen; dort nimmt der Vergleich die Spalte mit, sein Text ist länger #}
+<span class="min-w-0" :class="{ 'max-sm:hidden': showSubject({{ c }}, index).art === 'janein', 'hidden': showSubject({{ c }}, index).art === 'neu' }">
   <template x-if="['auswahl', 'mehrfach', 'wert'].includes(showSubject({{ c }}, index).art)">
     <select class="input" x-model="{{ c }}.value" required :aria-label="'Bedingung ' + {{ n }} + ': Wert'">
       <option value="">–</option>
@@ -33,10 +34,10 @@
 <select class="input" x-model="{{ c }}.on" @change="pickSubject({{ c }})" :aria-label="'Bedingung ' + {{ n }} + ': wonach'">
   <template x-for="o in subjectsFor({{ c }})" :key="o.on"><option :value="o.on" x-text="o.label" :selected="o.on === {{ c }}.on"></option></template>
 </select>
-<select class="input" x-model="{{ c }}.op" :aria-label="'Bedingung ' + {{ n }} + ': Vergleich'">
+<select class="input" x-model="{{ c }}.op" :class="{ 'sm:col-span-2': subject({{ c }}).art === 'neu' }" :aria-label="'Bedingung ' + {{ n }} + ': Vergleich'">
   <template x-for="o in opsOf({{ c }})" :key="o"><option :value="o" x-text="opLabel(o, {{ c }})" :selected="o === {{ c }}.op"></option></template>
 </select>
-<span class="flex min-w-0 items-center gap-2">
+<span class="flex min-w-0 items-center gap-2" :class="{ 'hidden': subject({{ c }}).art === 'neu' }">
   <template x-if="['auswahl', 'mehrfach'].includes(subject({{ c }}).art)">
     <select class="input" x-model="{{ c }}.value" :aria-label="'Bedingung ' + {{ n }} + ': Wert'">
       <option value="">–</option>
@@ -46,7 +47,7 @@
   <template x-if="subject({{ c }}).art === 'datum'">
     <input class="input" type="date" x-init="$el.value = {{ c }}.value" @change="{{ c }}.value = kcDateValue($el)" :aria-label="'Bedingung ' + {{ n }} + ': Datum'">
   </template>
-  <template x-if="!['auswahl', 'mehrfach', 'janein', 'datum'].includes(subject({{ c }}).art)">
+  <template x-if="!['auswahl', 'mehrfach', 'janein', 'datum', 'neu'].includes(subject({{ c }}).art)">
     <input class="input" type="text" x-model="{{ c }}.value" maxlength="200" :inputmode="subject({{ c }}).art === 'betrag' || ['ab', 'unter'].includes({{ c }}.op) ? 'decimal' : 'text'" :placeholder="subject({{ c }}).art === 'betrag' ? '1.000,00' : ''" :aria-label="'Bedingung ' + {{ n }} + ': Wert'">
   </template>
   <span class="text-sm text-muted" x-show="subject({{ c }}).art === 'betrag' && sumCurrency" x-text="sumCurrency || ''"></span>
@@ -118,23 +119,25 @@
         </div>
         {% if form.approval %}
         <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3 sm:pl-12" x-show="q.kind === 'person'">
-          <div class="w-full sm:w-64">
+          <div class="w-full sm:w-80">
             <label class="sr-only" :for="'q-quelle-' + q.key">Verzeichnis</label>
             <select class="input" :id="'q-quelle-' + q.key" x-model="q.source" :disabled="q.kind !== 'person'">
               {% for key, label in person_sources %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
             </select>
           </div>
           <label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="q.allow_new"> Neue Person möglich</label>
+          {# die Person sieht den Antrag und erfährt das Ergebnis (C-292) #}
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="q.informed"> Sieht den Antrag</label>
         </div>
         <div class="mt-3 flex flex-wrap items-end gap-x-5 gap-y-3 sm:pl-12" x-show="q.kind === 'eintraege'">
-          <div class="w-full sm:w-64">
+          <div class="w-full sm:w-[27rem]">
             <label class="field-label" :for="'q-liste-' + q.key">Datengrundlage</label>
             <select class="input" :id="'q-liste-' + q.key" x-model="q.source" @change="setKind(q)" :disabled="q.kind !== 'eintraege'">
               {% for key, label in item_sources %}<option value="{{ key }}">{{ label | t }}</option>{% endfor %}
               {% for c in catalogs %}<option value="katalog:{{ c.id }}">Katalog: {{ c.name }}</option>{% endfor %}
             </select>
           </div>
-          <label class="flex min-h-11 items-center gap-2 text-sm" x-show="q.source === 'ad' || q.source === 'm365'"><input type="checkbox" x-model="q.like"> „Wie eine andere Person“ anbieten</label>
+          <label class="flex min-h-11 items-center gap-2 text-sm" x-show="['ad', 'm365', 'verzeichnis'].includes(q.source)"><input type="checkbox" x-model="q.like"> „Wie eine andere Person“ anbieten</label>
           {% if can_catalogs %}
           <a class="flex min-h-11 items-center text-sm text-link hover:underline" x-show="q.source.startsWith('katalog:')" :href="'/antraege/kataloge/' + q.source.slice(8)" target="_blank" rel="noopener">Katalog öffnen</a>
           <a class="flex min-h-11 items-center text-sm text-link hover:underline" x-show="!q.source.startsWith('katalog:')" href="/antraege?ansicht=kataloge" target="_blank" rel="noopener">Kataloge pflegen</a>
@@ -235,6 +238,7 @@
             <span class="text-muted">{{ q.kind | t }}</span>
             {% if q.catalog %}<span class="mt-0.5 block"><span class="text-muted">Datengrundlage:</span> Katalog: {{ q.catalog.name }}{% if can_catalogs %} · <a class="text-link hover:underline" href="/antraege/kataloge/{{ q.catalog.id }}">Katalog öffnen</a>{% endif %}</span>
             {% elif q.basis %}<span class="mt-0.5 block"><span class="text-muted">Datengrundlage:</span> {{ q.basis | t }}</span>{% endif %}
+            {% if q.notes %}<span class="mt-0.5 block">{% for note in q.notes %}{{ note | t }}{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}
           </span>
         </li>
         {% endfor %}
@@ -380,6 +384,8 @@
                 </select>
               </div>
               <label class="flex items-center gap-2 text-sm" x-show="s.kind === 'genehmigung'"><input type="checkbox" x-model="s.note_required"> Ablehnen nur mit Bemerkung</label>
+              {# wer hier zuständig ist, darf den ganzen Antrag zurückziehen (C-296) #}
+              <label class="flex items-center gap-2 text-sm" x-show="s.kind === 'umsetzung'"><input type="checkbox" x-model="s.can_withdraw"> Darf den Antrag zurückziehen</label>
             </div>
             <div class="space-y-2" x-show="s.kind !== 'kenntnisnahme'">
               <p class="field-label">Ergebnis geht auch an</p>
@@ -448,13 +454,15 @@
   {% endif %}
 
   {% if form.approval %}
-  {# je Antragsformular (C-279, C-280): Auswertung mit Jahresbericht und Löschfrist; auch nach dem Senden änderbar.
+  {# je Antragsformular (C-279, C-280, C-295): Auswertung mit Jahresbericht, Protokoll und Löschfrist; auch nach dem Senden änderbar.
      Über die ganze Breite (C-291): In der schmalen Spalte machte die Karte sie länger als die linke. #}
   <section class="card p-6 xl:col-span-2 xl:row-start-3" aria-labelledby="f-gestellt">
     <h2 id="f-gestellt" class="heading text-lg">Gestellte Anträge</h2>
     <div class="mt-4 grid gap-x-10 gap-y-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
       <div class="space-y-4">
         <label class="flex items-center gap-2"><input class="switch" type="checkbox" name="report" {{ "checked" if form.report }}> Auswertung mit Jahresbericht</label>
+        {# was an den Anträgen geschieht, steht auch im Protokoll der Verwaltung (C-295) #}
+        <label class="flex items-center gap-2"><input class="switch" type="checkbox" name="audited" {{ "checked" if form.audited }}> Im Protokoll der Verwaltung festhalten</label>
         <div>
           <label class="field-label" for="f-loeschen">Abgeschlossene löschen</label>
           <select class="input" id="f-loeschen" name="keep_months">

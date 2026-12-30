@@ -843,7 +843,8 @@ Fragen lassen sich verschieben, duplizieren, löschen und als Pflichtfrage kennz
 **Frage erscheint nur, wenn …**: Ab der zweiten Frage steht an jeder Frage „Erscheint: immer / wenn“. Mit „wenn“
 hängt sie an der Antwort auf eine Frage, die **davor** steht – möglich bei Auswahl (ist, ist nicht), Auswahl
 mehrfach (enthält, enthält nicht), Ja / Nein, Bewertung (ab, unter, ist), Text (ist, ist nicht, enthält) und Datum
-(ab dem, vor dem, ist am – mit einem festen Tag).
+(ab dem, vor dem, ist am – mit einem festen Tag); im Antragsformular auch bei einer Frage „Person“ mit „Neue
+Person möglich“ (ist eine neue Person, ist keine neue Person).
 Beispiel: „Kennzeichen“ erscheint, wenn „Verkehrsmittel“ ist „Auto“. Das gilt auch für Abschnitte, und ebenso in
 Antragsformularen.
 
@@ -922,7 +923,10 @@ pflegen darf (ein eigenes Recht, siehe „Kataloge“ weiter unten), findet sie 
 Nach dem Absenden geht der Antrag durch seinen Ablauf: Wer am ersten Schritt zuständig ist, bekommt eine
 Mitteilung und findet ihn unter „Zu genehmigen“, „Umzusetzen“ oder „Zu ergänzen“. Die antragstellende Person sieht unter „Meine
 Anträge“, wie es steht und bei wem der Antrag liegt, und bekommt das Ergebnis als Mitteilung. Solange der Antrag
-offen ist, kann sie ihn zurückziehen.
+offen ist, kann sie ihn zurückziehen – ebenso, wem das Antragsformular gehört, und wer umsetzt, wenn der Schritt es
+erlaubt (siehe „Umsetzung“ unten). Ist der Antrag für eine andere Person gestellt und steht an der Frage „Sieht
+den Antrag“, findet auch sie ihn unter „Meine Anträge“ (mit „gestellt von …“) und bekommt dieselben Mitteilungen
+zum Ergebnis.
 
 ### Ablauf
 
@@ -935,10 +939,13 @@ Antragsformular beginnt mit einem Schritt (Genehmigung durch die Führungskraft)
   Führungskraft, dann die Geschäftsführung). Statt zu entscheiden, lässt sich die antragstellende Person etwas
   fragen (siehe „Rückfrage beim Entscheiden“).
 - **Umsetzung**: Wer zuständig ist, erledigt das Genehmigte und meldet es als umgesetzt, wahlweise mit Vermerk.
-  Was sich nicht umsetzen lässt, streicht er mit Begründung.
+  Was sich nicht umsetzen lässt, streicht er mit Begründung. Mit **„Darf den Antrag zurückziehen“** am Schritt
+  kann, wer dort zuständig ist, den ganzen Antrag zurückziehen, solange etwas davon bei ihm liegt (Vorgabe: aus) –
+  etwa wenn sich ein Antrag erledigt hat. Wer ihn gestellt hat und bei wem sonst noch etwas lag, erfährt es.
 - **Kenntnisnahme**: Wer dort eingetragen ist, bekommt eine Mitteilung und sieht den Antrag von da an. Der Antrag
   wartet nicht, er geht sofort an den nächsten Schritt. Am Anfang des Ablaufs erfährt jemand, dass ein Antrag
-  gestellt wurde; nach einer Genehmigung, dass sie erteilt ist.
+  gestellt wurde; nach einer Genehmigung, dass sie erteilt ist. Hat der Schritt eine eigene Bezeichnung, ist sie
+  der Betreff der Mitteilung („Neues Konto anlegen: Berechtigung“), sonst heißt sie „Antrag zur Kenntnis“.
 - **Rückfrage**: Der Antrag geht an die antragstellende Person zurück. Sie sieht den Text des Schritts („Was zu
   ergänzen ist“), trägt ihre Ergänzung ein und sendet sie; damit geht der Antrag an den nächsten Schritt. Die
   Ergänzung steht am Antrag bei den Antworten. Unter Anträge steht ein solcher Antrag bei „Zu ergänzen“. Gibt es
@@ -984,7 +991,8 @@ entscheidet auch hier für alle.
   Antrags** oder nach der Position: **Bezeichnung**, **Rubrik**, **Einzelpreis**, **Menge** oder einem **eigenen
   Feld** des Katalogs, aus dem das Formular fragt (siehe „Kataloge“) – oder nach der **Antwort** auf eine andere
   Frage des Formulars („Antwort: Dringend“; möglich bei Auswahl einfach und mehrfach, Ja / Nein, Bewertung und
-  Text und Datum) – oder nach der **antragstellenden Person**: ihrer Abteilung, ihrem Standort, ihren Gruppen („ist
+  Text und Datum; bei einer Frage „Person“ mit „Neue Person möglich“: „ist eine neue Person“, „ist keine neue
+  Person“) – oder nach der **antragstellenden Person**: ihrer Abteilung, ihrem Standort, ihren Gruppen („ist
   in“, „ist nicht in“), ihrer Funktion, ihren Vorgesetzten, ihrer Firma. Verglichen wird je nach Art: Beträge und
   Zahlen mit „ab“ und „unter“ („ab“ schließt den Wert ein), ein Datum mit „ab dem“, „vor dem“ und „ist am“ („ab
   dem“ schließt den Tag ein), Text mit „ist“, „ist nicht“ und „enthält“ (Groß- und Kleinschreibung zählt nicht),
@@ -1075,7 +1083,8 @@ eigenen Zeile – mit einem Auswahlfeld für ihren Zustand und einem Haken. Wer 
   und Zeit an der Position und im Verlauf (ein Eintrag je Zustand, mit den Positionen, die ihn bekommen haben);
   die antragstellende Person sieht ihn in ihrem Antrag. Eine Mitteilung entsteht dabei nicht. Auch die beiden
   anderen Knöpfe der Karte speichern, was gewählt ist.
-- **Mitteilung senden**: schickt der antragstellenden Person eine Mitteilung mit den Positionen, die in einem
+- **Mitteilung senden**: schickt der antragstellenden Person (und der Person, für die der Antrag gestellt ist,
+  wenn sie ihn sieht) eine Mitteilung mit den Positionen, die in einem
   Zustand mit Mitteilung stehen und noch nicht gemeldet sind. Sie heißt, wie der Zustand es vorgibt („Zur Abholung
   bereit: Arbeitsmittel bestellen“); stehen Positionen in Zuständen mit verschiedenem Betreff, geht je Betreff
   eine hinaus. Der Vermerk steht dabei (etwa wo und wann abzuholen ist). Die Zahl am Knopf sagt, wie viele
@@ -1114,14 +1123,17 @@ E-Mail-Adresse zusammen.
   darüber auch dann, wenn er ihn selbst beantragt. Umsetzen darf, wer zuständig ist, auch den eigenen.
 - **Nach dem Senden** stehen Zahl und Art der Schritte fest wie die Fragen. Wer zuständig ist und die
   Einstellungen der Schritte lassen sich weiter ändern; das gilt für alles, was danach an den Schritt kommt.
-- **Wer den Antrag sieht**: wer ihn gestellt hat, wem das Antragsformular gehört, bei wem er liegt oder lag,
+- **Wer den Antrag sieht**: wer ihn gestellt hat, für wen er gestellt ist (an einer Frage „Person“ mit „Sieht
+  den Antrag“), wem das Antragsformular gehört, bei wem er liegt oder lag,
   wer daran gehandelt hat, wer an einer Kenntnisnahme oder unter „Ergebnis geht auch an“ steht, wer am Formular
   unter „Einsicht in alle Anträge“ steht (siehe „Auswertung, Einsicht und Aufbewahrung“), und Administratoren.
 - **Mitteilungen**: „Antrag zu genehmigen“ (auch: umzusetzen, zu ergänzen, Erinnerung, Frist überschritten),
-  „Antrag entschieden“ (das Ergebnis an die antragstellende Person), „Antrag zur Kenntnis“ (Kenntnisnahme und
+  „Antrag entschieden“ (das Ergebnis an die antragstellende Person und an die Person, für die er gestellt ist,
+  wenn sie ihn sieht), „Antrag zur Kenntnis“ (Kenntnisnahme und
   „Ergebnis geht auch an“) und „Antrag: Mitteilung zum Zustand“ (nur auf Knopfdruck, siehe „Zustände und
   Mitteilung“). Die E-Mail zu jeder dieser Arten lässt sich unter Verwaltung › Anbindungen › Mitteilungen ›
-  E-Mail-Vorlagen anpassen.
+  E-Mail-Vorlagen anpassen. Ist der Antrag für jemand anderen gestellt, steht in der Mitteilung an die Zuständigen
+  „Von … Für …“, bei einer neuen Person mit dem Zusatz „(neue Person)“.
 
 ### Person und Auswahl mit Zuständigen
 
@@ -1132,6 +1144,15 @@ Zwei Fragearten gibt es nur in Antragsformularen. Mit ihnen lässt sich auch ein
   Benutzerkonten der Anwendung oder die Personen aus dem Active Directory bzw. aus Microsoft 365. Mit „Neue
   Person möglich“ lässt sich auch jemand nennen, den es noch nicht gibt (Vorname und Nachname). Am Antrag stehen
   Name, Abteilung und Adresse, wie sie beim Absenden galten.
+  - **Sieht den Antrag** (Vorgabe: aus): Die gewählte Person liest den Antrag, findet ihn unter „Meine Anträge“
+    und bekommt die Mitteilungen zum Ergebnis, zu einem Zustand und zum Zurückziehen. Entscheiden, ändern oder
+    zurückziehen kann sie nichts. Bei Personen aus dem Verzeichnis gilt das für das Konto der Anwendung mit
+    derselben Adresse oder demselben Anmeldenamen; eine neue Person hat noch keines.
+  - **Active Directory oder Microsoft 365**: Stehen beide Verzeichnisse zur Verfügung, lässt sich die Wahl dem
+    Antrag überlassen. Wer ihn stellt, wählt dann erst das Verzeichnis und danach die Person daraus.
+  - **Neue Person als Bedingung**: Fragen, die nur für eine neue Person gelten (Eintrittsdatum, Funktion,
+    Ausstattung), erscheinen mit „Erscheint: wenn … ist eine neue Person“. Ebenso lässt sich ein Schritt daran
+    binden – etwa eine Kenntnisnahme an die IT mit der Bezeichnung „Neues Konto anlegen“.
 - **Auswahl mit Zuständigen**: eine Mehrfachauswahl, in der jeder gewählte Eintrag eine eigene Position des
   Antrags wird. Jede Position geht für sich durch den Ablauf: Die eine ist schon genehmigt und wird umgesetzt,
   während die andere noch wartet; die eine wird abgelehnt, die andere nicht. Als Einträge dienen
@@ -1143,7 +1164,9 @@ Zwei Fragearten gibt es nur in Antragsformularen. Mit ihnen lässt sich auch ein
     seinen Regeln (Bereiche, Anzeigename, nie beantragbar, Begleitgruppen) und den Dateneigentümern als
     Zuständigen. Zur Wahl steht, was die gewählte Person noch nicht hat; die Liste lädt neu, sobald die Person
     wechselt. Mit „Wie eine andere Person“ lassen sich stattdessen die Gruppen einer zweiten Person übernehmen.
-    Ein Antrag fasst höchstens 200 Gruppen.
+    Ein Antrag fasst höchstens 200 Gruppen. Mit **„Gruppen: Active Directory oder Microsoft 365“** folgt die
+    Auswahl dem Verzeichnis, das im Antrag an der Frage „Person“ davor gewählt ist; ein Antrag gilt für eines der
+    beiden.
 
   Die Auswahl aus dem Verzeichnis gehört zur Frage „Person“ desselben Verzeichnisses im Formular; ohne sie gilt
   sie für die antragstellende Person. Damit ein Eintrag „Dateneigentümer“ oder „Zuständige aus …“ am Schritt etwas
@@ -1158,6 +1181,7 @@ Zuständigen“ unter „Einträge“:
 | Katalog: … | die eingeschalteten Einträge des Katalogs, nach Rubriken | das Konto am Eintrag, sonst das des Katalogs („Zuständig ohne Angabe am Eintrag“) |
 | Gruppen: Active Directory | die abgeglichenen Gruppen der gewählten Organisationseinheiten | laut „Wer entscheidet“ unter Anbindungen › Berechtigungsanträge: **Verzeichnis** – „Verwaltet von“ der Gruppe; **Dateneigentümer** – der erste Dateneigentümer des Ortes, zu dem die Gruppe über ihren Namen gehört |
 | Gruppen: Microsoft 365 | Teams und Microsoft-365-Gruppen | **Verzeichnis** – der erste Besitzer der Gruppe; **Dateneigentümer** – der erste Dateneigentümer am Ort der Gruppe aus dem Abgleich |
+| Gruppen: Active Directory oder Microsoft 365 | die Gruppen des Verzeichnisses, das im Antrag an der Frage „Person“ gewählt ist | wie beim gewählten Verzeichnis |
 
 Ein von Hand eingetragener Ort der Dateneigentümer (ein Verzeichnis auf einem Dateiserver) steht nicht selbst zur
 Wahl: Beantragt werden Gruppen. Sein Dateneigentümer entscheidet über die Gruppen aus dem Active Directory, deren
@@ -1167,7 +1191,8 @@ Name zum Ort gehört („Namensanfang der Gruppen“ am Ort oder einzeln zugeord
 Für Gruppen aus dem Verzeichnis nennt die Umsetzung die Befehle zum Kopieren (`Add-ADGroupMember` bzw.
 `New-MgGroupMember`); die Anwendung selbst schreibt nicht ins Verzeichnis. Für eine neue Person ordnet, wer
 umsetzt, erst das angelegte Konto zu („Konto zuordnen“, davor bei Bedarf „Verzeichnis neu lesen“); vorher lässt
-sich nichts als umgesetzt melden.
+sich nichts als umgesetzt melden. Zuordnen lässt es sich, sobald der Antrag gestellt ist – auch während die
+Genehmigung noch läuft –, von allen, die an einer Umsetzung des Formulars zuständig sind, und von Administratoren.
 
 Die Gruppen kommen aus demselben Abgleich wie im Modul „Berechtigungsanträge“: Unter Anbindungen ›
 Berechtigungsanträge müssen der Bereich (Active Directory, Microsoft 365) eingeschaltet und die Gruppen
@@ -1254,10 +1279,27 @@ Eintrags (Größe, Farbe) – dafür je Variante ein Eintrag.
 Alle drei stellt jedes Antragsformular für sich ein, in der Karte „Gestellte Anträge“ unter dem Ablauf – auch nach
 dem Senden. In der Vorgabe ist die Auswertung aus, Einsicht hat niemand weiter, gelöscht wird nie.
 
-**Alle Anträge.** Die Liste aller Anträge eines Formulars – wer ihn gestellt hat, wann, bei wem er liegt, sein
-Stand, neueste zuerst, nach Stand eingrenzbar – steht hinter „Alle Anträge“ in der Liste der Antragsformulare und
-hinter „Alle Anträge“ oben am Formular (dort stehen auch Vorschau, Antworten und Auswertung). Jede Zeile öffnet
-den Antrag.
+**Alle Anträge.** Die Liste aller Anträge eines Formulars – wer ihn gestellt hat, für wen, wann, bei wem er liegt,
+sein Stand, neueste zuerst, nach Stand eingrenzbar – steht hinter „Alle Anträge“ in der Liste der Antragsformulare
+und hinter „Alle Anträge“ oben am Formular (dort stehen auch Vorschau, Antworten und Auswertung). Jede Zeile
+öffnet den Antrag.
+
+- **Umzusetzen** zeigt die offenen Anträge, in denen Genehmigtes auf die Umsetzung wartet.
+- Die **Suche** findet nach der antragstellenden Person, nach der Person, für die er gestellt ist, und nach den
+  Positionen (Bezeichnung, Name im Verzeichnis, zuständige Person). Sie gilt zusammen mit der gewählten Ansicht.
+- Die Spalte **Für** erscheint, sobald das Formular nach einer Person fragt; eine neue Person trägt die Marke
+  „neu“, solange ihr das Konto fehlt „Konto fehlt“.
+- **CSV** lädt, was die Liste gerade zeigt (Ansicht und Suche), mit einer Zeile je Position: Antrag, Datum, von
+  wem und für wen, Stand, Position mit Menge und Preis, zuständig, Schritt, Zustand, wer wann entschieden und
+  umgesetzt oder gestrichen hat, Bemerkung und Vermerk, dahinter die Antworten auf die übrigen Fragen. Höchstens
+  50.000 Zeilen.
+
+**Protokoll der Verwaltung.** Mit „Im Protokoll der Verwaltung festhalten“ (Vorgabe: aus) schreibt das Formular
+seine Anträge ins Protokoll unter Verwaltung › Protokoll: gestellt (für wen, welche Positionen), entschieden
+(genehmigt, abgelehnt, Bemerkung), Konto zugeordnet, umgesetzt, Position gestrichen, zurückgezogen – jeweils mit
+der handelnden Person, dem Formular und der Nummer des Antrags. Antworten auf Freitextfragen stehen dort nicht.
+Der Schalter gilt ab dem Umstellen; eine Vorlage nimmt ihn mit. Das Protokoll hat seine eigene Aufbewahrung und
+bleibt, wenn alte Anträge nach der Löschfrist verschwinden.
 
 **Einsicht in alle Anträge.** Wer hier steht, liest alle Anträge dieses Formulars und seine Auswertung, ohne dass
 das Formular ihm gehört: eine Gruppe, eine Abteilung, ein Standort oder einzelne Benutzer (gewählt wie bei „Senden
@@ -1290,18 +1332,21 @@ auf Anträge, die schon länger abgeschlossen sind.
 
 Ein Antragsformular mit drei Fragen und zwei Schritten bildet den Ablauf des Moduls „Berechtigungsanträge“ nach:
 
-1. Frage „Für wen“ – Art „Person“, Verzeichnis „Active Directory“ (oder „Microsoft 365“), „Neue Person möglich“.
-2. Frage „Welche Gruppen“ – Art „Auswahl mit Zuständigen“, Einträge „Gruppen: Active Directory“, „Wie eine andere
-   Person“ anbieten.
-3. Frage „Begründung“ – Art „Text“. Weitere Angaben (Eintrittsdatum, Abteilung, Kenntnisnahme) als weitere Fragen.
-4. Ablauf: Genehmigung durch „Dateneigentümer“ (so heißt die Wahl, sobald es die Frage mit Gruppen gibt), danach
-   Umsetzung durch die Gruppe „IT“.
+1. Frage „Für wen“ – Art „Person“, Verzeichnis „Active Directory“, „Microsoft 365“ oder – sind beide
+   eingerichtet – „Active Directory oder Microsoft 365“; dazu „Neue Person möglich“ und „Sieht den Antrag“.
+2. Frage „Welche Gruppen“ – Art „Auswahl mit Zuständigen“, Einträge „Gruppen: …“ desselben Verzeichnisses, „Wie
+   eine andere Person“ anbieten.
+3. Frage „Begründung“ – Art „Text“. Angaben nur für neue Personen (Eintrittsdatum, Funktion) als weitere Fragen
+   mit „Erscheint: wenn „Für wen“ ist eine neue Person“.
+4. Ablauf: eine Kenntnisnahme an die Gruppe „IT“ mit der Bezeichnung „Neues Konto anlegen“, *wenn* „Antwort: Für
+   wen“ ist eine neue Person; dann die Genehmigung durch „Dateneigentümer“ (so heißt die Wahl, sobald es die Frage
+   mit Gruppen gibt); danach die Umsetzung durch die Gruppe „IT“, mit „Darf den Antrag zurückziehen“.
+5. Unter „Gestellte Anträge“: „Im Protokoll der Verwaltung festhalten“, die Auswertung, die Löschfrist und unter
+   „Einsicht in alle Anträge“, wer – wie im Modul die IT – alle Anträge sieht, durchsucht, als CSV lädt und
+   auswertet (siehe „Auswertung, Einsicht und Aufbewahrung“).
 
-Für Active Directory und Microsoft 365 zusammen braucht es zwei Antragsformulare oder je Verzeichnis ein Paar aus
-Person und Auswahl. Auswertung mit Jahresbericht und das Löschen alter Anträge schaltet das Antragsformular
-selbst ein, und unter „Einsicht in alle Anträge“ steht dort, wer – wie im Modul die IT – alle Anträge sieht und
-auswertet (siehe „Auswertung, Einsicht und Aufbewahrung“). Umsetzen kann im Antragsformular, wer am Schritt
-„Umsetzung“ zuständig ist.
+Umsetzen kann im Antragsformular, wer am Schritt „Umsetzung“ zuständig ist. Anträge aus dem Modul
+„Berechtigungsanträge“ gehen nicht in ein Antragsformular über; sie bleiben im Modul.
 
 ### Weiteres
 

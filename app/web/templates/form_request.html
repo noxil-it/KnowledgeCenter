@@ -42,7 +42,8 @@
         <div class="mt-2 rounded-lg border border-line bg-bg px-4 py-3 whitespace-pre-line [overflow-wrap:anywhere]">{{ q.body }}</div></details></dd>
     {% elif q.kind == "person" and r.people.get(q.id) %}
     {% set p = r.people[q.id] %}
-    <dd><span class="font-medium [overflow-wrap:anywhere]">{{ p.name }}</span>{% if p.title or p.department %} · {{ [p.title, p.department] | select | join(" · ") }}{% endif %}
+    {# das Verzeichnis steht dabei, wenn es erst im Antrag gewählt wurde (C-294) #}
+    <dd><span class="font-medium [overflow-wrap:anywhere]">{{ p.name }}</span>{% if p.title or p.department %} · {{ [p.title, p.department] | select | join(" · ") }}{% endif %}{% if q.config.source == "verzeichnis" %} · {{ area_labels.get(p.source, "") }}{% endif %}
       {% if p.is_new %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">Neue Person{% if p.source != "konten" %} · {% if not p.external_key %}Konto noch nicht zugeordnet{% else %}Konto: {{ p.login or p.email or p.external_key }} · {{ p.account_by_name }} · {{ p.account_at | dt }}{% endif %}{% endif %}</span>
       {% elif p.email %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ p.email }}</span>{% endif %}</dd>
     {% else %}

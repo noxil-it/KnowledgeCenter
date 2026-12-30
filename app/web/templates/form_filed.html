@@ -1,28 +1,46 @@
 {% extends "base.html" %}
 {% block title %}Anträge – {{ form.title }}{% endblock %}
-{# Alle Anträge eines Antragsformulars (C-287): für den Eigentümer, Administratoren und alle unter „Einsicht“ #}
+{# Alle Anträge eines Antragsformulars (C-287): für den Eigentümer, Administratoren und alle unter „Einsicht“.
+   Suche nach Person und Position, Ansicht „Umzusetzen“, Spalte „Für“, CSV je Position (C-297). #}
+{% set with_q = ("&q=" ~ (q | urlencode)) if q else "" %}
+{% set for_whom = rows | selectattr("people") | list | length > 0 %}
 {% set badges = {"offen": "badge-slide", "genehmigt": "badge-sheet", "umgesetzt": "badge-sheet", "abgelehnt": "badge-pdf", "zurueckgezogen": "badge-off"} %}
 {% block content %}
 <p class="text-sm"><a class="text-link hover:underline" href="/antraege{{ '?ansicht=formulare' if owns }}">← Anträge</a></p>
 <div class="mt-2 flex flex-wrap items-center gap-3">
   <h1 class="page-title mr-auto [overflow-wrap:anywhere]">{{ form.title }}</h1>
+  {% if counts[""] or q %}<a class="btn btn-quiet" href="/formulare/{{ form.id }}/antraege.csv{{ ('?' ~ filter) if filter }}" download>CSV</a>{% endif %}
   {% if form.report %}<a class="btn btn-quiet" href="/formulare/{{ form.id }}/auswertung">Auswertung</a>{% endif %}
   {% if owns %}<a class="btn btn-quiet" href="/formulare/{{ form.id }}/bearbeiten">Bearbeiten</a>{% endif %}
 </div>
-<div class="mt-6 flex flex-wrap gap-2.5" role="group" aria-label="Stand">
-  <a class="chip {{ 'chip-on' if not state }}" href="/formulare/{{ form.id }}/antraege" {% if not state %}aria-current="page"{% endif %}>Alle<span class="ml-1.5 tabular-nums text-muted">{{ counts[""] }}</span></a>
-  {% for key, label in states if counts[key] or state == key %}
-  <a class="chip {{ 'chip-on' if state == key }}" href="/formulare/{{ form.id }}/antraege?stand={{ key }}" {% if state == key %}aria-current="page"{% endif %}>{{ label | t | capitalize }}<span class="ml-1.5 tabular-nums text-muted">{{ counts[key] }}</span></a>
-  {% endfor %}
+<div class="mt-6 flex flex-wrap items-center gap-2.5">
+  <div class="flex flex-wrap gap-2.5" role="group" aria-label="Stand">
+    <a class="chip {{ 'chip-on' if not state }}" href="/formulare/{{ form.id }}/antraege{{ ('?' ~ with_q[1:]) if with_q }}" {% if not state %}aria-current="page"{% endif %}>Alle<span class="ml-1.5 tabular-nums text-muted">{{ counts[""] }}</span></a>
+    {% for key, label in states if counts[key] or state == key %}
+    <a class="chip {{ 'chip-on' if state == key }}" href="/formulare/{{ form.id }}/antraege?stand={{ key }}{{ with_q }}" {% if state == key %}aria-current="page"{% endif %}>{{ label | t | capitalize }}<span class="ml-1.5 tabular-nums text-muted">{{ counts[key] }}</span></a>
+    {% endfor %}
+    {# Genehmigtes wartet auf die Umsetzung #}
+    {% if counts[waiting] or state == waiting %}
+    <a class="chip {{ 'chip-on' if state == waiting }}" href="/formulare/{{ form.id }}/antraege?stand={{ waiting }}{{ with_q }}" {% if state == waiting %}aria-current="page"{% endif %}>Umzusetzen<span class="ml-1.5 tabular-nums text-muted">{{ counts[waiting] }}</span></a>
+    {% endif %}
+  </div>
+  <form method="get" action="/formulare/{{ form.id }}/antraege" class="ml-auto flex w-full gap-2 sm:w-auto" role="search">
+    {% if state %}<input type="hidden" name="stand" value="{{ state }}">{% endif %}
+    <input class="input min-w-0 flex-1 sm:w-72" type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Person oder Position" aria-label="Anträge durchsuchen">
+    <button type="submit" class="btn btn-quiet">Suchen</button>
+  </form>
 </div>
 <section class="card relative mt-4 overflow-x-auto" aria-label="Alle Anträge">
   {% if rows %}
   <table class="data-table">
-    <thead><tr><th>Antrag von</th><th>Gestellt</th><th>Liegt bei</th><th>Stand</th></tr></thead>
+    <thead><tr><th>Antrag von</th>{% if for_whom %}<th>Für</th>{% endif %}<th>Gestellt</th><th>Liegt bei</th><th>Stand</th></tr></thead>
     <tbody>
       {% for r in rows %}
       <tr>
         <td class="font-semibold [overflow-wrap:anywhere]"><a class="hover:text-link" href="/formulare/antrag/{{ r.id }}">{{ r.requester or "Konto gelöscht" }}</a></td>
+        {% if for_whom %}
+        <td class="min-w-32 [overflow-wrap:anywhere]">{% for p in r.people %}<span class="block">{{ p.name }}{% if p.open %} <span class="badge badge-slide whitespace-nowrap">Konto fehlt</span>{% elif p.new %} <span class="badge badge-off">neu</span>{% endif %}</span>{% else %}–{% endfor %}</td>
+        {% endif %}
         <td class="whitespace-nowrap">{{ r.created_at | dt }}</td>
         <td class="[overflow-wrap:anywhere]">{% if r.approval == "offen" %}{{ r.approver or (r.requester if r.asked) or "–" }}{% else %}{{ r.decider or "–" }}{% endif %}</td>
         <td><span class="badge {{ badges[r.approval] }}">{{ dict(states)[r.approval] | t }}</span></td>
@@ -31,7 +49,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty p-6">{{ "Keine Anträge mit diesem Stand." if state else "Noch keine Anträge." }}</p>
+  <p class="empty p-6">{{ "Keine Treffer." if q else "Keine Anträge mit diesem Stand." if state else "Noch keine Anträge." }}</p>
   {% endif %}
 </section>
 {% if more %}<p class="mt-4"><a class="btn btn-quiet btn-small" href="{{ more }}">Ältere Anträge</a></p>{% endif %}
