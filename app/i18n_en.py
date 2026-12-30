@@ -990,6 +990,8 @@ TEXTS = {
     'Orte': 'Locations',
     'Orte, Eigentümer': 'Locations, owners',
     'Ortszeit des Servers. Leer: nur auf Knopfdruck.': 'Local time of the server. Empty: only at the push of a button.',
+    'Nur zusammen mit dem Abgleich aus Microsoft 365 unter Dateneigentümer.':
+        'Only together with the sync from Microsoft 365 under Data owners.',
     'PDF, Word (.docx) oder Excel (.xlsx), bis': 'PDF, Word (.docx) or Excel (.xlsx), up to',
     'Person (leer: unbesetzt': 'Person (empty: vacant',
     'Person, Abteilung oder Gesellschaft': 'Person, department or company',

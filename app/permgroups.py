@@ -1,6 +1,7 @@
 """Berechtigungsgruppen: die Gruppen, über die Zugriff vergeben wird, und wer über sie entscheidet (C-148).
 
-Zwei Bereiche, jeder mit eigenem Schalter (permreq_ad, permreq_m365):
+Zwei Bereiche, jeder mit eigenem Schalter (permreq_ad, permreq_m365; Microsoft 365 zählt nur, wenn auch die
+Dateneigentümer von dort abgleichen, owners_m365 – siehe areas):
 
 - **Active Directory**: alle Gruppen unter den eingetragenen Organisationseinheiten (permreq_ad_bases, eine oder
   mehrere; leer: die Suchbasis der Anmeldung). Gelesen werden Name, Eintrag (DN), Beschreibung und „Verwaltet von“
@@ -82,8 +83,10 @@ class Member:
 
 
 def areas(settings: Settings) -> tuple[str, ...]:
-    """Eingeschaltete Bereiche, in fester Reihenfolge."""
-    return tuple(key for key, on in (("ad", settings.permreq_ad), ("m365", settings.permreq_m365)) if on)
+    """Eingeschaltete Bereiche, in fester Reihenfolge. Microsoft 365 nur, wenn auch die Dateneigentümer Teams und
+    Gruppen von dort abgleichen (owners_m365, C-301): Ist das aus, fragt nichts nach Gruppen aus Microsoft 365."""
+    return tuple(key for key, on in (("ad", settings.permreq_ad),
+                                     ("m365", settings.permreq_m365 and settings.owners_m365)) if on)
 
 
 def bases(settings: Settings) -> list[str]:
@@ -458,12 +461,12 @@ async def memberships(app, area: str, person: dict, *, nested: bool) -> set[str]
 async def fetch(app) -> dict[str, tuple[list[Group], list[Member]]]:
     settings: Settings = app.state.settings
     found = {}
-    if settings.permreq_ad:
+    if "ad" in areas(settings):
         found["ad"] = await asyncio.to_thread(fetch_ad, app.state.ldap, settings)
         if not found["ad"][0]:
             raise PermGroupError("Unter den eingetragenen Organisationseinheiten steht keine Gruppe; es wurde nichts "
                                  "geändert.")
-    if settings.permreq_m365:
+    if "m365" in areas(settings):
         found["m365"] = await fetch_m365(app)
     if not found:
         raise PermGroupError("Weder Active Directory noch Microsoft 365 ist für Berechtigungsanträge eingeschaltet.")
