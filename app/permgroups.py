@@ -469,7 +469,7 @@ async def fetch(app) -> dict[str, tuple[list[Group], list[Member]]]:
     if "m365" in areas(settings):
         found["m365"] = await fetch_m365(app)
     if not found:
-        raise PermGroupError("Weder Active Directory noch Microsoft 365 ist für Berechtigungsanträge eingeschaltet.")
+        raise PermGroupError("Weder Active Directory noch Microsoft 365 ist für Berechtigungsgruppen eingeschaltet.")
     return found
 
 

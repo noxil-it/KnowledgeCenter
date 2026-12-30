@@ -43,7 +43,7 @@
       <input class="input" id="pa-vorname" name="vorname" value="{{ entered.vorname }}" maxlength="100" {{ "required" if new }} :required="isNew" :disabled="!isNew"></div>
     <div><label class="field-label" for="pa-nachname">Nachname</label>
       <input class="input" id="pa-nachname" name="nachname" value="{{ entered.nachname }}" maxlength="100" {{ "required" if new }} :required="isNew" :disabled="!isNew"></div>
-    {# weitere Angaben, wie unter Anbindungen › Berechtigungsanträge eingestellt (C-167) #}
+    {# weitere Angaben, wie unter Anbindungen › Berechtigungsgruppen (Modul Berechtigungsanträge) eingestellt (C-167) #}
     {% for f in fields %}
     {% set given = entered[f.key] %}
     {% if f.kind == "janein" %}

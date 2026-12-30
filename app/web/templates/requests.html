@@ -103,7 +103,7 @@
 {% elif view == "kataloge" %}
 {# Kataloge (C-266): die Datengrundlage der „Auswahl mit Zuständigen“, einmal gepflegt für alle Antragsformulare #}
 <section class="card relative mt-6 overflow-x-auto" aria-label="Kataloge">
-  {% if catalogs %}
+  {% if catalogs or directories %}
   <table class="data-table">
     <thead><tr><th>Katalog</th><th>Einträge</th><th>Verwendet in</th></tr></thead>
     <tbody>
@@ -115,12 +115,22 @@
         <td class="whitespace-nowrap">{% if c.forms %}{{ c.forms }} {{ "Antragsformular" if c.forms == 1 else "Antragsformularen" }}{% else %}–{% endif %}</td>
       </tr>
       {% endfor %}
+      {# Gruppen der Verzeichnisse (C-302): gepflegt im Verzeichnis, eingerichtet unter Anbindungen › Berechtigungsgruppen #}
+      {% for d in directories %}
+      <tr>
+        <td class="[overflow-wrap:anywhere]">{% if is_admin %}<a class="font-semibold hover:text-link" href="/verwaltung/berechtigungsgruppen{{ ('?bereich=' ~ d.area) if directories | length > 1 }}">Gruppen: {{ d.label }}</a>{% else %}<span class="font-semibold">Gruppen: {{ d.label }}</span>{% endif %}
+          <span class="block text-sm text-muted">Aus dem Verzeichnis{% if d.synced_at %} · abgeglichen {{ d.synced_at | dt }}{% endif %}</span></td>
+        <td class="whitespace-nowrap">{{ d.groups }}</td>
+        <td class="whitespace-nowrap">{% if d.forms %}{{ d.forms }} {{ "Antragsformular" if d.forms == 1 else "Antragsformularen" }}{% else %}–{% endif %}</td>
+      </tr>
+      {% endfor %}
     </tbody>
   </table>
   {% else %}
   <p class="empty p-6">Noch keine Kataloge.</p>
   {% endif %}
 </section>
+{% if is_admin %}<p class="mt-3 text-sm"><a class="text-link hover:underline" href="{{ groups_setup }}">Gruppen aus dem Verzeichnis einrichten</a></p>{% endif %}
 {% else %}
 <section class="card relative mt-6 overflow-x-auto" aria-label="{{ 'Vorlagen' if view == 'vorlagen' else 'Antragsformulare' }}">
   {% if rows %}

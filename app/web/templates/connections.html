@@ -183,7 +183,7 @@
     </div>
     {% endif %}
 
-    {% if area.key == "berechtigungsantraege" %}
+    {% if area.key == "berechtigungsgruppen" %}
     {% set last = permreq_sync.state %}
     <div class="card mt-4 flex flex-wrap items-center gap-x-6 gap-y-4 p-6" aria-label="Stand des Abgleichs">
       <dl class="grid min-w-0 flex-1 basis-80 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
@@ -195,8 +195,6 @@
         {% endif %}
         <dt class="text-muted">Nächster Abgleich</dt>
         <dd>{% if not permreq_sync.on %}kein Bereich eingeschaltet{% elif not permreq_sync.next %}nur auf Knopfdruck{% elif permreq_sync.next <= permreq_sync.now %}in Kürze{% else %}{{ permreq_sync.next | dt }}{% endif %}</dd>
-        <dt class="text-muted">Modul</dt>
-        <dd>{{ {"an": "an", "test": "Testbetrieb", "aus": "aus"}[permreq_sync.module] }} · <a class="text-link hover:underline" href="/verwaltung/berechtigungen?ansicht=module">Module</a></dd>
       </dl>
       <div class="flex flex-wrap gap-2">
         {% if permreq_sync.on %}

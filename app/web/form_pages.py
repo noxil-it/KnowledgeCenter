@@ -11,12 +11,14 @@ from sqlalchemy import text
 from app import approvals, audience, catalogs, flowreport, flows, formpicks, forms, permgroups, productindex, syncjobs
 from app.auth.deps import Forbidden, csrf_protect, current_session, require
 from app.auth.service import Session, User
+from app.connections import connection_url
 from app.digits import is_number
 from app.web.common import IntOrZero, redirect, render
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger("kc.forms")
 PAGE = "/formulare"
+GROUPS_SETUP = connection_url("berechtigungsgruppen")  # wo die Gruppen der Verzeichnisse eingerichtet werden
 MINE = "meine"  # Ansicht „Meine Anträge“ der Seite Anträge (C-298)
 READER = Depends(require("leser"))
 # Umfragen und Anträge sind zwei Module mit je einem Recht zum Erstellen (C-248). Ein einzelnes Formular liegt für
@@ -131,11 +133,14 @@ async def requests_page(request: Request, ansicht: str = "", stand: str = "", vo
         rows = await _own_forms(conn, user, requests=True, templates=view == "vorlagen") \
             if view in ("formulare", "vorlagen") else []
         listed = await catalogs.listing(conn) if view == "kataloge" else []
+        # daneben die Gruppen der Verzeichnisse: dieselbe Art Datengrundlage, gepflegt im Verzeichnis (C-302)
+        directories = await formpicks.directories(conn, request.app.state.settings) if view == "kataloge" else []
     if len(mine) > flows.FILED_PAGE:
         mine = mine[:flows.FILED_PAGE]
         more = f"{forms.REQUESTS}?{urlencode({'ansicht': MINE, **({'stand': state} if state else {}), 'vor': mine[-1]['id']})}"
     return render(request, "requests.html", {
         "view": view, "rows": rows, "catalogs": listed, "can_write": can_write, "can_catalogs": can_catalogs,
+        "directories": directories, "is_admin": user.has("admin"), "groups_setup": GROUPS_SETUP,
         "applications": applications, "to_decide": to_decide, "insight": insight,
         "requests": mine, "counts": counts, "state": state, "more": more,
         "status_labels": forms.STATUS_LABELS, "states": flows.STATES},
@@ -213,6 +218,7 @@ def _fixed(questions: list[dict], listed: list[dict]) -> list[dict]:
     for q in questions:
         config = q.get("config") or {}
         entry = {"label": q["label"], "kind": kinds.get(q["kind"], q["kind"]), "basis": "", "catalog": None,
+                 "directory": q["kind"] == "eintraege" and config.get("source") in formpicks.CHOSEN,
                  "notes": [text for key, text in (("allow_new", "Neue Person möglich"), ("informed", "Sieht den Antrag"))
                            if q["kind"] == "person" and config.get(key)]}
         if config.get("source") == catalogs.SOURCE:
@@ -253,6 +259,7 @@ async def edit_page(request: Request, form_id: int, user: User = EDITOR, session
         "total": total, "done": done, "status_labels": forms.STATUS_LABELS, "can_news": user.can("news.write"),
         "home": forms.home(form), "keep_months": flows.KEEP_MONTHS, "can_catalogs": user.can(catalogs.RIGHT),
         "viewers": viewers, "viewer_kinds": flows.VIEWER_KINDS,
+        "is_admin": user.has("admin"),
     }, session=session, active=_tab(form))
 
 

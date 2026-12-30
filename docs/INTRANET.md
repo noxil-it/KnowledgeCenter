@@ -588,7 +588,7 @@ Module). Beantragt wird die Mitgliedschaft in einer Gruppe: im Active Directory,
 
 Derselbe Ablauf lässt sich auch ohne dieses Modul als Antragsformular unter „Anträge“ bauen, nach eigenen Vorgaben
 (Abschnitt „Anträge“, „Einen Berechtigungsantrag selbst bauen“); der Abgleich der Gruppen und seine Regeln unter
-Anbindungen › Berechtigungsanträge gelten für beides.
+Anbindungen › Berechtigungsgruppen gelten für beides.
 
 ### Antrag stellen
 
@@ -717,18 +717,31 @@ eine Liste von Feldern:
 
 ### Berechtigungsgruppen und wer entscheidet
 
-Eingestellt unter **Verwaltung › Anbindungen › Berechtigungsanträge**.
+Eingestellt unter **Verwaltung › Anbindungen › Berechtigungsgruppen**. Der Bereich gilt für die Antragsformulare
+unter „Anträge“ und für das Modul Berechtigungsanträge; er wirkt auch, wenn das Modul aus ist. Bis 0.172.1 hieß er
+„Berechtigungsanträge“; die alte Adresse des Reiters führt weiter hierher.
 
 | Einstellung | Wirkung |
 |---|---|
-| Active Directory | Gruppen aus dem Active Directory lassen sich beantragen. Setzt die Anbindung unter Anbindungen › Anmeldung voraus (Dienstkonto mit Leserecht). |
-| Microsoft 365 | Teams und Microsoft-365-Gruppen lassen sich beantragen. Setzt die eingerichtete Anbindung an Microsoft 365 voraus ([ANMELDUNG.md](ANMELDUNG.md)) und gilt nur, wenn unter Anbindungen › Dateneigentümer auch „Teams, Gruppen und SharePoint-Seiten aus Microsoft 365 abgleichen“ eingeschaltet ist. Ist einer der beiden Schalter aus, fragt weder der Abgleich noch ein Antrag nach Gruppen aus Microsoft 365; was von dort gespeichert war, entfernt der nächste Abgleich. |
+| Active Directory: Gruppen abgleichen | Gruppen aus dem Active Directory stehen in Anträgen zur Wahl. Setzt die Anbindung unter Anbindungen › Anmeldung voraus (Dienstkonto mit Leserecht). |
+| Microsoft 365: Teams und Microsoft-365-Gruppen abgleichen | Teams und Microsoft-365-Gruppen stehen in Anträgen zur Wahl. Setzt die eingerichtete Anbindung an Microsoft 365 voraus ([ANMELDUNG.md](ANMELDUNG.md)) und gilt nur, wenn unter Anbindungen › Dateneigentümer auch „Teams, Gruppen und SharePoint-Seiten aus Microsoft 365 abgleichen“ eingeschaltet ist. Ist einer der beiden Schalter aus, fragt weder der Abgleich noch ein Antrag nach Gruppen aus Microsoft 365; was von dort gespeichert war, entfernt der nächste Abgleich. |
 | Organisationseinheiten | Die Organisationseinheiten, in denen die Berechtigungsgruppen liegen, als Baum zum Auf- und Zuklappen und Ankreuzen; beliebig viele. Zur Wahl stehen die Organisationseinheiten der **ganzen Domäne**, nicht nur die unter der Suchbasis der Anmeldung: Die Gruppen liegen oft daneben. Unter **Weitere Einträge** steht, was das Verzeichnis nicht zur Auswahl gibt, je Zeile ein Eintrag (ein Container wie `CN=Users,DC=firma,DC=local`, eine andere Domäne, auf die das Dienstkonto zugreifen kann). Nichts gewählt: die Suchbasis der Anmeldung. Ist das Verzeichnis gerade nicht lesbar, steht dort ein Textfeld (ein Eintrag wie `OU=Gruppen,DC=firma,DC=local` je Zeile). Die Personen („Für wen“) kommen weiter aus der Suchbasis der Anmeldung. |
 | Untergeordnete Organisationseinheiten einschließen | **An** (Vorgabe): Eine gewählte Organisationseinheit gilt mit allen darunter. Im Baum sind die untergeordneten dann angekreuzt und gesperrt; es genügt, die oberste zu wählen, und was später darunter angelegt wird, gehört von selbst dazu. **Aus**: Es zählen nur die Gruppen, die unmittelbar in einer gewählten Organisationseinheit liegen; jede untergeordnete wird eigens angekreuzt. Ein zugeklappter Zweig nennt, wie viele darunter gewählt sind. Der Schalter gilt auch für die „Weiteren Einträge“. |
 | Wer entscheidet | **Verzeichnis** (Vorgabe): im Active Directory die Person aus „Verwaltet von“ (`managedBy`) der Gruppe, in Microsoft 365 der Besitzer der Gruppe. **Dateneigentümer**: der erste Eintrag am Ort der Gruppe in der Liste der Dateneigentümer. |
-| Neuer Benutzer: weitere Angaben | Was der Antrag zu einem neuen Benutzer außer Vorname und Nachname abfragt; Einzelheiten unter „Angaben zu einem neuen Benutzer“. |
 | Täglicher Abgleich | Uhrzeit, zu der Gruppen und Personen neu gelesen werden (Vorgabe 03:30); leer: nur mit „Jetzt abgleichen“. |
 | Nicht zur Auswahl, Nie beantragbar, Wird mit beantragt, Anzeigename | Regeln für die Namen der Gruppen, unter „Erweitert“; Einzelheiten unter „Regeln für die Namen der Gruppen“. |
+
+Darunter steht, solange das Modul Berechtigungsanträge eingeschaltet oder im Testbetrieb ist, der Bereich **Modul
+Berechtigungsanträge** mit dem, was nur das Modul braucht:
+
+| Einstellung | Wirkung |
+|---|---|
+| Neuer Benutzer: weitere Angaben | Was der Antrag zu einem neuen Benutzer außer Vorname und Nachname abfragt; Einzelheiten unter „Angaben zu einem neuen Benutzer“. |
+| Erinnern nach … Tagen | Erinnerung an offene Anträge des Moduls; 0: aus. |
+| Abgeschlossene Anträge löschen nach … Monaten | Löschfrist für Anträge des Moduls; 0: nie. |
+
+Antragsformulare regeln dasselbe je Formular: eigene Fragen zur neuen Person, Erinnerung je Schritt, Löschfrist
+am Formular.
 
 Es entscheidet je Gruppe **eine** Person. Das Feld „Verwaltet von“ hält nur einen Eintrag; hat eine Gruppe in
 Microsoft 365 mehrere Besitzer, gilt der erste nach dem Namen, am Ort der Dateneigentümer der erste der Liste.
@@ -771,7 +784,7 @@ zur Auswahl“. Müssen sie eigens vergeben werden, gehören die Endungen unter 
 sind reguläre Ausdrücke und das Ausnehmen einer Organisationseinheit unterhalb einer gewählten; stattdessen die
 Organisationseinheiten einzeln ankreuzen.
 
-**Gruppen ansehen** (Verwaltung › Anbindungen › Berechtigungsanträge) listet die gelesenen Gruppen mit Bereich,
+**Gruppen ansehen** (Verwaltung › Anbindungen › Berechtigungsgruppen) listet die gelesenen Gruppen mit Bereich,
 Pfad und der Person, die entscheidet. Die Seite öffnet mit der Ansicht **Beantragbar**: was im Antrag unter
 „Einzelne Rechte“ zur Wahl steht. Weitere Ansichten, jeweils mit der Zahl der Gruppen:
 
@@ -1187,7 +1200,7 @@ Zuständigen“ unter „Einträge“:
 |---|---|---|
 | Eigene Liste | was im Baukasten an der Frage eingetragen ist | das Konto, das dort neben dem Eintrag gewählt ist |
 | Katalog: … | die eingeschalteten Einträge des Katalogs, nach Rubriken | das Konto am Eintrag, sonst das des Katalogs („Zuständig ohne Angabe am Eintrag“) |
-| Gruppen: Active Directory | die abgeglichenen Gruppen der gewählten Organisationseinheiten | laut „Wer entscheidet“ unter Anbindungen › Berechtigungsanträge: **Verzeichnis** – „Verwaltet von“ der Gruppe; **Dateneigentümer** – der erste Dateneigentümer des Ortes, zu dem die Gruppe über ihren Namen gehört |
+| Gruppen: Active Directory | die abgeglichenen Gruppen der gewählten Organisationseinheiten | laut „Wer entscheidet“ unter Anbindungen › Berechtigungsgruppen: **Verzeichnis** – „Verwaltet von“ der Gruppe; **Dateneigentümer** – der erste Dateneigentümer des Ortes, zu dem die Gruppe über ihren Namen gehört |
 | Gruppen: Microsoft 365 | Teams und Microsoft-365-Gruppen | **Verzeichnis** – der erste Besitzer der Gruppe; **Dateneigentümer** – der erste Dateneigentümer am Ort der Gruppe aus dem Abgleich |
 | Gruppen: Active Directory oder Microsoft 365 | die Gruppen des Verzeichnisses, das im Antrag an der Frage „Person“ gewählt ist | wie beim gewählten Verzeichnis |
 | Gruppen: Active Directory und Microsoft 365 | die Gruppen beider Verzeichnisse, unter je einer Überschrift – je Verzeichnis, was das Konto der Person dort noch nicht hat. Hat sie in einem kein Konto, steht von dort nichts zur Wahl, und die Liste sagt es. „Wie eine andere Person“ übernimmt deren Gruppen aus beiden | je Gruppe wie bei ihrem Verzeichnis |
@@ -1203,9 +1216,12 @@ umsetzt, erst das angelegte Konto zu („Konto zuordnen“, davor bei Bedarf „
 sich nichts als umgesetzt melden. Zuordnen lässt es sich, sobald der Antrag gestellt ist – auch während die
 Genehmigung noch läuft –, von allen, die an einer Umsetzung des Formulars zuständig sind, und von Administratoren.
 
-Die Gruppen kommen aus demselben Abgleich wie im Modul „Berechtigungsanträge“: Unter Anbindungen ›
-Berechtigungsanträge müssen der Bereich (Active Directory, Microsoft 365) eingeschaltet und die Gruppen
-abgeglichen sein. Das Modul selbst darf dabei ausgeschaltet sein. Ist der Bereich aus, steht an der Frage „Dieses
+Die Gruppen kommen aus dem Abgleich der Berechtigungsgruppen: Unter Anbindungen › Berechtigungsgruppen müssen der
+Bereich (Active Directory, Microsoft 365) eingeschaltet und die Gruppen abgeglichen sein. Das Modul
+„Berechtigungsanträge“ braucht es dafür nicht. Unter Anträge › Kataloge stehen die eingeschalteten Verzeichnisse
+neben den eigenen Katalogen, mit der Zahl der Gruppen zur Wahl, dem letzten Abgleich und den Antragsformularen, die
+sie verwenden; Administratoren kommen von dort und im Baukasten über „Gruppen ansehen“ zur Liste der Gruppen und
+über „Gruppen aus dem Verzeichnis einrichten“ zu den Einstellungen. Ist der Bereich aus, steht an der Frage „Dieses
 Verzeichnis ist nicht eingerichtet“, und der Antrag geht nicht ab.
 
 ### Kataloge

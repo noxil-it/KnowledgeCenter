@@ -137,11 +137,13 @@
               {% for c in catalogs %}<option value="katalog:{{ c.id }}">Katalog: {{ c.name }}</option>{% endfor %}
             </select>
           </div>
-          <label class="flex min-h-11 items-center gap-2 text-sm" x-show="['ad', 'm365', 'verzeichnis'].includes(q.source)"><input type="checkbox" x-model="q.like"> „Wie eine andere Person“ anbieten</label>
+          <label class="flex min-h-11 items-center gap-2 text-sm" x-show="directories.includes(q.source)"><input type="checkbox" x-model="q.like"> „Wie eine andere Person“ anbieten</label>
           {% if can_catalogs %}
           <a class="flex min-h-11 items-center text-sm text-link hover:underline" x-show="q.source.startsWith('katalog:')" :href="'/antraege/kataloge/' + q.source.slice(8)" target="_blank" rel="noopener">Katalog öffnen</a>
           <a class="flex min-h-11 items-center text-sm text-link hover:underline" x-show="!q.source.startsWith('katalog:')" href="/antraege?ansicht=kataloge" target="_blank" rel="noopener">Kataloge pflegen</a>
           {% endif %}
+          {# Gruppen eines Verzeichnisses: ansehen, was zur Wahl steht (C-302) #}
+          {% if is_admin %}<a class="flex min-h-11 items-center text-sm text-link hover:underline" x-show="directories.includes(q.source)" href="/verwaltung/berechtigungsgruppen" target="_blank" rel="noopener">Gruppen ansehen</a>{% endif %}
         </div>
         {% endif %}
         <div class="mt-3 space-y-2 sm:pl-12" x-show="hasOptions(q)">
@@ -237,7 +239,7 @@
           <span class="text-sm [overflow-wrap:anywhere]">
             <span class="text-muted">{{ q.kind | t }}</span>
             {% if q.catalog %}<span class="mt-0.5 block"><span class="text-muted">Datengrundlage:</span> Katalog: {{ q.catalog.name }}{% if can_catalogs %} · <a class="text-link hover:underline" href="/antraege/kataloge/{{ q.catalog.id }}">Katalog öffnen</a>{% endif %}</span>
-            {% elif q.basis %}<span class="mt-0.5 block"><span class="text-muted">Datengrundlage:</span> {{ q.basis | t }}</span>{% endif %}
+            {% elif q.basis %}<span class="mt-0.5 block"><span class="text-muted">Datengrundlage:</span> {{ q.basis | t }}{% if q.directory and is_admin %} · <a class="text-link hover:underline" href="/verwaltung/berechtigungsgruppen">Gruppen ansehen</a>{% endif %}</span>{% endif %}
             {% if q.notes %}<span class="mt-0.5 block">{% for note in q.notes %}{{ note | t }}{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}
           </span>
         </li>

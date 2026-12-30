@@ -327,3 +327,20 @@ async def prepare(conn: AsyncConnection, settings: Settings, questions: list[dic
             entry["person"] = asked["id"] if asked else None
         found[q["id"]] = entry
     return found
+
+
+async def directories(conn: AsyncConnection, settings: Settings) -> list[dict]:
+    """Die eingeschalteten Verzeichnisse für die Übersicht der Kataloge (C-302): area, label, groups (Gruppen zur
+    Wahl), forms (Antragsformulare, die Gruppen von dort anbieten), synced_at (letzter Abgleich)."""
+    areas = permgroups.areas(settings)
+    if not areas:
+        return []
+    groups = await permgroups.catalog(conn, settings)
+    used = (await conn.execute(text(
+        "SELECT q.config ->> 'source', q.form_id FROM form_questions q "
+        "WHERE q.kind = 'eintraege' AND q.config ->> 'source' = ANY(:s)"), {"s": list(CHOSEN)})).all()
+    synced = (await permgroups.sync_state(conn)).synced_at
+    return [{"area": area, "label": permgroups.AREA_LABELS[area], "synced_at": synced,
+             "groups": sum(g["area"] == area for g in groups),
+             "forms": len({form for source, form in used if source == area or source not in DIRECTORY})}
+            for area in areas]

@@ -28,7 +28,7 @@ MANAGER = Depends(require("permreq.manage"))
 VIEWS = (("meine", "Meine Anträge"), ("entscheiden", "Zu entscheiden"))
 ALL = ("alle", "Alle Anträge")  # nur mit dem Recht zum Verwalten
 GROUPS_PAGE = "/verwaltung/berechtigungsgruppen"
-CONNECTION = connection_url("berechtigungsantraege")
+CONNECTION = connection_url("berechtigungsgruppen")
 ADMIN = Depends(require("admin"))
 # Ansichten der Liste „Gruppen ansehen“. Die erste ist die Vorgabe: was im Antrag unter „Einzelne Rechte“ zur Wahl steht.
 GROUP_VIEWS = (("", "Beantragbar"), ("alle", "Alle"), ("auswahl", "Nicht zur Auswahl"), ("begleit", "Wird mit beantragt"),
@@ -99,7 +99,7 @@ async def sync_groups(request: Request, user: User = ADMIN):
     """Sofort abgleichen; läuft gerade ein Abgleich, dessen Ende abwarten statt einen zweiten zu starten."""
     back = GROUPS_PAGE if (await request.form()).get("zurueck") == "liste" else CONNECTION
     if not permgroups.areas(request.app.state.settings):
-        return redirect(back, error="Für Berechtigungsanträge ist kein Bereich eingeschaltet.")
+        return redirect(back, error="Für Berechtigungsgruppen ist kein Bereich eingeschaltet.")
     done = await syncjobs.run(request.app, permgroups.JOB)
     if done.status != "ok":
         return redirect(back, error=f"Abgleich fehlgeschlagen: {done.error}")

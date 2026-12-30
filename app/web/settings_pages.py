@@ -12,6 +12,7 @@ from app import mailtemplates, org, owners, permgroups, permreq, phones, photos,
 from app.access import module_states
 from app.admin_settings import (
     AREAS_BY_KEY,
+    MODULE_AREA,
     SettingsError,
     candidate,
     check_area,
@@ -71,6 +72,7 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
     settings = request.app.state.settings
     box = request.app.state.box
     context: dict = {}
+    hidden: set[str] = set()  # Bereiche des Reiters, die gerade nicht gezeigt werden
     async with request.app.state.engine.connect() as conn:
         state = await page_state(conn, settings)
         if current.key == "quellen":
@@ -88,12 +90,13 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
             context["owners_sync"] = {
                 "state": owner_state, "on": settings.owners_m365, "now": datetime.now(UTC),
                 "next": owners.next_due(settings, owner_state, datetime.now(UTC))}
-        elif current.key == "berechtigungsantraege":
+        elif current.key == "berechtigungsgruppen":
             group_state = await syncjobs.state(conn, permgroups.JOB)
             context["permreq_sync"] = {
                 "state": group_state, "on": bool(permgroups.areas(settings)), "now": datetime.now(UTC),
-                "next": permgroups.next_due(settings, group_state, datetime.now(UTC)),
-                "module": (await module_states(conn))["berechtigungsantraege"]}
+                "next": permgroups.next_due(settings, group_state, datetime.now(UTC))}
+            if (await module_states(conn))[MODULE_AREA] == "aus":
+                hidden = {MODULE_AREA}  # Angaben nur für das Modul: ohne das Modul nicht auf der Seite (C-302)
         elif current.key == "mitteilungen":
             context |= {"channels": await teams.channels(conn), "topics": teams.TOPICS,
                         "own_templates": len(await mailtemplates.stored_templates(conn))}
@@ -106,7 +109,7 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
             "groups": await list_groups(request.app),
             "groups_problem": getattr(request.app.state, "m365_groups_problem", None)}
         context["redirect_uri"] = settings.app_base_url.rstrip("/") + CALLBACK_PATH if settings.app_base_url else ""
-    if current.key == "berechtigungsantraege":
+    if current.key == "berechtigungsgruppen":
         context["permreq_units"] = await _units(request.app)
         context["permreq_tree"] = permgroups.unit_tree(context["permreq_units"] or [])
         context["field_kinds"] = permreq.FIELD_KINDS
@@ -115,7 +118,7 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
     values = state["values"]
     return render(
         request, "connections.html",
-        {"tabs": TABS, "tab": current, "areas": [AREAS_BY_KEY[key] for key in current.areas],
+        {"tabs": TABS, "tab": current, "areas": [AREAS_BY_KEY[key] for key in current.areas if key not in hidden],
          "anchor_tabs": ANCHOR_TABS, "state": values, "box_enabled": box.enabled, "box_problem": box.problem,
          # in der Verwaltung geändert: je Bereich der letzte Zeitpunkt (dann gibt es „Werte aus .env“)
          "changed": {key: max((values[k]["updated_at"] for k in AREAS_BY_KEY[key].keys if values[k]["updated_at"]),
@@ -125,7 +128,7 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
                     "email": request.app.state.mailer.enabled, "virenschutz": settings.virus_scan, "zweifaktor": settings.totp_required,
                     "konten": settings.account_import,
                     "dateneigentuemer": settings.owners_m365,
-                    "berechtigungsantraege": bool(permgroups.areas(settings))},
+                    "berechtigungsgruppen": bool(permgroups.areas(settings))},
          **context},
         session=session, active="admin-connections",
     )
@@ -193,7 +196,7 @@ async def save_settings(request: Request, area_key: str, user: User = ADMIN):
         syncjobs.kick(request.app, org.JOB)  # Quelle und Ausnahmen wirken gleich, nicht erst mit dem nächsten Termin
     if area.key == "dateneigentuemer" and settings.owners_m365:
         syncjobs.kick(request.app, owners.JOB)  # eingeschaltet: gleich abgleichen, nicht erst zur Uhrzeit
-    if area.key == "berechtigungsantraege" and permgroups.areas(settings):
+    if area.key == "berechtigungsgruppen" and permgroups.areas(settings):
         syncjobs.kick(request.app, permgroups.JOB)  # Bereiche und Organisationseinheiten wirken gleich
     if "directory_photos" in result.changed:
         if settings.directory_photos:  # eingeschaltet: Die Bilder kommen mit dem Abgleich, also gleich abgleichen

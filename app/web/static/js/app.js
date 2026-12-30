@@ -1795,7 +1795,7 @@ document.addEventListener("alpine:init", () => {
 
   // Dateneigentümer eintragen: Zeilen für die Personen. Das Namensfeld hat die Vorschlagsliste (data-suggest); hier
   // steht nur, was eine Wahl auslöst.
-  // Organisationseinheiten des Verzeichnisses als Baum zum Ankreuzen (Anbindungen › Berechtigungsanträge).
+  // Organisationseinheiten des Verzeichnisses als Baum zum Ankreuzen (Anbindungen › Berechtigungsgruppen).
   // source: id des <script> mit den Einheiten (dn, key, name, depth, parent, children), chosen: gewählte (key),
   // switchId: id des Kästchens „Untergeordnete einschließen“. Mit ihm gilt eine gewählte Einheit für alles
   // darunter: Die untergeordneten sind angekreuzt, gesperrt und werden nicht mitgeschickt.
@@ -2245,7 +2245,7 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
-  // Paare in zwei Feldern je Zeile (Anbindungen › Berechtigungsanträge › Anzeigename). raw: gespeicherte Zeilen
+  // Paare in zwei Feldern je Zeile (Anbindungen › Berechtigungsgruppen › Anzeigename). raw: gespeicherte Zeilen
   // „von => nach“. Wer mehrere Zeilen einfügt (so geschrieben oder zwei Spalten aus einer Tabelle), bekommt je
   // Zeile ein Paar.
   Alpine.data("kcPairs", (raw) => ({
@@ -2283,7 +2283,7 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
-  // Angaben zu einem neuen Benutzer (Anbindungen › Berechtigungsanträge, C-167). raw: gespeicherte Zeilen
+  // Angaben zu einem neuen Benutzer (Anbindungen › Berechtigungsgruppen, C-167). raw: gespeicherte Zeilen
   // „Bezeichnung | Art | pflicht“.
   Alpine.data("kcFieldRows", (raw) => ({
     rows: [],
@@ -2934,11 +2934,14 @@ document.addEventListener("alpine:init", () => {
       const [q] = this.questions.splice(index, 1);
       this.questions.splice(target, 0, q);
     },
+    // Datengrundlagen aus dem Verzeichnis (app/formpicks.py: CHOSEN)
+    directories: ["ad", "m365", "verzeichnis", "beide"],
     setKind(q) {
-      // „verzeichnis“: Active Directory oder Microsoft 365, die Wahl fällt im Antrag (C-294)
-      if (q.kind === "person" && !["konten", "ad", "m365", "verzeichnis"].includes(q.source)) q.source = "konten";
+      // „verzeichnis“: Active Directory oder Microsoft 365, die Wahl fällt im Antrag (C-294); „beide“: beide
+      // zugleich (C-299)
+      if (q.kind === "person" && !["konten", ...this.directories].includes(q.source)) q.source = "konten";
       // ein Katalog steht als katalog:<Nummer> da (C-266)
-      if (q.kind === "eintraege" && !["liste", "ad", "m365", "verzeichnis"].includes(q.source) && !q.source.startsWith("katalog:")) q.source = "liste";
+      if (q.kind === "eintraege" && !["liste", ...this.directories].includes(q.source) && !q.source.startsWith("katalog:")) q.source = "liste";
       if (this.hasOptions(q) && !q.options.length) q.options = [{ text: "", owner: "" }, { text: "", owner: "" }];
     },
     addStep(kind) {
@@ -2969,7 +2972,7 @@ document.addEventListener("alpine:init", () => {
     // die Namen dieser Fragen: „Welche Software“, „Welche Gruppen“ – directory: nur die mit Gruppen aus dem
     // Verzeichnis (über sie entscheiden die Dateneigentümer), sonst nur die mit eigener Liste oder Katalog
     entryNames(directory) {
-      return this.entryQuestions.filter((q) => ["ad", "m365", "verzeichnis"].includes(q.source) === directory)
+      return this.entryQuestions.filter((q) => this.directories.includes(q.source) === directory)
         .map((q) => `„${q.label.trim() || kcText("Frage")}“`).join(", ");
     },
     // wie die Wahl am Schritt heißt: „Dateneigentümer“ für Gruppen aus dem Verzeichnis, für eine eigene Liste

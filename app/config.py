@@ -121,8 +121,8 @@ class Settings(BaseSettings):
     owners_m365: bool = False  # Dateneigentümer: Teams, Gruppen und SharePoint-Seiten aus Microsoft 365 abgleichen
     owners_sync_time: str = "03:00"  # täglicher Abgleich um diese Uhrzeit (Ortszeit des Servers); leer: nur auf Knopfdruck
     # Berechtigungsanträge (app/permgroups.py, app/permreq.py): je Bereich ein Schalter
-    permreq_ad: bool = False  # Gruppen aus dem Active Directory lassen sich beantragen
-    permreq_m365: bool = False  # Teams und Microsoft-365-Gruppen lassen sich beantragen
+    permreq_ad: bool = False  # Gruppen aus dem Active Directory abgleichen (für Anträge)
+    permreq_m365: bool = False  # Teams und Microsoft-365-Gruppen abgleichen (nur mit owners_m365)
     permreq_ad_bases: str = ""  # Organisationseinheiten mit den Berechtigungsgruppen (DN), eine je Zeile; leer: Suchbasis der Anmeldung
     permreq_ad_subtree: bool = True  # gewählte Organisationseinheiten gelten mit allen untergeordneten; aus: nur die Gruppen unmittelbar darin
     # Wer über eine Gruppe entscheidet. verzeichnis: „Verwaltet von“ (managedBy) im Active Directory bzw. der Besitzer

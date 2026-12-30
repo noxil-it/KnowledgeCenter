@@ -82,6 +82,8 @@ class Area:
         return [f for f in self.fields if f.advanced]
 
 
+MODULE_AREA = "berechtigungsantraege"  # Bereich mit den Angaben, die nur das gleichnamige Modul nutzt (C-302)
+
 AREAS: tuple[Area, ...] = (
     Area("allgemein", "Adresse der Anwendung",
          (Field("app_base_url", "Adresse", "url", placeholder="https://wissen.firma.example"),), testable=False),
@@ -123,9 +125,11 @@ AREAS: tuple[Area, ...] = (
           Field("owners_sync_time", "Täglicher Abgleich um", "time",
                 help="Ortszeit des Servers. Leer: nur auf Knopfdruck."),
           Field("owners_recert_months", "Rezertifizierung der Zugriffe alle … Monate", "int", help="0: aus."))),
-    Area("berechtigungsantraege", "Berechtigungsanträge",
-         (Field("permreq_ad", "Active Directory: Gruppen lassen sich beantragen", "bool"),
-          Field("permreq_m365", "Microsoft 365: Teams und Microsoft-365-Gruppen lassen sich beantragen", "bool",
+    # Gruppen der Verzeichnisse, die sich in Anträgen wählen lassen (C-302): Datengrundlage der Antragsformulare
+    # und des Moduls Berechtigungsanträge. Was nur das Modul braucht, steht im Bereich danach.
+    Area("berechtigungsgruppen", "Berechtigungsgruppen",
+         (Field("permreq_ad", "Active Directory: Gruppen abgleichen", "bool"),
+          Field("permreq_m365", "Microsoft 365: Teams und Microsoft-365-Gruppen abgleichen", "bool",
                 help="Nur zusammen mit dem Abgleich aus Microsoft 365 unter Dateneigentümer."),
           Field("permreq_ad_bases", "Organisationseinheiten mit den Berechtigungsgruppen", "units",
                 help="Eine je Zeile. Leer: die Suchbasis der Anmeldung.",
@@ -134,12 +138,8 @@ AREAS: tuple[Area, ...] = (
           Field("permreq_owner_source", "Wer entscheidet", "select",
                 options=(("verzeichnis", "Verzeichnis: „Verwaltet von“ bzw. Besitzer der Gruppe"),
                          ("modul", "Dateneigentümer: erster Eintrag am Ort der Gruppe"))),
-          Field("permreq_new_fields", "Neuer Benutzer: weitere Angaben", "fields",
-                help="Vorname und Nachname stehen immer da."),
           Field("permreq_sync_time", "Täglicher Abgleich um", "time",
                 help="Ortszeit des Servers. Leer: nur auf Knopfdruck."),
-          Field("permreq_remind_days", "Erinnern nach … Tagen", "int", help="0: aus."),
-          Field("permreq_keep_months", "Abgeschlossene Anträge löschen nach … Monaten", "int", help="0: nie."),
           Field("permreq_hide", "Nicht zur Auswahl", "lines", help="Muster mit * und ?, eins je Zeile.",
                 advanced=True),
           Field("permreq_never", "Nie beantragbar", "lines", help="Muster mit * und ?, eins je Zeile.",
@@ -148,6 +148,14 @@ AREAS: tuple[Area, ...] = (
                 help="Endung des Namens, eine je Zeile.", advanced=True),
           Field("permreq_rename", "Anzeigename", "pairs",
                 help="Der ganze Name oder ein Teil davon.", advanced=True))),
+    # Nur für das Modul Berechtigungsanträge; die Seite zeigt den Bereich, solange das Modul nicht aus ist.
+    # Antragsformulare regeln dasselbe je Formular (eigene Fragen, Erinnerung je Schritt, Löschfrist).
+    Area(MODULE_AREA, "Modul Berechtigungsanträge",
+         (Field("permreq_new_fields", "Neuer Benutzer: weitere Angaben", "fields",
+                help="Vorname und Nachname stehen immer da."),
+          Field("permreq_remind_days", "Erinnern nach … Tagen", "int", help="0: aus."),
+          Field("permreq_keep_months", "Abgeschlossene Anträge löschen nach … Monaten", "int", help="0: nie.")),
+         testable=False),
     Area("intranet", "Intranet",
          (Field("news_feedback", "Nachrichten: „Gefällt mir“ und Kommentare", "bool"),), testable=False),
     Area("itinfrastruktur", "IT-Infrastruktur",
@@ -652,7 +660,7 @@ async def check_area(area: Area, s: Settings, http, ldap: LdapAuthenticator | No
         return await _test_virus(s)
     if area.key == "dateneigentuemer":
         return [await _test_owners(s, http)]
-    if area.key == "berechtigungsantraege":
+    if area.key == "berechtigungsgruppen":
         return await _test_permreq(s, http, ldap.with_settings(s) if ldap else LdapAuthenticator(s))
     return []
 
@@ -772,7 +780,7 @@ async def _test_permreq(s: Settings, http, ldap: LdapAuthenticator) -> list[Chec
     from app import permgroups
 
     if not permgroups.areas(s):
-        return [Check("Berechtigungsanträge", True, "Kein Bereich eingeschaltet.")]
+        return [Check("Berechtigungsgruppen", True, "Kein Bereich eingeschaltet.")]
     app = SimpleNamespace(state=SimpleNamespace(settings=s, http=http, ldap=ldap))
     checks = []
     for area, label in permgroups.AREAS:

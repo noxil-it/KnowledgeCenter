@@ -33,12 +33,14 @@ TABS: tuple[Tab, ...] = (
     Tab("telefonliste", "Telefonliste", href="/verwaltung/telefonliste"),
     Tab("intranet", "Intranet", ("intranet",)),
     Tab("dateneigentuemer", "Dateneigentümer", ("dateneigentuemer",)),
-    Tab("berechtigungsantraege", "Berechtigungsanträge", ("berechtigungsantraege",)),
+    # Gruppen der Verzeichnisse für Anträge (C-302); darunter, was nur das Modul Berechtigungsanträge braucht
+    Tab("berechtigungsgruppen", "Berechtigungsgruppen", ("berechtigungsgruppen", "berechtigungsantraege")),
     Tab("itinfrastruktur", "IT-Infrastruktur", ("itinfrastruktur",)),
     Tab("mitteilungen", "Mitteilungen", ("mitteilungen",), ("vorlagen", "teams")),
     Tab("ki", "KI", ("ki",)),
 )
 TABS_BY_KEY = {tab.key: tab for tab in TABS}
+TABS_BY_KEY["berechtigungsantraege"] = TABS_BY_KEY["berechtigungsgruppen"]  # Name des Reiters bis 0.172.1
 # Sprungmarke -> Reiter, auf dem sie steht
 ANCHOR_TABS = {anchor: tab.key for tab in TABS for anchor in (*tab.areas, *tab.anchors)}
 
