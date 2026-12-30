@@ -20,6 +20,10 @@
   {% if i.due %}<span class="{{ 'text-danger' if i.overdue }}">· {{ "überfällig seit" if i.overdue else "Frist" }} {{ i.due.strftime("%d.%m.%Y") }}{% if i.step.due_action %}, {{ after_due[i.step.due_action] | t }}{% endif %}</span>{% endif %}
 </p>
 {% endif %}
+{# Zustand an der Umsetzung (C-288) #}
+{% if i.step and i.stage %}
+<p class="mt-1 flex flex-wrap gap-x-2 text-sm text-muted"><span>Zustand: <span class="font-medium text-fg">{{ i.stage }}</span> · {{ i.stage_by_name }} · {{ i.stage_at | dt }}</span>{% if i.told_at %}<span>· Abholung gemeldet {{ i.told_at | dt }}</span>{% endif %}</p>
+{% endif %}
 {# offene Rückfrage an die antragstellende Person (C-285) #}
 {% if i.asked %}
 <p class="notice mt-4 border-line whitespace-pre-line [overflow-wrap:anywhere]" role="status"><span class="font-medium">Rückfrage von {{ i.query_by_name or "–" }} · {{ i.query_at | dt }}:</span> {{ i.query }}</p>
@@ -88,6 +92,9 @@
           <span class="badge {{ item_badges[i.state] }}">{{ item_states[i.state] | t }}</span>
           {% if i.decided_at %}<span class="mt-1 block text-xs text-muted">{{ i.decided_by_name | t if i.decided_by_name == auto_by else i.decided_by_name }} · {{ i.decided_at | dt }}</span>{% endif %}
           {% if i.done_at %}<span class="block text-xs text-muted">{{ i.done_by_name }} · {{ i.done_at | dt }}</span>{% endif %}
+          {# Zustand an der Umsetzung (C-288) #}
+          {% if i.step and i.stage %}<span class="mt-1 block font-medium [overflow-wrap:anywhere]">{{ i.stage }}</span><span class="block text-xs text-muted">{{ i.stage_by_name }} · {{ i.stage_at | dt }}</span>
+          {% if i.told_at %}<span class="block text-xs text-muted">Abholung gemeldet {{ i.told_at | dt }}</span>{% endif %}{% endif %}
         </td>
         <td class="min-w-64 text-sm">
           {% if i.id in rights.decide %}
@@ -167,19 +174,57 @@
 {% endif %}
 
 {% if rights.do %}
-<section class="card mt-6 p-6" aria-label="Umsetzung" x-data="{ copied: false }">
+<section class="card mt-6 p-6" aria-label="Umsetzung" x-data='kcStages({{ stage_state | tojson }})'>
   <h2 class="text-lg font-semibold">Umsetzung</h2>
   {% if commands %}
   <pre class="mt-3 overflow-x-auto rounded-lg border border-line p-3 font-mono text-xs" id="a-befehl">{{ commands | join("\n") }}</pre>
   {% endif %}
-  <form method="post" action="/formulare/antrag/{{ r.id }}/umgesetzt" class="mt-4 flex flex-wrap items-end gap-2">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {% if commands %}
-    <button type="button" class="btn btn-quiet" @click="navigator.clipboard.writeText(document.getElementById('a-befehl').textContent).then(() => { copied = true })">Befehl kopieren</button>
-    <span class="self-center text-sm text-muted" x-show="copied" x-cloak role="status">kopiert</span>
+  {# Je Position (C-288, C-289): ihr Zustand in ihrer Zeile; der Haken wählt, was als umgesetzt gemeldet wird. Mit
+     Zuständen ist nichts vorgewählt, damit „umgesetzt“ nur trifft, was gemeint ist. Jeder Knopf nimmt die
+     gewählten Zustände mit. #}
+  {% set choose = doing | length > 1 %}
+  {% set several = r.steps | selectattr("kind", "equalto", "umsetzung") | list | length > 1 %}
+  <form method="post" action="/formulare/antrag/{{ r.id }}/umgesetzt" class="mt-4 space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="auswahl" value="1">
+    {% if choose %}
+    <ul class="grid gap-x-8 border-t border-line xl:grid-cols-2" aria-label="Positionen">
+      {% for i in doing %}
+      <li class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line py-1.5">
+        <label class="pick min-w-0 flex-1 basis-56">
+          <input class="pick-box" type="checkbox" name="p" value="{{ i.id }}" {{ "checked" if not stages }}>
+          <span class="min-w-0"><span class="block [overflow-wrap:anywhere]">{% if i.quantity > 1 %}{{ i.quantity }} × {% endif %}{{ i.label }}</span>
+            {% if several or i.told_at %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{% if several %}{{ step_label(i.step) | t }}{% endif %}{% if several and i.told_at %} · {% endif %}{% if i.told_at %}Abholung gemeldet{% endif %}</span>{% endif %}</span>
+        </label>
+        {% if i.stages %}
+        <select class="input w-full sm:w-56" name="z_{{ i.id }}" x-model="z[{{ i.id }}]" aria-label="Zustand: {{ i.label }}">
+          <option value="">–</option>
+          {% for name in i.stages %}<option value="{{ name }}" {{ "selected" if i.stage == name }}>{{ name }}</option>{% endfor %}
+        </select>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <input type="hidden" name="p" value="{{ doing[0].id }}">
+    {% if stages %}
+    <div class="sm:max-w-xs"><label class="field-label" for="a-zustand">Zustand</label>
+      <select class="input" id="a-zustand" name="z_{{ doing[0].id }}" x-model="z[{{ doing[0].id }}]">
+        <option value="">–</option>
+        {% for name in doing[0].stages %}<option value="{{ name }}" {{ "selected" if doing[0].stage == name }}>{{ name }}</option>{% endfor %}
+      </select></div>
     {% endif %}
-    <div class="min-w-0 flex-1 basis-64"><label class="field-label" for="a-vermerk">Vermerk (optional)</label><input class="input" id="a-vermerk" name="note" maxlength="500"></div>
-    <button type="submit" class="btn btn-primary">{{ buttons(step_of.umsetzung)[0] | t }}</button>
+    {% endif %}
+    <div class="flex flex-wrap items-end gap-2">
+      {% if commands %}
+      <button type="button" class="btn btn-quiet" @click="navigator.clipboard.writeText(document.getElementById('a-befehl').textContent).then(() => { copied = true })">Befehl kopieren</button>
+      <span class="self-center text-sm text-muted" x-show="copied" x-cloak role="status">kopiert</span>
+      {% endif %}
+      <div class="min-w-0 flex-1 basis-64"><label class="field-label" for="a-vermerk">Vermerk (optional)</label><input class="input" id="a-vermerk" name="note" maxlength="500"></div>
+      {% if stages %}<button type="submit" class="btn btn-quiet" formaction="/formulare/antrag/{{ r.id }}/zustand" :disabled="!changed">{% if choose %}Zustände speichern{% else %}Zustand speichern{% endif %}</button>{% endif %}
+      {# geht nur auf Knopfdruck hinaus: was abholbereit und noch nicht gemeldet ist #}
+      {% if can_tell %}<button type="submit" class="btn btn-quiet" formaction="/formulare/antrag/{{ r.id }}/bereit" :disabled="!waiting">Zur Abholung benachrichtigen<span x-show="waiting" x-cloak x-text="' (' + waiting + ')'"></span></button>{% endif %}
+      <button type="submit" class="btn btn-primary">{{ buttons(step_of.umsetzung)[0] | t }}</button>
+    </div>
   </form>
 </section>
 {% endif %}
@@ -199,7 +244,7 @@
     {% for e in r.events %}
     <li class="grid gap-x-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
       <span class="text-muted">{{ e.at | dt }}</span>
-      <span class="[overflow-wrap:anywhere]"><span class="font-medium">{{ actions[e.action] | t }}</span>{% if e.step_title %} ({{ e.step_title | t }}){% endif %}{% if e.limit %} · erst ab {{ e.limit[0] | money(e.limit[1]) }}{% elif e.action == "entfaellt" %} · Bedingung nicht erfüllt{% elif e.action != "kenntnis" %} · {{ e.user_name or (auto_by | t if e.note == auto else "–") }}{% endif %}{% if e.labels %}<span class="block text-muted">{{ e.labels | join(", ") }}</span>{% endif %}{% if e.note and e.action not in ("ergaenzt", "entfaellt") %}<span class="block text-muted whitespace-pre-line">{{ e.note | t if e.note == auto else e.note }}</span>{% endif %}</span>
+      <span class="[overflow-wrap:anywhere]"><span class="font-medium">{{ actions[e.action] | t }}{% if e.action == "zustand" %}: {{ e.note or "–" }}{% endif %}</span>{% if e.step_title %} ({{ e.step_title | t }}){% endif %}{% if e.limit %} · erst ab {{ e.limit[0] | money(e.limit[1]) }}{% elif e.action == "entfaellt" %} · Bedingung nicht erfüllt{% elif e.action != "kenntnis" %} · {{ e.user_name or (auto_by | t if e.note == auto else "–") }}{% endif %}{% if e.labels %}<span class="block text-muted">{{ e.labels | join(", ") }}</span>{% endif %}{% if e.note and e.action not in ("ergaenzt", "entfaellt", "zustand") %}<span class="block text-muted whitespace-pre-line">{{ e.note | t if e.note == auto else e.note }}</span>{% endif %}</span>
     </li>
     {% endfor %}
   </ol>

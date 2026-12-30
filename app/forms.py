@@ -295,7 +295,7 @@ async def copy_form(conn: AsyncConnection, form_id: int, owner_id: int, *, templ
         "WHERE form_id = :f ORDER BY position, id"), {"n": new_id, "f": form_id})
     # der Ablauf: Schritte mit ihren Einstellungen, wer zuständig ist und wer je Gesellschaft eingetragen ist
     columns = ("position, kind, title, hint, need, button_ok, button_no, note_required, remind_days, due_days, "
-               "due_action, applies, match, conditions")
+               "due_action, applies, match, conditions, stages")
     await conn.execute(text(f"INSERT INTO form_steps (form_id, {columns}) SELECT :n, {columns} FROM form_steps "
                             "WHERE form_id = :f"), {"n": new_id, "f": form_id})
     await conn.execute(text(

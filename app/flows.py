@@ -102,6 +102,7 @@ BUTTONS = {"genehmigung": ("Genehmigen", "Ablehnen"), "umsetzung": ("Als umgeset
 MAX_STEPS = 8
 MAX_PARTIES = 6
 STEP_TITLE, BUTTON, HINT, ANSWER = 80, 40, 500, 2000
+MAX_STAGES, STAGE_NAME = 8, 40  # Zustände je Umsetzung (C-288)
 ITEM_STATES = (("ausstehend", "ausstehend"), ("genehmigt", "genehmigt"), ("abgelehnt", "abgelehnt"),
                ("umgesetzt", "umgesetzt"), ("gestrichen", "gestrichen"), ("zurueckgezogen", "zurückgezogen"))
 STATES = (("offen", "offen"), ("genehmigt", "genehmigt"), ("abgelehnt", "abgelehnt"), ("umgesetzt", "umgesetzt"),
@@ -109,7 +110,7 @@ STATES = (("offen", "offen"), ("genehmigt", "genehmigt"), ("abgelehnt", "abgeleh
 ACTIONS = {"gestellt": "gestellt", "genehmigt": "genehmigt", "abgelehnt": "abgelehnt", "umgesetzt": "umgesetzt",
            "gestrichen": "gestrichen", "zurueckgezogen": "zurückgezogen", "konto": "Konto zugeordnet",
            "zugestimmt": "zugestimmt", "ergaenzt": "ergänzt", "kenntnis": "zur Kenntnis", "entfaellt": "entfällt",
-           "rueckfrage": "Rückfrage gestellt"}
+           "rueckfrage": "Rückfrage gestellt", "zustand": "Zustand", "bereit": "Abholung gemeldet"}
 REMIND_DAYS = (0, 1, 2, 3, 7, 14)
 # Aufbewahrung (C-279): abgeschlossene Anträge eines Formulars nach so vielen Monaten löschen (forms.keep_months)
 KEEP_MONTHS = ((0, "nie"), (3, "nach 3 Monaten"), (6, "nach 6 Monaten"), (12, "nach 1 Jahr"), (24, "nach 2 Jahren"),
@@ -124,6 +125,7 @@ FILED_PAGE = 50  # Anträge je Seite in der Liste eines Formulars
 AUTO, AUTO_BY = "Frist abgelaufen", "automatisch"  # Bemerkung und „wer“ an einer solchen Entscheidung
 # Arten der Mitteilungen (app/mailtemplates.py): etwas zu tun, das Ergebnis, zur Kenntnis
 NEW, DECIDED, KNOWN = "antrag_neu", "antrag_entschieden", "antrag_kenntnis"
+READY = "antrag_bereit"  # Abhol-Mitteilung auf Knopfdruck (C-288)
 _STEP_COLUMNS = ("kind, title, hint, need, button_ok, button_no, note_required, remind_days, due_days, due_action, "
                  "applies, match")
 
@@ -208,6 +210,19 @@ def condition_text(condition: dict) -> str:
     return catalogs.number_text(condition["value"]) if condition["op"] in ("ab", "unter") else condition["value"]
 
 
+def _stages(raw, number: int) -> list[dict]:
+    """Die Zustände einer Umsetzung aus dem Baukasten (C-288): name in der Reihenfolge, in der die Positionen sie
+    durchlaufen, und ready (was so steht, nennt die Abhol-Mitteilung). Leere und doppelte Namen fallen weg."""
+    found: list[dict] = []
+    for entry in raw if isinstance(raw, list) else []:
+        name = _line(str((entry.get("name") if isinstance(entry, dict) else entry) or "").replace("\x00", ""), STAGE_NAME)
+        if name and name.lower() not in [s["name"].lower() for s in found]:
+            found.append({"name": name, "ready": isinstance(entry, dict) and bool(entry.get("ready"))})
+    if len(found) > MAX_STAGES:
+        raise FormError(f"Schritt {number}: Ein Schritt hat höchstens {MAX_STAGES} Zustände.")
+    return found
+
+
 def _clean_parties(raw, allowed: tuple) -> list[dict]:
     """Einträge „Zuständig“ oder „Informieren“ eines Schritts: who, who_value (Stelle, Gruppe) und people
     ({Gesellschaft: Konto}, Schlüssel 0: alle übrigen). Was doppelt dasteht, zählt einmal."""
@@ -256,7 +271,8 @@ def clean_steps(raw: str) -> list[dict]:
             "note_required": bool(entry.get("note_required")) and approves,
             "remind_days": _days(entry.get("remind_days"), REMIND_DAYS) if waits else 0,
             "due_days": _days(entry.get("due_days"), DUE_DAYS) if waits else 0,
-            "due_action": "", "applies": "immer", "match": "alle", "conditions": []})
+            "due_action": "", "applies": "immer", "match": "alle", "conditions": [],
+            "stages": _stages(entry.get("stages"), number) if kind == "umsetzung" else []})
         if approves and steps[-1]["due_days"] and entry.get("due_action") in ("genehmigen", "ablehnen"):
             steps[-1]["due_action"] = entry["due_action"]
         if kind in CONDITIONAL:
@@ -270,7 +286,8 @@ def clean_steps(raw: str) -> list[dict]:
 async def steps_of(conn: AsyncConnection, form_id: int) -> list[dict]:
     """Die Schritte eines Antragsformulars in ihrer Reihenfolge, je mit parties und inform."""
     steps = [{**r, "parties": [], "inform": []} for r in (await conn.execute(text(
-        f"SELECT id, position, {_STEP_COLUMNS}, conditions FROM form_steps WHERE form_id = :f ORDER BY position, id"),
+        f"SELECT id, position, {_STEP_COLUMNS}, conditions, stages FROM form_steps WHERE form_id = :f "
+        "ORDER BY position, id"),
         {"f": form_id})).mappings()]
     by_id = {s["id"]: s for s in steps}
     people: dict[int, dict[int, int]] = {}
@@ -316,18 +333,20 @@ async def save_steps(conn: AsyncConnection, form_id: int, steps: list[dict], *, 
     if draft:
         await conn.execute(text("DELETE FROM form_steps WHERE form_id = :f"), {"f": form_id})
     for position, step in enumerate(steps, 1):
-        values = {"f": form_id, "p": position, "conditions": json.dumps(step["conditions"])} | {
-            c: step[c] for c in _STEP_COLUMNS.split(", ")}
+        values = {"f": form_id, "p": position, "conditions": json.dumps(step["conditions"]),
+                  "stages": json.dumps(step.get("stages") or [])} | {c: step[c] for c in _STEP_COLUMNS.split(", ")}
         if draft:
             step_id = (await conn.execute(text(
-                f"INSERT INTO form_steps (form_id, position, {_STEP_COLUMNS}, conditions) VALUES (:f, :p, "
-                + ", ".join(f":{c}" for c in _STEP_COLUMNS.split(", ")) + ", CAST(:conditions AS jsonb)) RETURNING id"),
+                f"INSERT INTO form_steps (form_id, position, {_STEP_COLUMNS}, conditions, stages) VALUES (:f, :p, "
+                + ", ".join(f":{c}" for c in _STEP_COLUMNS.split(", "))
+                + ", CAST(:conditions AS jsonb), CAST(:stages AS jsonb)) RETURNING id"),
                 values)).scalar_one()
         else:
             step_id = current[position - 1]["id"]
             await conn.execute(text(
                 "UPDATE form_steps SET " + ", ".join(f"{c} = :{c}" for c in _STEP_COLUMNS.split(", ") if c != "kind")
-                + ", conditions = CAST(:conditions AS jsonb) WHERE id = :s"), {**values, "s": step_id})
+                + ", conditions = CAST(:conditions AS jsonb), stages = CAST(:stages AS jsonb) WHERE id = :s"),
+                {**values, "s": step_id})
             await conn.execute(text("DELETE FROM form_step_parties WHERE step_id = :s"), {"s": step_id})
         for role, parties in (("zustaendig", step["parties"]), ("info", step["inform"])):
             for number, party in enumerate(parties, 1):
@@ -436,6 +455,13 @@ def is_open(item: dict) -> bool:
     return item["state"] == "ausstehend" or (item["state"] == "genehmigt" and item["step_id"] is not None)
 
 
+def is_ready(item: dict) -> bool:
+    """Die Position steht an ihrer Umsetzung in einem Zustand, den die Abhol-Mitteilung nennt (C-288)."""
+    step = item.get("step")
+    return bool(step) and step["kind"] == "umsetzung" and is_open(item) and bool(item.get("stage")) and any(
+        s["ready"] and s["name"] == item["stage"] for s in step["stages"])
+
+
 async def get(conn: AsyncConnection, response_id: int, *, lock: bool = False) -> dict | None:
     """Der Antrag mit Positionen (je mit ihrem Schritt, bei wem sie liegt und ihrer Frist), Personen und Verlauf.
     lock: für eine Änderung; ein zweiter Klick wartet, bis der erste fertig ist."""
@@ -474,6 +500,7 @@ async def get(conn: AsyncConnection, response_id: int, *, lock: bool = False) ->
         item["overdue"] = item["due"] is not None and item["due"] < today
         # Betrag der Position (Menge × Einzelpreis, in Cent); None ohne Preis
         item["total"] = item["quantity"] * item["price_cents"] if item["price_cents"] is not None else None
+        item["ready"] = is_ready(item)
     still = {u for i in items if is_open(i) and not i["asked"] for u in i["assignees"] if u not in i["agreed"]}
     back = [found["requester"]] if found["requester"] and any(i["asked"] for i in items) else []
     events = [dict(e) for e in (await conn.execute(text(
@@ -643,6 +670,7 @@ async def mine(conn: AsyncConnection, user_id: int, limit: int = 30) -> list[dic
 # --- Der Ablauf selbst ---------------------------------------------------------------------------------
 
 _NO_QUERY = "query = '', query_by = NULL, query_by_name = '', query_at = NULL"  # keine Rückfrage (mehr) offen
+_NO_STAGE = "stage = '', stage_by_name = '', stage_at = NULL, told_at = NULL"  # an einem neuen Schritt: kein Zustand
 
 
 @dataclass
@@ -771,10 +799,10 @@ class _Run:
                         assignees=users, agreed=[])
             for user_id in users or ([self.row["owner_id"]] if self.row["owner_id"] else []):
                 self.todo.setdefault(user_id, set()).add(step["kind"])
-        item.update(query="", asked=False)
+        item.update(query="", asked=False, stage="", stage_by_name="", stage_at=None, told_at=None, ready=False)
         await self.conn.execute(text(
             "UPDATE form_items SET state = :s, step_id = :t, since = now(), reminded_on = NULL, overdue_told = false, "
-            f"{_NO_QUERY} WHERE id = :i"), {"s": item["state"], "t": item["step_id"], "i": item["id"]})
+            f"{_NO_STAGE}, {_NO_QUERY} WHERE id = :i"), {"s": item["state"], "t": item["step_id"], "i": item["id"]})
         await self.conn.execute(text("DELETE FROM form_item_assignees WHERE item_id = :i"), {"i": item["id"]})
         for user_id in item["assignees"]:
             await self.conn.execute(text("INSERT INTO form_item_assignees (item_id, user_id) VALUES (:i, :u)"),
@@ -1097,15 +1125,17 @@ def needs_account(row: dict, item: dict | None = None) -> dict | None:
     return None
 
 
-async def mark_done(conn: AsyncConnection, response_id: int, user: User, note: str = "") -> int | None:
-    """Was an einer Umsetzung bei dieser Person liegt, ist erledigt. Liefert die Zahl der Positionen; None: Antrag
-    unbekannt oder nicht bei ihr."""
+async def mark_done(conn: AsyncConnection, response_id: int, user: User, note: str = "",
+                    only: set[int] | None = None) -> int | None:
+    """Was an einer Umsetzung bei dieser Person liegt, ist erledigt; only: nur diese Positionen (C-288), der Rest
+    bleibt an seinem Schritt. Liefert die Zahl der Positionen; None: Antrag unbekannt oder nicht bei ihr."""
     row = await get(conn, response_id, lock=True)
     if row is None or not (rights := access(row, user))["view"]:
         return None
-    todo = [i for i in row["items"] if i["id"] in rights["do"]]
+    todo = [i for i in row["items"] if i["id"] in rights["do"] and (only is None or i["id"] in only)]
     if not todo:
-        raise FormError("An diesem Antrag ist für Sie nichts umzusetzen.")
+        raise FormError(PICK_FIRST if rights["do"] and only is not None
+                        else "An diesem Antrag ist für Sie nichts umzusetzen.")
     if any(needs_account(row, i) for i in todo):
         raise FormError("Bitte erst das angelegte Konto zuordnen.")
     run = _Run(conn, row, row["steps"])
@@ -1125,6 +1155,68 @@ async def mark_done(conn: AsyncConnection, response_id: int, user: User, note: s
         await add_notification(conn, row["user_id"], DECIDED, f"Antrag teilweise umgesetzt: {row['title']}",
                                "Umgesetzt: " + ", ".join(i["label"] for i in todo) + ".", link(response_id))
     return len(todo)
+
+
+PICK_FIRST = "Bitte erst die Positionen wählen."
+
+
+def _amount(item: dict) -> str:
+    return f"{item['quantity']} × {item['label']}" if item.get("quantity", 1) > 1 else item["label"]
+
+
+async def set_stages(conn: AsyncConnection, response_id: int, user: User, wanted: dict[int, str]) -> int | None:
+    """Zustände von Positionen setzen, die bei dieser Person zur Umsetzung liegen (C-288), je Position ihren
+    ({Position: Zustand}, C-289): einer der Zustände ihres Schritts, in beliebiger Reihenfolge, auch zurück; leer:
+    keiner. Ein neuer Zustand gilt als noch nicht zur Abholung gemeldet. Liefert die Zahl der geänderten Positionen;
+    None: Antrag unbekannt."""
+    row = await get(conn, response_id, lock=True)
+    if row is None or not (rights := access(row, user))["view"]:
+        return None
+    if not rights["do"]:
+        raise FormError("An diesem Antrag ist für Sie nichts umzusetzen.")
+    picked = [(i, _line(wanted[i["id"]], STAGE_NAME)) for i in row["items"] if i["id"] in rights["do"] and i["id"] in wanted]
+    for item, stage in picked:
+        # der Zustand, den die Position schon trägt, bleibt wählbar, auch wenn der Schritt ihn nicht mehr kennt
+        if stage and stage != item["stage"] and stage not in [s["name"] for s in item["step"]["stages"]]:
+            raise FormError(f"Den Zustand „{stage}“ gibt es an diesem Schritt nicht.")
+    run = _Run(conn, row, row["steps"])
+    changed: dict[tuple[int, str], list[dict]] = {}
+    for item, stage in picked:
+        if item["stage"] == stage:
+            continue
+        item.update(stage=stage, stage_by_name=user.display_name if stage else "", told_at=None)
+        await conn.execute(text(
+            "UPDATE form_items SET stage = :s, stage_by_name = :by, "
+            "stage_at = CASE WHEN CAST(:s AS text) = '' THEN NULL ELSE now() END, "
+            "told_at = NULL WHERE id = :i"), {"s": stage, "by": item["stage_by_name"], "i": item["id"]})
+        changed.setdefault((item["step"]["id"], stage), []).append(item)
+    for (_step, stage), items in changed.items():  # im Verlauf ein Eintrag je Zustand
+        await run.note(user, "zustand", items[0]["step"], stage, [_amount(i) for i in items] if len(row["items"]) > 1 else ())
+    return sum(len(items) for items in changed.values())
+
+
+async def tell_ready(conn: AsyncConnection, response_id: int, user: User, note: str = "") -> list[str] | None:
+    """Abhol-Mitteilung auf Knopfdruck (C-288): Die antragstellende Person erfährt, was bei dieser Person zur
+    Umsetzung liegt, in einem Zustand „abholbereit“ steht und noch nicht gemeldet ist; note steht dabei (wo und wann
+    abzuholen ist). Von selbst geht sie nie hinaus. Liefert die gemeldeten Positionen; None: Antrag unbekannt."""
+    row = await get(conn, response_id, lock=True)
+    if row is None or not (rights := access(row, user))["view"]:
+        return None
+    ready = [i for i in row["items"] if i["id"] in rights["do"] and i["ready"] and i["told_at"] is None]
+    if not ready:
+        raise FormError("Es ist nichts abholbereit, das noch nicht gemeldet ist.")
+    if muted():
+        raise FormError("Mitteilungen sind abgeschaltet.")
+    if not (await conn.execute(text("SELECT 1 FROM users WHERE id = :u AND active"), {"u": row["user_id"] or 0})).first():
+        raise FormError("Die antragstellende Person hat kein aktives Konto mehr.")
+    labels = [_amount(i) for i in ready]
+    note = note.strip()[:500]
+    await conn.execute(text("UPDATE form_items SET told_at = now() WHERE id = ANY(:i)"), {"i": [i["id"] for i in ready]})
+    run = _Run(conn, row, row["steps"])
+    await run.note(user, "bereit", ready[0]["step"], note, labels if len(row["items"]) > 1 else ())
+    body = "\n".join(line for line in ("Bereit: " + ", ".join(labels) + ".", note, f"Von {user.display_name}.") if line)
+    await add_notification(conn, row["user_id"], READY, f"Zur Abholung bereit: {row['title']}", body, link(response_id))
+    return labels
 
 
 async def strike(conn: AsyncConnection, response_id: int, item_id: int, user: User, note: str) -> str | None:

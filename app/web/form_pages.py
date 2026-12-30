@@ -177,7 +177,7 @@ async def _flow_setup(conn, settings, form_id: int, questions: list[dict]) -> di
                 for p in entries]
 
     settings_of = ("kind", "title", "hint", "need", "button_ok", "button_no", "note_required", "remind_days", "due_days",
-                   "due_action", "applies", "match")
+                   "due_action", "applies", "match", "stages")
     return {"steps": [{k: s[k] for k in settings_of} | {
                           "parties": parties(s["parties"]), "inform": parties(s["inform"]),
                           "conditions": flows.for_builder(s["conditions"])}
@@ -187,7 +187,7 @@ async def _flow_setup(conn, settings, form_id: int, questions: list[dict]) -> di
             "step_kinds": flows.STEP_KINDS, "who_labels": dict(approvals.KINDS), "who_for": flows.WHO_FOR,
             "info_who": flows.INFO_WHO, "needs": flows.NEEDS, "usual_buttons": flows.BUTTONS,
             "positions": await approvals.positions(conn), "remind_choices": flows.REMIND_DAYS,
-            "due_choices": flows.DUE_DAYS, "due_actions": flows.DUE_ACTIONS,
+            "due_choices": flows.DUE_DAYS, "due_actions": flows.DUE_ACTIONS, "max_stages": flows.MAX_STAGES,
             "companies": [{"id": c.id, "name": c.name} for c in companies],
             "person_sources": [(k, v) for k, v in forms.PERSON_SOURCES if k == "konten" or k in on],
             "item_sources": [(k, v) for k, v in forms.ITEM_SOURCES if k == "liste" or k in on]}
@@ -368,7 +368,17 @@ async def request_page(request: Request, response_id: int, user: User = READER,
     # woran die Person gerade handelt: die Schritte ihrer Positionen, je mit Hinweis und Knöpfen
     mine = rights["decide"] | rights["do"] | rights["answer"]  # nicht reply: Dort gilt der Hinweis den Zuständigen
     acting = {i["step"]["id"]: i["step"] for i in row["items"] if i["id"] in mine}
+    # Umsetzung (C-288): was bei der Person liegt, die Zustände ihrer Schritte und was sich zur Abholung melden lässt
+    doing = [i for i in row["items"] if i["id"] in rights["do"]]
+    for item in doing:  # was sich an der Position wählen lässt: die Zustände ihres Schritts, dazu der, den sie trägt
+        names = [s["name"] for s in item["step"]["stages"]]
+        item["stages"] = names if not item["stage"] or item["stage"] in names else [*names, item["stage"]]
     return render(request, "form_request.html", {
+        "doing": doing, "stages": any(i["stages"] for i in doing), "can_tell": any(s["ready"] for i in doing for s in i["step"]["stages"]),
+        "untold": [i for i in doing if i["ready"] and i["told_at"] is None],
+        # für die Zahl am Abhol-Knopf, die der Wahl in der Karte folgt: Zustand, abholbereite Zustände, schon gemeldet
+        "stage_state": [{"id": i["id"], "stage": i["stage"], "told": i["told_at"] is not None,
+                         "ready": [s["name"] for s in i["step"]["stages"] if s["ready"]]} for i in doing if i["stages"]],
         "acting": list(acting.values()), "buttons": flows.buttons,
         "step_of": {kind: next((s for s in acting.values() if s["kind"] == kind), None)
                     for kind, _label in flows.STEP_KINDS},
@@ -430,17 +440,77 @@ async def decide_request(request: Request, response_id: int, user: User = READER
     return redirect(forms.REQUESTS, ok=f"Antrag {done['approval']}.")
 
 
+def _picked(form) -> set[int]:
+    """Die angehakten Positionen der Karte „Umsetzung“ (Felder p)."""
+    return {int(v) for v in form.getlist("p") if is_number(str(v))}
+
+
+def _stages(form) -> dict[int, str]:
+    """Die Zustände der Karte „Umsetzung“, je Position ihrer (Felder z_<Nr>)."""
+    return {int(key[2:]): str(value) for key, value in form.items() if key.startswith("z_") and is_number(key[2:])}
+
+
+async def _keep_stages(request: Request, response_id: int, user: User, form) -> str:
+    """Was in der Karte „Umsetzung“ an Zuständen gewählt ist, gilt auch, wenn ein anderer ihrer Knöpfe gedrückt wird
+    (C-289) – vorab und für sich, damit es bleibt, wenn der Knopf selbst nichts ausrichtet. Liefert den Fehler."""
+    if not (wanted := _stages(form)):
+        return ""
+    try:
+        async with request.app.state.engine.begin() as conn:
+            await flows.set_stages(conn, response_id, user, wanted)
+    except forms.FormError as exc:
+        return str(exc)
+    return ""
+
+
 @router.post(PAGE + "/antrag/{response_id:int}/umgesetzt", dependencies=[Depends(csrf_protect)])
-async def done_request(request: Request, response_id: int, note: str = Form(""), user: User = READER):
+async def done_request(request: Request, response_id: int, user: User = READER):
+    """Umgesetzt melden. Mit auswahl=1 nur die angehakten Positionen (p), sonst alles, was bei der Person liegt."""
+    form = await request.form()
+    if error := await _keep_stages(request, response_id, user, form):
+        return redirect(_back(response_id), error=error)
     async with request.app.state.engine.begin() as conn:
         try:
-            count = await flows.mark_done(conn, response_id, user, note)
+            count = await flows.mark_done(conn, response_id, user, str(form.get("note", "")),
+                                          only=_picked(form) if form.get("auswahl") else None)
         except forms.FormError as exc:
             return redirect(_back(response_id), error=str(exc))
     if count is None:
         raise HTTPException(404, "Diesen Antrag gibt es nicht.")
     log.info("Antrag umgesetzt", extra={"by": user.id, "response_id": response_id, "positionen": count})
     return redirect(_back(response_id), ok="Als umgesetzt gemeldet.")
+
+
+@router.post(PAGE + "/antrag/{response_id:int}/zustand", dependencies=[Depends(csrf_protect)])
+async def stage_request(request: Request, response_id: int, user: User = READER):
+    """Zustände setzen, je Position ihren: z_<Nr>, einer der Zustände ihres Schritts; leer: keiner (C-288, C-289)."""
+    form = await request.form()
+    try:  # ein Fehler nimmt alles zurück
+        async with request.app.state.engine.begin() as conn:
+            count = await flows.set_stages(conn, response_id, user, _stages(form))
+    except forms.FormError as exc:
+        return redirect(_back(response_id), error=str(exc))
+    if count is None:
+        raise HTTPException(404, "Diesen Antrag gibt es nicht.")
+    log.info("Antrag: Zustand gesetzt", extra={"by": user.id, "response_id": response_id, "positionen": count})
+    return redirect(_back(response_id), ok="Zustand gesetzt." if count else "Der Zustand stand schon so.")
+
+
+@router.post(PAGE + "/antrag/{response_id:int}/bereit", dependencies=[Depends(csrf_protect)])
+async def ready_request(request: Request, response_id: int, user: User = READER):
+    """Abhol-Mitteilung auf Knopfdruck: was abholbereit und noch nicht gemeldet ist; note steht dabei (C-288)."""
+    form = await request.form()
+    if error := await _keep_stages(request, response_id, user, form):
+        return redirect(_back(response_id), error=error)
+    async with request.app.state.engine.begin() as conn:
+        try:
+            labels = await flows.tell_ready(conn, response_id, user, str(form.get("note", "")))
+        except forms.FormError as exc:
+            return redirect(_back(response_id), error=str(exc))
+    if labels is None:
+        raise HTTPException(404, "Diesen Antrag gibt es nicht.")
+    log.info("Antrag: zur Abholung gemeldet", extra={"by": user.id, "response_id": response_id, "positionen": len(labels)})
+    return redirect(_back(response_id), ok="Zur Abholung benachrichtigt.")
 
 
 @router.post(PAGE + "/antrag/{response_id:int}/ergaenzen", dependencies=[Depends(csrf_protect)])

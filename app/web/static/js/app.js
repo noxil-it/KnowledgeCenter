@@ -2859,6 +2859,8 @@ document.addEventListener("alpine:init", () => {
         due_action: s.due_action || "",
         applies: s.applies || "immer",
         match: s.match || "alle",
+        // Zustände einer Umsetzung (C-288)
+        stages: (s.stages || []).map((st) => ({ name: st.name, ready: !!st.ready, key: ++this.serial })),
         // frage:<Stelle> wird frage:k<key>: So bleibt die Bedingung an ihrer Frage, wenn Fragen wandern (C-274);
         // ein Eintrag mit conditions ist eine Gruppe (C-284)
         conditions: (s.conditions || []).map((c) => (c.conditions
@@ -2924,7 +2926,7 @@ document.addEventListener("alpine:init", () => {
       const who = { genehmigung: "fuehrungskraft", umsetzung: "gruppe", kenntnisnahme: "gruppe" }[kind];
       this.steps.push({
         kind, title: "", hint: "", need: "einer", button_ok: "", button_no: "", note_required: false,
-        remind_days: "0", due_days: "0", due_action: "", applies: "immer", match: "alle", conditions: [],
+        remind_days: "0", due_days: "0", due_action: "", applies: "immer", match: "alle", conditions: [], stages: [],
         parties: who ? [this.party({ who })] : [], inform: [],
         key: ++this.serial,
       });
@@ -3083,6 +3085,7 @@ document.addEventListener("alpine:init", () => {
         kind: s.kind, title: s.title, hint: s.hint, need: s.need, button_ok: s.button_ok, button_no: s.button_no,
         note_required: s.note_required, remind_days: s.remind_days, due_days: s.due_days, due_action: s.due_action,
         applies: s.applies, match: s.match,
+        stages: s.stages.map(({ name, ready }) => ({ name, ready })),
         conditions: s.conditions.map((c) => (c.group ? { match: c.match, conditions: c.conditions.map(one) } : one(c))),
         parties: clean(s.parties), inform: clean(s.inform),
       })));
@@ -3886,6 +3889,18 @@ document.addEventListener("alpine:init", () => {
     step(by) {
       const from = this.at ?? (by > 0 ? -1 : this.days.length);
       this.at = Math.min(this.days.length - 1, Math.max(0, from + by));
+    },
+  }));
+
+  // Karte „Umsetzung“ am Antrag (C-289): Zustand je Position; die Zahl am Abhol-Knopf folgt der Wahl
+  Alpine.data("kcStages", (items) => ({
+    copied: false,
+    z: Object.fromEntries(items.map((i) => [i.id, i.stage])),
+    get waiting() {
+      return items.filter((i) => i.ready.includes(this.z[i.id]) && !(i.told && this.z[i.id] === i.stage)).length;
+    },
+    get changed() {
+      return items.some((i) => this.z[i.id] !== i.stage);
     },
   }));
 

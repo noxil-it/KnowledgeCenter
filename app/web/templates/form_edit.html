@@ -321,6 +321,19 @@
               <div class="space-y-2" x-show="s.kind !== 'rueckfrage'">
                 {{ party_rows("s.parties", "z", who_for.items() | list, "+ Zuständige hinzufügen") }}
               </div>
+              {# Zustände, die eine Position an dieser Umsetzung durchläuft (C-288); „abholbereit“: Was so steht, nennt
+                 die Abhol-Mitteilung #}
+              <div class="space-y-2 pt-3" x-show="s.kind === 'umsetzung'" role="group" aria-label="Zustände je Position">
+                <p class="field-label">Zustände je Position</p>
+                <template x-for="(st, n) in s.stages" :key="st.key">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input class="input min-w-0 flex-1 basis-32" type="text" x-model="st.name" maxlength="40" placeholder="z. B. geliefert" :aria-label="'Zustand ' + (n + 1)">
+                    <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" x-model="st.ready"> abholbereit</label>
+                    <button type="button" class="btn btn-quiet btn-small text-danger" aria-label="Zustand entfernen" @click="s.stages.splice(n, 1)">×</button>
+                  </div>
+                </template>
+                <button type="button" class="text-sm text-link hover:underline" @click="s.stages.push({ name: '', ready: false, key: ++serial })" x-show="s.stages.length < {{ max_stages }}">+ Zustand</button>
+              </div>
               <div class="pt-1" x-show="s.kind === 'genehmigung'">
                 <label class="sr-only" :for="'s-need-' + s.key">Zustimmung</label>
                 <select class="input sm:max-w-xs" :id="'s-need-' + s.key" x-model="s.need">

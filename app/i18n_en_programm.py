@@ -1255,3 +1255,17 @@ PATTERNS += (
     ('„{}“ ist kein Datum.', '“{}” is not a date.'),  # davor stehen Eintrag und Feld: „{}“: {} greift zuerst
     ('Eine Gruppe hat eine bis {} Bedingungen.', 'A group has one to {} conditions.'),
 )
+
+# Anträge: Zustände je Position, Ausgabe je Position, Abhol-Mitteilung auf Knopfdruck (C-288)
+TEXTS.update({
+    'Es ist nichts abholbereit, das noch nicht gemeldet ist.': 'Nothing is ready for pickup that has not been notified yet.',
+    'Mitteilungen sind abgeschaltet.': 'Notifications are switched off.',
+    'Der Zustand stand schon so.': 'The status was already set.',
+    'Zustand gesetzt.': 'Status set.',
+    'Zur Abholung benachrichtigt.': 'Notified for pickup.',
+    'Bitte erst die Positionen wählen.': 'Please select the items first.',
+})
+PATTERNS += (
+    ('Den Zustand „{}“ gibt es an diesem Schritt nicht.', 'This step has no status “{}”.'),
+    ('Schritt {}: Ein Schritt hat höchstens {} Zustände.', 'Step {}: a step has at most {} statuses.'),
+)

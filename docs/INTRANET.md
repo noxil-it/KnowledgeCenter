@@ -1058,9 +1058,34 @@ ab 500 € *oder* Abteilung ist „Vertrieb“); die Personalabteilung *wenn* �
   erst ein Teil zugestimmt hat. Solange eine Rückfrage offen ist, wartet die Frist. Die Hintergrundschleife prüft
   es im Takt der Mitteilungen (`NOTIFY_INTERVAL_MINUTES`) – auch, wenn Mitteilungen abgeschaltet sind.
 - **Ablehnen nur mit Bemerkung** (nur Genehmigung): Eine Ablehnung ohne Bemerkung nimmt die Anwendung nicht an.
+- **Zustände je Position** (nur Umsetzung): eigene Zwischenstände in der Reihenfolge, in der eine Position sie
+  durchläuft – etwa „bestellt“, „geliefert“, „geprüft“ (bis zu 8). Einer oder mehrere tragen den Haken
+  „abholbereit“. Siehe „Zustände und Abholung“.
 - **Ergebnis geht auch an**: Wer hier steht (Gruppe, bestimmte Person, Stelle, Führungskraft), bekommt eine
   Mitteilung, sobald der Schritt erledigt ist (genehmigt, abgelehnt, umgesetzt, ergänzt), und sieht den Antrag.
   Die antragstellende Person erfährt das Ergebnis des Antrags ohnehin.
+
+**Zustände und Abholung**: Hat eine Umsetzung Zustände, steht in ihrer Karte am Antrag jede Position in einer
+eigenen Zeile – mit einem Auswahlfeld für ihren Zustand und einem Haken. Wer umsetzt, wählt je Position und drückt:
+
+- **Zustände speichern**: gibt jeder Position den Zustand, der in ihrer Zeile gewählt ist – in beliebiger
+  Reihenfolge, auch zurück (etwa von „geprüft“ auf „geliefert“), mit „–“ wieder keinen. Der Zustand steht mit Name
+  und Zeit an der Position und im Verlauf (ein Eintrag je Zustand, mit den Positionen, die ihn bekommen haben);
+  die antragstellende Person sieht ihn in ihrem Antrag. Eine Mitteilung entsteht dabei nicht. Auch die beiden
+  anderen Knöpfe der Karte speichern, was gewählt ist.
+- **Zur Abholung benachrichtigen**: schickt der antragstellenden Person eine Mitteilung „Zur Abholung bereit“ mit
+  den Positionen, die in einem Zustand „abholbereit“ stehen und noch nicht gemeldet sind; der Vermerk steht dabei
+  (etwa wo und wann abzuholen ist). Die Zahl am Knopf sagt, wie viele es sind, und folgt der Wahl in der Karte.
+  Ein zweiter Druck meldet nur, was seither dazugekommen ist; bekommt eine Position einen neuen Zustand, gilt sie
+  wieder als nicht gemeldet. Von selbst geht diese Mitteilung nie hinaus, und nicht, solange Mitteilungen
+  abgeschaltet sind.
+- **Als umgesetzt melden** (oder wie der Knopf am Schritt heißt, etwa „Als ausgegeben melden“): meldet die
+  Positionen mit Haken; der Rest bleibt am Schritt, die antragstellende Person erfährt den Zwischenstand. Mit
+  Zuständen ist nichts vorgewählt, ohne Zustände alles – dort bleibt es bei einem Klick für alles.
+
+Die Zustände lassen sich auch am gesendeten Formular ändern. Eine Position behält den Namen, den ihr Zustand beim
+Setzen hatte; „abholbereit“ ist sie nur, solange es diesen Zustand am Schritt mit Haken gibt. Den Text der E-Mail
+ändert die Vorlage „Antrag: zur Abholung bereit“.
 
 **Rückfrage beim Entscheiden**: Wer an einer Genehmigung entscheidet, kann stattdessen die antragstellende Person
 etwas fragen – am Antrag mit „Rückfrage stellen“ (die Bemerkung ist die Frage), bei mehreren Positionen je Position
@@ -1090,8 +1115,8 @@ E-Mail-Adresse zusammen.
   wer daran gehandelt hat, wer an einer Kenntnisnahme oder unter „Ergebnis geht auch an“ steht, wer am Formular
   unter „Einsicht in alle Anträge“ steht (siehe „Auswertung, Einsicht und Aufbewahrung“), und Administratoren.
 - **Mitteilungen**: „Antrag zu genehmigen“ (auch: umzusetzen, zu ergänzen, Erinnerung, Frist überschritten),
-  „Antrag entschieden“ (das Ergebnis an die antragstellende Person) und „Antrag zur Kenntnis“ (Kenntnisnahme und
-  „Ergebnis geht auch an“). Die E-Mail zu jeder dieser Arten lässt sich unter Verwaltung › Anbindungen ›
+  „Antrag entschieden“ (das Ergebnis an die antragstellende Person), „Antrag zur Kenntnis“ (Kenntnisnahme und
+  „Ergebnis geht auch an“) und „Antrag: zur Abholung bereit“ (nur auf Knopfdruck, siehe „Zustände und Abholung“). Die E-Mail zu jeder dieser Arten lässt sich unter Verwaltung › Anbindungen ›
   Mitteilungen › E-Mail-Vorlagen anpassen.
 
 ### Person und Auswahl mit Zuständigen
