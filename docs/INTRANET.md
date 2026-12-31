@@ -581,6 +581,29 @@ fällig ist.
 - **Nachweis**: Am Eintrag stehen die letzten Bestätigungen mit Datum, Person und Bemerkung; jede Bestätigung
   steht auch im Protokoll.
 
+### Testzustand
+
+Um Anträge zu erproben, lässt ein Administrator sie vorübergehend statt an die Dateneigentümer – und an die
+Zuständigen aus eigenen Listen und Katalogen – an ein Konto gehen:
+auf der Seite „Dateneigentümer“ unter **Testzustand** das Konto wählen und einschalten. Solange er gilt, steht es
+oben auf der Seite, für alle sichtbar, mit dem Konto, dem Beginn und wer geschaltet hat; „Beenden“ schaltet ihn
+wieder aus. Beides steht im Protokoll der Verwaltung.
+
+- **Was er umleitet:** in Antragsformularen (Anträge) jeden Schritt, der an „Dateneigentümer“ oder „Zuständige
+  aus der Auswahl“ geht: an die Dateneigentümer einer Gruppe aus dem Verzeichnis – auch wenn der Eigentümer kein
+  Konto hat – und an die Zuständigen eines Eintrags aus einer eigenen Liste oder einem Katalog. Das gewählte Konto
+  entscheidet an ihrer Stelle; die eigentlich Zuständigen sehen und entscheiden diese Anträge nicht. Ein Eintrag,
+  für den niemand eingetragen ist, bleibt wie sonst bei der Person, der das Formular gehört.
+- **Was bleibt:** Kein Eintrag ändert sich – weder abgeglichene noch von Hand eingetragene Dateneigentümer, weder
+  auf dieser Seite noch an den Berechtigungsgruppen, noch die Zuständigen in Listen und Katalogen. Im Antrag steht weiter, wem eine Gruppe gehört. Mit dem Ende
+  des Testzustands gilt deshalb sofort wieder jeder Eintrag, wie er steht.
+- **Laufende Anträge:** Bei wem eine Position liegt, steht fest, sobald sie an ihren Schritt kommt. Was vor dem
+  Einschalten schon bei einem Dateneigentümer lag, bleibt dort; was im Testzustand an das Konto ging, bleibt nach
+  dem Beenden bei ihm, bis es entschieden oder der Antrag zurückgezogen ist.
+- **Nicht betroffen:** Führungskraft, Stellen, Gruppen und Personen im Ablauf (etwa die Gruppe an einer
+  Umsetzung), das Modul „Berechtigungsanträge“ und die Rezertifizierung.
+- Wird das gewählte Konto gesperrt, vertritt es niemanden mehr: Dann gelten wieder die Zuständigen.
+
 ## Berechtigungsanträge
 
 Das Modul **Berechtigungsanträge** ist zuschaltbar und nach der Installation aus (Verwaltung › Benutzer und Rechte ›
@@ -1132,7 +1155,8 @@ E-Mail-Adresse zusammen.
 - **Findet sich niemand** (keine Führungskraft mit Genehmigungsrecht, Stelle in der Gesellschaft nicht besetzt,
   Gruppe leer, Eintrag ohne Zuständigen), handelt, wem das Antragsformular gehört, oder ein Administrator.
 - **Liegt eine Genehmigung bei jemandem**, entscheidet nur diese Person – auch ein Administrator nicht an ihrer
-  Stelle. Administratoren und wem das Antragsformular gehört, können den Antrag lesen und zurückziehen. Eine
+  Stelle. Zum Erproben eines Ablaufs gibt es den Testzustand der Dateneigentümer (siehe
+  „Dateneigentümer“, „Testzustand“). Administratoren und wem das Antragsformular gehört, können den Antrag lesen und zurückziehen. Eine
   Umsetzung oder Rückfrage, die bei jemandem liegt, kann daneben auch ein Administrator erledigen.
 - **Den eigenen Antrag** genehmigt niemand selbst – mit einer Ausnahme: Wem ein Eintrag gehört, der entscheidet
   darüber auch dann, wenn er ihn selbst beantragt. Umsetzen darf, wer zuständig ist, auch den eigenen.

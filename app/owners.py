@@ -15,9 +15,14 @@ Ein Ort (data_locations) hat beliebig viele Eigentümer (data_owners).
 Von Hand lassen sich auch Orte aus Microsoft 365 ergänzen (weitere Eigentümer, Hinweis) oder ausblenden; das
 übersteht den Abgleich. Fehlt einem Eigentümer die Telefonnummer, zeigt die Liste die aus der Telefonliste (gleiche
 E-Mail-Adresse).
+
+**Testzustand** (C-305): Ein Administrator lässt Anträge vorübergehend statt an die Dateneigentümer – und an die
+Zuständigen aus eigenen Listen und Katalogen – an ein Konto gehen (stand_in), um Abläufe zu erproben. Das ist eine Umleitung, kein Ersetzen: Kein Eintrag wird geändert – weder
+abgeglichene noch von Hand eingetragene Eigentümer –, mit dem Ende des Testzustands gilt wieder jeder, wie er steht.
 """
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -369,3 +374,34 @@ async def save(conn: AsyncConnection, location_id: int | None, values: dict, own
                                {"pos": position, "i": owner_id})
             position += 1
     return location_id
+
+
+# --- Testzustand (C-305) ----------------------------------------------------------------------------------------
+
+TEST_KEY = "owners_test"  # in meta: {"user_id", "by", "at"}; fehlt der Schlüssel, ist der Testzustand aus
+
+
+async def stand_in(conn: AsyncConnection) -> dict | None:
+    """Das Konto, an das Anträge im Testzustand statt an Dateneigentümer und Zuständige aus der Auswahl gehen: {id, name, by, at}; None: aus.
+    Ein gesperrtes oder gelöschtes Konto vertritt niemanden – dann gelten wieder die Dateneigentümer."""
+    raw = (await conn.execute(text("SELECT value FROM meta WHERE key = :k"), {"k": TEST_KEY})).scalar_one_or_none()
+    try:
+        found = json.loads(raw) if raw else None
+        at = datetime.fromisoformat(found["at"]) if found else None
+        user_id = int(found["user_id"]) if found else 0
+    except (ValueError, TypeError, KeyError):
+        return None
+    row = (await conn.execute(text("SELECT id, display_name AS name FROM users WHERE id = :u AND active"),
+                              {"u": user_id})).mappings().one_or_none()
+    return {**row, "by": str(found.get("by") or ""), "at": at} if row else None
+
+
+async def start_test(conn: AsyncConnection, user_id: int, by: str) -> None:
+    """Testzustand einschalten: Anträge gehen ab jetzt an dieses Konto."""
+    value = json.dumps({"user_id": user_id, "by": by, "at": datetime.now(UTC).isoformat()})
+    await conn.execute(text("INSERT INTO meta (key, value) VALUES (:k, :v) ON CONFLICT (key) DO UPDATE "
+                            "SET value = EXCLUDED.value"), {"k": TEST_KEY, "v": value})
+
+
+async def end_test(conn: AsyncConnection) -> None:
+    await conn.execute(text("DELETE FROM meta WHERE key = :k"), {"k": TEST_KEY})

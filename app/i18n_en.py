@@ -2298,6 +2298,9 @@ TEXTS = {
     'Erscheint am': 'Appears on',
     'Ohne Datum erscheint die Nachricht sofort.': 'Without a date the news item appears at once.',
     'erscheint': 'appears',
+    'Testzustand': 'Test mode',
+    'Anträge gehen statt an Dateneigentümer und Zuständige aus der Auswahl an':
+        'Instead of data owners and those responsible for the selection, requests go to',
 }
 
 PATTERNS = (

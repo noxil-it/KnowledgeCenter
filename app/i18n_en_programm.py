@@ -1284,3 +1284,15 @@ TEXTS.update({
     'Konto einem Antrag zugeordnet': 'Account assigned to a request', 'Antrag umgesetzt': 'Request carried out',
     'Position aus Antrag gestrichen': 'Item struck from a request', 'Antrag zurückgezogen': 'Request withdrawn',
 })
+# Testzustand der Dateneigentümer (C-305)
+TEXTS.update({
+    'Testzustand der Dateneigentümer eingeschaltet': 'Test mode of the data owners switched on',
+    'Testzustand der Dateneigentümer beendet': 'Test mode of the data owners ended',
+    'Testzustand beendet. Anträge gehen wieder an die Zuständigen.':
+        'Test mode ended. Requests go to those responsible again.',
+    'Bitte ein Konto aus der Liste wählen.': 'Please choose an account from the list.',
+})
+PATTERNS += (
+    ('Testzustand eingeschaltet: Anträge gehen an {}.', 'Test mode switched on: requests go to {}.'),
+)
+

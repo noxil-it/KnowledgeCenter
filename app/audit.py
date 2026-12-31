@@ -72,6 +72,8 @@ EVENTS = {
     "mailvorlage.geaendert": "E-Mail-Vorlage geändert",
     "mailvorlage.zurueckgesetzt": "E-Mail-Vorlage zurückgesetzt",
     "dateneigentuemer.bestaetigt": "Zugriffe vom Dateneigentümer bestätigt",
+    "dateneigentuemer.test_an": "Testzustand der Dateneigentümer eingeschaltet",
+    "dateneigentuemer.test_aus": "Testzustand der Dateneigentümer beendet",
     "berechtigungsantrag.gestellt": "Berechtigungsantrag gestellt",
     "berechtigungsantrag.entschieden": "Berechtigungsantrag entschieden",
     "berechtigungsantrag.umgesetzt": "Berechtigungsantrag umgesetzt",

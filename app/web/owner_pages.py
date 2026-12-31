@@ -8,7 +8,7 @@ from itertools import zip_longest
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import text
 
-from app import audit, owners, permgroups, phones, productindex, recert, syncjobs
+from app import audit, formpicks, owners, permgroups, phones, productindex, recert, syncjobs
 from app.auth.deps import csrf_protect, current_session, require
 from app.auth.service import Session, User
 from app.connections import connection_url
@@ -36,6 +36,9 @@ async def owners_page(request: Request, q: str = "", art: str = "", eintrag: Opt
         state = await owners.sync_state(conn)
         email = (await conn.execute(text("SELECT coalesce(email, '') FROM users WHERE id = :u"), {"u": user.id})).scalar_one()
         groups = await permgroups.by_place(conn, settings)
+        # Testzustand (C-305): wer gerade an Stelle der Dateneigentümer und Zuständigen entscheidet; Administratoren wählen das Konto
+        stand_in = await owners.stand_in(conn)
+        accounts = await formpicks.people(conn, settings, "konten") if user.has("admin") and not stand_in else []
     for r in rows:
         recert.annotate(r, settings.owners_recert_months, date.today(), email, editor)
         r["groups"] = groups.get(r["id"], [])
@@ -63,6 +66,7 @@ async def owners_page(request: Request, q: str = "", art: str = "", eintrag: Opt
         "editor": editor, "is_admin": user.has("admin"), "can_sync": user.has("admin") and settings.owners_m365,
         "synced_at": state.synced_at, "sync_error": state.error, "sync_tried_at": state.tried_at,
         "running": syncjobs.running(request.app, owners.JOB), "connection": CONNECTION,
+        "stand_in": stand_in, "accounts": accounts,
     }, session=session, active="owners")
 
 
@@ -90,6 +94,28 @@ async def confirm_access(request: Request, location_id: int, user: User = READER
             raise HTTPException(404, "Diesen Eintrag gibt es nicht, oder Sie sind dort nicht als Dateneigentümer eingetragen.")
         await audit.record(conn, "dateneigentuemer.bestaetigt", user, name, bemerkung=note.strip()[:200] or None)
     return redirect(PAGE, ok=f"Zugriffe auf „{name}“ bestätigt.")
+
+
+@router.post(PAGE + "/testzustand", dependencies=[Depends(csrf_protect)])
+async def test_state(request: Request, user: User = ADMIN):
+    """Testzustand (C-305): Anträge gehen statt an Dateneigentümer und Zuständige aus der Auswahl an ein Konto – oder
+    wieder an sie (aktion=aus).
+    Kein Eintrag ändert sich dabei."""
+    form = await request.form()
+    async with request.app.state.engine.begin() as conn:
+        if form.get("aktion") == "aus":
+            if (found := await owners.stand_in(conn)) is not None:
+                await audit.record(conn, "dateneigentuemer.test_aus", user, found["name"])
+            await owners.end_test(conn)
+            return redirect(PAGE, ok="Testzustand beendet. Anträge gehen wieder an die Zuständigen.")
+        chosen = str(form.get("konto", ""))
+        accounts = {a["id"]: a for a in await formpicks.people(conn, request.app.state.settings, "konten")}
+        account = accounts.get(int(chosen)) if is_number(chosen) else None
+        if account is None:
+            return redirect(PAGE, error="Bitte ein Konto aus der Liste wählen.")
+        await owners.start_test(conn, account["id"], user.display_name)
+        await audit.record(conn, "dateneigentuemer.test_an", user, account["name"])
+    return redirect(PAGE, ok=f"Testzustand eingeschaltet: Anträge gehen an {account['name']}.")
 
 
 # --- Einträge von Hand --------------------------------------------------------------------------------

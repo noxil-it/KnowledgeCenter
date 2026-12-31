@@ -75,7 +75,7 @@ from datetime import date, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import approvals, audience, audit, catalogs, conditions, csvsafe, permgroups, permreq
+from app import approvals, audience, audit, catalogs, conditions, csvsafe, owners, permgroups, permreq
 from app.auth.service import User
 from app.config import Settings
 from app.digits import is_number
@@ -841,6 +841,7 @@ class _Run:
     answers: dict[int, object] | None = None  # Antworten nach Stelle der Frage, sobald eine Bedingung danach fragt
     person: dict | None = None  # Abteilung, Standort, Gruppen der antragstellenden Person, ebenso
     _cache: dict[tuple[int, bool], list[int]] = field(default_factory=dict)
+    _stand_in: list[int] | None = None  # Testzustand der Dateneigentümer: das Konto an ihrer Stelle ([]: aus)
 
     def after(self, step: dict | None) -> dict | None:
         """Der Schritt nach diesem; None: Der Ablauf ist zu Ende."""
@@ -872,12 +873,20 @@ class _Run:
                 self._cache[key] = await approvals.approvers_for(self.conn, party, self.row["user_id"] or 0,
                                                                  include_self=include_self)
             return self._cache[key]
+        address = item["owner_email"].strip().lower()
+        if not (item["owner_id"] or address):
+            return []
+        # Testzustand (C-305): Was an die Dateneigentümer einer Gruppe oder an die Zuständigen eines Eintrags (eigene
+        # Liste, Katalog) ginge, geht an das Konto, das ein Administrator dafür gewählt hat. Die Position behält,
+        # wem sie gehört – nur wer handelt, ist ein anderer.
+        if self._stand_in is None:
+            found = await owners.stand_in(self.conn)
+            self._stand_in = [found["id"]] if found else []
+        if self._stand_in:
+            return list(self._stand_in)
         if item["owner_id"]:
             return list((await self.conn.execute(text("SELECT id FROM users WHERE id = :u AND active"),
                                                  {"u": item["owner_id"]})).scalars())
-        address = item["owner_email"].strip().lower()
-        if not address:
-            return []
         return list((await self.conn.execute(text(
             f"SELECT o.id FROM users o WHERE o.active AND {permreq.account_is(':e')} ORDER BY o.id"),
             {"e": address})).scalars())
