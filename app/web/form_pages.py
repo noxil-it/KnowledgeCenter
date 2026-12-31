@@ -154,6 +154,8 @@ async def _create(request: Request, vorlage: str, user: User, *, requests: bool)
             if not template["is_template"] or template["approval"] != requests:
                 raise HTTPException(404, "Diese Vorlage gibt es nicht.")
             form_id = await forms.copy_form(conn, template["id"], user.id, template=False)
+            if requests:  # fragt, was eingerichtet ist (C-303)
+                await formpicks.fit(conn, request.app.state.settings, form_id)
         else:
             form_id = (await conn.execute(text("INSERT INTO forms (title, owner_id, approval) VALUES (:t, :u, :r) "
                                                "RETURNING id"),
@@ -185,6 +187,8 @@ async def _flow_setup(conn, settings, form_id: int, questions: list[dict]) -> di
         "SELECT id, name FROM org_companies WHERE NOT hidden AND NOT is_group ORDER BY position, lower(name)"))).all()
     used = {formpicks.source_of(q) for q in questions}
     on = {*permgroups.areas(settings), *used}
+    # nicht eingerichtet: Der Baukasten sagt es an der Frage (C-303)
+    missing = sorted(s for s in formpicks.CHOSEN if not formpicks.available(settings, {"config": {"source": s}, "kind": "eintraege"}))
     if len(permgroups.areas(settings)) > 1:  # beide eingerichtet: Die Wahl kann im Antrag fallen (C-294) …
         on |= {forms.EITHER, forms.BOTH}  # … oder ein Antrag gilt für beide (C-299)
     def parties(entries: list[dict]) -> list[dict]:
@@ -204,6 +208,7 @@ async def _flow_setup(conn, settings, form_id: int, questions: list[dict]) -> di
             "positions": await approvals.positions(conn), "remind_choices": flows.REMIND_DAYS,
             "due_choices": flows.DUE_DAYS, "due_actions": flows.DUE_ACTIONS, "max_stages": flows.MAX_STAGES,
             "companies": [{"id": c.id, "name": c.name} for c in companies],
+            "sources_missing": missing, "groups_setup": GROUPS_SETUP,
             "person_sources": [(k, v) for k, v in forms.PERSON_SOURCES if k == "konten" or k in on],
             "item_sources": [(k, v) for k, v in forms.ITEM_SOURCES if k == "liste" or k in on]}
 

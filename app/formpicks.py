@@ -344,3 +344,16 @@ async def directories(conn: AsyncConnection, settings: Settings) -> list[dict]:
              "groups": sum(g["area"] == area for g in groups),
              "forms": len({form for source, form in used if source == area or source not in DIRECTORY})}
             for area in areas]
+
+
+async def fit(conn: AsyncConnection, settings: Settings, form_id: int) -> None:
+    """Ein Formular aus einer Vorlage an die eingerichteten Verzeichnisse anpassen (C-303): Ist genau eines
+    eingeschaltet, fragen „Person“ und „Auswahl mit Zuständigen“ dieses – gleich, welches die Vorlage nennt. Sind
+    beide eingeschaltet, steht alles zur Wahl; ist keines eingeschaltet, bleibt die Vorlage, wie sie ist (der
+    Baukasten sagt es)."""
+    areas = permgroups.areas(settings)
+    if len(areas) == 1:
+        await conn.execute(text(
+            "UPDATE form_questions SET config = jsonb_set(config, '{source}', to_jsonb(CAST(:a AS text))) "
+            "WHERE form_id = :f AND kind = ANY(:k) AND config ->> 'source' = ANY(:s)"),
+            {"a": areas[0], "f": form_id, "k": list(PICK_KINDS), "s": list(CHOSEN)})

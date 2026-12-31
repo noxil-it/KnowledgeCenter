@@ -1353,6 +1353,29 @@ Offene Anträge bleiben, gleich wie alt. Es löscht die Wartung (**Verwaltung �
 Vorgabe einmal am Tag); das Protokoll nennt je Formular die Zahl. Eine kürzere Frist wirkt beim nächsten Lauf auch
 auf Anträge, die schon länger abgeschlossen sind.
 
+### Mitgelieferte Vorlagen
+
+Unter Anträge › Vorlagen stehen zwei Vorlagen, die mit der Anwendung kommen. „Verwenden“ beginnt daraus ein
+Antragsformular als Entwurf; die Vorlage selbst bleibt. Administratoren können sie ändern und löschen.
+
+| Vorlage | Fragen | Ablauf |
+|---|---|---|
+| Berechtigung beantragen | Für wen (Person aus dem Verzeichnis, neue Person möglich, sieht den Antrag) · Eintritt am und Funktion, nur für eine neue Person · Welche Gruppen (aus dem Verzeichnis, „Wie eine andere Person“) · Begründung | Kenntnisnahme „Neues Konto anlegen“, nur für eine neue Person · Genehmigung durch die Dateneigentümer · Umsetzung mit „Darf den Antrag zurückziehen“. Protokoll und Auswertung sind an. |
+| Ausstattung bestellen | Für wen (Konto der Anwendung, vorbelegt mit der eigenen Person; sieht den Antrag und erfährt mit, wenn etwas zur Abholung bereitliegt) · Was wird gebraucht (aus dem Katalog „Ausstattung (Beispiel)“) · Benötigt bis · Wofür | Freigabe durch die Führungskraft · Freigabe ab 1.000 €, sonst entfällt sie · Beschaffung und Ausgabe mit den Zuständen „bestellt“ und „geliefert“ (mit Mitteilung „Zur Abholung bereit“). Die Auswertung ist an. |
+
+Vor dem Senden anzupassen:
+
+- **Wer umsetzt und wer ab 1.000 € freigibt:** Die Vorlagen nennen dort die Gruppe „Administratoren“, weil es sie in
+  jeder Installation gibt. Im Ablauf die eigene Gruppe oder Stelle eintragen (etwa die IT, den Einkauf, die
+  Geschäftsleitung).
+- **Verzeichnis:** „Berechtigung beantragen“ fragt beim Verwenden, was unter Anbindungen › Berechtigungsgruppen
+  eingerichtet ist: Active Directory, Microsoft 365 oder beide in einem Antrag. Ist nichts eingerichtet, steht im
+  Baukasten an beiden Fragen „Dieses Verzeichnis ist nicht eingerichtet“.
+- **Katalog:** „Ausstattung (Beispiel)“ (Anträge › Kataloge) hat neun Einträge mit Beispielpreisen und keine
+  Zuständigen. Einträge, Preise, Höchstmengen und Zuständige nach eigenem Bedarf ändern oder an der Frage einen
+  eigenen Katalog wählen.
+- **Senden an:** wer den Antrag stellen darf.
+
 ### Einen Berechtigungsantrag selbst bauen
 
 Ein Antragsformular mit drei Fragen und zwei Schritten bildet den Ablauf des Moduls „Berechtigungsanträge“ nach:
