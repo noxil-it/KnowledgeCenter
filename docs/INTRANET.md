@@ -997,8 +997,7 @@ einer von diesen:
 
 **Zustimmung** (nur Genehmigung): „Eine Zustimmung genügt“ (Vorgabe) – wer zuerst entscheidet, entscheidet. Oder
 „Alle müssen zustimmen“: Der Antrag bleibt am Schritt, bis alle zugestimmt haben, bei denen er liegt; am Antrag
-steht, wer schon zugestimmt hat und wer fehlt. Eine einzige Ablehnung beendet ihn sofort. Ein Administrator
-entscheidet auch hier für alle.
+steht, wer schon zugestimmt hat und wer fehlt. Eine einzige Ablehnung beendet ihn sofort.
 
 **Schritt gilt** (Genehmigung, Umsetzung und Kenntnisnahme): *immer*, *wenn* oder *sonst*.
 
@@ -1131,9 +1130,10 @@ Domain der E-Mail-Adresse (Organigramm › Gesellschaft › Domains). Person im 
 E-Mail-Adresse zusammen.
 
 - **Findet sich niemand** (keine Führungskraft mit Genehmigungsrecht, Stelle in der Gesellschaft nicht besetzt,
-  Gruppe leer, Eintrag ohne Zuständigen), handelt, wem das Antragsformular gehört; ein Administrator kann es
-  immer. Liegt der Antrag bei jemandem, handelt daneben nur ein Administrator; wem das Antragsformular gehört,
-  kann ihn lesen.
+  Gruppe leer, Eintrag ohne Zuständigen), handelt, wem das Antragsformular gehört, oder ein Administrator.
+- **Liegt eine Genehmigung bei jemandem**, entscheidet nur diese Person – auch ein Administrator nicht an ihrer
+  Stelle. Administratoren und wem das Antragsformular gehört, können den Antrag lesen und zurückziehen. Eine
+  Umsetzung oder Rückfrage, die bei jemandem liegt, kann daneben auch ein Administrator erledigen.
 - **Den eigenen Antrag** genehmigt niemand selbst – mit einer Ausnahme: Wem ein Eintrag gehört, der entscheidet
   darüber auch dann, wenn er ihn selbst beantragt. Umsetzen darf, wer zuständig ist, auch den eigenen.
 - **Nach dem Senden** stehen Zahl und Art der Schritte fest wie die Fragen. Wer zuständig ist und die

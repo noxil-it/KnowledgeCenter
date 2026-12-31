@@ -569,6 +569,9 @@ def may_act(row: dict, item: dict, user: User) -> bool:
             # den eigenen Antrag genehmigt niemand selbst, außer über den eigenen Eintrag: Nur so steht die
             # antragstellende Person unter denen, bei denen eine Genehmigung liegt
             return user.id in assigned
+        # über eine Genehmigung entscheidet, wer dafür zuständig ist – auch ein Administrator nicht an dessen
+        # Stelle (B-88). Nur wo niemand zuständig ist, entscheidet, wem das Formular gehört, oder ein Administrator.
+        return user.id in assigned or (not assigned and (user.has("admin") or user.id == row["owner_id"]))
     return user.has("admin") or user.id in assigned or (not assigned and user.id == row["owner_id"])
 
 
