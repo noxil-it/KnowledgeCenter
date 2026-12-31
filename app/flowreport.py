@@ -13,7 +13,23 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app import audience
-from app.permreq import MONTHS, REPORT_TOP, REPORT_YEARS, span
+
+MONTHS = ("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
+REPORT_YEARS = 6  # so viele Jahre stehen höchstens zur Wahl
+REPORT_TOP = 8
+
+
+def span(hours: float | None) -> tuple[str, str]:
+    """Dauer als (Zahl, Einheit) für die Anzeige: Stunden bis zwei Tage, darüber Tage mit einer Stelle."""
+    if hours is None:
+        return "–", ""
+    if hours < 1:
+        return "< 1", "Std."
+    if hours < 48:
+        return str(round(hours)), "Std."
+    days = f"{hours / 24:.1f}".replace(".", ",").removesuffix(",0")
+    return days, "Tag" if days == "1" else "Tage"
+
 
 # Stand einer Position, wie die Auswertung ihn nennt: Eine genehmigte Position ohne Schritt ist fertig, mit Schritt
 # wartet sie auf die Umsetzung (flows.is_open)

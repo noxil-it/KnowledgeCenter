@@ -15,7 +15,7 @@
 {% endif %}
 {% endif %}
 {% endmacro %}
-{# Gruppen aus dem Active Directory, die zum Ort gehören (nur wenn Berechtigungsanträge die Orte nutzen) #}
+{# Gruppen aus dem Active Directory, die zum Ort gehören (nur wenn die Berechtigungsgruppen die Orte nutzen) #}
 {% macro group_line(r) %}
 {% if r.groups %}
 <details class="mt-1 text-xs text-muted print:hidden">

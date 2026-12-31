@@ -18,14 +18,14 @@ Dazu die Personen beider Verzeichnisse, für die sich Zugriff beantragen lässt.
   Gruppen“ beginnt (der längste Anfang gilt, einzeln zugeordnet geht vor); eine Gruppe aus Microsoft 365 gehört zu
   ihrem Ort aus dem Abgleich der Dateneigentümer.
 
-Es zählt immer genau eine Person. Hat sie keine E-Mail-Adresse oder kein Konto in der Anwendung, entscheidet, wer
-Berechtigungsanträge verwalten darf.
+Es zählt immer genau eine Person. Hat sie keine E-Mail-Adresse oder kein Konto in der Anwendung, ist für die Gruppe
+niemand zuständig: Dann entscheidet, wer Administrator ist oder wem das Antragsformular gehört (flows.may_act).
 
 **Regeln** für alle Gruppen (Muster mit * und ?, ohne Groß- und Kleinschreibung): nicht zur Auswahl, nie beantragbar,
 Begleitgruppen (Endung des Namens: kommt von selbst dazu, wenn eine Gruppe mit demselben Namensanfang beantragt wird)
 und Anzeigenamen (Teil des Namens ersetzen; der Eintrag im Verzeichnis bleibt).
 
-Die Anwendung liest nur. Mitgliedschaften trägt die IT im Verzeichnis ein (app/permreq.py).
+Die Anwendung liest nur. Mitgliedschaften trägt im Verzeichnis ein, wer einen Antrag umsetzt (app/flows.py).
 """
 
 import asyncio
@@ -625,7 +625,7 @@ async def catalog(conn: AsyncConnection, settings: Settings, only: str | None = 
     rule = rules(settings)
     module = settings.permreq_owner_source == "modul"
     explicit, prefixes, m365, patterns = await _places(conn) if module else ({}, {}, {}, ())
-    accounts = {e for e in (await conn.execute(text(  # wie permreq.account_is: E-Mail, bei Microsoft 365 der Anmeldename
+    accounts = {e for e in (await conn.execute(text(  # wie account_is: E-Mail, bei Microsoft 365 der Anmeldename
         "SELECT lower(email) FROM users WHERE active AND email IS NOT NULL AND email <> '' AND NOT email_self UNION "
         "SELECT lower(username) FROM users WHERE active AND auth_provider = 'oidc'"))).scalars()}
     found = []
@@ -749,3 +749,57 @@ async def by_place(conn: AsyncConnection, settings: Settings) -> dict[int, list[
         if group["place_id"]:
             found.setdefault(group["place_id"], []).append(group["display"])
     return found
+
+
+# --- Konten und Auswahl für Anträge (app/formpicks.py, app/flows.py) ---------------------------------------
+
+MAX_GROUPS = 200  # so viele Gruppen fasst ein Antrag
+
+
+def account_is(address: str) -> str:
+    """SQL: Das Konto `o` gehört zu dieser Adresse (klein). Es zählt seine E-Mail-Adresse, außer einer selbst
+    eingetragenen (B-59); bei Konten aus Microsoft 365 auch der Anmeldename, denn ohne Postfach liefert Microsoft
+    keine E-Mail-Adresse."""
+    return (f"((o.email IS NOT NULL AND NOT o.email_self AND lower(o.email) = {address}) "
+            f"OR (o.auth_provider = 'oidc' AND lower(o.username) = {address}))")
+
+
+async def addresses_of(conn: AsyncConnection, user_id: int) -> set[str]:
+    """Adressen (klein), unter denen dieses Konto als Eigentümer oder Empfänger eingetragen sein kann. Eine selbst
+    eingetragene Adresse zählt nicht, bis die Verwaltung sie bestätigt hat (B-68): `is_listed` prüft nur im Moment
+    des Eintragens – wer sich die Adresse eines künftigen Eigentümers vorab eintrug, entschied später über dessen
+    Gruppen."""
+    row = (await conn.execute(text("SELECT CASE WHEN email_self THEN '' ELSE coalesce(email, '') END AS email, username, "
+                                   "auth_provider FROM users WHERE id = :u"), {"u": user_id})).one_or_none()
+    if row is None:
+        return set()
+    found = {row.email.strip().lower(), row.username.strip().lower() if row.auth_provider == "oidc" else ""}
+    return found - {""}
+
+
+async def is_listed(conn: AsyncConnection, email: str, user_id: int) -> bool:
+    """Steht diese Adresse als Eigentümer einer Gruppe, als Person im Verzeichnis oder an einer offenen Position
+    eines Antrags, ohne schon die des Kontos zu sein? Dann darf sich niemand sie selbst eintragen (Konto ›
+    E-Mail-Adresse): Mit ihr käme die Entscheidung über fremde Gruppen."""
+    return bool((await conn.execute(text(
+        "SELECT 1 FROM users u WHERE u.id = :u AND lower(coalesce(u.email, '')) <> :e AND ("
+        "EXISTS (SELECT 1 FROM permission_groups g WHERE lower(g.owner_email) = :e) OR "
+        "EXISTS (SELECT 1 FROM permission_people p WHERE lower(p.email) = :e OR lower(p.login) = :e) OR "
+        "EXISTS (SELECT 1 FROM data_owners d WHERE lower(d.email) = :e) OR "
+        "EXISTS (SELECT 1 FROM form_items i WHERE lower(i.owner_email) = :e "
+        "        AND i.state = 'ausstehend'))"), {"u": user_id, "e": email.strip().lower()})).scalar_one_or_none())
+
+
+async def offer(conn: AsyncConnection, settings: Settings, area: str, held: set[str],
+                theirs: set[str] | None = None) -> dict:
+    """Was sich für eine Person beantragen lässt. held: ihre Gruppen (auch verschachtelt); theirs: die Gruppen der
+    Person, deren Rechte sie bekommen soll („Wie eine andere Person“), sonst None.
+
+    groups: die Auswahl; open: alles, was die Person noch nicht hat und beantragbar ist (für Begleitgruppen)."""
+    groups = await catalog(conn, settings, area)
+    free = [g for g in groups if g["member_key"] not in held and not g["barred"]]
+    if theirs is None:
+        choice = [g for g in free if not g["hidden"] and not g["companion"]]
+    else:
+        choice = [g for g in free if g["member_key"] in theirs]
+    return {"groups": choice, "open": free, "held": sum(g["member_key"] in held for g in groups)}

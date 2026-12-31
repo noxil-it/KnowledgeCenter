@@ -227,7 +227,7 @@ async def save_entry(request: Request, location_id: int | None = None, quelle: O
             row = (await conn.execute(text("SELECT name, source FROM data_locations WHERE id = :l"), {"l": saved})).one()
             name, groups = row.name, None
             if permgroups.uses_places(settings) and row.source == "hand" and "group_prefix" in form:
-                # Gruppen aus dem Active Directory, die zu diesem Ort gehören (Berechtigungsanträge)
+                # Gruppen aus dem Active Directory, die zu diesem Ort gehören (Berechtigungsgruppen)
                 groups = [str(g) for g in form.getlist("perm_group") if str(g).strip()]
                 await permgroups.assign(conn, saved, str(form.get("group_prefix", "")), groups)
             ranked = list((await conn.execute(text(

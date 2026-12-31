@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% from "_survey.html" import ring %}
 {% block title %}Auswertung – {{ form.title }}{% endblock %}
-{# Auswertung der Anträge eines Antragsformulars (C-280, app/flowreport.py), gebaut wie die der Berechtigungsanträge
-   (permreq_report.html): Kennzahlen, Anträge je Monat als Säulen, Anteil der Genehmigungen als Ring, Stand, die
+{# Auswertung der Anträge eines Antragsformulars (C-280, app/flowreport.py): Kennzahlen, Anträge je Monat als Säulen, Anteil der Genehmigungen als Ring, Stand, die
    häufigsten Einträge und Abteilungen als Balken, darunter jede Zahl als Tabelle. „Drucken / PDF“ macht daraus den
    Jahresbericht (Regeln unter .pr-print in input.css). r.picks: Das Formular hat eine Auswahl – nur dann gibt es
    Positionen neben den Anträgen. #}

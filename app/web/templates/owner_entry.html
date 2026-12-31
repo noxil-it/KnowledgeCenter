@@ -55,7 +55,7 @@
   {% endif %}
 
   {% if group_mode and not m365 %}
-  {# Gruppen aus dem Active Directory, über die der Zugriff auf diesen Ort vergeben wird (Berechtigungsanträge) #}
+  {# Gruppen aus dem Active Directory, über die der Zugriff auf diesen Ort vergeben wird (Berechtigungsgruppen) #}
   <fieldset class="sm:col-span-2" x-data='{ groups: {{ (groups or [""]) | tojson }} }'>
     <legend class="field-label">Berechtigungsgruppen</legend>
     <datalist id="de-gruppen">{% for name in group_names %}<option value="{{ name }}"></option>{% endfor %}</datalist>

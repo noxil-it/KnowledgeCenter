@@ -8,11 +8,9 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app import mailtemplates, org, owners, permgroups, permreq, phones, photos, syncjobs, teams, virus
-from app.access import module_states
+from app import mailtemplates, org, owners, permgroups, phones, photos, syncjobs, teams, virus
 from app.admin_settings import (
     AREAS_BY_KEY,
-    MODULE_AREA,
     SettingsError,
     candidate,
     check_area,
@@ -95,8 +93,6 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
             context["permreq_sync"] = {
                 "state": group_state, "on": bool(permgroups.areas(settings)), "now": datetime.now(UTC),
                 "next": permgroups.next_due(settings, group_state, datetime.now(UTC))}
-            if (await module_states(conn))[MODULE_AREA] == "aus":
-                hidden = {MODULE_AREA}  # Angaben nur für das Modul: ohne das Modul nicht auf der Seite (C-302)
         elif current.key == "mitteilungen":
             context |= {"channels": await teams.channels(conn), "topics": teams.TOPICS,
                         "own_templates": len(await mailtemplates.stored_templates(conn))}
@@ -112,7 +108,6 @@ async def settings_page(request: Request, tab: str = "", user: User = ADMIN,
     if current.key == "berechtigungsgruppen":
         context["permreq_units"] = await _units(request.app)
         context["permreq_tree"] = permgroups.unit_tree(context["permreq_units"] or [])
-        context["field_kinds"] = permreq.FIELD_KINDS
     if current.key == "allgemein" and settings.virus_scan:
         context["virus"] = await virus_status(settings)  # Version und Stand der Signaturen, oder warum es nicht geht
     values = state["values"]

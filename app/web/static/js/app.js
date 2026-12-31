@@ -1842,72 +1842,6 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
-  // Gruppen im Antrag (Berechtigungsanträge › Neuer Antrag): Suche über alle Gruppen und Zähler der gewählten.
-  // Die Gruppen stehen in aufklappbaren Organisationseinheiten ([data-node]); beim Suchen klappen die mit Treffer
-  // auf, die ohne verschwinden, danach steht alles wie zuvor. Jede Einheit nennt, wie viele darin gewählt sind.
-  // Kopf des Berechtigungsantrags (C-164): Jede Wahl (neuer Benutzer, andere Person, Art, „Rechte wie“) lädt die
-  // Gruppen darunter neu, damit dort nie die Liste einer anderen Person steht. Die Angaben zur neuen Person ändern
-  // die Liste nicht und laden nichts.
-  Alpine.data("kcRequestHead", (art, neu) => ({
-    art,
-    neu, // "1": neuer Benutzer, "": vorhandener
-    get isNew() {
-      return this.neu === "1";
-    },
-    reload() {
-      // erst danach: Die Vorschlagsliste trägt die Nummer der Person nach change ein, Alpine sperrt die Felder
-      setTimeout(() => this.$root.submit(), 0);
-    },
-  }));
-
-  Alpine.data("kcGroupPick", () => ({
-    q: "",
-    picked: 0,
-    // Neuer Benutzer: Die Angaben stehen im Kopf und gehen so mit, wie sie beim Absenden dort stehen
-    carry(event) {
-      const head = document.getElementById("pa-kopf");
-      for (const hidden of this.$root.querySelectorAll("input[data-from]")) {
-        const source = head && head.elements[hidden.dataset.from];
-        if (!source) continue;
-        if (source instanceof RadioNodeList) hidden.value = source.value; // Ja oder Nein
-        else if (source.type === "checkbox") hidden.value = source.checked ? "1" : "";
-        else if (!source.reportValidity()) return event.preventDefault();
-        else hidden.value = source.value;
-      }
-    },
-    init() {
-      this.count();
-      this.$watch("q", () => this.filter());
-    },
-    filter() {
-      const needle = this.q.trim().toLowerCase();
-      for (const label of this.$root.querySelectorAll("label[data-text]")) {
-        label.style.display = !needle || label.dataset.text.includes(needle) ? "" : "none";
-      }
-      for (const node of this.$root.querySelectorAll("[data-node]")) {
-        const hit = [...node.querySelectorAll("label[data-text]")].some((label) => label.style.display !== "none");
-        node.style.display = hit ? "" : "none";
-        if (node.tagName !== "DETAILS") continue;
-        if (needle) {
-          if (node.dataset.was === undefined) node.dataset.was = node.open ? "1" : "";
-          node.open = true;
-        } else if (node.dataset.was !== undefined) {
-          node.open = node.dataset.was === "1";
-          delete node.dataset.was;
-        }
-      }
-    },
-    count() {
-      this.picked = this.$root.querySelectorAll("input[name=gruppe]:checked").length;
-      for (const node of this.$root.querySelectorAll("details[data-node]")) {
-        const mark = node.querySelector(":scope > summary [data-picked]");
-        const n = node.querySelectorAll("input[name=gruppe]:checked").length;
-        mark.hidden = !n;
-        mark.querySelector("[data-n]").textContent = n;
-      }
-    },
-  }));
-
   // Antrag stellen, Frageart „Person“ (C-260): meldet der Seite, wer gewählt ist (kc-person), damit eine Auswahl aus
   // dem Verzeichnis darunter die Gruppen dieser Person lädt. neu: "1" für eine Person, die es noch nicht gibt.
   // bereich: das Verzeichnis, wenn es erst im Antrag gewählt wird (C-294; leer: steht an der Frage fest); owns: je
@@ -1939,8 +1873,7 @@ document.addEventListener("alpine:init", () => {
 
   // Antrag stellen, „Auswahl mit Zuständigen“ aus dem Verzeichnis (C-260): lädt die Gruppen, die sich für die Person
   // wählen lassen, als Stück der Seite (url) und lädt neu, wenn die Person oder die Art wechselt. question: Nummer
-  // der Frage „Person“, auf die sich die Auswahl bezieht (0: die antragstellende Person). Suche und Zähler wie in
-  // kcGroupPick.
+  // der Frage „Person“, auf die sich die Auswahl bezieht (0: die antragstellende Person).
   Alpine.data("kcFormItems", (url, question) => ({
     art: "einzeln",
     picked: 0,
@@ -2280,23 +2213,6 @@ document.addEventListener("alpine:init", () => {
       event.preventDefault();
       const empty = !this.rows[index].old && !this.rows[index].shown;
       this.rows.splice(empty ? index : index + 1, empty ? 1 : 0, ...found);
-    },
-  }));
-
-  // Angaben zu einem neuen Benutzer (Anbindungen › Berechtigungsgruppen, C-167). raw: gespeicherte Zeilen
-  // „Bezeichnung | Art | pflicht“.
-  Alpine.data("kcFieldRows", (raw) => ({
-    rows: [],
-    init() {
-      this.rows = (raw || "").split(/\r?\n/).filter((line) => line.trim()).map((line) => {
-        const [label, kind, need] = line.split("|").map((part) => part.trim());
-        return { label, kind: (kind || "text").toLowerCase(), required: (need || "").toLowerCase() === "pflicht" };
-      });
-    },
-    move(index, step) {
-      const to = index + step;
-      if (to < 0 || to >= this.rows.length) return;
-      this.rows.splice(to, 0, this.rows.splice(index, 1)[0]);
     },
   }));
 

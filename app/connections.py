@@ -33,8 +33,8 @@ TABS: tuple[Tab, ...] = (
     Tab("telefonliste", "Telefonliste", href="/verwaltung/telefonliste"),
     Tab("intranet", "Intranet", ("intranet",)),
     Tab("dateneigentuemer", "Dateneigentümer", ("dateneigentuemer",)),
-    # Gruppen der Verzeichnisse für Anträge (C-302); darunter, was nur das Modul Berechtigungsanträge braucht
-    Tab("berechtigungsgruppen", "Berechtigungsgruppen", ("berechtigungsgruppen", "berechtigungsantraege")),
+    # Gruppen der Verzeichnisse für Anträge (C-302)
+    Tab("berechtigungsgruppen", "Berechtigungsgruppen", ("berechtigungsgruppen",)),
     Tab("itinfrastruktur", "IT-Infrastruktur", ("itinfrastruktur",)),
     Tab("mitteilungen", "Mitteilungen", ("mitteilungen",), ("vorlagen", "teams")),
     Tab("ki", "KI", ("ki",)),

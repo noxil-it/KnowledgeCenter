@@ -75,7 +75,7 @@ from datetime import date, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import approvals, audience, audit, catalogs, conditions, csvsafe, owners, permgroups, permreq
+from app import approvals, audience, audit, catalogs, conditions, csvsafe, owners, permgroups
 from app.auth.service import User
 from app.config import Settings
 from app.digits import is_number
@@ -490,11 +490,11 @@ def notice_of(item: dict) -> str | None:
 
 
 # die Konten der Personen, die den Antrag sehen (C-292): bei Benutzerkonten das gewählte, bei Personen aus dem
-# Verzeichnis das Konto zu ihrer Adresse oder ihrem Anmeldenamen (permreq.account_is)
+# Verzeichnis das Konto zu ihrer Adresse oder ihrem Anmeldenamen (permgroups.account_is)
 _CONCERNED = ("SELECT o.id FROM form_response_people p JOIN users o ON o.active AND ("
               "(p.source = 'konten' AND p.external_key = o.id::text) OR (p.source <> 'konten' AND ("
-              f"(p.email <> '' AND {permreq.account_is('lower(p.email)')}) OR "
-              f"(p.login <> '' AND {permreq.account_is('lower(p.login)')})))) "
+              f"(p.email <> '' AND {permgroups.account_is('lower(p.email)')}) OR "
+              f"(p.login <> '' AND {permgroups.account_is('lower(p.login)')})))) "
               "WHERE p.response_id = :r AND p.informed")
 
 
@@ -781,7 +781,7 @@ _MINE = ("r.approval IS NOT NULL AND (r.user_id = :u OR r.id IN (SELECT p.respon
 
 
 async def _mine_params(conn: AsyncConnection, user_id: int) -> dict:
-    return {"u": user_id, "k": str(user_id), "e": sorted(await permreq.addresses_of(conn, user_id))}
+    return {"u": user_id, "k": str(user_id), "e": sorted(await permgroups.addresses_of(conn, user_id))}
 
 
 async def mine(conn: AsyncConnection, user_id: int, *, state: str = "", before: int = 0,
@@ -888,7 +888,7 @@ class _Run:
             return list((await self.conn.execute(text("SELECT id FROM users WHERE id = :u AND active"),
                                                  {"u": item["owner_id"]})).scalars())
         return list((await self.conn.execute(text(
-            f"SELECT o.id FROM users o WHERE o.active AND {permreq.account_is(':e')} ORDER BY o.id"),
+            f"SELECT o.id FROM users o WHERE o.active AND {permgroups.account_is(':e')} ORDER BY o.id"),
             {"e": address})).scalars())
 
     async def _assignees(self, step: dict, item: dict) -> list[int]:
@@ -1534,6 +1534,16 @@ async def assign(conn: AsyncConnection, settings: Settings, response_id: int, qu
     return account["name"]
 
 
+PS_QUOTES = "'\u2018\u2019\u201a\u201b"  # alles, was PowerShell als einfaches Anführungszeichen liest
+
+
+def ps_quote(value: str) -> str:
+    """Wert als Zeichenkette für PowerShell in einfachen Anführungszeichen: Dort wird nichts ausgewertet; ein
+    Anführungszeichen im Wert steht doppelt. Steuerzeichen (Zeilenumbruch) werden zu Leerzeichen."""
+    clean = "".join(" " if ord(char) < 32 or ord(char) == 127 else char for char in value)
+    return "'" + "".join(char * 2 if char in PS_QUOTES else char for char in clean) + "'"
+
+
 def commands(row: dict, item_ids: set[int]) -> list[str]:
     """Befehle zum Kopieren für Gruppen aus dem Active Directory, die zur Umsetzung anstehen: eine Zeile je Gruppe.
     Die Person ist die aus der Frage „Person“ desselben Verzeichnisses; ohne Konto (neue Person, noch nicht
@@ -1546,8 +1556,8 @@ def commands(row: dict, item_ids: set[int]) -> list[str]:
         if item["state"] != "genehmigt" or person is None or not person["external_key"]:
             continue
         if item["source"] == "ad" and person["dn"]:
-            lines.append(f"Add-ADGroupMember -Identity {permreq.ps_quote(item['dn'])} "
-                         f"-Members {permreq.ps_quote(person['dn'])}")
+            lines.append(f"Add-ADGroupMember -Identity {ps_quote(item['dn'])} "
+                         f"-Members {ps_quote(person['dn'])}")
     return lines
 
 

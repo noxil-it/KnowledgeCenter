@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app import audience, catalogs, permgroups, permreq
+from app import audience, catalogs, permgroups
 from app.auth.service import User
 from app.config import Settings
 from app.digits import is_number
@@ -43,6 +43,7 @@ DIRECTORY = tuple(permgroups.AREA_LABELS)  # Quellen, die aus dem Verzeichnis ko
 LISTED = (*DIRECTORY, BOTH)  # … mit einer Liste der Personen aus dem Verzeichnis, auch aus beiden zusammen (C-299)
 CHOSEN = (*LISTED, EITHER)  # … und die, bei der die Person im Antrag wählt, aus welchem (C-294)
 MODES = (("einzeln", "Einzelne Rechte"), ("wie", "Wie eine andere Person"))
+NAME_LENGTH = 100  # Vorname und Nachname einer neuen Person
 
 
 @dataclass
@@ -106,9 +107,20 @@ async def own(conn: AsyncConnection, user: User, source: str, everyone: list[dic
     """Der Eintrag der Person selbst in dieser Quelle."""
     if source not in LISTED:
         return next((p for p in everyone if p["id"] == user.id), None)
-    mine = await permreq.addresses_of(conn, user.id)
+    mine = await permgroups.addresses_of(conn, user.id)
     return next((p for p in everyone if {a[key].lower() for a in (p, *p.get("accounts", {}).values())
                                          for key in ("email", "login")} & mine), None)
+
+
+def new_person(first: str, last: str) -> dict:
+    """Eine Person, die noch kein Konto hat, in der Form der Personen aus dem Verzeichnis (permgroups.people)."""
+    first, last = " ".join(first.split()), " ".join(last.split())
+    if not first or not last:
+        raise FormError("Bitte Vorname und Nachname der neuen Person angeben.")
+    if max(len(first), len(last)) > NAME_LENGTH:
+        raise FormError(f"Vorname und Nachname fassen je höchstens {NAME_LENGTH} Zeichen.")
+    return {"id": 0, "new": True, "external_key": "", "name": f"{first} {last}", "email": "", "login": "", "dn": "",
+            "title": "", "department": "", "fields": []}
 
 
 def _by_id(everyone: list[dict], raw) -> dict | None:
@@ -120,8 +132,8 @@ def _read_person(question: dict, data, everyone: list[dict]) -> dict | None:
     name = f"q{question['id']}"
     if question["config"].get("allow_new") and str(data.get(f"{name}_neu", "")) == "1":
         try:
-            return permreq.new_person(str(data.get(f"{name}_vorname", "")), str(data.get(f"{name}_nachname", "")))
-        except permreq.PermReqError as exc:
+            return new_person(str(data.get(f"{name}_vorname", "")), str(data.get(f"{name}_nachname", "")))
+        except FormError as exc:
             raise FormError(f"„{question['label']}“: {exc}") from None
     return _by_id(everyone, data.get(name, ""))
 
@@ -137,7 +149,7 @@ def account_in(person: dict | None, area: str) -> dict | None:
 
 
 async def offer(app, question: dict, person: dict | None, like: dict | None, area: str = "") -> dict:
-    """Was sich in einer Auswahl aus dem Verzeichnis für diese Person wählen lässt (permreq.offer): groups, open,
+    """Was sich in einer Auswahl aus dem Verzeichnis für diese Person wählen lässt (permgroups.offer): groups, open,
     held. like: die Person, deren Gruppen übernommen werden sollen. area: das Verzeichnis, wenn es erst im Antrag
     gewählt wird (C-294). Die Mitgliedschaften kommen frisch aus dem Verzeichnis.
 
@@ -162,15 +174,15 @@ async def offer(app, question: dict, person: dict | None, like: dict | None, are
     except permgroups.PermGroupError as exc:
         raise FormError(str(exc)) from None
     async with app.state.engine.connect() as conn:
-        return await permreq.offer(conn, settings, area, held, theirs)
+        return await permgroups.offer(conn, settings, area, held, theirs)
 
 
 def _directory_items(question: dict, offered: dict, chosen_ids: list[int], settings: Settings) -> list[dict]:
     """Die gewählten Gruppen als Positionen, dahinter ihre Begleitgruppen."""
     by_id = {g["id"]: g for g in offered["groups"]}
     chosen = [by_id[i] for i in dict.fromkeys(chosen_ids) if i in by_id]
-    if len(chosen) > permreq.MAX_GROUPS:
-        raise FormError(f"Ein Antrag fasst höchstens {permreq.MAX_GROUPS} Gruppen.")
+    if len(chosen) > permgroups.MAX_GROUPS:
+        raise FormError(f"Ein Antrag fasst höchstens {permgroups.MAX_GROUPS} Gruppen.")
     rule = permgroups.rules(settings)
 
     def entry(group: dict, owner: dict, follows: list[str]) -> dict:
@@ -280,8 +292,8 @@ async def read(app, questions: list[dict], data, user: User) -> Picks:
             # je Verzeichnis für sich: Begleitgruppen kommen aus demselben wie ihre Gruppe
             items = [i for part in offered.get("areas", {"": offered}).values()
                      for i in _directory_items(q, part, wanted, settings)]
-            if sum(not i["follows"] for i in items) > permreq.MAX_GROUPS:
-                raise FormError(f"Ein Antrag fasst höchstens {permreq.MAX_GROUPS} Gruppen.")
+            if sum(not i["follows"] for i in items) > permgroups.MAX_GROUPS:
+                raise FormError(f"Ein Antrag fasst höchstens {permgroups.MAX_GROUPS} Gruppen.")
         mains = [i for i in items if not i.get("follows")]
         if not mains:
             if q["required"]:

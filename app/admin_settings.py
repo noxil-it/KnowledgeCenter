@@ -82,8 +82,6 @@ class Area:
         return [f for f in self.fields if f.advanced]
 
 
-MODULE_AREA = "berechtigungsantraege"  # Bereich mit den Angaben, die nur das gleichnamige Modul nutzt (C-302)
-
 AREAS: tuple[Area, ...] = (
     Area("allgemein", "Adresse der Anwendung",
          (Field("app_base_url", "Adresse", "url", placeholder="https://wissen.firma.example"),), testable=False),
@@ -125,8 +123,7 @@ AREAS: tuple[Area, ...] = (
           Field("owners_sync_time", "Täglicher Abgleich um", "time",
                 help="Ortszeit des Servers. Leer: nur auf Knopfdruck."),
           Field("owners_recert_months", "Rezertifizierung der Zugriffe alle … Monate", "int", help="0: aus."))),
-    # Gruppen der Verzeichnisse, die sich in Anträgen wählen lassen (C-302): Datengrundlage der Antragsformulare
-    # und des Moduls Berechtigungsanträge. Was nur das Modul braucht, steht im Bereich danach.
+    # Gruppen der Verzeichnisse, die sich in Anträgen wählen lassen (C-302): Datengrundlage der Antragsformulare.
     Area("berechtigungsgruppen", "Berechtigungsgruppen",
          (Field("permreq_ad", "Active Directory: Gruppen abgleichen", "bool"),
           Field("permreq_m365", "Microsoft 365: Teams und Microsoft-365-Gruppen abgleichen", "bool",
@@ -148,14 +145,6 @@ AREAS: tuple[Area, ...] = (
                 help="Endung des Namens, eine je Zeile.", advanced=True),
           Field("permreq_rename", "Anzeigename", "pairs",
                 help="Der ganze Name oder ein Teil davon.", advanced=True))),
-    # Nur für das Modul Berechtigungsanträge; die Seite zeigt den Bereich, solange das Modul nicht aus ist.
-    # Antragsformulare regeln dasselbe je Formular (eigene Fragen, Erinnerung je Schritt, Löschfrist).
-    Area(MODULE_AREA, "Modul Berechtigungsanträge",
-         (Field("permreq_new_fields", "Neuer Benutzer: weitere Angaben", "fields",
-                help="Vorname und Nachname stehen immer da."),
-          Field("permreq_remind_days", "Erinnern nach … Tagen", "int", help="0: aus."),
-          Field("permreq_keep_months", "Abgeschlossene Anträge löschen nach … Monaten", "int", help="0: nie.")),
-         testable=False),
     Area("intranet", "Intranet",
          (Field("news_feedback", "Nachrichten: „Gefällt mir“ und Kommentare", "bool"),), testable=False),
     Area("itinfrastruktur", "IT-Infrastruktur",
@@ -393,10 +382,6 @@ def _check_value(f: Field, value, settings: Settings) -> None:
         raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 720.")
     if f.key == "audit_retention_days" and not 0 <= value <= 3650:
         raise SettingsError(f"{f.label}: Bitte eine Zahl von 0 bis 3650.")
-    if f.key == "permreq_remind_days" and not 0 <= value <= 365:
-        raise SettingsError("Erinnern: Bitte eine Zahl von 0 bis 365 Tagen.")
-    if f.key == "permreq_keep_months" and not 0 <= value <= 240:
-        raise SettingsError("Abgeschlossene Anträge löschen: Bitte eine Zahl von 0 bis 240 Monaten.")
     if f.key == "permreq_ad_bases" and any("=" not in line for line in value.splitlines() if line.strip()):
         raise SettingsError("Organisationseinheiten: Erwartet wird je Zeile ein Eintrag wie OU=Gruppen,DC=firma,DC=local.")
     if f.key == "permreq_rename" and value:
@@ -406,13 +391,6 @@ def _check_value(f: Field, value, settings: Settings) -> None:
             rename_pairs(value)
         except ValueError as exc:
             raise SettingsError(f"Anzeigename: Bei „{str(exc).strip(' =>')}“ fehlt eines der beiden Felder.") from None
-    if f.key == "permreq_new_fields":
-        from app.permreq import parse_new_fields
-
-        try:
-            parse_new_fields(value)
-        except ValueError as exc:
-            raise SettingsError(f"Neuer Benutzer: {exc}") from None
     if f.key == "owners_recert_months" and not 0 <= value <= 120:
         raise SettingsError("Rezertifizierung: Bitte eine Zahl von 0 bis 120 Monaten.")
     if f.key in ("api_limit_per_minute", "api_limit_search_per_minute") and not 0 <= value <= 100_000:
@@ -486,14 +464,7 @@ def read_form(area: Area, form, settings: Settings) -> dict[str, str]:
             rows = zip_longest(form.getlist(f"{f.key}__von"), form.getlist(f"{f.key}__nach"), fillvalue="")
             raw = "\n".join(f"{' '.join(str(old).split())} => {' '.join(str(new).split())}".strip()
                             for old, new in rows if str(old).strip() or str(new).strip())
-        elif f.kind == "fields" and form.get(f"{f.key}__felder"):
-            # je Zeile Bezeichnung, Art und Pflicht; gespeichert als Zeilen „Bezeichnung | Art | pflicht“
-            rows = zip_longest(form.getlist(f"{f.key}__name"), form.getlist(f"{f.key}__art"),
-                               form.getlist(f"{f.key}__pflicht"), fillvalue="")
-            raw = "\n".join(" | ".join(filter(None, (" ".join(str(label).replace("|", " ").split()), str(kind).strip(),
-                                                      "pflicht" if str(need) == "1" else "")))
-                            for label, kind, need in rows if str(label).strip())
-        elif f.kind in ("units", "lines", "pairs", "fields"):
+        elif f.kind in ("units", "lines", "pairs"):
             raw = "\n".join(line.strip() for line in str(form.get(f.key, "")).splitlines() if line.strip())
         elif f.key in GROUP_PICKER_KEYS and form.get(f"{f.key}__liste"):
             # Auswahl aus den Gruppen von Microsoft 365: je Gruppe ein Kästchen mit der Objekt-ID

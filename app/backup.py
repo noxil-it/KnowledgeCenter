@@ -101,8 +101,6 @@ PARTS = (
     Part("telefonliste", "Telefonliste", "Einträge, Favoriten", ("phone_entries", "phone_favorites")),
     Part("dateneigentuemer", "Dateneigentümer", "Orte, Eigentümer, Berechtigungsgruppen",
          ("data_locations", "data_owners", "data_recerts", "permission_groups", "permission_people")),
-    Part("berechtigungsantraege", "Berechtigungsanträge", "Anträge mit ihren Gruppen und Entscheidungen",
-         ("permission_requests", "permission_request_items")),
     Part("anwendungen", "Anwendungen", "Kacheln der Startseite", ("app_tiles",)),
     Part("it", "IT-Infrastruktur", "Systeme, Störungen, Wartungen", ("it_systems", "it_incidents", "it_reports")),
     Part("kenntnisnahme", "Kenntnisnahme", "Anforderungen, Bestätigungen",

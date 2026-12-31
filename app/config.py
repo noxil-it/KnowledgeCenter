@@ -120,7 +120,7 @@ class Settings(BaseSettings):
     news_feedback: bool = True
     owners_m365: bool = False  # Dateneigentümer: Teams, Gruppen und SharePoint-Seiten aus Microsoft 365 abgleichen
     owners_sync_time: str = "03:00"  # täglicher Abgleich um diese Uhrzeit (Ortszeit des Servers); leer: nur auf Knopfdruck
-    # Berechtigungsanträge (app/permgroups.py, app/permreq.py): je Bereich ein Schalter
+    # Berechtigungsgruppen (app/permgroups.py), Datengrundlage der Anträge: je Bereich ein Schalter
     permreq_ad: bool = False  # Gruppen aus dem Active Directory abgleichen (für Anträge)
     permreq_m365: bool = False  # Teams und Microsoft-365-Gruppen abgleichen (nur mit owners_m365)
     permreq_ad_bases: str = ""  # Organisationseinheiten mit den Berechtigungsgruppen (DN), eine je Zeile; leer: Suchbasis der Anmeldung
@@ -132,12 +132,7 @@ class Settings(BaseSettings):
     permreq_never: str = ""  # Muster: nie beantragbar
     permreq_companion: str = ""  # Endungen, eine je Zeile: wird mit beantragt, wenn eine Gruppe gleichen Namensanfangs gewählt ist
     permreq_rename: str = ""  # „von => nach“ je Zeile: Teil des Namens für die Anzeige ersetzen
-    # Angaben zu einem neuen Benutzer im Antrag (neben Vorname und Nachname), eine je Zeile:
-    # „Bezeichnung | Art | pflicht“, Art text (Vorgabe), janein oder datum; leer: keine weiteren Angaben
-    permreq_new_fields: str = "Funktion\nFirma\nPostfach anlegen | janein"
     permreq_sync_time: str = "03:30"  # täglicher Abgleich der Gruppen und Personen; leer: nur auf Knopfdruck
-    permreq_remind_days: int = 7  # ausstehende Entscheidungen: Erinnerung nach so vielen Tagen, danach im selben Abstand; 0: aus
-    permreq_keep_months: int = 24  # abgeschlossene Anträge nach so vielen Monaten löschen; 0: nie
     phone_m365: bool = False
     phone_ldap: bool = False
     phone_prefer: str = "m365"  # wer gewinnt, wenn ein Konto in beiden Quellen steht (m365, ldap)

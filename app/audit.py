@@ -74,6 +74,7 @@ EVENTS = {
     "dateneigentuemer.bestaetigt": "Zugriffe vom Dateneigentümer bestätigt",
     "dateneigentuemer.test_an": "Testzustand der Dateneigentümer eingeschaltet",
     "dateneigentuemer.test_aus": "Testzustand der Dateneigentümer beendet",
+    # Modul Berechtigungsanträge (bis 0.175.0): Es schreibt nichts mehr, alte Einträge bleiben so lesbar
     "berechtigungsantrag.gestellt": "Berechtigungsantrag gestellt",
     "berechtigungsantrag.entschieden": "Berechtigungsantrag entschieden",
     "berechtigungsantrag.umgesetzt": "Berechtigungsantrag umgesetzt",

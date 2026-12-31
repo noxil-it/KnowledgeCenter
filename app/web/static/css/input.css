@@ -708,7 +708,7 @@
   .rate-axis {
     @apply grid grid-cols-5 pt-1.5 text-center text-xs text-muted;
   }
-  /* Säulen je Monat (Auswertung der Berechtigungsanträge, C-252): zwölf Säulen von einer Grundlinie, die Zahl über
+  /* Säulen je Monat (Auswertung der Anträge, C-252, C-280): zwölf Säulen von einer Grundlinie, die Zahl über
      jeder Säule; zwei gestrichelte Linien auf halber und voller Höhe der höchsten. Beim Überfahren treten die
      anderen zurück, und ein Schild nennt die Zahlen des Monats (steht neben der Säule, rechts im Feld links von ihr). */
   .mon {
@@ -879,7 +879,7 @@
   .mon-col:hover .mon-tip {
     @apply block;
   }
-  /* Jahresbericht der Berechtigungsanträge auf Papier (C-252): wie der Bericht der IT-Infrastruktur kleinere
+  /* Jahresbericht der Anträge auf Papier (C-252, C-280): wie der Bericht der IT-Infrastruktur kleinere
      Schrift und die ganze Breite; kein Feld reißt am Seitenende, die Tabelle steht ohne Rahmen. */
   @media print {
     html:has(.pr-print) {
@@ -2190,7 +2190,7 @@
   .k-rows.k-cards .k-label {
     display: block;
   }
-  /* Zeile zum Ankreuzen mit eigenem Haken (Gruppen im Berechtigungsantrag, C-170): Die ganze Zeile ist
+  /* Zeile zum Ankreuzen mit eigenem Haken (Gruppen im Antrag, C-170): Die ganze Zeile ist
      Klickfläche, die gewählte ist hinterlegt. Der Haken nimmt die Schriftfarbe der Akzentfläche. */
   .pick {
     @apply flex cursor-pointer items-start gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-accent-surface/50;

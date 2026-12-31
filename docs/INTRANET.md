@@ -548,7 +548,7 @@ nur die, die eintragen dürfen, unter „Ausgeblendet“.
 dieser Reihenfolge und schreibt bei mehreren die Nummer davor. An einem Ort aus Microsoft 365 stehen die Besitzer
 aus Microsoft und die von Hand ergänzten in **einer** Reihenfolge: Die Besitzer lassen sich nicht ändern oder
 entfernen, aber umstellen. Der Abgleich lässt den Rang, wie er ist; wer in Microsoft 365 neu Besitzer wird, kommt
-ans Ende. Der Rang zählt bei den Berechtigungsanträgen: Mit dem Schalter „Dateneigentümer“ entscheidet der
+ans Ende. Der Rang zählt bei Anträgen auf Berechtigungen: Mit dem Schalter „Dateneigentümer“ entscheidet der
 1. Dateneigentümer des Orts.
 
 **Verzeichnisse.** Windows kennt keine Angabe „Dateneigentümer“: Der NTFS-Besitzer eines Ordners ist, wer ihn
@@ -601,148 +601,24 @@ wieder aus. Beides steht im Protokoll der Verwaltung.
   Einschalten schon bei einem Dateneigentümer lag, bleibt dort; was im Testzustand an das Konto ging, bleibt nach
   dem Beenden bei ihm, bis es entschieden oder der Antrag zurückgezogen ist.
 - **Nicht betroffen:** Führungskraft, Stellen, Gruppen und Personen im Ablauf (etwa die Gruppe an einer
-  Umsetzung), das Modul „Berechtigungsanträge“ und die Rezertifizierung.
+  Umsetzung) und die Rezertifizierung.
 - Wird das gewählte Konto gesperrt, vertritt es niemanden mehr: Dann gelten wieder die Zuständigen.
 
-## Berechtigungsanträge
+## Berechtigungsgruppen
 
-Das Modul **Berechtigungsanträge** ist zuschaltbar und nach der Installation aus (Verwaltung › Benutzer und Rechte ›
-Module). Beantragt wird die Mitgliedschaft in einer Gruppe: im Active Directory, in Microsoft 365 oder in beidem.
+Die Gruppen der Verzeichnisse – im Active Directory, in Microsoft 365 oder in beidem –, über die Zugriff vergeben
+wird, und wer über sie entscheidet. Sie sind die Datengrundlage für Anträge auf Berechtigungen: Beantragt wird die
+Mitgliedschaft in einer Gruppe, mit einem Antragsformular unter „Anträge“ (Vorlage „Berechtigung beantragen“ oder
+ein eigenes Formular, siehe „Anträge“ › „Einen Berechtigungsantrag selbst bauen“). Die Anwendung schreibt nicht
+ins Verzeichnis; das Dienstkonto braucht dort nur Leserechte.
 
-Derselbe Ablauf lässt sich auch ohne dieses Modul als Antragsformular unter „Anträge“ bauen, nach eigenen Vorgaben
-(Abschnitt „Anträge“, „Einen Berechtigungsantrag selbst bauen“); der Abgleich der Gruppen und seine Regeln unter
-Anbindungen › Berechtigungsgruppen gelten für beides.
+Bis 0.175.0 gab es dafür das eigene Modul „Berechtigungsanträge“. Es ist entfernt; was mit einem Update geschieht,
+steht unter „Anträge“ › „Einen Berechtigungsantrag selbst bauen“.
 
-### Antrag stellen
-
-Der Reiter **Berechtigungsanträge** zeigt „Meine Anträge“ (gestellte und solche, die für einen selbst sind) und
-„Zu entscheiden“. Mit **+ Antrag** beantragt, wer „Berechtigungen beantragen“ darf (Vorgabe: alle), für sich oder
-für eine andere Person:
-
-- **Für wen:** eine Person aus dem Verzeichnis des Bereichs (Liste mit Abteilung und E-Mail-Adresse; Vorgabe: man
-  selbst). Das Feld ist eine reine Auswahl: Ein Klick öffnet die Liste, Lostippen ersetzt den Namen, der dasteht,
-  und filtert; Enter nimmt den ersten Treffer. Ebenso „Rechte wie“ und das Konto, das die IT zuordnet. Sind beide Bereiche eingeschaltet, wählt man zuerst den Bereich; ein Antrag gilt für einen.
-- **Neuer Benutzer:** Gibt es die Person im Verzeichnis noch nicht, wählt man unter „Für wen“ **Neuer Benutzer**.
-  An die Stelle der Person treten Vorname und Nachname und die weiteren Angaben, die das Haus eingestellt hat
-  (Vorgabe: Funktion, Firma und „Postfach anlegen“; siehe „Angaben zu einem neuen Benutzer“). Einer neuen Person fehlt jede
-  Gruppe; es steht also alles zur Wahl, was sich beantragen lässt. „Wie eine andere Person“ geht ebenso. Die IT
-  bekommt mit dem Antrag die Mitteilung „Neuen Benutzer anlegen“ (siehe Umsetzung durch die IT).
-- **Die Liste folgt der Wahl:** Sobald „Neuer Benutzer“ angekreuzt, eine andere Person, eine andere Art oder bei
-  „Wie eine andere Person“ die Vorlage gewählt ist, lädt die Liste der Gruppen neu. Darunter steht also immer, was
-  zu dieser Wahl gehört. Für einen neuen Benutzer steht die vollständige Liste schon da, bevor der Name
-  eingetragen ist; Vorname und Nachname werden mit „Antrag stellen“ verlangt.
-- **Einzelne Rechte:** Gruppen ankreuzen, mit Suchfeld. An jeder Gruppe steht, wer entscheidet. Gruppen aus dem
-  Active Directory stehen als Baum nach ihren Organisationseinheiten unterhalb der gewählten (Anbindungen ›
-  Berechtigungsanträge): Jede Einheit lässt sich auf- und zuklappen und nennt, wie viele Gruppen darunter liegen
-  und wie viele davon gewählt sind. Gruppen unmittelbar in einer Einheit stehen vor ihren Unter-Einheiten; sortiert
-  wird mit Zahlen als Zahlen (2 vor 10). Die Suche klappt auf, was passt, und blendet den Rest aus. Bei höchstens
-  zwölf Gruppen steht alles aufgeklappt da. Gruppen aus Microsoft 365 stehen in Abschnitten.
-- **Wie eine andere Person:** Es stehen die Gruppen zur Wahl, in denen die andere Person unmittelbar Mitglied ist;
-  alle sind angekreuzt und lassen sich abwählen.
-- Was die Person schon hat (auch über verschachtelte Gruppen), steht nicht zur Wahl; gelesen wird das beim Öffnen
-  und noch einmal beim Absenden, frisch aus dem Verzeichnis. Ist es nicht erreichbar, gibt es eine Meldung und
-  keinen Antrag. „Nie beantragbar“ fehlt immer, „Nicht zur Auswahl“ nur bei „Einzelne Rechte“. Begleitgruppen
-  („Wird mit beantragt“) kommen von selbst dazu.
-
-### Entscheiden
-
-Jede Person, die über Gruppen des Antrags entscheidet, bekommt eine Mitteilung (in der Anwendung und per E-Mail)
-mit Verweis auf den Antrag. Dort stehen Empfänger mit Funktion und Abteilung, Antragsteller, Begründung und alle
-Gruppen mit ihrem Stand; bei den eigenen Gruppen „Genehmigen“ oder „Ablehnen“ mit Bemerkung, dazu „Alle genehmigen“
-und „Alle ablehnen“. Entschieden wird angemeldet; einen Link, der ohne Anmeldung entscheidet, gibt es nicht.
-
-- Wem die Gruppe gehört, der entscheidet auch über einen Antrag, den er selbst gestellt hat oder der für ihn ist.
-- Eine Begleitgruppe hat keine eigene Entscheidung: Sie folgt der Gruppe, zu der sie gehört.
-- Ist niemand zuständig, steht „IT“ an der Gruppe, und es entscheidet, wer Anträge verwalten darf.
-- Ist alles abgelehnt, ist der Antrag abgeschlossen, und der Antragsteller bekommt eine Mitteilung mit den
-  Bemerkungen. Genehmigtes wartet auf die Umsetzung durch die IT.
-- Den Antrag sehen Antragsteller, Empfänger, die Entscheidenden und wer Anträge verwalten darf; für alle anderen
-  gibt es ihn nicht. Der Antrag hält Namen, Eintrag und entscheidende Person vom Tag des Antrags fest und bleibt so
-  lesbar, wenn eine Gruppe später umbenannt wird. Stellen und Entscheiden stehen im Protokoll der Verwaltung.
-
-### Umsetzung durch die IT
-
-Die Anwendung schreibt nicht ins Verzeichnis; das Dienstkonto braucht dort nur Leserechte. Wer
-„Berechtigungsanträge umsetzen und verwalten“ darf (Vorgabe: nur Administratoren), sieht unter **Alle Anträge** jeden
-Antrag, mit Suche (Person, Gruppe, Eigentümer) und den Ansichten Offen, Umzusetzen, Abgeschlossen, Zurückgezogen,
-Alle. Sobald jemand etwas genehmigt, bekommt die IT eine Mitteilung.
-
-- **Befehl kopieren:** Im Antrag steht für die genehmigten, noch nicht umgesetzten Gruppen ein PowerShell-Befehl,
-  eine Zeile je Gruppe: im Active Directory `Add-ADGroupMember -Identity '<Eintrag der Gruppe>' -Members '<Eintrag
-  der Person>'` (Modul ActiveDirectory), in Microsoft 365 `New-MgGroupMember -GroupId '<Nummer der Gruppe>'
-  -DirectoryObjectId '<Nummer der Person>'` (Microsoft Graph PowerShell, Modul Microsoft.Graph.Groups, angemeldet
-  mit `Connect-MgGraph -Scopes GroupMember.ReadWrite.All`). Die Werte stehen in einfachen Anführungszeichen;
-  Anführungszeichen in Namen sind verdoppelt.
-- **Neuer Benutzer – Konto zuordnen:** Ein Antrag für eine neue Person trägt in „Alle Anträge“ die Marke „Neuer
-  Benutzer“, bis ihm ein Konto zugeordnet ist. Die IT legt das Konto im Verzeichnis an (die Anwendung tut das
-  nicht) und wählt es im Antrag unter „Konto zuordnen“ aus der Liste der Personen des Bereichs. Steht ein eben
-  angelegtes Konto noch nicht in der Liste, liest „Verzeichnis neu lesen“ Gruppen und Personen neu ein. Erst mit
-  dem Konto gibt es den Befehl und „Als umgesetzt melden“; die Person sieht den Antrag dann unter „Meine Anträge“.
-  Solange der Antrag offen ist, lässt sich die Zuordnung ändern; das Protokoll hält sie fest.
-- **Als umgesetzt melden:** setzt die genehmigten Gruppen auf „umgesetzt“. Antragsteller und Empfänger bekommen
-  eine Mitteilung mit dem, was umgesetzt und was nicht umgesetzt wurde. Steht nichts mehr aus, ist der Antrag
-  abgeschlossen.
-- **Streichen:** Eine einzelne Gruppe (ausstehend oder genehmigt) lässt sich mit Vermerk streichen; sie wird nicht
-  umgesetzt, ihre Begleitgruppe auch nicht.
-- **Zurückziehen:** Der Antragsteller und die IT können einen offenen Antrag zurückziehen. Was aussteht oder
-  genehmigt ist, wird „zurückgezogen“; Umgesetztes und Abgelehntes bleibt stehen. Zieht die IT zurück, erfährt es
-  der Antragsteller; war schon etwas genehmigt, erfährt es die IT.
-- **Als CSV laden:** alle Anträge, eine Zeile je Gruppe, mit Stand, Entscheidung und Vermerken, dazu „Neuer
-  Benutzer“ und dessen Angaben in einer Spalte.
-- **Auswertung** (Knopf unter „Alle Anträge“): die Anträge eines Kalenderjahres in Zahlen – gezählt nach dem Tag,
-  an dem sie gestellt wurden, mit ihrem heutigen Stand. Oben vier Kennzahlen (Anträge, beantragte Gruppen, Zeit bis
-  zur Entscheidung, Zeit bis zur Umsetzung), darunter die Anträge je Monat als Säulen, der Anteil der Genehmigungen
-  als Ring mit dem Stand der Gruppen, die häufigsten Gruppen und die Anträge nach Abteilung als Balken und eine
-  Tabelle je Monat. **Drucken / PDF** macht daraus den Jahresbericht auf zwei Seiten. Zur Lesart:
-  - Gezählt werden die gewählten Gruppen; Begleitgruppen, die nur mitlaufen, zählen nicht.
-  - „Genehmigt“ ist jede Gruppe, über die positiv entschieden wurde – auch wenn sie danach gestrichen oder
-    zurückgezogen wurde. Der Anteil bezieht sich auf die entschiedenen Gruppen.
-  - Die Zeiten sind Mediane: vom Antrag bis zur Entscheidung über eine Gruppe und vom Antrag bis zu ihrer
-    Umsetzung. Namen von Entscheidern stehen nicht in der Auswertung.
-  - Abgeschlossene Anträge löscht die Aufbewahrung („Abgeschlossene Anträge löschen nach … Monaten“, Vorgabe 24,
-    siehe unten); ältere Jahre werden dann lückenhaft. Wer Jahresberichte länger zurück braucht, druckt sie
-    rechtzeitig oder hebt die Frist an.
-
-### Angaben zu einem neuen Benutzer
-
-Welche Angaben der Antrag zu einem neuen Benutzer abfragt, steht unter Verwaltung › Anbindungen ›
-Berechtigungsanträge bei **Neuer Benutzer: weitere Angaben**. Vorname und Nachname stehen immer da; alles andere ist
-eine Liste von Feldern:
-
-| Je Feld | Bedeutung |
-|---|---|
-| Bezeichnung | Die Beschriftung im Antrag, höchstens 60 Zeichen, jede nur einmal. |
-| Art | **Text** (eine Zeile), **Ja oder Nein** (Auswahl, Vorgabe Nein) oder **Datum**. |
-| Pflicht | Ohne Eingabe gibt es keinen Antrag. Bei „Ja oder Nein“ ohne Bedeutung. |
-
-- **+ Feld** legt ein Feld an, **Entfernen** blendet eines aus (auch die drei der Vorgabe), ↑ und ↓ ordnen; die
-  Reihenfolge ist die im Antrag. Ohne Felder fragt der Antrag nur Vorname und Nachname.
-- Der Antrag hält Bezeichnung und Wert vom Tag des Antrags fest. Sie stehen im Antrag, in der Mitteilung „Neuen
-  Benutzer anlegen“ an die IT und in der CSV. Wer die Felder später ändert, ändert alte Anträge nicht.
-- Leere, nicht verlangte Angaben stehen nicht im Antrag; ein Datum steht als 04.01.2027.
-- In der Umgebung heißt die Einstellung `PERMREQ_NEW_FIELDS`, eine Zeile je Feld: `Bezeichnung | Art | pflicht`
-  mit der Art `text`, `janein` oder `datum`.
-
-### Erinnerungen und Aufbewahrung
-
-- **Erinnern nach … Tagen** (Vorgabe 7, 0: aus): Steht eine Entscheidung so lange aus, wird erinnert, wer
-  entscheiden muss; wartet Genehmigtes so lange auf die Umsetzung, wird die IT erinnert. Danach im selben Abstand
-  wieder, nie zweimal am selben Tag. Der Antragsteller bekommt einmal den Stand seines Antrags.
-- **Mitteilungen für alle abgeschaltet** (Verwaltung › Anbindungen › Mitteilungen, „Aus“): Auch dieses Modul meldet
-  dann nichts, weder zu Antrag, Entscheidung und Umsetzung noch als Erinnerung. Die Anträge selbst laufen weiter;
-  wer entscheiden muss, findet sie unter „Zu entscheiden“. Die Erinnerungen ruhen und kommen nach dem Einschalten.
-- **Abgeschlossene Anträge löschen nach … Monaten** (Vorgabe 24, 0: nie): Die Wartung (Verwaltung › Sicherung und
-  Wartung, „Optimieren“) löscht abgeschlossene und zurückgezogene Anträge, deren letzte Änderung so lange
-  zurückliegt; das Protokoll hält die Zahl fest. Wer sie vorher behalten will, lädt sie als CSV.
-- **E-Mail-Vorlagen:** Die Mitteilungen des Moduls (zu entscheiden, umzusetzen, neuen Benutzer anlegen, abgelehnt,
-  umgesetzt, zurückgezogen, Erinnerung) stehen unter Verwaltung › Anbindungen › Mitteilungen › E-Mail-Vorlagen, mit den
-  Platzhaltern `{person}` und `{antragsteller}`.
-
-### Berechtigungsgruppen und wer entscheidet
+### Einstellungen und wer entscheidet
 
 Eingestellt unter **Verwaltung › Anbindungen › Berechtigungsgruppen**. Der Bereich gilt für die Antragsformulare
-unter „Anträge“ und für das Modul Berechtigungsanträge; er wirkt auch, wenn das Modul aus ist. Bis 0.172.1 hieß er
-„Berechtigungsanträge“; die alte Adresse des Reiters führt weiter hierher.
+unter „Anträge“. Bis 0.172.1 hieß er „Berechtigungsanträge“; die alte Adresse des Reiters führt weiter hierher.
 
 | Einstellung | Wirkung |
 |---|---|
@@ -754,24 +630,16 @@ unter „Anträge“ und für das Modul Berechtigungsanträge; er wirkt auch, we
 | Täglicher Abgleich | Uhrzeit, zu der Gruppen und Personen neu gelesen werden (Vorgabe 03:30); leer: nur mit „Jetzt abgleichen“. |
 | Nicht zur Auswahl, Nie beantragbar, Wird mit beantragt, Anzeigename | Regeln für die Namen der Gruppen, unter „Erweitert“; Einzelheiten unter „Regeln für die Namen der Gruppen“. |
 
-Darunter steht, solange das Modul Berechtigungsanträge eingeschaltet oder im Testbetrieb ist, der Bereich **Modul
-Berechtigungsanträge** mit dem, was nur das Modul braucht:
-
-| Einstellung | Wirkung |
-|---|---|
-| Neuer Benutzer: weitere Angaben | Was der Antrag zu einem neuen Benutzer außer Vorname und Nachname abfragt; Einzelheiten unter „Angaben zu einem neuen Benutzer“. |
-| Erinnern nach … Tagen | Erinnerung an offene Anträge des Moduls; 0: aus. |
-| Abgeschlossene Anträge löschen nach … Monaten | Löschfrist für Anträge des Moduls; 0: nie. |
-
-Antragsformulare regeln dasselbe je Formular: eigene Fragen zur neuen Person, Erinnerung je Schritt, Löschfrist
-am Formular.
+Was ein Antrag zu einer neuen Person abfragt, wann erinnert und wann gelöscht wird, regelt jedes Antragsformular
+selbst: eigene Fragen, Erinnerung je Schritt, Löschfrist am Formular.
 
 Es entscheidet je Gruppe **eine** Person. Das Feld „Verwaltet von“ hält nur einen Eintrag; hat eine Gruppe in
 Microsoft 365 mehrere Besitzer, gilt der erste nach dem Namen, am Ort der Dateneigentümer der erste der Liste.
 Entscheiden kann die Person, wenn sie ein Konto mit derselben E-Mail-Adresse hat. Ein Besitzer in Microsoft 365
 ohne Postfach hat keine E-Mail-Adresse: Für ihn steht der Anmeldename, und es entscheidet sein Konto aus
 Microsoft 365. Steht bei einer Gruppe niemand, hat der Eintrag keine E-Mail-Adresse (etwa eine Gruppe in „Verwaltet
-von“) oder die Person kein Konto, entscheidet, wer „Berechtigungsanträge umsetzen und verwalten“ darf.
+von“) oder die Person kein Konto, ist für die Gruppe niemand zuständig: Dann entscheidet, wem das Antragsformular
+gehört, oder ein Administrator (siehe „Anträge“ › „Ablauf“).
 
 Weil die Entscheidung an der Adresse des Kontos hängt, kann sich unter „Konto“ niemand die Adresse einer Person
 aus dem Verzeichnis oder eines Eigentümers selbst eintragen; das ordnet die Verwaltung zu (Benutzer und Rechte).
@@ -818,7 +686,7 @@ Pfad und der Person, die entscheidet. Die Seite öffnet mit der Ansicht **Beantr
 | Nicht zur Auswahl | durch ein Muster unter „Nicht zur Auswahl“ ausgenommen |
 | Wird mit beantragt | Begleitgruppen (Endung unter „Wird mit beantragt“) |
 | Nie beantragbar | durch ein Muster unter „Nie beantragbar“ gesperrt |
-| Ohne Eigentümer | niemand eingetragen oder ohne E-Mail-Adresse: Es entscheidet, wer Anträge verwaltet |
+| Ohne Eigentümer | niemand eingetragen oder ohne E-Mail-Adresse: Es entscheidet, wem das Antragsformular gehört, oder ein Administrator |
 | Eigentümer ohne Konto | der Eigentümer hat kein Konto mit seiner E-Mail-Adresse |
 | Ohne Ort | nur mit dem Schalter „Dateneigentümer“: Gruppen aus dem Active Directory, die zu keinem Ort gehören |
 
@@ -854,7 +722,7 @@ nur, wenn er auf genau ein Verzeichnis zeigt: Gibt es zwei Ordner „Archiv“, 
 nichts. Heißen die Gruppen anders als das Verzeichnis, trägt man den Namensanfang ein; er ersetzt dann Name und
 Pfad. Für SharePoint-Seiten, Teams und Gruppen aus Microsoft 365 gilt das nicht.
 
-Im Antrag steht unter jeder Gruppe, wer entscheidet. „IT“ steht dort, wenn die Gruppe zu keinem Ort gehört, der Ort
+Im Antrag steht unter jeder Gruppe, wer entscheidet. Nichts steht dort, wenn die Gruppe zu keinem Ort gehört, der Ort
 keinen Eigentümer hat oder der 1. Dateneigentümer kein Konto mit seiner E-Mail-Adresse in der Anwendung hat. Welcher
 Fall es ist, zeigt „Gruppen ansehen“ („kein Ort“, „niemand eingetragen“, „kein Konto“).
 
@@ -1241,8 +1109,8 @@ sich nichts als umgesetzt melden. Zuordnen lässt es sich, sobald der Antrag ges
 Genehmigung noch läuft –, von allen, die an einer Umsetzung des Formulars zuständig sind, und von Administratoren.
 
 Die Gruppen kommen aus dem Abgleich der Berechtigungsgruppen: Unter Anbindungen › Berechtigungsgruppen müssen der
-Bereich (Active Directory, Microsoft 365) eingeschaltet und die Gruppen abgeglichen sein. Das Modul
-„Berechtigungsanträge“ braucht es dafür nicht. Unter Anträge › Kataloge stehen die eingeschalteten Verzeichnisse
+Bereich (Active Directory, Microsoft 365) eingeschaltet und die Gruppen abgeglichen sein. Unter Anträge ›
+Kataloge stehen die eingeschalteten Verzeichnisse
 neben den eigenen Katalogen, mit der Zahl der Gruppen zur Wahl, dem letzten Abgleich und den Antragsformularen, die
 sie verwenden; Administratoren kommen von dort und im Baukasten über „Gruppen ansehen“ zur Liste der Gruppen und
 über „Gruppen aus dem Verzeichnis einrichten“ zu den Einstellungen. Ist der Bereich aus, steht an der Frage „Dieses
@@ -1402,7 +1270,8 @@ Vor dem Senden anzupassen:
 
 ### Einen Berechtigungsantrag selbst bauen
 
-Ein Antragsformular mit drei Fragen und zwei Schritten bildet den Ablauf des Moduls „Berechtigungsanträge“ nach:
+Die Vorlage „Berechtigung beantragen“ bringt diesen Aufbau mit; so entsteht er von Hand, mit drei Fragen und drei
+Schritten:
 
 1. Frage „Für wen“ – Art „Person“, Verzeichnis „Active Directory“, „Microsoft 365“ oder – sind beide
    eingerichtet – „Active Directory oder Microsoft 365“ (ein Antrag für eines der beiden) bzw. „Active Directory
@@ -1415,11 +1284,18 @@ Ein Antragsformular mit drei Fragen und zwei Schritten bildet den Ablauf des Mod
    wen“ ist eine neue Person; dann die Genehmigung durch „Dateneigentümer“ (so heißt die Wahl, sobald es die Frage
    mit Gruppen gibt); danach die Umsetzung durch die Gruppe „IT“, mit „Darf den Antrag zurückziehen“.
 5. Unter „Gestellte Anträge“: „Im Protokoll der Verwaltung festhalten“, die Auswertung, die Löschfrist und unter
-   „Einsicht in alle Anträge“, wer – wie im Modul die IT – alle Anträge sieht, durchsucht, als CSV lädt und
+   „Einsicht in alle Anträge“, wer – etwa die IT – alle Anträge sieht, durchsucht, als CSV lädt und
    auswertet (siehe „Auswertung, Einsicht und Aufbewahrung“).
 
-Umsetzen kann im Antragsformular, wer am Schritt „Umsetzung“ zuständig ist. Anträge aus dem Modul
-„Berechtigungsanträge“ gehen nicht in ein Antragsformular über; sie bleiben im Modul.
+Umsetzen kann im Antragsformular, wer am Schritt „Umsetzung“ zuständig ist.
+
+**Das frühere Modul „Berechtigungsanträge“** (bis 0.175.0) ist entfernt. Das Update löscht seine Anträge mit ihren
+Entscheidungen, die Mitteilungen dazu, die beiden Rechte „Berechtigungen beantragen“ und „Berechtigungsanträge
+umsetzen und verwalten“, den Eintrag unter den Modulen, eigene E-Mail-Vorlagen des Moduls und seine drei
+Einstellungen (Angaben zu einem neuen Benutzer, Erinnern, Löschfrist). In ein Antragsformular gehen die alten
+Anträge nicht über: Wer sie behalten will, lädt sie **vor** dem Update unter „Alle Anträge“ als CSV und druckt die
+Auswertung. Das Protokoll der Verwaltung behält seine Einträge zu den alten Anträgen. Die Berechtigungsgruppen,
+ihre Regeln und der Abgleich bleiben, wie sie sind.
 
 ### Weiteres
 
@@ -1432,9 +1308,8 @@ Umsetzen kann im Antragsformular, wer am Schritt „Umsetzung“ zuständig ist.
 ausschalten oder im Testbetrieb führen, und jedes hat sein Recht zum Erstellen („Umfragen erstellen und
 veröffentlichen“, „Antragsformulare erstellen und veröffentlichen“). Ist eines aus, fehlen sein Reiter, seine
 Formulare (auch über einen alten Verweis), seine Treffer in der Suche und bei den Umfragen die Felder der Startseite;
-Formulare und Antworten bleiben gespeichert. Der Reiter „Berechtigungsanträge“ ist ein
-eigenes Modul mit festem Ablauf für Mitgliedschaften in Gruppen des Verzeichnisses; derselbe Ablauf lässt sich
-auch als Antragsformular bauen (oben, „Einen Berechtigungsantrag selbst bauen“).
+Formulare und Antworten bleiben gespeichert. Mitgliedschaften in Gruppen des Verzeichnisses beantragt man
+mit einem Antragsformular (oben, „Einen Berechtigungsantrag selbst bauen“).
 
 Nicht enthalten: Datei-Upload als Fragetyp, Ablage der Antworten auf einem Laufwerk (die Freigaben sind nur
 lesend eingebunden) und die KI-Funktionen aus dem Entwurf (Fragen vorschlagen, Freitexte zusammenfassen).
